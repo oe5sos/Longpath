@@ -5758,6 +5758,12 @@ longpath_add_test(tst_ft8_dxpedition)
 longpath_add_test(tst_mshv_complex)
 target_include_directories(tst_mshv_complex PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
+# 2026-11-04: die acht Fortran-Idiome (cshift, maxloc, indexx …),
+# die MSK144 aus MSHVs Sammelklasse braucht. Sie sehen harmlos aus --
+# genau darum bekommen sie einen eigenen Lauf.
+longpath_add_test(tst_msk144_pom ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_pom.cpp)
+target_include_directories(tst_msk144_pom PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 # 2026-11-04: Typ 5, der EU-VHF-Contest. Dieselbe Klasse wie
 # tst_ft8_dxpedition: upstream laesst den Typ in den default-Zweig
 # laufen, und JEDE Contest-Station fiel still durch.
