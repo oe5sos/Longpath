@@ -8,6 +8,21 @@ abgeschrieben: `license.txt` und `COPYING.txt` im Quellarchiv sind beide
 der vollständige GPLv3-Text (627 Zeilen). Es gibt keinen
 Lizenzkonflikt.
 
+## MSK144 — Quellen liegen, Umbau offen (2026-11-04)
+
+`third_party/mshv_msk144/` enthält 5375 Zeilen aus diesem Upstream,
+**Byte für Byte unverändert**: den MSK144-Dekoder
+(`HvDecoderMs/decodermsk144.cpp`), den Sender
+(`HvMsPlayer/libsound/HvGenMsk/genmesage_msk.cpp`), `nhash.{h,cpp}`
+und vier Kopfdateien.
+
+Noch ist nichts davon übersetzt oder eingebunden — es wird von
+keinem `CMakeLists.txt` erfasst und von keiner Longpath-Datei
+eingebunden. Was zwischen hier und einem laufenden Dekoder liegt,
+steht in `third_party/mshv_msk144/MSK144-PROVENANCE.md`: die
+`_Complex`-Umstellung für MSVC, das Herauslösen aus MSHVs
+Gott-Klasse, und die Anbindung.
+
 ## Upstream
 
 - **Projekt:** MSHV (Multi Stream HV)
