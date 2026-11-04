@@ -5752,6 +5752,12 @@ longpath_add_test(tst_applet_fenstermasse)
 longpath_add_test(tst_ft8_plaetze_panel)
 longpath_add_test(tst_panel_automatik)
 longpath_add_test(tst_ft8_dxpedition)
+# 2026-11-04: rechnet die Uebersetzungsschicht fuer MSHVs Komplexe
+# wirklich wie C99? Erwartungswerte aus einem C99-Programm GEMESSEN,
+# nicht gerechnet. Reine Rechnung, kein Fenster.
+longpath_add_test(tst_mshv_complex)
+target_include_directories(tst_mshv_complex PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 # 2026-11-04: Typ 5, der EU-VHF-Contest. Dieselbe Klasse wie
 # tst_ft8_dxpedition: upstream laesst den Typ in den default-Zweig
 # laufen, und JEDE Contest-Station fiel still durch.
