@@ -12,8 +12,8 @@
  */
 
 //#include "../config_213.h"
-#include "decoderms.h"
-#include "../nhash.h"
+#include "msk144_decoder.h"
+#include "nhash.h"
 //2.28 included for small exe size
 static const char s8ms[8] =
     {
@@ -28,13 +28,13 @@ static const char s8[8]   =
 //#include <QtGui>
 
 /*
-void DecoderMs::SetMyGridMsk144ContM(QString s,bool c_msg) //for " R " in msg 1.31  (bool msk144cont_m)
+void Msk144Decoder::SetMyGridMsk144ContM(QString s,bool c_msg) //for " R " in msg 1.31  (bool msk144cont_m)
 {
     My_Grid_Loc = s; //qDebug()<<"DECODER="<<My_Grid_Loc;
     msk144_ft8_cont_msg = c_msg;
 }
 */
-void DecoderMs::first_msk144()
+void Msk144Decoder::first_msk144()
 {
     if (f_first_msk144)
         return;
@@ -82,19 +82,19 @@ void DecoderMs::first_msk144()
     mplay_da_da_i(cbi,36,42,pp_msk144,0,s_msk144_2s8[7]);//cbi(37:42)=pp(1:6)*s8_(8]
 
     for (int i = 0; i<42; i++)
-        cb_msk144[i]=cbi[i] + cbq[i]*I;   //cb=cmplx(cbi,cbq)
+        cb_msk144[i]=cbi[i] + cbq[i]*mshv_I;   //cb=cmplx(cbi,cbq)
 
     f_first_msk144=true;
-    /*qDebug()<<"f_first_msk144="<<creal(cb_msk144[3])<<creal(cb_msk144[8])<<(int)s_msk144_2s8[2];
+    /*qDebug()<<"f_first_msk144="<<mshv_creal(cb_msk144[3])<<mshv_creal(cb_msk144[8])<<(int)s_msk144_2s8[2];
     QString sss = "";
     for (int i= 0; i < 42; i++)//2 pove4e
     {
-        sss.append(QString("%1").arg(creal(cb_msk144[i]),0,'f',1 ));
+        sss.append(QString("%1").arg(mshv_creal(cb_msk144[i]),0,'f',1 ));
         sss.append(",");
     }
     qDebug()<<"f="<<sss;*/
 }
-void DecoderMs::dftool_msk144(int ntol, double nrxfreq,double df)
+void Msk144Decoder::dftool_msk144(int ntol, double nrxfreq,double df)
 {
     ///for all msk144///
     if (last_ntol_msk144==ntol && last_df_msk144==df)
@@ -114,7 +114,7 @@ void DecoderMs::dftool_msk144(int ntol, double nrxfreq,double df)
     //qDebug()<<ihlo_msk144<<ihhi_msk144<<illo_msk144<<ilhi_msk144<<i2000_msk144<<i4000_msk144;
 }
 /*
-void DecoderMs::analytic_msk144(double *d,int d_count_begin,int npts,int nfft,double complex *c)
+void Msk144Decoder::analytic_msk144(double *d,int d_count_begin,int npts,int nfft,mshv_cdouble *c)
 {
     int nh=nfft/2;
     double fac=(double)2.0/(double)nfft;
@@ -153,7 +153,7 @@ void DecoderMs::analytic_msk144(double *d,int d_count_begin,int npts,int nfft,do
 
     //for (int j = npts+1; j<nfft; j++)
     for (int j = npts; j<nfft; j++)
-        c[j]=0.0+0.0*I;
+        c[j]=0.0+0.0*mshv_I;
 
     four2a_compex_to_cmplex(c,nfft,1,-1,1);               //!Forward c2c FFT
 
@@ -165,17 +165,17 @@ void DecoderMs::analytic_msk144(double *d,int d_count_begin,int npts,int nfft,do
     //qDebug()<<nh;
     //for (int y = nh+2; y<nfft; y++)
     for (int y = nh+1; y<nfft; y++)
-        c[y]=0.0+0.0*I;
+        c[y]=0.0+0.0*mshv_I;
 
     four2a_compex_to_cmplex(c,nfft,1,1,1);                //!Inverse c2c FFT
 
     //delete h;
-    //c[1] = 4.9+6*I;
-    //c[2] = 6.7+6*I;
+    //c[1] = 4.9+6*mshv_I;
+    //c[2] = 6.7+6*mshv_I;
     //s[1]= 56.7;
 }
 */
-void DecoderMs::analytic_msk144_2_init_s_corrs_full()
+void Msk144Decoder::analytic_msk144_2_init_s_corrs_full()
 {
     int nfft = 524290;  //524288
     int nh=nfft/2;
@@ -190,10 +190,10 @@ void DecoderMs::analytic_msk144_2_init_s_corrs_full()
         double fp=f/1000.0;
         double ps=fp*fp*(spc[0]+fp*(spc[1]+fp*spc[2]));
         double amp=sac[0]+fp*(sac[1]+fp*(sac[2]+fp*(sac[3]+fp*sac[4])));
-        s_corrs[i]=amp*(cos(ps)+sin(ps)*I);
+        s_corrs[i]=amp*(cos(ps)+sin(ps)*mshv_I);
     }
 }
-bool DecoderMs::any_not_and_save_in_a(double *a,double *b,int c)
+bool Msk144Decoder::any_not_and_save_in_a(double *a,double *b,int c)
 {
     //ako ima dori edno razli4no
     bool res = false;
@@ -214,7 +214,7 @@ bool DecoderMs::any_not_and_save_in_a(double *a,double *b,int c)
     }
     return res;
 }
-void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,double complex *c,
+void Msk144Decoder::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,mshv_cdouble *c,
                                   double *dpc,bool bseq,bool bdeq)
 {
     //parameter (NFFTMAX=1024*1024)
@@ -232,7 +232,7 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
             double f=ff-1500.0;
             double fp=f/1000.0;
             double pd=fp*fp*(dpc[0]+fp*(dpc[1]+fp*dpc[2]));
-            s_corrd[i]=cos(pd)+sin(pd)*I;
+            s_corrd[i]=cos(pd)+sin(pd)*mshv_I;
         }
         //qDebug()<<"s_corrd="<<s_corrd[0]<<s_corrd[1]<<s_corrd[2];
     }
@@ -268,7 +268,7 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
 
     //for (int j = npts+1; j<nfft; j++)
     for (int j = npts; j<nfft; j++)
-        c[j]=0.0+0.0*I;
+        c[j]=0.0+0.0*mshv_I;
 
     f2a.four2a_c2c(c,nfft,-1,1);               //!Forward c2c FFT
 
@@ -298,12 +298,12 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
 
     c[0]=0.5*c[0];  //c(1)=0.5*c(1)                            //!Half of DC term
     for (int y = nh+1; y<nfft; y++)
-        c[y]=0.0+0.0*I; //c(nh+2:nfft)=0.
+        c[y]=0.0+0.0*mshv_I; //c(nh+2:nfft)=0.
 
     f2a.four2a_c2c(c,nfft,1,1);                //!Inverse c2c FFT
 }
 /*
-void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,double complex *c,
+void Msk144Decoder::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,mshv_cdouble *c,
                                   double *dpc,bool bseq,bool bdeq)
 {
     //parameter (NFFTMAX=1024*1024)
@@ -358,9 +358,9 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
             double fp=f/1000.0;
             double ps=fp*fp*(spc[0]+fp*(spc[1]+fp*spc[2]));
             double amp=sac[0]+fp*(sac[1]+fp*(sac[2]+fp*(sac[3]+fp*sac[4])));
-            s_corrs[i]=amp*(cos(ps)+sin(ps)*I);
+            s_corrs[i]=amp*(cos(ps)+sin(ps)*mshv_I);
             double pd=fp*fp*(dpc[0]+fp*(dpc[1]+fp*dpc[2]));
-            s_corrd[i]=cos(pd)+sin(pd)*I;
+            s_corrd[i]=cos(pd)+sin(pd)*mshv_I;
         }
     }
 
@@ -369,7 +369,7 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
 
     //for (int j = npts+1; j<nfft; j++)
     for (int j = npts; j<nfft; j++)
-        c[j]=0.0+0.0*I;
+        c[j]=0.0+0.0*mshv_I;
 
     four2a_compex_to_cmplex(c,nfft,1,-1,1);               //!Forward c2c FFT
 
@@ -399,12 +399,12 @@ void DecoderMs::analytic_msk144_2(double *d,int d_count_begin,int npts,int nfft,
 
     c[0]=0.5*c[0];  //c(1)=0.5*c(1)                            //!Half of DC term
     for (int y = nh+1; y<nfft; y++)
-        c[y]=0.0+0.0*I; //c(nh+2:nfft)=0.
+        c[y]=0.0+0.0*mshv_I; //c(nh+2:nfft)=0.
 
     four2a_compex_to_cmplex(c,nfft,1,1,1);                //!Inverse c2c FFT
 }
 */
-double DecoderMs::sum_da(double*a,int a_beg,int a_end)
+double Msk144Decoder::sum_da(double*a,int a_beg,int a_end)
 {
     double res = 0.0;
     for (int i = a_beg; i < a_end; i++)
@@ -413,7 +413,7 @@ double DecoderMs::sum_da(double*a,int a_beg,int a_end)
     }
     return res;
 }
-int DecoderMs::sum_ia(int*a,int a_beg,int a_end)
+int Msk144Decoder::sum_ia(int*a,int a_beg,int a_end)
 {
     int res = 0;
     for (int i = a_beg; i < a_end; i++)
@@ -422,14 +422,14 @@ int DecoderMs::sum_ia(int*a,int a_beg,int a_end)
     }
     return res;
 }
-void DecoderMs::mplay_da_da_i(double *a,int b_a,int e_a,double *b,int b_b,int mp)
+void Msk144Decoder::mplay_da_da_i(double *a,int b_a,int e_a,double *b,int b_b,int mp)
 {
     for (int i = 0; i < (e_a-b_a); i++)
     {
         a[i+b_a]=b[i+b_b]*mp;
     }
 }
-void DecoderMs::mplay_dca_dca_dca(double complex *a,int a_beg,int a_end,double complex *b,int b_beg,double complex *mp,int mp_beg,int ord)
+void Msk144Decoder::mplay_dca_dca_dca(mshv_cdouble *a,int a_beg,int a_end,mshv_cdouble *b,int b_beg,mshv_cdouble *mp,int mp_beg,int ord)
 {
     int c =0;
     int c_mp = mp_beg;
@@ -440,7 +440,7 @@ void DecoderMs::mplay_dca_dca_dca(double complex *a,int a_beg,int a_end,double c
         c_mp = c_mp + ord;
     }
 }
-void DecoderMs::mplay_dca_dca_da(double complex *a,int a_beg,int a_end,double complex *b,int b_beg,double *mp,int mp_beg,int ord)
+void Msk144Decoder::mplay_dca_dca_da(mshv_cdouble *a,int a_beg,int a_end,mshv_cdouble *b,int b_beg,double *mp,int mp_beg,int ord)
 {
     //int c =0;
     //int c_mp = mp_beg;
@@ -453,23 +453,23 @@ void DecoderMs::mplay_dca_dca_da(double complex *a,int a_beg,int a_end,double co
         mp_beg = mp_beg + ord;
     }
 }
-//void DecoderMs::mplay_da_absdca_absdca(double *a,int a_b,int a_e,double complex *b,int b_b,double complex *mp,int mp_b)
-void DecoderMs::mplay_da_absdca_absdca(double *a,int a_c,double complex *b,double complex *mp)
+//void Msk144Decoder::mplay_da_absdca_absdca(double *a,int a_b,int a_e,mshv_cdouble *b,int b_b,mshv_cdouble *mp,int mp_b)
+void Msk144Decoder::mplay_da_absdca_absdca(double *a,int a_c,mshv_cdouble *b,mshv_cdouble *mp)
 {
     //mplay_da_absdca_absdca(tonespec,0,6000,ctmp,0,ctmp,0);//tonespec=abs(ctmp)**2
     /*int c =0;
     for (int i = a_b; i < a_e; i++)
     {
-        a[i]=cabs(b[c+b_b])*cabs(mp[c+mp_b]);
+        a[i]=mshv_cabs(b[c+b_b])*mshv_cabs(mp[c+mp_b]);
         c++;
     }*/
     for (int i = 0; i < a_c; ++i)//1.68 ++i ok 100ms
     {
-        a[i]=cabs(b[i])*cabs(mp[i]);
+        a[i]=mshv_cabs(b[i])*mshv_cabs(mp[i]);
     }
 }
 
-void DecoderMs::copy_double_ar_ainc(double*a,int a_beg,int a_inc,double*b,int b_beg,int b_end)
+void Msk144Decoder::copy_double_ar_ainc(double*a,int a_beg,int a_inc,double*b,int b_beg,int b_end)
 {
     //int c = 0;
     for (int i = b_beg; i < b_end; i++)
@@ -479,8 +479,8 @@ void DecoderMs::copy_double_ar_ainc(double*a,int a_beg,int a_inc,double*b,int b_
     }
 }
 
-void DecoderMs::copy_dca_or_sum_max3dca(double complex *a,int a_cou, double complex *b, int b_beg,
-                                        double complex *c, int c_beg, double complex *d, int d_beg)
+void Msk144Decoder::copy_dca_or_sum_max3dca(mshv_cdouble *a,int a_cou, mshv_cdouble *b, int b_beg,
+                                        mshv_cdouble *c, int c_beg, mshv_cdouble *d, int d_beg)
 {
     //c=cdat2(1:NSPM)+cdat2(NSPM+1:2*NSPM)+cdat2(2*NSPM+1:npts)
     int c1 = b_beg;
@@ -501,7 +501,7 @@ void DecoderMs::copy_dca_or_sum_max3dca(double complex *a,int a_cou, double comp
     }
 }
 /*
-int DecoderMs::maxloc_da_end_to_beg(double*a,int a_beg,int a_end)
+int Msk144Decoder::maxloc_da_end_to_beg(double*a,int a_beg,int a_end)
 {
     double max = a[a_end];
     int loc = a_end;
@@ -516,27 +516,27 @@ int DecoderMs::maxloc_da_end_to_beg(double*a,int a_beg,int a_end)
     return loc;
 }
 */
-int DecoderMs::maxloc_absdca_beg_to_end(double complex*a,int a_beg,int a_end)
+int Msk144Decoder::maxloc_absdca_beg_to_end(mshv_cdouble*a,int a_beg,int a_end)
 {
-    double max = cabs(a[a_beg]);
+    double max = mshv_cabs(a[a_beg]);
     int loc = a_beg;
     for (int i = a_beg; i < a_end; i++)
     {
-        if (cabs(a[i])>max)
+        if (mshv_cabs(a[i])>max)
         {
             loc = i;
-            max = cabs(a[i]);
+            max = mshv_cabs(a[i]);
         }
     }
     //qDebug()<<"Rmax-="<<max;
     return loc;
 }
-void DecoderMs::sum_dca_dca_dca(double complex *a,int a_cou,double complex *b,double complex *c)
+void Msk144Decoder::sum_dca_dca_dca(mshv_cdouble *a,int a_cou,mshv_cdouble *b,mshv_cdouble *c)
 {
     for (int i = 0; i < a_cou; i++)
         a[i]=b[i]+c[i];
 }
-QString DecoderMs::GetStandardRPT(double width, double peak)
+QString Msk144Decoder::GetStandardRPT(double width, double peak)
 {
     int nrpt=0;
     int nwidth=0;
@@ -555,7 +555,7 @@ QString DecoderMs::GetStandardRPT(double width, double peak)
     return QString("%1").arg(nrpt);
 }
 
-double DecoderMs::MskPingDuration(double *detmet_dur,int istp_real,int il,double level,int nstepsize,int nspm,double dt)
+double Msk144Decoder::MskPingDuration(double *detmet_dur,int istp_real,int il,double level,int nstepsize,int nspm,double dt)
 {
     double start_time = 0.0;
     double end_time = 0.0;
@@ -576,7 +576,7 @@ double DecoderMs::MskPingDuration(double *detmet_dur,int istp_real,int il,double
     //qDebug()<<"Get============="<<start_time<<end_time<<end_time-start_time<<il<<istp_real<<detmet_dur[il];
     return end_time - start_time;
 }
-void DecoderMs::SetDecodetTextMsk2DL(QStringList list)//2.46
+void Msk144Decoder::SetDecodetTextMsk2DL(QStringList list)//2.46
 {
     QString tstr = list.at(6);
     tstr.remove("<");
@@ -592,7 +592,7 @@ void DecoderMs::SetDecodetTextMsk2DL(QStringList list)//2.46
     }
     emit EmitDecodetText(list,s_fopen,true);//1.27 psk rep   fopen bool true    false no file open
 }
-void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nmessages)
+void Msk144Decoder::detectmsk144(mshv_cdouble *cbig,int n,double s_istart,int &nmessages)
 {
     //parameter (NSPM=864, NPTS=3*NSPM, MAXSTEPS=1700, NFFT=NSPM, MAXCAND=16)
     char ident;
@@ -606,12 +606,12 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
     const int NPTS=3*NSPM; //  parameter (NSPM=864, NPTS=3*NSPM)
     const int NFFT=864;//NSPM; //da e 4islo 1.46
 
-    double complex cdat[NPTS];                    //!Analytic signal
-    double complex cdat2[NPTS];
-    double complex c[NSPM+10];
+    mshv_cdouble cdat[NPTS];                    //!Analytic signal
+    mshv_cdouble cdat2[NPTS];
+    mshv_cdouble c[NSPM+10];
 
     //int nfft_144 = 6000;
-    double complex ctmp[NFFT+10];
+    mshv_cdouble ctmp[NFFT+10];
 
     const int MAXSTEPS=1700;
     double detmet_plus[MAXSTEPS+12];
@@ -634,13 +634,13 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
     double times[MAXCAND];
     double ferrs[MAXCAND];
     double snrs[MAXCAND];
-    //double complex cc[NPTS];
-    double complex cc1[NPTS];
-    double complex cc2[NPTS];
+    //mshv_cdouble cc[NPTS];
+    mshv_cdouble cc1[NPTS];
+    mshv_cdouble cc2[NPTS];
     double dd[NPTS];
     int ipeaks[10];
-    double complex bb[6];
-    double complex cfac,cca,ccb;
+    mshv_cdouble bb[6];
+    mshv_cdouble cfac,cca,ccb;
     //double phase0;
     double softbits[144];
     //int hardbits[144];
@@ -673,7 +673,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
         int ne=ns+NSPM-0;    //ne=ns+NSPM-1    //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
         if ( ne > n ) break;//exit
 
-        pomAll.zero_double_comp_beg_end(ctmp,0,NFFT);//ctmp=cmplx(0.0,0.0)
+        zero_double_comp_beg_end(ctmp,0,NFFT);//ctmp=cmplx(0.0,0.0)
         int c_c=0;
         for (int i = ns; i<ne; i++)
         {
@@ -692,8 +692,8 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
         mplay_da_absdca_absdca(tonespec,NFFT,ctmp,ctmp);//tonespec=abs(ctmp)**2
 
         //qDebug()<<"IIIIII="<<i3800<<i4200;
-        int ihpk = pomAll.maxloc_da_beg_to_end(tonespec,ihlo_msk144,ihhi_msk144);//! high tone search window
-        double deltah=-creal( (ctmp[ihpk-1]-ctmp[ihpk+1]) / (2*ctmp[ihpk]-ctmp[ihpk-1]-ctmp[ihpk+1]) );//deltah=-real( (ctmp(ihpk-1)-ctmp(ihpk+1)) / (2*ctmp(ihpk)-ctmp(ihpk-1)-ctmp(ihpk+1)) )
+        int ihpk = maxloc_da_beg_to_end(tonespec,ihlo_msk144,ihhi_msk144);//! high tone search window
+        double deltah=-mshv_creal( (ctmp[ihpk-1]-ctmp[ihpk+1]) / (2*ctmp[ihpk]-ctmp[ihpk-1]-ctmp[ihpk+1]) );//deltah=-real( (ctmp(ihpk-1)-ctmp(ihpk+1)) / (2*ctmp(ihpk)-ctmp(ihpk-1)-ctmp(ihpk+1)) )
         double ah=tonespec[ihpk]; //ah=tonespec(ihpk)
 
         double ahavp = 0.0;//ahavp=(sum(tonespec,ismask)-ah)/count(ismask)
@@ -702,8 +702,8 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
         ahavp = (ahavp-ah)/(double)(ihhi_msk144-ihlo_msk144);
         double trath=ah/(ahavp+0.01);//trath=ah/(ahavp+0.01)
 
-        int ilpk = pomAll.maxloc_da_end_to_beg(tonespec,illo_msk144,ilhi_msk144);//! window for low tone
-        double deltal=-creal( (ctmp[ilpk-1]-ctmp[ilpk+1]) / (2*ctmp[ilpk]-ctmp[ilpk-1]-ctmp[ilpk+1]) );//deltal=-real( (ctmp(ilpk-1)-ctmp(ilpk+1)) / (2*ctmp(ilpk)-ctmp(ilpk-1)-ctmp(ilpk+1)) )
+        int ilpk = maxloc_da_end_to_beg(tonespec,illo_msk144,ilhi_msk144);//! window for low tone
+        double deltal=-mshv_creal( (ctmp[ilpk-1]-ctmp[ilpk+1]) / (2*ctmp[ilpk]-ctmp[ilpk-1]-ctmp[ilpk+1]) );//deltal=-real( (ctmp(ilpk-1)-ctmp(ilpk+1)) / (2*ctmp(ilpk)-ctmp(ilpk-1)-ctmp(ilpk+1)) )
         double al=tonespec[ilpk];
 
         double alavp = 0.0;//alavp=(sum(tonespec,ismask)-al)/count(ismask)
@@ -732,7 +732,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
     }
     //qDebug()<<"istp="<<istp;
     if (istp_real>0)//v1.29
-        pomAll.indexx_msk(detmet,istp_real-1,indices);//call indexx(detmet,nstep,indices) !find median of detection metric vector
+        indexx_msk(detmet,istp_real-1,indices);//call indexx(detmet,nstep,indices) !find median of detection metric vector
     //indexx(nstep-0,detmet,indices);
     //qDebug()<<"nstep-1="<<nstep-1;
 
@@ -757,7 +757,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
     for (int ip = 0; ip<MAXCAND; ip++)
     {//do ip=1,20 //! use something like the "clean" algorithm to find candidates
         //iloc=maxloc(detmet)
-        int il = pomAll.maxloc_da_beg_to_end(detmet,0,istp_real);//il=iloc(1)  //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE
+        int il = maxloc_da_beg_to_end(detmet,0,istp_real);//il=iloc(1)  //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE
         //qDebug()<<"Idetmet="<<il;
         //int il = maxloc_beg_to_end(locate,0,istp);
 
@@ -793,7 +793,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
         //qDebug()<<"ndet============================="<<ndet;
         for (int ip = 0; ip<MAXCAND-ndet; ip++)
         {//do ip=1,MAXCAND-ndet //! Find candidates
-            int il = pomAll.maxloc_da_beg_to_end(detmet2,0,istp_real);//iloc=maxloc(detmet2(1:nstep))
+            int il = maxloc_da_beg_to_end(detmet2,0,istp_real);//iloc=maxloc(detmet2(1:nstep))
 
             if ( detmet2[il] < 12.0 ) break; //if( (detmet2(il) .lt. 12.0) ) exit
             if ( fabs(detfer[il]) <= (double)(ntol) )//if( abs(detfer(il)) .le. ntol ) then
@@ -816,7 +816,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
 
     //qDebug()<<"2222"<<ndet;
     if (ndet>0)
-        pomAll.indexx_msk(times,ndet-1,indices);//HV sprt pings in one scan by time
+        indexx_msk(times,ndet-1,indices);//HV sprt pings in one scan by time
 
     //qDebug()<<"---------ndet="<<ndet<<istp_real;
     //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE
@@ -865,13 +865,13 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
         //! attempt frame synchronization
         //! correlate with sync word waveforms
         //zero_double_comp_beg_end(cc,0,NPTS);//cc=0
-        pomAll.zero_double_comp_beg_end(cc1,0,NPTS);    //cc1=0
-        pomAll.zero_double_comp_beg_end(cc2,0,NPTS);    //cc2=0
+        zero_double_comp_beg_end(cc1,0,NPTS);    //cc1=0
+        zero_double_comp_beg_end(cc2,0,NPTS);    //cc2=0
 
         for (int i = 0; i<NPTS-(56*6+(41+1)); i++)
         {//do i=1,NPTS-(56*6+41)
-            cc1[i]=pomAll.sum_dca_mplay_conj_dca(cdat,i,i+42,cb_msk144);//cc1[i]=sum(cdat(i:i+41)*conjg(cb))
-            cc2[i]=pomAll.sum_dca_mplay_conj_dca(cdat,i+56*6,i+56*6+42,cb_msk144); //cc2[i]=sum(cdat(i+56*6:i+56*6+41)*conjg(cb))
+            cc1[i]=sum_dca_mplay_conj_dca(cdat,i,i+42,cb_msk144);//cc1[i]=sum(cdat(i:i+41)*conjg(cb))
+            cc2[i]=sum_dca_mplay_conj_dca(cdat,i+56*6,i+56*6+42,cb_msk144); //cc2[i]=sum(cdat(i+56*6:i+56*6+41)*conjg(cb))
             //qDebug()<<"IIIIIIIIIIIIII="<<i; i=2214
         }
         //sum_dca_dca_dca(cc,NPTS,cc1,cc2);//cc=cc1+cc2
@@ -885,9 +885,9 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
             //ipeaks[ipk]=ic1;//ipeaks(ipk)=ic1
             //zero_double_comp_beg_end(cc,(int)fmax(0,ic1-7),(int)fmin(NPTS-56*6-(41+1),ic1+7+0)); //cc(max(1,ic1-7):min(NPTS-56*6-41,ic1+7))=0.0
 
-            int ic2 = pomAll.maxloc_da_beg_to_end(dd,0,NPTS);//ic2=iloc(1)//iloc=maxloc(dd)
+            int ic2 = maxloc_da_beg_to_end(dd,0,NPTS);//ic2=iloc(1)//iloc=maxloc(dd)
             ipeaks[ipk]=ic2;
-            pomAll.zero_double_beg_end(dd,(int)fmax(0,ic2-7),(int)fmin(NPTS-56*6-(41+1),ic2+7+0));//dd(max(1,ic2-7):min(NPTS-56*6-41,ic2+7))=0.0
+            zero_double_beg_end(dd,(int)fmax(0,ic2-7),(int)fmin(NPTS-56*6-(41+1),ic2+7+0));//dd(max(1,ic2-7):min(NPTS-56*6-41,ic2+7))=0.0
 
         }
 
@@ -906,11 +906,11 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
                 if ( ic0+(11+0)+NSPM < NPTS )    //if( ic0+11+NSPM .le. npts ) then
                 {
                     //bb(i) = sum( ( cdat(ic0+i-1+6:ic0+i-1+6+NSPM:6) * conjg( cdat(ic0+i-1:ic0+i-1+NSPM:6) ) )**2 )
-                    double complex sum_1 = 0.0+0.0*I;
+                    mshv_cdouble sum_1 = 0.0+0.0*mshv_I;
                     int b_c = cd_b;
                     for (int x = cd_b+6; x < cd_b+6+NSPM; x+=6)
                     {
-                        double complex ss = (cdat[x]*conj(cdat[b_c]));
+                        mshv_cdouble ss = (cdat[x]*mshv_conj(cdat[b_c]));
                         sum_1+=ss*ss;
                         b_c+=6;
                     }
@@ -919,11 +919,11 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
                 else
                 {
                     //bb(i) = sum( ( cdat(ic0+i-1+6:NPTS:6) * conjg( cdat(ic0+i-1:NPTS-6:6) ) )**2 )
-                    double complex sum_1 = 0.0+0.0*I;
+                    mshv_cdouble sum_1 = 0.0+0.0*mshv_I;
                     int b_c = cd_b;
                     for (int x = cd_b+6; x < NPTS; x+=6)
                     {
-                        double complex ss = (cdat[x]*conj(cdat[b_c]));
+                        mshv_cdouble ss = (cdat[x]*mshv_conj(cdat[b_c]));
                         sum_1+=ss*ss;
                         b_c+=6;
                     }
@@ -963,19 +963,19 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
                 //! Estimate fine frequency error.
                 //! Should a larger separation be used when frames are averaged?
                 double ferr2=0.0;
-                cca=pomAll.sum_dca_mplay_conj_dca(cdat,ic,ic+42,cb_msk144);//cca=sum(cdat(ic:ic+41)*conjg(cb))
+                cca=sum_dca_mplay_conj_dca(cdat,ic,ic+42,cb_msk144);//cca=sum(cdat(ic:ic+41)*conjg(cb))
                 if ( ic+56*6+42 < NPTS ) //if( ic+56*6+41 .le. NPTS ) then
                 {
-                    ccb=pomAll.sum_dca_mplay_conj_dca(cdat,ic+56*6,ic+56*6+42,cb_msk144);//ccb=sum(cdat(ic+56*6:ic+56*6+41)*conjg(cb))
-                    cfac=ccb*conj(cca);//cfac=ccb*conjg(cca)
-                    ferr2=atan2(cimag(cfac),creal(cfac))/(twopi*56*6*dt_msk144);//ferr2=atan2(imag(cfac),real(cfac))/(twopi*56*6*dt)
+                    ccb=sum_dca_mplay_conj_dca(cdat,ic+56*6,ic+56*6+42,cb_msk144);//ccb=sum(cdat(ic+56*6:ic+56*6+41)*conjg(cb))
+                    cfac=ccb*mshv_conj(cca);//cfac=ccb*conjg(cca)
+                    ferr2=atan2(mshv_cimag(cfac),mshv_creal(cfac))/(twopi*56*6*dt_msk144);//ferr2=atan2(imag(cfac),real(cfac))/(twopi*56*6*dt)
                     //qDebug()<<"V1=";
                 }
                 else
                 {
-                    ccb=pomAll.sum_dca_mplay_conj_dca(cdat,ic-88*6,ic-88*6+42,cb_msk144);//ccb=sum(cdat(ic-88*6:ic-88*6+41)*conjg(cb))
-                    cfac=ccb*conj(cca);//cfac=cca*conjg(ccb)
-                    ferr2=atan2(cimag(cfac),creal(cfac))/(twopi*88*6*dt_msk144);//ferr2=atan2(imag(cfac),real(cfac))/(twopi*88*6*dt)
+                    ccb=sum_dca_mplay_conj_dca(cdat,ic-88*6,ic-88*6+42,cb_msk144);//ccb=sum(cdat(ic-88*6:ic-88*6+41)*conjg(cb))
+                    cfac=ccb*mshv_conj(cca);//cfac=cca*conjg(ccb)
+                    ferr2=atan2(mshv_cimag(cfac),mshv_creal(cfac))/(twopi*88*6*dt_msk144);//ferr2=atan2(imag(cfac),real(cfac))/(twopi*88*6*dt)
                     //qDebug()<<"V2=";
                 }
 
@@ -999,7 +999,7 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
                     //qDebug()<<"-ferr2="<<-ferr2;
 
                     //! place the beginning of frame at index NSPM+1
-                    pomAll.cshift1(cdat2,NPTS,ic-(NSPM+0));//cdat2=cshift(cdat2,ic-(NSPM+1))
+                    cshift1(cdat2,NPTS,ic-(NSPM+0));//cdat2=cshift(cdat2,ic-(NSPM+1))
                     //qDebug()<<"cshift="<<ic-(NSPM+1);
 
                     for (int iav = 0; iav<8; iav++)//! Hopefully we can eliminate some of these after looking at more examples
@@ -1015,14 +1015,14 @@ void DecoderMs::detectmsk144(double complex *cbig,int n,double s_istart,int &nme
                         {
                             //c=cdat2(NSPM-431:NSPM+432)      !1 frame centered on ic
                             copy_dca_or_sum_max3dca(c,NSPM,cdat2,NSPM-432);
-                            pomAll.cshift1(c,NSPM,-432);//c=cshift(c,-432)
+                            cshift1(c,NSPM,-432);//c=cshift(c,-432)
                             //qDebug()<<"INAV1";
                         }
                         else if ( iav == 2 )
                         {
                             //c=cdat2(2*NSPM-431:2*NSPM+432)
                             copy_dca_or_sum_max3dca(c,NSPM,cdat2,2*NSPM-432);
-                            pomAll.cshift1(c,NSPM,-432);//c=cshift(c,-432)
+                            cshift1(c,NSPM,-432);//c=cshift(c,-432)
                             //qDebug()<<"INAV2";
                         }
                         else if ( iav == 3 )
@@ -1128,7 +1128,7 @@ c999:
     }
 }
 
-void DecoderMs::cshift2(double complex *a,double complex *b,int cou,int ish)
+void Msk144Decoder::cshift2(mshv_cdouble *a,mshv_cdouble *b,int cou,int ish)
 {
     //HV for save vareable b in orginal and out is a
     //Left Shift 	ISHFT 	ISHFT(N,M) (M > 0) 	<< 	n<<m 	n shifted left by m bits
@@ -1214,7 +1214,7 @@ void cshift_int2(int *a,int *b,int cou,int ish)
 }
 */
 
-void DecoderMs::opdetmsk144(double complex *cbig,int n,double s_istart,int &nmessages)
+void Msk144Decoder::opdetmsk144(mshv_cdouble *cbig,int n,double s_istart,int &nmessages)
 {
     //int uu[5]={1,2,3,4,5};
     //int uu2[5];
@@ -1235,23 +1235,23 @@ void DecoderMs::opdetmsk144(double complex *cbig,int n,double s_istart,int &nmes
 
     QString allmessages[20];
 
-    double complex cdat[NPTS];
-    double complex cdat2[NPTS];
+    mshv_cdouble cdat[NPTS];
+    mshv_cdouble cdat2[NPTS];
 
-    double complex c[NSPM];
-    //double complex cr_[NAVG][NSPM];
-    //double complex cc1[NSPM];//cc1(0:NSPM-1)
-    //double complex cc2[NSPM];//cc2(0:NSPM-1)
-    double complex cc[NSPM]; //complex cc(0:NSPM-1)
-    double complex csum;
+    mshv_cdouble c[NSPM];
+    //mshv_cdouble cr_[NAVG][NSPM];
+    //mshv_cdouble cc1[NSPM];//cc1(0:NSPM-1)
+    //mshv_cdouble cc2[NSPM];//cc2(0:NSPM-1)
+    mshv_cdouble cc[NSPM]; //complex cc(0:NSPM-1)
+    mshv_cdouble csum;
 
-    double complex ct[NSPM+10];   //complex ct(NSPM)
+    mshv_cdouble ct[NSPM+10];   //complex ct(NSPM)
     double ccm[NSPM];//ccm(0:NSPM-1)
     double ccms[NSPM];//(0:NSPM-1)
     //double dd[NSPM];//real dd(0:NSPM-1)
-    double complex cs[NSPM];
+    mshv_cdouble cs[NSPM];
     int ipeaks[10];
-    //double complex cfac,cca,ccb;
+    //mshv_cdouble cfac,cca,ccb;
     double softbits[144];
     //int hardbits[144];
     //double lratio[128];
@@ -1311,7 +1311,7 @@ void DecoderMs::opdetmsk144(double complex *cbig,int n,double s_istart,int &nmes
 
             //cr=reshape(cdat2,(/NSPM,NAVG/))//  complex cr(NSPM,NAVG)   864,7
             //c=sum(cr,2)
-            pomAll.zero_double_comp_beg_end(c,0,NSPM);//c=0
+            zero_double_comp_beg_end(c,0,NSPM);//c=0
             for (int i = 0; i < NAVG; i++)//for (int i = 0; i < 7; i++)
             {
                 for (int j = 0; j < NSPM; j++)
@@ -1326,38 +1326,38 @@ void DecoderMs::opdetmsk144(double complex *cbig,int n,double s_istart,int &nmes
                     c[j]=c[j]+cdat2[j+ib1];//c(1:NSPM)=c(1:NSPM)+cdat2(ib1:ie)
             }*/
 
-            pomAll.zero_double_comp_beg_end(cc,0,NSPM);//cc=0
+            zero_double_comp_beg_end(cc,0,NSPM);//cc=0
             //zero_double_comp_beg_end(cc1,0,NSPM);//cc1=0
             //zero_double_comp_beg_end(cc2,0,NSPM);//cc2=0
             for (int ish = 0; ish < NSPM; ish++)
             {//do ish=0,NSPM-1
                 cshift2(ct,c,NSPM,ish);//ct=cshift(c,ish)
                 // if(ish==NSPM-1)
-                // qDebug()<<creal(ct[0])<<creal(ct[1])<<creal(ct[2])<<creal(ct[3]);
+                // qDebug()<<mshv_creal(ct[0])<<mshv_creal(ct[1])<<mshv_creal(ct[2])<<mshv_creal(ct[3]);
 
                 //cc(ish)=sum(ct(1:42)*conjg(cb))+sum(ct(56*6:56*6+41)*conjg(cb))
                 //cc[ish]+=sum_dca_mplay_conj_dca(ct,0,0+42,cb_msk_op144);
                 //cc[ish]+=sum_dca_mplay_conj_dca(ct,(56*6-1),(56*6-1+42),cb_msk_op144);//hv -1
 
-                csum=0.0+0.0*I;
+                csum=0.0+0.0*mshv_I;
                 for (int j = 0; j < 42; j++)
                 {//do j=1,42
                     //csum=csum+(ct(j)+ct(56*6+j-1))*conjg(cb(j))
-                    csum+=(ct[j]+ct[56*6+j-1])*conj(cb_msk144[j]);//hv -0 moze bi
+                    csum+=(ct[j]+ct[56*6+j-1])*mshv_conj(cb_msk144[j]);//hv -0 moze bi
                 }
                 cc[ish]=csum;
                 //cc[ish]=dot_product_dca_sum_dca_dca(ct,ish,ct,336-1+ish,cb_msk144,42);
                 //cc1[ish]=sum_dca_mplay_conj_dca(ct,0,0+42,cb_msk_op144);//0 = ish hv cc1(ish)=sum(ct(1:42)*conjg(cb))
                 //cc2[ish]=sum_dca_mplay_conj_dca(ct,0+56*6-1,0+56*6+42-1,cb_msk_op144); //0 = ish hv  cc2(ish)=sum(ct(56*6:56*6+41)*conjg(cb))
-                ccm[ish]=cabs(cc[ish]);//ccm=abs(cc) v1.33 optimisation
+                ccm[ish]=mshv_cabs(cc[ish]);//ccm=abs(cc) v1.33 optimisation
             }
 
             //for (int i = 0; i< NSPM; i++)
-            //    ccm[i]=cabs(cc[i]);//ccm=abs(cc)
+            //    ccm[i]=mshv_cabs(cc[i]);//ccm=abs(cc)
 
-            //ccm[i]=cabs(cc1[i]+cc2[i]);//ccm=abs(cc1+cc2)
+            //ccm[i]=mshv_cabs(cc1[i]+cc2[i]);//ccm=abs(cc1+cc2)
             //mplay_da_absdca_absdca(dd,NSPM,cc1,cc2);//dd=abs(cc1)*abs(cc2)
-            double xb=pomAll.maxval_da_beg_to_end(ccm,0,NSPM);//xb=maxval(ccm)
+            double xb=maxval_da_beg_to_end(ccm,0,NSPM);//xb=maxval(ccm)
             if ( xb > xmax ) //then //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
             {
                 //qDebug()<<"ferr=>"<<ferr;
@@ -1387,10 +1387,10 @@ void DecoderMs::opdetmsk144(double complex *cbig,int n,double s_istart,int &nmes
         for (int ipk = 0; ipk<2; ipk++)
         {//do ipk=1, 2
             //iloc=maxloc(ccm)
-            int ic2=pomAll.maxloc_da_beg_to_end(ccm,0,NSPM);//ic2=iloc(1)
+            int ic2=maxloc_da_beg_to_end(ccm,0,NSPM);//ic2=iloc(1)
             ipeaks[ipk]=ic2;
             // ccm(max(0,ic2-7):min(NSPM-1,ic2+7))=0.0
-            pomAll.zero_double_beg_end(ccm,(int)fmax(0,ic2-7),(int)fmin(NSPM-1,ic2+7));
+            zero_double_beg_end(ccm,(int)fmax(0,ic2-7),(int)fmin(NSPM-1,ic2+7));
         }
         for (int ipk = 0; ipk<2; ipk++)
         {//do ipk=1,2
@@ -1476,7 +1476,7 @@ c999:
     //continue;
 }
 
-QString DecoderMs::extractmessage144(char *decoded,int &nhashflag,char &ident)
+QString Msk144Decoder::extractmessage144(char *decoded,int &nhashflag,char &ident)
 {
     QString msgreceived;
     unsigned char i1Dec8BitBytes[10];
@@ -1551,31 +1551,31 @@ QString DecoderMs::extractmessage144(char *decoded,int &nhashflag,char &ident)
     return msgreceived;
 }
 
-void DecoderMs::msk144decodeframe_p(double complex *c,double *softbits,QString &msgreceived,int &nsuccess,char &ident,double phase0)
+void Msk144Decoder::msk144decodeframe_p(mshv_cdouble *c,double *softbits,QString &msgreceived,int &nsuccess,char &ident,double phase0)
 {
     int NSPM = 864;
     //char decoded[80];
-    double complex cfac;
+    mshv_cdouble cfac;
     //double softbits[144];
     int hardbits[144];
     double lratio[128];
     double llr[128];
 
-    cfac=(cos(phase0)+sin(phase0)*I);//cfac=cmplx(cos(phase0),sin(phase0))
+    cfac=(cos(phase0)+sin(phase0)*mshv_I);//cfac=cmplx(cos(phase0),sin(phase0))
     for (int i = 0; i<NSPM; i++)
-        c[i]=c[i]*conj(cfac);//c=c*conjg(cfac)
+        c[i]=c[i]*mshv_conj(cfac);//c=c*conjg(cfac)
 
     softbits[0] = 0.0;
     softbits[1] = 0.0;
     //zero_double_beg_end(softbits,0,144);
     for (int i = 0; i<6; i++)
     {
-        softbits[0] += cimag(c[i])*pp_msk144[i+6];
-        softbits[0] += cimag(c[i+(NSPM-5-1)])*pp_msk144[i];
+        softbits[0] += mshv_cimag(c[i])*pp_msk144[i+6];
+        softbits[0] += mshv_cimag(c[i+(NSPM-5-1)])*pp_msk144[i];
     }
     //softbits(2)=sum(real(c(1:12))*pp)
     for (int i = 0; i<12; i++)
-        softbits[1] += creal(c[i])*pp_msk144[i];
+        softbits[1] += mshv_creal(c[i])*pp_msk144[i];
 
     zero_int_beg_end(hardbits,0,144);//v1.33 0 here important hardbits=0
 
@@ -1584,13 +1584,13 @@ void DecoderMs::msk144decodeframe_p(double complex *c,double *softbits,QString &
         //softbits(2*i-1)=sum(imag(c(1+(i-1)*12-6:1+(i-1)*12+5))*pp)
         double sum01 = 0.0;
         for (int j = 0; j<12; j++)
-            sum01 += cimag(c[((i)*12-6)+j])*pp_msk144[j];
+            sum01 += mshv_cimag(c[((i)*12-6)+j])*pp_msk144[j];
         softbits[2*i-0]=sum01;
 
         //softbits(2*i)=sum(real(c(7+(i-1)*12-6:7+(i-1)*12+5))*pp)
         sum01 = 0.0;
         for (int j = 0; j<12; j++)
-            sum01 += creal(c[(6+(i)*12-6)+j])*pp_msk144[j];
+            sum01 += mshv_creal(c[(6+(i)*12-6)+j])*pp_msk144[j];
         softbits[2*i+1]=sum01;
 
         if ( softbits[2*i] >= 0.0 )//v1.33 if( softbits(i) .ge. 0.0 ) then
@@ -1737,20 +1737,20 @@ void DecoderMs::msk144decodeframe_p(double complex *c,double *softbits,QString &
     }
 }
 
-void DecoderMs::msk144decodeframe(double complex *c,double *softbits,QString &msgreceived,int &nsuccess,char &ident,bool f_phase)
+void Msk144Decoder::msk144decodeframe(mshv_cdouble *c,double *softbits,QString &msgreceived,int &nsuccess,char &ident,bool f_phase)
 {
-    double complex cca,ccb;
+    mshv_cdouble cca,ccb;
     double phase0;
     nsuccess=0;
 
     //first_msk144();// no needed HV
 
     //! Estimate final frequency error and carrier phase.
-    cca=pomAll.sum_dca_mplay_conj_dca(c,0,42,cb_msk144);//cca=sum(c(1:1+41)*conjg(cb))
-    ccb=pomAll.sum_dca_mplay_conj_dca(c,0+56*6,0+56*6+42,cb_msk144);//ccb=sum(c(1+56*6:1+56*6+41)*conjg(cb))
-    //cfac=ccb*conj(cca);//cfac=ccb*conjg(cca)
+    cca=sum_dca_mplay_conj_dca(c,0,42,cb_msk144);//cca=sum(c(1:1+41)*conjg(cb))
+    ccb=sum_dca_mplay_conj_dca(c,0+56*6,0+56*6+42,cb_msk144);//ccb=sum(c(1+56*6:1+56*6+41)*conjg(cb))
+    //cfac=ccb*mshv_conj(cca);//cfac=ccb*conjg(cca)
     //ffin=atan2(imag(cfac),real(cfac))/(twopi*56*6*dt)
-    phase0=atan2(cimag(cca+ccb),creal(cca+ccb));////phase0=atan2(imag(cca+ccb),real(cca+ccb))
+    phase0=atan2(mshv_cimag(cca+ccb),mshv_creal(cca+ccb));////phase0=atan2(imag(cca+ccb),real(cca+ccb))
 
     if (f_phase)
     {
@@ -1769,40 +1769,40 @@ void DecoderMs::msk144decodeframe(double complex *c,double *softbits,QString &ms
 }
 
 ///mskrtd/////
-double complex DecoderMs::dot_product_dca_dca(double complex *a,int b_a,double complex *b,int b_b,int count)
+mshv_cdouble Msk144Decoder::dot_product_dca_dca(mshv_cdouble *a,int b_a,mshv_cdouble *b,int b_b,int count)
 {
-    double complex sum = 0.0+0.0*I;
+    mshv_cdouble sum = 0.0+0.0*mshv_I;
     //double sum = 0.0;
     //If the vectors are COMPLEX -> DOT_PRODUCT(VECTOR_A, VECTOR_B) = SUM(CONJG(VECTOR_A)*VECTOR_B)
     for (int i = 0; i < count; i++)
     {
-        sum += a[i+b_a] * conj(b[i+b_b]);
+        sum += a[i+b_a] * mshv_conj(b[i+b_b]);
     }
     return sum;
 }
-double complex DecoderMs::dot_product_dca_sum_dca_dca(double complex *a,int a_b,int b_b,double complex *c,int c_count)
+mshv_cdouble Msk144Decoder::dot_product_dca_sum_dca_dca(mshv_cdouble *a,int a_b,int b_b,mshv_cdouble *c,int c_count)
 {
-    double complex sum = 0.0+0.0*I;
+    mshv_cdouble sum = 0.0+0.0*mshv_I;
     //double sum = 0.0;
     //If the vectors are COMPLEX -> DOT_PRODUCT(VECTOR_A, VECTOR_B) = SUM(CONJG(VECTOR_A)*VECTOR_B)
     for (int i = 0; i < c_count; i++)
     {
-        sum += (a[i+a_b]+a[i+b_b]) * conj(c[i]);
+        sum += (a[i+a_b]+a[i+b_b]) * mshv_conj(c[i]);
     }
     return sum;
 }
-void DecoderMs::msk144_freq_search(double complex *cdat,double fc,int if1,int if2,double delf,int nframes,
-                                   int *navmask,double &xmax,double &bestf,double complex *cs,double *xccs)/*double complex *cdat2,*/
+void Msk144Decoder::msk144_freq_search(mshv_cdouble *cdat,double fc,int if1,int if2,double delf,int nframes,
+                                   int *navmask,double &xmax,double &bestf,mshv_cdouble *cs,double *xccs)/*mshv_cdouble *cdat2,*/
 {
     const int NSPM=864;
     const int c_cdat2 = NSPM*8;//NSPM*nframes nframes=max=8
     int navg;
-    double complex c[NSPM];
-    double complex ct2[2*NSPM];
-    double complex cc[NSPM];
+    mshv_cdouble c[NSPM];
+    mshv_cdouble ct2[2*NSPM];
+    mshv_cdouble cc[NSPM];
     double xcc[NSPM];
 
-    double complex cdat2[c_cdat2];
+    mshv_cdouble cdat2[c_cdat2];
     //zero_double_comp_beg_end(cdat2,0,c_cdat2);
 
     navg = sum_ia(navmask,0,nframes); //=1.68->nframes no 3   navg=sum(navmask)
@@ -1814,7 +1814,7 @@ void DecoderMs::msk144_freq_search(double complex *cdat,double fc,int if1,int if
     {//do ifr=if1,if2            //!Find freq that maximizes sync
         double ferr=(double)ifr*delf; //ferr=ifr*delf
         tweak1(cdat,n,-(fc+ferr),cdat2);//call tweak1(cdat,n,-(fc+ferr),cdat2)
-        pomAll.zero_double_comp_beg_end(c,0,NSPM);//c=0
+        zero_double_comp_beg_end(c,0,NSPM);//c=0
 
         for (int i = 0; i < nframes; ++i)
         {//do i=1,nframes
@@ -1832,21 +1832,21 @@ void DecoderMs::msk144_freq_search(double complex *cdat,double fc,int if1,int if
         {
             ct2[i]=c[i];          //ct2(1:NSPM)=c
             ct2[i+NSPM]=c[i];     //ct2(NSPM+1:2*NSPM)=c
-            cc[i]=0.0+0.0*I;
+            cc[i]=0.0+0.0*mshv_I;
         }
         double xb = 0.0;
         for (int ish = 0; ish < NSPM; ++ish)
         {//do ish=0,NSPM-1
             //cc(ish)=dot_product(ct2(1+ish:42+ish)+ct2(337+ish:378+ish),cb(1:42))
             cc[ish]=dot_product_dca_sum_dca_dca(ct2,ish,335+ish,cb_msk144,42);//2.06 336-1 tested
-            xcc[ish]=cabs(cc[ish]);         //xcc=abs(cc)
+            xcc[ish]=mshv_cabs(cc[ish]);         //xcc=abs(cc)
 
             double xb1 = xcc[ish]*fac;//2.28
             if (xb1>xb) xb=xb1;
         }
 
         //for (int i = 0; i < NSPM; i++)
-        //xcc[i]=cabs(cc[i]);         //xcc=abs(cc)
+        //xcc[i]=mshv_cabs(cc[i]);         //xcc=abs(cc)
 
         //double xb=maxval_da_beg_to_end(xcc,0,NSPM)*fac;   //xb=maxval(xcc)*fac
         if (xb>xmax) //then//c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
@@ -1862,23 +1862,23 @@ void DecoderMs::msk144_freq_search(double complex *cdat,double fc,int if1,int if
     }
 }
 
-void DecoderMs::msk144sync(double complex *cdat,int nframes,int ntol,double delf,int *navmask,int npeaks,double fc,double &fest,int *npklocs,int &nsuccess,double complex *c)
+void Msk144Decoder::msk144sync(mshv_cdouble *cdat,int nframes,int ntol,double delf,int *navmask,int npeaks,double fc,double &fest,int *npklocs,int &nsuccess,mshv_cdouble *c)
 {
     const int NSPM=864;
     //double xcc[NSPM];                //real xcc(0:NSPM-1)
 
     //const int c_cdat2_ = NSPM*8;//NSPM*nframes nframes=max=8
 
-    /*double complex cdat2_[8][c_cdat2_]; //nframes=max=8 complex cdat2(NSPM*nframes,8)
+    /*mshv_cdouble cdat2_[8][c_cdat2_]; //nframes=max=8 complex cdat2(NSPM*nframes,8)
     double xccs_[8][NSPM];           //real xccs(0:NSPM-1,8)
-    double complex cs_[8][NSPM];       //complex cs(NSPM,8) //complex cs(NSPM)
+    mshv_cdouble cs_[8][NSPM];       //complex cs(NSPM,8) //complex cs(NSPM)
     double xm[8];
     double bf[8];
     zero_double_beg_end(xm,0,8);
     zero_double_beg_end(bf,0,8);*/
 
-    //double complex cdat2_[c_cdat2_];
-    //double complex cs_[NSPM];
+    //mshv_cdouble cdat2_[c_cdat2_];
+    //mshv_cdouble cs_[NSPM];
     double xccs_[NSPM];
     double xm = 0.0;
     double bf = 0.0;
@@ -1947,7 +1947,7 @@ void DecoderMs::msk144sync(double complex *cdat,int nframes,int ntol,double delf
     {//do ipk=1,npeaks
         //iloc=maxloc(xcc)
         //ic2=iloc(1)
-        int ic2 = pomAll.maxloc_da_beg_to_end(xccs_,0,NSPM);
+        int ic2 = maxloc_da_beg_to_end(xccs_,0,NSPM);
         npklocs[ipk]=ic2;
         //pkamps[ipk]=xcc[ic2-1]; //pkamps(ipk)=xcc(ic2-1)
 
@@ -1955,7 +1955,7 @@ void DecoderMs::msk144sync(double complex *cdat,int nframes,int ntol,double delf
         //for (int i = fmax(0,ic2-7); i < fmin(NSPM-0,ic2+7); i++)
         //xcc[i]=0.0;
         // ccm(max(0,ic2-7):min(NSPM-1,ic2+7))=0.0
-        pomAll.zero_double_beg_end(xccs_,(int)fmax(0,ic2-7),(int)fmin(NSPM-1,ic2+7));
+        zero_double_beg_end(xccs_,(int)fmax(0,ic2-7),(int)fmin(NSPM-1,ic2+7));
     }
 
     nsuccess=0;
@@ -1963,8 +1963,8 @@ void DecoderMs::msk144sync(double complex *cdat,int nframes,int ntol,double delf
     if ( xm >= 1.3 ) nsuccess=1;
 
 }
-void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgreceived,double fc,double &fret,
-                          double &tret,char &ident,int &navg,double complex *ct, double *softbits)
+void Msk144Decoder::msk144spd(mshv_cdouble *cbig,int n,int &nsuccess,QString &msgreceived,double fc,double &fret,
+                          double &tret,char &ident,int &navg,mshv_cdouble *ct, double *softbits)
 {
     //data tpat/1.5,0.5,2.5,1.0,2.0,1.5/
     //save df,first,fs,pi,twopi,dt,tframe,rcw*/
@@ -1976,8 +1976,8 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
 
     double ferr = 0.0;
     double tonespec[NFFT];
-    double complex ctmp[NFFT+10];
-    double complex cdat[3*NSPM];                    //!Analytic signal
+    mshv_cdouble ctmp[NFFT+10];
+    mshv_cdouble cdat[3*NSPM];                    //!Analytic signal
     int navmask[8];//=1.68->nframes 3 to 8
 
     //int NPATTERNS=6; // zaradi dwoen array na staro gcc
@@ -1993,8 +1993,8 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
             {1,1,1}
         };
 
-    double complex c[NSPM];
-    //double complex ct[NSPM];
+    mshv_cdouble c[NSPM];
+    //mshv_cdouble ct[NSPM];
     int npkloc[10];
 
     double detmet_plus[MAXSTEPS+12];
@@ -2034,7 +2034,7 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
         int ne=ns+NSPM-0;    //ne=ns+NSPM-1    //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
         if ( ne > n ) break;//exit
 
-        pomAll.zero_double_comp_beg_end(ctmp,0,NFFT);//ctmp=cmplx(0.0,0.0)
+        zero_double_comp_beg_end(ctmp,0,NFFT);//ctmp=cmplx(0.0,0.0)
         int c_c=0;
         for (int i = ns; i<ne; i++)
         {
@@ -2048,8 +2048,8 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
         f2a.four2a_c2c(ctmp,NFFT,-1,1);//call four2a(ctmp,nfft,1,-1,1)
         mplay_da_absdca_absdca(tonespec,NFFT,ctmp,ctmp);//tonespec=abs(ctmp)**2
         //qDebug()<<ihlo_msk144<<ihhi_msk144;
-        int ihpk = pomAll.maxloc_da_beg_to_end(tonespec,ihlo_msk144,ihhi_msk144);//! high tone search window
-        double deltah=-creal( (ctmp[ihpk-1]-ctmp[ihpk+1]) / (2*ctmp[ihpk]-ctmp[ihpk-1]-ctmp[ihpk+1]) );//deltah=-real( (ctmp(ihpk-1)-ctmp(ihpk+1)) / (2*ctmp(ihpk)-ctmp(ihpk-1)-ctmp(ihpk+1)) )
+        int ihpk = maxloc_da_beg_to_end(tonespec,ihlo_msk144,ihhi_msk144);//! high tone search window
+        double deltah=-mshv_creal( (ctmp[ihpk-1]-ctmp[ihpk+1]) / (2*ctmp[ihpk]-ctmp[ihpk-1]-ctmp[ihpk+1]) );//deltah=-real( (ctmp(ihpk-1)-ctmp(ihpk+1)) / (2*ctmp(ihpk)-ctmp(ihpk-1)-ctmp(ihpk+1)) )
         double ah=tonespec[ihpk]; //ah=tonespec(ihpk)
 
         double ahavp = 0.0;//ahavp=(sum(tonespec,ismask)-ah)/count(ismask)
@@ -2058,8 +2058,8 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
         ahavp = (ahavp-ah)/(double)(ihhi_msk144-ihlo_msk144);
         double trath=ah/(ahavp+0.01);//trath=ah/(ahavp+0.01)
         //qDebug()<<illo_msk144<<ilhi_msk144;
-        int ilpk = pomAll.maxloc_da_end_to_beg(tonespec,illo_msk144,ilhi_msk144);//! window for low tone
-        double deltal=-creal( (ctmp[ilpk-1]-ctmp[ilpk+1]) / (2*ctmp[ilpk]-ctmp[ilpk-1]-ctmp[ilpk+1]) );//deltal=-real( (ctmp(ilpk-1)-ctmp(ilpk+1)) / (2*ctmp(ilpk)-ctmp(ilpk-1)-ctmp(ilpk+1)) )
+        int ilpk = maxloc_da_end_to_beg(tonespec,illo_msk144,ilhi_msk144);//! window for low tone
+        double deltal=-mshv_creal( (ctmp[ilpk-1]-ctmp[ilpk+1]) / (2*ctmp[ilpk]-ctmp[ilpk-1]-ctmp[ilpk+1]) );//deltal=-real( (ctmp(ilpk-1)-ctmp(ilpk+1)) / (2*ctmp(ilpk)-ctmp(ilpk-1)-ctmp(ilpk+1)) )
         double al=tonespec[ilpk];
 
         double alavp = 0.0;//alavp=(sum(tonespec,ismask)-al)/count(ismask)
@@ -2089,7 +2089,7 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
 
     //qDebug()<<"istp_real-1"<<istp_real-1;
     if (istp_real>0)//1.29
-        pomAll.indexx_msk(detmet,istp_real-1,indices);//call indexx(detmet,nstep,indices) !find median of detection metric vector
+        indexx_msk(detmet,istp_real-1,indices);//call indexx(detmet,nstep,indices) !find median of detection metric vector
 
     //double xmed=detmet[indices[istp/2]];//<-pri men e taka xmed=detmet(indices(nstep/2))
     double xmed=detmet[indices[istp_real/4]];//<-pri men e taka xmed=detmet(indices(nstep/2))
@@ -2102,7 +2102,7 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
     for (int ip = 0; ip<MAXCAND; ip++)
     {//do ip=1,20 //! use something like the "clean" algorithm to find candidates
         //iloc=maxloc(detmet)
-        int il = pomAll.maxloc_da_beg_to_end(detmet,0,istp_real);//il=iloc(1)  //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE
+        int il = maxloc_da_beg_to_end(detmet,0,istp_real);//il=iloc(1)  //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE
 
         if ( detmet[il] < 2.6 ) break; ///*tested 2.6<-hv 3.0*/ if( (detmet(il) .lt. 3.0) ) exit
         if ( fabs(detfer[il]) <= (double)(ntol) ) //if( abs(detfer(il)) .le. 100.0 ) then
@@ -2131,7 +2131,7 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
     {
         for (int ip = 0; ip<MAXCAND-ndet; ip++)
         {//do ip=1,MAXCAND-ndet //! Find candidates
-            int il = pomAll.maxloc_da_beg_to_end(detmet2,0,istp_real);//iloc=maxloc(detmet2(1:nstep))
+            int il = maxloc_da_beg_to_end(detmet2,0,istp_real);//iloc=maxloc(detmet2(1:nstep))
 
             if ( detmet2[il] < 12.0 ) break; //if( (detmet2(il) .lt. 12.0) ) exit  //22
             if ( fabs(detfer[il]) <= (double)(ntol) )//if( abs(detfer(il)) .le. ntol ) then
@@ -2224,7 +2224,7 @@ void DecoderMs::msk144spd(double complex *cbig,int n,int &nsuccess,QString &msgr
     }       //! candidate loop
 }
 
-void DecoderMs::SetMsk144RxEqual(int i)
+void Msk144Decoder::SetMsk144RxEqual(int i)
 {
     if (i==0)//all off
     {
@@ -2250,8 +2250,8 @@ void DecoderMs::SetMsk144RxEqual(int i)
     //lz2hv reset s_corrd from begining 1.31
     /*for (int i = 0; i<524300; i++)//decoderms.h max 524500 need for auto decode 30s=524288
     {
-        //s_corrs[i]=1.0+0.01*I;
-        s_corrd[i]=1.0+0.01*I;
+        //s_corrs[i]=1.0+0.01*mshv_I;
+        s_corrd[i]=1.0+0.01*mshv_I;
     }
     zero_double_beg_end(dpclast_msk144_2,0,3);*/
 }
@@ -2272,13 +2272,13 @@ bool use_rpt_db_msk = true;
 */
 
 /*
-void DecoderMs::SetPerodTime(int t)
+void Msk144Decoder::SetPerodTime(int t)
 {
 	s_period_time = t;
 	qDebug()<<"PeriodTime="<<((double)s_period_time-1.5);
 }
 */
-QString DecoderMs::str_round_20ms(double v)
+QString Msk144Decoder::str_round_20ms(double v)
 {
     int val = 0;
     /*     value   round   floor   ceil    trunc
@@ -2308,7 +2308,7 @@ QString DecoderMs::str_round_20ms(double v)
     return QString("%1").arg(val);
 }
 bool f_only_one_color_rtd_msk = true;
-void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
+void Msk144Decoder::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
 {     
     if (ss_msk144ms != rpt_db_msk) f_first_msk144 = false;
     ss_msk144ms = rpt_db_msk;
@@ -2320,7 +2320,7 @@ void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
     int NFFT1=8192;             //!FFT size for making analytic signal
     int NFFT2=8192*2; //v1.28 my be crash for this +1024
     int NPATTERNS=4;  // zaradi dwoen array na staro gcc          //  !Number of frame averaging patterns to try
-    double complex *cdat = new double complex[NFFT2+10];               // !Analytic signal
+    mshv_cdouble *cdat = new mshv_cdouble[NFFT2+10];               // !Analytic signal
     int ndecodesuccess = 0;
     double tdec = 0.0;
     char ident = 'N';
@@ -2349,8 +2349,8 @@ void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
     int iavmask[8];
     int ntol=G_DfTolerance;
     int npkloc[10];
-    double complex ct[NSPM+10];
-    double complex c[NSPM+10];
+    mshv_cdouble ct[NSPM+10];
+    mshv_cdouble c[NSPM+10];
     double xmc[4] =
         {
             2.0,4.5,2.5,3.5
@@ -2382,7 +2382,7 @@ void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
         tsec0_rtd_msk=tsec;
         s_time_last=s_time;
         pnoise_rtd_msk = -1.0;
-        pomAll.zero_double_beg_end(s_pcoeffs_msk144,0,3);
+        zero_double_beg_end(s_pcoeffs_msk144,0,3);
 
         s_trained_msk144=false;
         s_msglast="";
@@ -2425,7 +2425,7 @@ void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
     for (int i = 0; i < NZ; ++i)
         dat[i]=fac*dat[i];
 
-    pomAll.zero_double_beg_end(dat,NZ,NFFT1);//d(NZ+1:NFFT1)=0.
+    zero_double_beg_end(dat,NZ,NFFT1);//d(NZ+1:NFFT1)=0.
 
     //if(!s_msk144rxequal_s && !s_msk144rxequal_d)
     //analytic_msk144(dat,0,NZ,NFFT1,cdat);      //!Convert to analytic signal and filter
@@ -2439,7 +2439,7 @@ void DecoderMs::msk_144_40_rtd(double *dat,int,double s_istart,bool rpt_db_msk)
     {//do i=1,8
         int ib=i*NSPM;
         int ie=ib+NSPM;
-        pow[i]=creal(dot_product_dca_dca(cdat,ib,cdat,ib,ie-ib))*(rms*rms);//pow(i)=real(dot_product(cdat(ib:ie),cdat(ib:ie)))*rms**2
+        pow[i]=mshv_creal(dot_product_dca_dca(cdat,ib,cdat,ib,ie-ib))*(rms*rms);//pow(i)=real(dot_product(cdat(ib:ie),cdat(ib:ie)))*rms**2
 
         //if ( pow[i] > pmax ) //then
         //pmax=pow[i];
@@ -2670,7 +2670,7 @@ end:
     tsec0_rtd_msk=tsec;
     delete [] cdat;
 }
-void DecoderMs::EndRtdPeriod()
+void Msk144Decoder::EndRtdPeriod()
 {
     //qDebug()<<"11111EndRtdPeriod()end_rtd="<<is_new_rpt_msk<<ping_width_msk;
     if (ss_msk144ms && is_new_rpt_msk && ping_width_msk>0.001)//0.001 inportent for right ping duration
@@ -2692,7 +2692,7 @@ void DecoderMs::EndRtdPeriod()
         //qDebug()<<"End==============================="<<prev_ping_t_msk<<s_list_rpt_msk.at(4)<<ping_width_msk;
     }
 }
-void DecoderMs::print_rtd_decode_text(QString msgreceived,QString &s_msg_,int nsnr,int &s_nsnr_,
+void Msk144Decoder::print_rtd_decode_text(QString msgreceived,QString &s_msg_,int nsnr,int &s_nsnr_,
                                       double in_tsec,double fest,double t0,int navg,int ncorrected,
                                       double eyeopening,char ident)
 {
@@ -2761,7 +2761,7 @@ void DecoderMs::print_rtd_decode_text(QString msgreceived,QString &s_msg_,int ns
 }
 ///mskrtd end/////
 
-void DecoderMs::msk_144_40_decode(double *dat,int npts_in,double s_istart,bool rpt_db_msk)
+void Msk144Decoder::msk_144_40_decode(double *dat,int npts_in,double s_istart,bool rpt_db_msk)
 {
     if (ss_msk144ms != rpt_db_msk) f_first_msk144 = false;
     ss_msk144ms = rpt_db_msk;
@@ -2770,8 +2770,8 @@ void DecoderMs::msk_144_40_decode(double *dat,int npts_in,double s_istart,bool r
     int NFFTMAX=512*1024;// org arrayc
     int NFFTMAX2=NFFTMAX+4096;//v1.28 NFFTMAX2 for any case
     //int NSPM_MSK144=864;//parameter (NSPM=864)               !Samples per MSK144 long message
-    double complex *c = new double complex[NFFTMAX2+10]; //v1.28 NFFTMAX2 for any case //!Complex (analytic) data
-    pomAll.zero_double_comp_beg_end(c,0,NFFTMAX);
+    mshv_cdouble *c = new mshv_cdouble[NFFTMAX2+10]; //v1.28 NFFTMAX2 for any case //!Complex (analytic) data
+    zero_double_comp_beg_end(c,0,NFFTMAX);
     int nmessages=0;
     double rms;
     int nfft,n;
@@ -2789,7 +2789,7 @@ void DecoderMs::msk_144_40_decode(double *dat,int npts_in,double s_istart,bool r
 
     if (first_dec_msk)
     {
-        pomAll.zero_double_beg_end(s_pcoeffs_msk144,0,3);
+        zero_double_beg_end(s_pcoeffs_msk144,0,3);
         first_dec_msk = false;
     }
 

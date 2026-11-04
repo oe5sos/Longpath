@@ -237,3 +237,199 @@ void zero_double_comp_beg_end(mshv_cdouble*d,int begin,int end)
     for (int i = begin; i<end; ++i) d[i]=0.0+0.0*mshv_I;
 }
 
+
+// ── Von `DecoderMs` selbst, nicht aus `PomAll` ─────────────────────
+//
+// Diese zwei ruft der MSK144-Dekoder ohne Praefix, weil sie upstream
+// Methoden der Sammelklasse sind. Herkunft steht je Funktion dabei.
+
+// From MSHV decoderms.cpp:DecoderMs::zero_int_beg_end [2.76.7]
+void zero_int_beg_end(int* d, int begin, int end)
+{
+    for (int i = begin; i < end; i++) {
+        //d[i]=0.0;
+        d[i] = 0;
+        //qDebug()<<i;
+    }
+}
+
+// From MSHV decoderjtms.cpp:DecoderMs::dot_product_da_da [2.76.7]
+// -- in der JTMS-Datei, nicht in der MSK-Datei; mehrere Dekoder
+// teilen sie.
+double dot_product_da_da(double* a, double* b, int size, int offset_b)
+{
+    double sum = 0;
+    int i;
+    //If the vectors are INTEGER or REAL -> DOT_PRODUCT(VECTOR_A, VECTOR_B) = SUM(VECTOR_A*VECTOR_B)
+    for (i = 0; i < size; i++) {
+        sum += a[i] * b[i + offset_b];
+    }
+    return sum;
+}
+
+// ── Kleinste Quadrate, fuer den Entzerrer ──────────────────────────
+//
+// `polyfit` und das `determ`, von dem sie abhaengt -- aus
+// `decoderpom.cpp` [2.76.7], unveraendert bis auf das weggefallene
+// `PomAll::`.
+//
+// **`determ` enthaelt `goto`**, und Longpaths Stilvorgabe verbietet
+// das (`CLAUDE.md` §C++ Style Guide). Es bleibt trotzdem stehen:
+// die Vorgabe gilt fuer Longpath-Code, nicht fuer uebernommenen.
+// Die Sprungmarken `c31`/`c41`/`c60` sind die Zeilennummern des
+// Fortran-Originals (Bevington, `DETERM`) -- wer diesen
+// Kontrollfluss "aufraeumt", vergleicht nicht mehr mit dem Original
+// und kann es nicht mehr nachpruefen.
+//
+// `determ` ist hier nicht in msk144_pom.h deklariert: nur `polyfit`
+// ruft sie, und die steht in derselben Datei.
+
+// From MSHV decoderpom.cpp:PomAll::determ [2.76.7]
+double determ(double array_[10][10],int norder)
+{
+    //real*8 function determ(array,norder)
+    //implicit real*8 (a-h,o-z)
+    //real*8 array(10,10)
+    double determ=1.0;
+    for (int k = 0; k<norder; k++)
+    {//do k=1,norder
+        if (array_[k][k]!=0) goto c41;
+        int j;
+        for (j = k; j<norder; j++)
+        {//do j=k,norder
+            if (array_[j][k]!=0) goto c31;
+        }
+        determ=0.0;
+        goto c60;
+c31:
+        for (int i = k; i<norder; i++)
+        {//do i=k,norder
+            double s8tt=array_[j][i];
+            array_[j][i]=array_[k][i];
+            array_[k][i]=s8tt;
+        }
+        determ=-1.0*determ;
+c41:
+        determ=determ*array_[k][k];
+        if (k<norder-1)   //hv -1 if(k.lt.norder) then
+        {
+            int k1=k+1;
+
+            for (int i = k1; i<norder; i++)
+            {//do i=k1,norder
+                for (j = k1; j<norder; j++)
+                {//do j=k1,norder
+                    //array(i,j)=array(i,j)-array(i,k)*array(k,j)/array(k,k)
+                    double tarr = array_[k][k];//2.76
+                    if (tarr==0.0) tarr = 0.000001;//qDebug()<<"zero="<<array_[k][k];
+                    array_[j][i]=array_[j][i]-array_[k][i]*array_[j][k]/tarr;//array_[j][i]=array_[j][i]-array_[k][i]*array_[j][k]/array_[k][k];
+                }
+            }
+        }
+    }
+c60:
+    //qDebug()<<determ;
+    return determ;
+}
+// From MSHV decoderpom.cpp:PomAll::polyfit [2.76.7]
+void polyfit(double*x,double*y,double*sigmay,int npts,int nterms,int mode,double*a,double &chisqr)
+{
+    //subroutine polyfit(x,y,sigmay,npts,nterms,mode,a,chisqr)
+    //implicit real*8 (a-h,o-z)
+    //real*8 x(npts), y(npts), sigmay(npts), a(nterms)
+    //real*8 sumx(10), sumy(10), array(10,10)
+    double sumx[10];
+    double sumy[10];
+    double array_[10][10];
+    //double sigmay[npts];
+
+    //! Accumulate weighted sums
+    int nmax = 2*nterms-1;//hv -1=0
+    zero_double_beg_end(sumx,0,10);
+    zero_double_beg_end(sumy,0,10);
+    double chisq=0.0;
+    for (int i = 0; i<npts; i++)
+    {//do i=1,npts //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
+        double xi=x[i];
+        double yi=y[i];
+        double weight=0.0;
+        if (mode<0)
+        {
+            double yi0 = yi;
+            if (yi0==0.0) yi0=0.000001;//2.76
+            weight=1.0/fabs(yi0);
+        }
+        else if (mode==0) weight=1.0;
+        else
+        {
+            double si2 = sigmay[i]*sigmay[i];
+            if (si2==0.0) si2=0.000001;//2.76
+            weight=1.0/(si2);//weight=1./sigmay(i)**2
+        }
+        //qDebug()<<"weight"<<weight<<sigmay[i];
+
+        double xterm=weight;
+        for (int n = 0; n<nmax; n++)
+        {//do n=1,nmax
+            sumx[n]=sumx[n]+xterm;
+            xterm=xterm*xi;
+            //qDebug()<<"chisq"<<sumx[n]<<xterm<<xi<<n;
+        }
+        double yterm=weight*yi;
+        for (int n = 0; n<nterms; n++)
+        {//do n=1,nterms
+            sumy[n]=sumy[n]+yterm;
+            yterm=yterm*xi;
+        }
+        chisq+=weight*(yi*yi); //chisq=chisq+weight*yi**2
+    }
+
+    //! Construct matrices and calculate coefficients
+    for (int j = 0; j<nterms; j++)
+    {//do j=1,nterms
+        for (int k = 0; k<nterms; k++)
+        {//do k=1,nterms
+            int n=j+k-0;//-1
+            array_[k][j]=sumx[n];
+            //qDebug()<<n;
+        }
+    }
+
+    double delta=determ(array_,nterms); //qDebug()<<"delta="<<delta;
+    if (delta==0.0)
+    {
+        chisqr=0.0;
+        zero_double_beg_end(a,0,5);
+    }
+    else
+    {
+        for (int l = 0; l<nterms; l++)
+        {//do l=1,nterms
+            for (int j = 0; j<nterms; j++)
+            {//do j=1,nterms
+                for (int k = 0; k<nterms; k++)
+                {//do k=1,nterms
+                    int n=j+k-0; // -1
+                    array_[k][j]=sumx[n];
+                }
+                array_[l][j]=sumy[j];
+            }
+            a[l]=determ(array_,nterms)/delta;
+        }
+
+        //! Calculate chi square
+        for (int j = 0; j<nterms; j++)
+        {//do j=1,nterms
+            chisq-=2.0*a[j]*sumy[j];  //chisq=chisq-2*a(j)*sumy(j)
+            for (int k = 0; k<nterms; k++)
+            {//do k=1,nterms
+                int n=j+k-0;   // -1
+                chisq+=a[j]*a[k]*sumx[n]; //chisq=chisq+a(j)*a(k)*sumx(n)
+            }
+        }
+        double free=npts-nterms; //qDebug()<<"free"<<free;
+        if (free==0.0) free=1.0;// no devide by zero
+        chisqr=chisq/free;
+        //qDebug()<<chisq<<free;
+    } //qDebug()<<"chisq"<<a[0]<<a[1]<<a[2]<<a[3]<<a[4];
+}

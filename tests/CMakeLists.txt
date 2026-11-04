@@ -5764,6 +5764,30 @@ target_include_directories(tst_mshv_complex PRIVATE
 longpath_add_test(tst_msk144_pom ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_pom.cpp)
 target_include_directories(tst_msk144_pom PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
+# 2026-11-04: die EINE FFT, die MSK144 braucht. MSHVs F2a ist nicht
+# uebernommen (207 MB statischer Speicher), sondern die Vereinbarung:
+# isign -1/+1, iform 1, und KEINE Skalierung. Der Lauf haelt genau
+# das fest -- wer still durch N teilt, macht jeden Pegel um N falsch,
+# und das sieht wie Funkwetter aus, nicht wie ein Fehler.
+longpath_add_test(tst_msk144_fft ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_fft.cpp)
+target_include_directories(tst_msk144_fft PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
+# 2026-11-04: der erste Lauf des herausgeloesten MSK144-Dekoders.
+# Er belegt NICHT das Dekodieren (die LDPC-Schicht ist noch eine
+# Attrappe), sondern das, was beim Herausloesen aus einer Gott-Klasse
+# schiefgeht: 25,2 MB auf dem Haufen, 21 Zustandsgroessen ohne ihren
+# alten Konstruktor, und eine Senke, die bei `emit` still wegfallen
+# kann. Dazu: aus Rauschen darf keine Zeile werden -- im Contest
+# wuerde man danach Verbindungen ins Log schreiben, die es nie gab.
+longpath_add_test(tst_msk144_decoder_laeuft
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decode.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk40_decode.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decoder.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_fft.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_pom.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/nhash.cpp)
+target_include_directories(tst_msk144_decoder_laeuft PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 # 2026-11-04: Typ 5, der EU-VHF-Contest. Dieselbe Klasse wie
 # tst_ft8_dxpedition: upstream laesst den Typ in den default-Zweig
 # laufen, und JEDE Contest-Station fiel still durch.

@@ -1,7 +1,6 @@
 # MSK144 aus MSHV — Herkunft, Umfang, offener Umbau
 
-**Stand 2026-11-04: die Quellen liegen, der Umbau hat noch nicht
-begonnen.** Dieses Blatt hält fest, was übernommen wurde und was
+ Dieses Blatt hält fest, was übernommen wurde und was
 zwischen hier und einem laufenden Dekoder liegt — damit beim nächsten
 Einstieg niemand die Messung wiederholen muss.
 
@@ -103,3 +102,168 @@ unabhängigen Weg.
 
 WSJT-X' Fortran-Original liegt vollständig unter `~/Longpath/wsjtx`
 (`lib/msk144*.f90`, `lib/genmsk40.f90`) und ist die zweite Quelle.
+
+
+---
+
+# Der Umbau — Stand 2026-11-04 abends
+
+## Was jetzt hier liegt
+
+| Datei | Herkunft | Art |
+| --- | --- | --- |
+| `msk144_decode.cpp` | `HvDecoderMs/decodermsk144.cpp` [2.76.7] | 2824 Zeilen, **180 geaendert**, alle nach den sechs Regeln unten |
+| `msk40_decode.cpp` | `HvDecoderMs/decodermsk40.cpp` [2.76.7] | 1851 Zeilen, **7 ohne Gegenstueck** (unten einzeln aufgefuehrt) |
+| `msk144_decoder.{h,cpp}` | aus `decoderms.h` herausgeloest | die Klasse `Msk144Decoder` |
+| `msk144_fft.{h,cpp}` | Longpath-original, Vereinbarung von `F2a` | die eine FFT |
+| `msk144_pom.{h,cpp}` | `decoderpom.cpp` + `decoderms.cpp` + `decoderjtms.cpp` | **elf** Helfer (waren acht) |
+| `mshv_complex.h` | Longpath-original | die Komplex-Schicht |
+
+Beide Dekoderdateien **uebersetzen fehlerfrei** (`clang++ -std=c++20
+-fsyntax-only`).
+
+## Die sechs mechanischen Regeln
+
+Jede geaenderte Zeile in beiden Dateien faellt unter genau eine:
+
+| | von | nach |
+| --- | --- | --- |
+| 1 | `DecoderMs::` | `Msk144Decoder::` |
+| 2 | `double complex` | `mshv_cdouble` |
+| 3 | `pomAll.` | *(weg -- freie Funktionen)* |
+| 4 | `creal`/`cimag`/`cabs`/`conj` | `mshv_*` |
+| 5 | `I` | `mshv_I` |
+| 6 | die zwei `#include` | Longpath-Pfade |
+
+Nachgeprueft mit einem Skript, das jede Originalzeile normalisiert und
+mit der neuen vergleicht: **msk144_decode.cpp -- 0 Zeilen ausserhalb
+der Regeln.**
+
+## Die sieben Zeilen in msk40_decode.cpp, die NICHT darunter fallen
+
+| Zeile | Was | Warum |
+| --- | --- | --- |
+| 15 | der `config_rpt_msk40.h`-Pfad | Regel 6 |
+| 871, 872, 880, 881, 882 | `DecFt8_0->` / `DecFt4_0->` / `DecQ65->SetStHisCall*` | MSHV schob dieselben Stationsdaten in SEINE FT8-/FT4-/Q65-Dekoder weiter. Die gibt es hier nicht: Longpaths FT8/FT4 laufen ueber ft8_lib. **Die fuenf Zeilen stehen als Kommentar an ihrer Stelle**, damit sichtbar bleibt, was fehlt. Sie aendern am MSK-Dekodieren nichts -- sie teilten nur fremden Dekodern etwas mit. |
+| 1559 | `msg.midRef(0,n)` → `msg.mid(0,n)` | Qt6 hat `QString::midRef` entfernt. `mid` kopiert statt zu zeigen; fuer `.contains()` dasselbe Ergebnis. |
+
+## Was der Uebersetzer nachgereicht hat — und grep nicht fand
+
+Die Messung vom Vormittag sagte „acht PomAll-Helfer". Es sind **elf**.
+Die drei fehlenden waren mit grep unsichtbar, weil sie im Dekoder
+**ohne `pomAll.`-Praefix** gerufen werden -- upstream sind sie
+Methoden der Sammelklasse selbst:
+
+* `zero_int_beg_end` (`decoderms.cpp`)
+* `dot_product_da_da` (`decoderjtms.cpp` -- in der **JTMS**-Datei)
+* `polyfit` + ihr `determ` (`decoderpom.cpp`, 146 Zeilen)
+
+Das ist die Lehre: **eine Suche nach dem Praefix findet nur, was ein
+Praefix hat.** Der Uebersetzer findet alles.
+
+Ebenso nachgereicht: `tweak1` (`decoderms.cpp:1054-1074`) -- die eine
+Methode, die der MSK144-Dekoder ruft und die upstream nicht in seiner
+eigenen Datei steht. Sie liegt jetzt in `msk144_decoder.cpp`.
+
+## Die Methoden, nachgezaehlt
+
+| | |
+| --- | --- |
+| lebende Methoden in `decodermsk144.cpp` | **35** (nicht 38 -- fuenf stehen upstream in Kommentarbloecken: `SetMyGridMsk144ContM`, `SetPerodTime`, `analytic_msk144`, `maxloc_da_end_to_beg`, eine zweite `analytic_msk144_2`) |
+| lebende Methoden in `decodermsk40.cpp` | **19** |
+| Zustandsgroessen mit `s_` | **21** (`s_period_time` zaehlt nicht -- die Methode, die sie setzt, ist auskommentiert) |
+
+Dabei aufgefallen und geprueft, weil es eine Falle waere:
+`maxval_da_beg_to_end` gibt es in MSHV **zweimal** -- als
+`PomAll::`-Methode und als `DecoderMs::`-Methode in
+`decodermsk40.cpp:18`. Die zweite steht in einem Kommentarblock, ist
+also tot, und beide Rumpfe sind Zeichen fuer Zeichen gleich (`i++`
+gegen `++i`). Kein Unterschied, aber beim naechsten Mal wieder
+nachsehen.
+
+## Drei Dinge, die anders sind als in MSHV
+
+**1. 25,2 MB liegen auf dem Haufen.** `s_corrs`, `s_corrd` und
+`h_msk144_2` sind upstream je `double complex [524500]`, feste
+Mitglieder der Sammelklasse. Als Mitglieder der neuen Klasse waere
+jedes Objekt 25 MB gross -- eines auf dem Stapel wuerde jeden Faden
+ueberlaufen lassen. Jetzt Zeiger, vom Konstruktor belegt. Der
+Rechencode bleibt dabei Wort fuer Wort gleich: er greift nur mit
+`[i]` zu, nie mit `sizeof` oder `&` (nachgeprueft).
+
+**2. Die vier Ausgaben sind virtuelle Methoden.** `emit` ist in Qt ein
+leeres Makro, `emit X(…)` also schon `this->X(…)`. Damit braucht die
+Klasse kein `Q_OBJECT` -- kein moc in `third_party/`. Longpath haengt
+eine `Msk144Senke` daran.
+
+**3. Die FFT ist Longpaths eigene.** MSHVs `F2a` haelt sechs
+Plan-Caches mit zwoelf statischen Feldern der Groesse `NPAMAX+NPAMA_`
+(= 1 441 000) -- rund **207 MB statischer Speicher**, fest im
+Programm, ob MSK144 laeuft oder nicht. Uebernommen ist nur die
+**Vereinbarung**: `isign` -1/+1, `iform` 1, **keine Skalierung**.
+Siehe `msk144_fft.h`.
+
+## Die eine Stelle, an der C99 und std::complex auseinandergehen
+
+Beim Uebersetzen aufgefallen, nicht beim Lesen:
+
+```c
+double deltah = -creal( (a-b) / (2*c-a-b) );
+//                                ^ int * complex<double>
+```
+
+C99 befoerdert die `2`. `std::complex<T>` hat seine Operatoren nur
+fuer **genau** `T` -- `int * complex<double>` findet keinen
+Kandidaten. Nachgeliefert in `mshv_complex.h` (acht Operatoren fuer
+`int` gemischt mit `mshv_cdouble`), statt im Dekoder jedes `2*` zu
+`2.0*` zu machen: `int` nach `double` ist bis 2^53 verlustfrei, und
+im fremden Rechencode an verteilten Stellen zu greifen ist der
+riskantere Weg. Dass die Operatoren fehlen, bricht den Uebersetzer
+**laut** ab -- darum ist Nachliefern hier kein Risiko.
+
+## Was gemessen und belegt ist
+
+| | |
+| --- | --- |
+| `tst_msk144_fft` | **14 Faelle gruen.** Gegenprobe gefahren: ein eingebautes `1/N` auf dem Rueckweg laesst **4 Faelle fallen** (64 Zusicherungen) -- und `dieFftIstLinear` bleibt dabei gruen, weshalb Linearitaet allein nichts belegt. |
+| `tst_msk144_pom` | 14 Faelle gruen (die ersten acht Helfer) |
+| `tst_mshv_complex` | 10 Faelle gruen, Erwartungswerte aus einem echten C99-Programm gemessen |
+| `tst_msk144_decoder_laeuft` | geschrieben, 9 Faelle; **Bau beim Abbruch der Sitzung noch nicht fertig** |
+
+## Was noch fehlt
+
+**1. Die LDPC-/Nachrichtenschicht** (`Msk144Nachrichten`, elf
+Methoden, derzeit eine Attrappe im Pruefstand). Von MSHV gebraucht:
+`bpdecode144`, `bpdecode128_90`, `bpdecode40`, `encode_msk40`,
+`hash_msk40`, `hash`, `save_hash_call_my_his_r1_r2`, `genmsk`,
+`unpackmsg144`, `unpack77`, `Get_C1_C2_RX_Calls`.
+
+**Der Entwurf dafuer steht schon fest, und zwar aus einem gemessenen
+Grund.** `ss_msk144ms == false` -- der heutige Weg -- nimmt
+`bpdecode128_90` + `unpack77`, und das sind **dieselben 77 Bit wie
+FT8**: der Dekoder liest `i3` aus Bit 74-76 und `n3` aus 71-73, genau
+wie `third_party/ft8_lib/ft8/message.c`. MSHVs eigene 77-Bit-Schicht
+(`HvPackUnpackMsg/pack_unpack_msg{,77}`, **4043 Zeilen**) waere also
+eine zweite Kopie von etwas, das Longpath hat.
+
+Und das ist nicht nur Verdopplung, sondern eine Falle mit Namen: am
+Vormittag desselben Tages wurde `message.c` um **Typ 5
+(EU-VHF-Contest)** erweitert, weil dort jede Contest-Station still
+durchfiel. Eine zweite 77-Bit-Schicht haette diese Behebung nicht --
+FT8 lese den Contest, MSK144 nicht, und niemand saehe, warum. Fuer
+einen 2-m-Contest ist das genau der Fall, der zaehlt.
+
+Also: von MSHV kommen die **MSK-eigenen** Stuecke (die drei
+LDPC-Dekoder, der 128/90-Code, `encode_msk40`, das alte 72-Bit-Format),
+die **77 Bit** kommen aus ft8_lib. `unpack77` ist die Naht.
+
+**2. Die Anbindung.** Ein siebter `AudioEngine`-Abgriff, ein Applet,
+die Sendeseite. MSK144 laeuft in 15-s-Folgen mit kurzen Bursts --
+`Ft8Stream`s Takt taugt dafuer nicht. Der laufende Weg
+(`msk_144_40_rtd`) ist der wichtige: ein Burst dauert Bruchteile einer
+Sekunde, auf das Fensterende zu warten heisst, ihn zu verpassen.
+
+**3. Vier Naehte sind noch leere Rumpfe:** `SetBackColor`
+(Zeilenfarbe) und `update_recent_calls` kommen zwar aus MSHV, aber
+`SetBackColor` sendet in Longpath noch nichts. Aendern am Dekodieren
+nichts.

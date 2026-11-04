@@ -64,3 +64,51 @@ inline double mshv_creal(const mshv_cdouble& z) { return z.real(); }
 inline double mshv_cimag(const mshv_cdouble& z) { return z.imag(); }
 inline double mshv_cabs (const mshv_cdouble& z) { return std::abs(z); }
 inline mshv_cdouble mshv_conj(const mshv_cdouble& z) { return std::conj(z); }
+
+// ── Ganze Zahlen gemischt mit Komplexen ────────────────────────────
+//
+// Hier liegt der EINE Unterschied, an dem C99 und `std::complex`
+// wirklich auseinandergehen -- und er fiel erst beim Uebersetzen des
+// Dekoders auf, nicht beim Lesen:
+//
+//     double deltah = -creal( (a-b) / (2*c-a-b) );
+//                                      ^
+//
+// In C99 ist `2 * (double _Complex)` selbstverstaendlich: die 2 wird
+// befoerdert. `std::complex<T>` hat seine Operatoren dagegen nur fuer
+// **genau** `T` -- `int * complex<double>` findet keinen Kandidaten
+// und der Uebersetzer bricht ab (`deduced conflicting types for
+// parameter '_Tp'`).
+//
+// Zwei Wege gab es: im Dekoder jedes `2*` zu `2.0*` machen, oder die
+// Operatoren hier nachliefern. Der zweite ist der richtige. Der
+// erste hiesse, in fremdem Rechencode an Stellen zu greifen, die
+// man beim Lesen nicht wiederfindet -- und davon gibt es im Dekoder
+// mehrere, verteilt ueber Korrelation, Spitzeninterpolation und
+// Entzerrung. Jede davon kann man falsch treffen.
+//
+// Dass das nichts verschiebt, haengt an einer harten Zusage: `int`
+// nach `double` ist bis 2^53 **verlustfrei**. Die Zahlen, um die es
+// geht, sind 2, 3, 6 und dergleichen.
+//
+// Der Uebersetzer bricht hier NICHT still ab, wenn diese Operatoren
+// fehlen -- er bricht laut ab. Das ist der Grund, warum sie
+// nachgeliefert statt umgangen werden duerfen: ein Fehler, der
+// sicher auffaellt, ist kein Risiko.
+
+inline mshv_cdouble operator*(int a, const mshv_cdouble& z)
+{ return double(a) * z; }
+inline mshv_cdouble operator*(const mshv_cdouble& z, int a)
+{ return z * double(a); }
+inline mshv_cdouble operator/(int a, const mshv_cdouble& z)
+{ return double(a) / z; }
+inline mshv_cdouble operator/(const mshv_cdouble& z, int a)
+{ return z / double(a); }
+inline mshv_cdouble operator+(int a, const mshv_cdouble& z)
+{ return double(a) + z; }
+inline mshv_cdouble operator+(const mshv_cdouble& z, int a)
+{ return z + double(a); }
+inline mshv_cdouble operator-(int a, const mshv_cdouble& z)
+{ return double(a) - z; }
+inline mshv_cdouble operator-(const mshv_cdouble& z, int a)
+{ return z - double(a); }
