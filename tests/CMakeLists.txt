@@ -5834,6 +5834,12 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 longpath_add_test(tst_msk144_sendequelle)
 target_include_directories(tst_msk144_sendequelle PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
+# 2026-11-05: das ECHTE Applet als Bild, nach der Wahl von Entwurf C.
+# „Nach der Wahl mit dem ECHTEN Widget nachrendern" -- freihand
+# gemalte Entwuerfe sehen eingebaut anders aus.
+longpath_add_test(tst_msk144_applet_bild)
+target_include_directories(tst_msk144_applet_bild PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_applet)
 target_include_directories(tst_msk144_applet PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)

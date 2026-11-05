@@ -80,6 +80,7 @@ public:
     ::Msk144Decoder* decoderForTest() const { return m_decoder.get(); }
     Msk144Stream*  streamForTest()  const { return m_strom; }
     QTableWidget*  tableForTest()   const { return m_tabelle; }
+    QWidget*       stripForTest()   const;
     QLabel*        statusForTest()  const { return m_status; }
     QPushButton*   clearForTest()   const { return m_leerenBtn; }
     int            zeilenImFenster() const;
@@ -92,6 +93,16 @@ private slots:
 private:
     void buildUI();
     void updateAudioTap();
+
+    /// Die Zeile suchen, die dieselbe Meldung schon trägt. −1, wenn
+    /// es sie nicht gibt.
+    ///
+    /// Gebraucht, weil der Dekoder **jede** Zeile zweimal meldet:
+    /// einmal, sobald er sie gelesen hat, und noch einmal mit Dauer
+    /// und MS-Rapport, wenn der Burst vorbei ist
+    /// (`msk144_decode.cpp:2650`). Ohne das stünde jeder Burst
+    /// doppelt im Fenster.
+    int zeileSuchen(const Longpath::Msk144Decode& zeile) const;
 
     QPointer<SliceModel> m_slice;
 
@@ -106,7 +117,16 @@ private:
     std::unique_ptr<AudioTapRing> m_tapRing;
     QTimer* m_pumpTimer{nullptr};
 
+    /// Verschachtelt deklariert, NICHT als `class BurstStreifen*`
+    /// am Mitglied: das hätte eine Klasse im Namensraum `Longpath`
+    /// erfunden, und `Msk144Applet::BurstStreifen` in der .cpp wäre
+    /// eine andere gewesen. Derselbe Fehler wie bei der
+    /// Vorausdeklaration von `Msk144Decoder` — der Übersetzer sagt
+    /// beide Male „incomplete type".
+    class BurstStreifen;
+
     QLabel*        m_status{nullptr};
+    BurstStreifen* m_streifen{nullptr};
     QTableWidget*  m_tabelle{nullptr};
     QPushButton*   m_leerenBtn{nullptr};
 

@@ -79,7 +79,14 @@ struct Msk144Decode
     double tSekunden{0}; ///< Zeit innerhalb der Periode
     double freqHz{0};    ///< Tonlage
     int snrDb{0};
-    double dauerMs{0};   ///< Länge des Bursts, wenn gemessen
+    /// Länge des Bursts in ms, auf 20 ms gerundet, mindestens 72
+    /// (= ein Rahmen). **0 heißt „noch nicht bekannt"** — der
+    /// Dekoder meldet dieselbe Zeile ein zweites Mal, sobald der
+    /// Burst vorbei ist. Siehe die Feldtafel in Msk144Stream.cpp.
+    double dauerMs{0};
+    /// Der klassische MS-Rapport („26" … „59"): Zehner = Dauer,
+    /// Einer = Stärke. Leer, bis der Burst vorbei ist.
+    QString msRapport;
     QString kennung;     ///< MSHVs `ident`: '*' normal, '#' MSK40, '$' Freitext, '^' tief
 };
 

@@ -44,17 +44,40 @@ constexpr int kUmtastBlock = 1024;
 /// | --- | --- |
 /// | 0 | Zeitstempel (`s_time`) |
 /// | 1 | Zeit in der Periode, eine Dezimale |
-/// | 2 | leer |
+/// | 2 | **Burst-Dauer in ms** — leer, bis der Burst vorbei ist |
 /// | 3 | Störabstand in dB |
-/// | 4 | leer |
+/// | 4 | **MS-Rapport** (z. B. „26") — leer, bis der Burst vorbei ist |
 /// | 5 | Frequenzabweichung |
 /// | 6 | **die Nachricht** |
 /// | 7 | Zahl der gemittelten Rahmen |
 /// | 8 | behobene Bits |
 /// | 9 | Augenöffnung, eine Dezimale |
 /// | 10 | Kennung + Leerzeichen + Tonlage |
+///
+/// ── Felder 2 und 4: DIESELBE Zeile kommt ZWEIMAL ──────────────────
+///
+/// Die ersten beiden hatte ich als „leer" geführt. Sie sind es nur
+/// beim ersten Mal. `msk144_decode.cpp:2650-2651`, wenn der Burst
+/// zu Ende ist:
+///
+///     s_list_rpt_msk.replace(2, str_round_20ms(ping_width_msk));
+///     s_list_rpt_msk.replace(4, GetStandardRPT(ping_width_msk, …));
+///     SetDecodetTextMsk2DL(s_list_rpt_msk);     // nochmal!
+///
+/// Der Dekoder meldet also **zuerst**, sobald er die Nachricht
+/// gelesen hat (ohne Dauer), und **nochmal**, wenn der Burst
+/// vorbei ist (mit Dauer und Rapport). Wer das nicht weiß, hat
+/// jeden Burst zweimal im Fenster stehen.
+///
+/// Feld 2 ist auf 20 ms gerundet und mindestens **72** —
+/// `str_round_20ms` klemmt dort, und 72 ms ist genau ein Rahmen.
+/// Feld 4 ist der klassische MS-Rapport aus dem Handbuch
+/// (`GetStandardRPT`): Zehner = Dauerklasse 2…5, Einer = Stärke
+/// 6…9, also „26" bis „59".
 constexpr int kFeldZeit = 1;
+constexpr int kFeldDauerMs = 2;
 constexpr int kFeldSnr = 3;
+constexpr int kFeldMsRapport = 4;
 constexpr int kFeldNachricht = 6;
 constexpr int kFeldKennungUndTon = 10;
 constexpr int kFelderMindestens = 11;
@@ -290,6 +313,10 @@ void Msk144Stream::zeileAufnehmen(const QStringList& felder)
 
     d.tSekunden = felder.at(kFeldZeit).toDouble();
     d.snrDb = felder.at(kFeldSnr).toInt();
+    // Leer heißt „noch nicht bekannt", nicht „null": der Burst läuft
+    // noch. Siehe die Tafel oben.
+    d.dauerMs = felder.at(kFeldDauerMs).trimmed().toDouble();
+    d.msRapport = felder.at(kFeldMsRapport).trimmed();
 
     // Feld 10 ist Kennung, Leerzeichen, Tonlage — ein Feld, zwei
     // Angaben. MSHV baut es so (`QString(ident)+" "+...`).
