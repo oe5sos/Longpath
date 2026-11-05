@@ -74,7 +74,11 @@ public:
     // dann ein Qt::Tool-Kind des (verborgenen) Logbuch-Fensters, das
     // seinerseits am Longpath-Hauptfenster haengt -- also auf der Ebene
     // von Longpaths eigenen Panels. Das ✕ am Panel dockt es zurueck.
-    struct PanelEintrag { QString id; QString titel; };
+    // `schlagworte`: Suchworte fuer den Auswaehler hinter dem "+"
+    // (deutsch wie das Logbuch selbst; sie liegen HIER und nicht in
+    // src/gui, weil die Oberflaeche von Longpath englisch bleibt und
+    // tst_oberflaeche_englisch dort deutsche Texte zaehlt).
+    struct PanelEintrag { QString id; QString titel; QStringList schlagworte; };
     // Alle Panels in der Reihenfolge des Contestprogramms -- auch, wenn
     // das Logbuch noch nicht geladen ist.
     static QList<PanelEintrag> panels();
@@ -85,6 +89,10 @@ public:
     bool zeigePanelAlsFenster(const QString& id, QString* grund = nullptr,
                               QWidget* elternFenster = nullptr);
     void dockePanel(const QString& id);
+    // Alle Panels sperren oder freigeben (ihr eigenes Schloss in der
+    // Kopfzeile); liefert, wie viele umgestellt wurden. Fuer "Lock every
+    // window in place" in Longpath.
+    int sperreAllePanels(bool an);
     QWidget* panelFenster(const QString& id) const;
 
     // Schliesst das Fenster und raeumt Controller und Datenbank ab.

@@ -1243,7 +1243,7 @@ MainWindow::MainWindow(QWidget* parent)
             m_wisdomDialog->setMinimumDuration(0);
             m_wisdomDialog->setWindowModality(Qt::ApplicationModal);
             m_wisdomDialog->setStyleSheet(Style::themed(QStringLiteral(
-                "QProgressDialog { background: #0f0f1a; }"
+                "QProgressDialog { background: #08080a; }"
                 "QLabel { color: #c8d8e8; font-size: 13px; }"
                 "QProgressBar {"
                 "  text-align: center; font-size: 13px;"
@@ -2333,6 +2333,11 @@ void MainWindow::zeigeKombiListe(KombiApplet* feld, const QPoint& globalPos)
         if (!a || a == feld || schonDrin(a)) { continue; }
         if (qobject_cast<KombiApplet*>(a)) { continue; }
         const QString id = it.key();
+        // "Was wir noch nicht haben, benoetigen wir nicht" (2026-11-04,
+        // zur Combined-Liste: "die alten wie zb ACOM raus"): Hardware
+        // hinter einem ausgeschalteten Hauptschalter steht auch hier
+        // nicht -- dieselbe Regel wie im Containers-Menue und hinter dem +.
+        if (m_appletVis && !m_appletVis->isListed(id)) { continue; }
         QAction* act = menue.addAction(a->appletTitle());
         connect(act, &QAction::triggered, this, [this, feld, a, id]() {
             holeInsKombiFeld(feld, a, id);
@@ -7474,6 +7479,27 @@ void MainWindow::rebuildEditContainerSubmenu()
     }
 }
 
+int MainWindow::sperreAlleFenster(bool an)
+{
+    int n = 0;
+    // Die schwebenden Fenster (Applets, Panadapter, Werkzeugfenster):
+    // ihr Schloss sitzt in der Kopfleiste und schreibt sich selbst in
+    // die Einstellungen (WindowTitleBar::setLocked, lockKey).
+    for (WindowTitleBar* tb : findChildren<WindowTitleBar*>()) {
+        if (tb->isLocked() != an) { tb->setLocked(an); ++n; }
+    }
+    // Die Instrumenten-Container (Meter) haben ihr eigenes Schloss.
+    if (m_containerManager) {
+        for (ContainerWidget* c : m_containerManager->allContainers()) {
+            if (c && c->isLocked() != an) { c->setLocked(an); ++n; }
+        }
+    }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    if (m_contestFenster) { n += m_contestFenster->sperreAllePanels(an); }
+#endif
+    return n;
+}
+
 void MainWindow::resetDefaultLayout()
 {
     if (!m_containerManager) { return; }
@@ -9619,6 +9645,36 @@ void MainWindow::populateDefaultMeter()
         if (visible) { bringAppletToFront(id); }
     });
     m_addWidgetBtn->setToolTip(tr("Add or remove windows"));
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    // Die Panels des Contestprogramms auch hinter dem "+" (Betreiber
+    // 2026-11-04: "am besten waere auch, wenn ich durch das + alles
+    // hinzufuegen kann"). Keine Applets, darum als Zusatzeintraege mit
+    // Zustand und Schalter aus der Bruecke; derselbe Weg wie Tools >
+    // Contest logbook panels und das Containers-Menue.
+    {
+        QList<WidgetPicker::ZusatzEintrag> liste;
+        for (const ContestFenster::PanelEintrag& e : ContestFenster::panels()) {
+            WidgetPicker::ZusatzEintrag z;
+            z.id = QStringLiteral("Contest:%1").arg(e.id);
+            z.titel = QStringLiteral("Contest · %1").arg(e.titel);
+            z.kategorie = tr("Contest logbook");
+            z.schlagworte = e.schlagworte;
+            const QString id = e.id;
+            z.istAn = [this, id]() {
+                return m_contestFenster && m_contestFenster->istPanelSchwebend(id);
+            };
+            z.schalte = [this, id](bool an) {
+                if (an) {
+                    contestPanelAlsFenster(id);
+                } else if (m_contestFenster) {
+                    m_contestFenster->dockePanel(id);
+                }
+            };
+            liste.append(z);
+        }
+        m_addWidgetBtn->setZusatzEintraege(liste);
+    }
+#endif
     m_addWidgetBtn->raise();
     m_addWidgetBtn->show();
     positionAddWidgetButton();
@@ -9632,6 +9688,13 @@ void MainWindow::populateDefaultMeter()
     const bool fourO3AOn = m_radioModel && m_radioModel->fourO3AEnabled();
     m_appletVis->setAvailable(QStringLiteral("Amp"),   fourO3AOn);
     m_appletVis->setAvailable(QStringLiteral("Tuner"), fourO3AOn);
+    // Hardware, die es hier nicht gibt, steht nicht in den Listen
+    // (Betreiber 2026-11-04: "was wir noch nicht haben, benoetigen wir
+    // nicht, du kannst dies loeschen"). Die Decoder darunter bleiben
+    // aufgefuehrt: sie kommen mit der Betriebsart.
+    for (const char* hw : {"Amp", "Tuner", "RfKit", "Spe", "Kpa500", "Acom"}) {
+        m_appletVis->setHideWhenUnavailable(QString::fromLatin1(hw), true);
+    }
     // RADE / RTTY: available only in RADE_U/_L / DIGL respectively.
     // Safe pre-slice default -- no slice exists yet at this point in
     // startup, so there is no real mode to read. rebindRttyRadeAvailability()
@@ -12479,6 +12542,32 @@ void MainWindow::buildMenuBar()
         });
     }
 
+    // ── Alles sperren / alles freigeben (2026-11-04) ─────────────────
+    //
+    // Jedes schwebende Fenster, jeder Instrumenten-Container und jedes
+    // Panel des Contestprogramms hat sein eigenes Schloss. Im Betrieb
+    // will man nicht zwanzig Schloesser bedienen, sondern eines:
+    // Vorschlag 6 der Vereinfachungen vom 2026-11-04, Betreiber
+    // "entscheide selbst". Die Einzelschloesser bleiben; das hier setzt
+    // sie nur alle auf einmal (siehe sperreAlleFenster()).
+    {
+        QAction* sperren = containersMenu->addAction(tr("Lock every window in place"));
+        sperren->setObjectName(QStringLiteral("actLockEveryWindow"));
+        sperren->setToolTip(tr(
+            "Every floating window, meter container and contest panel keeps "
+            "its place and size until it is unlocked again."));
+        connect(sperren, &QAction::triggered, this, [this]() {
+            const int n = sperreAlleFenster(true);
+            qInfo() << "[Schloss] alles gesperrt:" << n << "Fenster/Panels";
+        });
+        QAction* frei = containersMenu->addAction(tr("Unlock every window"));
+        frei->setObjectName(QStringLiteral("actUnlockEveryWindow"));
+        connect(frei, &QAction::triggered, this, [this]() {
+            const int n = sperreAlleFenster(false);
+            qInfo() << "[Schloss] alles freigegeben:" << n << "Fenster/Panels";
+        });
+    }
+
     // ── Feldbetrieb (2026-10-15) ─────────────────────────────────────
     //
     // Betreiber, 2026-10-14: „wenn man wenig platz hat und sota macht
@@ -12538,6 +12627,10 @@ void MainWindow::buildMenuBar()
             // Amp/Tuner when 4O3A is disabled). Check state still
             // reflects the user preference.
             act->setEnabled(m_appletVis->isAvailable(id));
+            // Hinter einem ausgeschalteten Hauptschalter gar nicht
+            // aufgefuehrt (2026-11-04, "was wir noch nicht haben,
+            // benoetigen wir nicht") -- siehe setHideWhenUnavailable.
+            act->setVisible(m_appletVis->isListed(id));
             // User-visible tooltip — plain English, no source cites.
             act->setToolTip(QStringLiteral("Show or hide the %1 applet")
                             .arg(m_appletVis->displayName(id)));
@@ -12591,8 +12684,48 @@ void MainWindow::buildMenuBar()
                 this, [this](const QString& id, bool available) {
             if (auto* act = m_topMenuAppletActions.value(id, nullptr)) {
                 act->setEnabled(available);
+                act->setVisible(m_appletVis && m_appletVis->isListed(id));
             }
         });
+
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+        // ── Containers > Contest logbook section (2026-11-04) ───────────
+        //
+        // Betreiber, mit dem Containers-Menue auf dem Bild: "finde bei
+        // longpath jetzt nichts vom contestprogramm". Die Panels des
+        // Contestprogramms standen nur unter Tools > Contest logbook
+        // panels; hier, wo ALLE Panels mit Haken stehen, hat er sie
+        // gesucht. Also auch hier, derselbe Weg (contestPanelAlsFenster /
+        // dockePanel), der Haken = "steht als eigenes Fenster". Der Stand
+        // aendert sich im Logbuch selbst (↙ am Panel), darum beim
+        // Aufklappen nachgezogen.
+        // addSection() zeigt macOS nicht (natives Menue: nur ein Strich),
+        // darum tragen die Eintraege den Vorsatz "Contest ·" -- Betreiber
+        // 2026-11-04, mit der Liste vor sich: "da ist wieder nichts".
+        containersMenu->addSection(tr("Contest logbook"));
+        for (const ContestFenster::PanelEintrag& e : ContestFenster::panels()) {
+            QAction* a = containersMenu->addAction(QStringLiteral("Contest · %1").arg(e.titel));
+            a->setObjectName(QStringLiteral("actContainersContestPanel_%1").arg(e.id));
+            a->setCheckable(true);
+            a->setToolTip(tr("Show this Contestprogramm panel as its own window in Longpath"));
+            connect(a, &QAction::toggled, this, [this, id = e.id](bool an) {
+                if (an) {
+                    contestPanelAlsFenster(id);
+                } else if (m_contestFenster) {
+                    m_contestFenster->dockePanel(id);
+                }
+            });
+            m_containersContestActions.insert(e.id, a);
+        }
+        connect(containersMenu, &QMenu::aboutToShow, this, [this]() {
+            for (auto it = m_containersContestActions.cbegin();
+                 it != m_containersContestActions.cend(); ++it) {
+                QSignalBlocker block(it.value());
+                it.value()->setChecked(m_contestFenster
+                                       && m_contestFenster->istPanelSchwebend(it.key()));
+            }
+        });
+#endif
 
         // "WinAntenna" bewusst NICHT ueber m_appletVis->setAvailable(): das
         // wuerde auch effectiveVisibilityChanged ausloesen und damit in
@@ -17050,7 +17183,7 @@ void MainWindow::applyDarkTheme()
             .arg(Style::hexRole(Style::kAccent));
 
     setStyleSheet(Style::themed(separatorStyle + QStringLiteral(
-        "QMainWindow { background: #0f0f1a; }"
+        "QMainWindow { background: #08080a; }"   // kAppBg, nicht das alte Blau (2026-11-04)
         "QMenuBar {"
         "  background: #1a2a3a;"
         "  color: #c8d8e8;"
@@ -21055,7 +21188,7 @@ void MainWindow::showFeatureRequestDialogImpl()
     sDlg = dlg;
     dlg->setWindowTitle(QStringLiteral("AI-Assisted Issue Reporter"));
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setStyleSheet(Style::themed(QStringLiteral("QDialog { background: #0f0f1a; }")));
+    dlg->setStyleSheet(Style::themed(QStringLiteral("QDialog { background: #08080a; }")));
     dlg->setMinimumWidth(620);
 
     auto* vbox = new QVBoxLayout(dlg);
@@ -21123,7 +21256,7 @@ void MainWindow::showFeatureRequestDialogImpl()
     auto* submitBtn = new QPushButton(QStringLiteral("Submit Your Idea"), dlg);
     submitBtn->setAutoDefault(false);
     submitBtn->setStyleSheet(Style::themed(QStringLiteral(
-        "QPushButton { background: #4a7ba8; color: #0f0f1a; font-weight: bold; "
+        "QPushButton { background: #4a7ba8; color: #08080a; font-weight: bold; "
         "border-radius: 6px; padding: 8px 20px; font-size: 13px; }"
         "QPushButton:hover { background: #4a7ba8; }")));
     connect(submitBtn, &QPushButton::clicked, dlg, [dlg] {

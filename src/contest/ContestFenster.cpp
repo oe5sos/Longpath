@@ -156,10 +156,22 @@ bool ContestFenster::lade(QString* grund, QWidget* elternFenster)
 
 QList<ContestFenster::PanelEintrag> ContestFenster::panels()
 {
+    static const QHash<QString, QStringList> schlagworte = {
+        {QStringLiteral("unifiedlog"),   {QStringLiteral("log"), QStringLiteral("qso"), QStringLiteral("callsign"), QStringLiteral("rufzeichen")}},
+        {QStringLiteral("rotorrow"),     {QStringLiteral("rotor"), QStringLiteral("antenne"), QStringLiteral("richtung"), QStringLiteral("azimut")}},
+        {QStringLiteral("map"),          {QStringLiteral("karte"), QStringLiteral("map"), QStringLiteral("verbindungen"), QStringLiteral("qsos")}},
+        {QStringLiteral("suggestion"),   {QStringLiteral("ziel"), QStringLiteral("naechstes"), QStringLiteral("vorschlag")}},
+        {QStringLiteral("ratemeter"),    {QStringLiteral("rate"), QStringLiteral("tempo"), QStringLiteral("qso/h")}},
+        {QStringLiteral("checkpartial"), {QStringLiteral("check"), QStringLiteral("partial"), QStringLiteral("dupe")}},
+        {QStringLiteral("bandmap"),      {QStringLiteral("bandmap"), QStringLiteral("spots"), QStringLiteral("cluster")}},
+        {QStringLiteral("skeds"),        {QStringLiteral("skeds"), QStringLiteral("termine"), QStringLiteral("verabredung")}},
+        {QStringLiteral("chat"),         {QStringLiteral("chat"), QStringLiteral("on4kst"), QStringLiteral("kst")}},
+        {QStringLiteral("wasserfall"),   {QStringLiteral("wasserfall"), QStringLiteral("waterfall"), QStringLiteral("spektrum")}},
+    };
     QList<PanelEintrag> liste;
     for (const Contestprogramm::MainWindow::PanelEintrag& e
          : Contestprogramm::MainWindow::panelEintraege()) {
-        liste.append({e.id, e.titel});
+        liste.append({e.id, e.titel, schlagworte.value(e.id, {e.id})});
     }
     return liste;
 }
@@ -198,6 +210,21 @@ bool ContestFenster::zeigePanelAlsFenster(const QString& id, QString* grund,
     return true;
 }
 
+int ContestFenster::sperreAllePanels(bool an)
+{
+    if (!m_innen->fenster) { return 0; }
+    int n = 0;
+    for (const PanelEintrag& e : panels()) {
+        auto* panel = qobject_cast<Contestprogramm::PanelContainerWidget*>(
+            m_innen->fenster->panelFenster(e.id));
+        if (panel && panel->isLocked() != an) {
+            panel->setLocked(an);
+            ++n;
+        }
+    }
+    return n;
+}
+
 void ContestFenster::dockePanel(const QString& id)
 {
     if (m_innen->fenster) { m_innen->fenster->setzePanelSchwebend(id, false); }
@@ -212,6 +239,13 @@ void ContestFenster::schliesse()
 {
     if (m_innen->fenster) {
         Contestprogramm::MainWindow* f = m_innen->fenster;
+        // Die schwebenden Panels haengen als Geschwister am Longpath-
+        // Hauptfenster (2026-11-04), nicht mehr am Logbuch: vor dem
+        // Loeschen zurueck in die Flaeche, sonst ueberlebten sie es mit
+        // totem Controller.
+        for (const PanelEintrag& e : panels()) {
+            if (f->istPanelSchwebend(e.id)) { f->setzePanelSchwebend(e.id, false); }
+        }
         m_innen->fenster = nullptr;
         // Synchron abbauen, nicht deleteLater: der Controller geht gleich
         // hinterher, und das Fenster darf dann nicht mehr leben.

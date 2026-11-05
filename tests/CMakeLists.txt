@@ -5433,6 +5433,7 @@ longpath_add_test(tst_real_mainwindow_detach)
 #    Minimieren des Elternfensters stehen; MainWindow::changeEvent
 #    versteckt sie und holt sie zurueck.
 longpath_add_test(tst_dock_ablage_nimmt_fenster_mit)
+longpath_add_test(tst_alles_sperren)
 longpath_add_test(tst_haekchen_sichtbar)
 longpath_add_test(tst_schwebende_folgen_dem_hauptfenster)
 # Dieser Pruefstand misst Lagen von Fenstern GEGEN das Hauptfenster, und
@@ -5648,6 +5649,12 @@ longpath_add_test(tst_panadapter_schalter)
 # 2026-10-15: „englisch durchgehend" — ich habe zweimal „0 deutsche
 # Quelltexte" gemeldet und lag zweimal falsch. Jetzt zaehlt es ein Lauf.
 longpath_add_test(tst_oberflaeche_englisch)
+# 2026-11-04: "zum hundertsten mal der hintergrund blau" -- das alte
+# #0f0f1a stand roh in zwoelf Stylesheets und galt, sobald kein Thema
+# aktiv war. Verboten in jedem String und jeder QColor, siehe Datei.
+longpath_add_test(tst_kein_blauer_grund)
+target_compile_definitions(tst_kein_blauer_grund PRIVATE
+    LONGPATH_SRC_DIR="${CMAKE_SOURCE_DIR}")
 # 2026-10-15: das breite rosa Band im Bildschirmfoto — ein umgedrehter
 # HGauge war IMMER in der Gefahrenfarbe, ohne jede Schwelle.
 longpath_add_test(tst_kompressionsbalken_nicht_rot)
@@ -5863,6 +5870,10 @@ target_include_directories(tst_msk144_decoder_laeuft PRIVATE
 # tst_ft8_dxpedition: upstream laesst den Typ in den default-Zweig
 # laufen, und JEDE Contest-Station fiel still durch.
 longpath_add_test(tst_ft8_eu_vhf)
+# 2026-11-04: der ZUGABLAUF im Contest. Das Format kann Longpath in
+# beide Richtungen; hier geht es darum, ob der Ablauf die richtigen
+# Saetze erzeugt und die zurueckkommenden versteht.
+longpath_add_test(tst_ft8_contest_ablauf)
 # 2026-10-15: FT8 im PROGRAMM — Abgriff, Flaeche, Eintrag. Dekoder und
 # Uhr waren gruen und trotzdem unerreichbar; dieser Lauf prueft die
 # Verdrahtung, nicht die Rechnung.
@@ -6894,9 +6905,11 @@ endif()
 # zweiter Schreiber auf demselben Log abgewiesen wird.
 if(LONGPATH_CONTESTPROGRAMM)
     longpath_add_test(tst_contestfenster)
+    longpath_add_test(tst_contest_panels_im_containers_menu)
     # Qt6::Sql kommt ueber das Submodul (find_package dort); der Pruefstand
     # belegt das Log vorab ueber SQLite, ohne Koepfe des Contestprogramms.
     target_link_libraries(tst_contestfenster PRIVATE Qt6::Sql)
+    target_link_libraries(tst_contest_panels_im_containers_menu PRIVATE Qt6::Sql)
 endif()
 
 # ── Phase 3J-1 Task 17.1: TX audio binary pipeline + single-client mutex ──────
