@@ -87,16 +87,16 @@ void legeFeld(bool* c77, int ab, int breite, uint32_t wert)
 
 /// Eine Typ-5-Nutzlast (EU-VHF-Contest) von Hand bauen.
 ///
-/// **Warum von Hand und nicht ueber `pack77`:** der Typ-5-KODIERER
-/// liegt noch nicht auf `main`. Gemessen am 2026-11-04:
-/// `ftx_message_encode_eu_vhf` steckt auf den Zweigen
-/// `feat/ft8-eu-vhf-senden` und `origin/feat/ft8-euvhf-senden-2`,
-/// `git merge-base --is-ancestor` sagt fuer beide NEIN gegen
-/// `origin/main`. Der DEKODER ist drin.
+/// **Warum weiter von Hand, obwohl der Kodierer jetzt da ist:**
+/// hier wird die Nutzlast mit FREI GEWAEHLTEN Streuwerten gebaut
+/// (`n12`, `n22`). Das braucht der Fall, der die geteilte
+/// Rufzeichen-Tabelle belegt: dort muss der Pruefstand dieselben
+/// Streuwerte merken, die in der Nutzlast stehen, und die liefert
+/// `pack77` nicht heraus.
 ///
-/// Dieser Lauf prueft also genau das, was es gibt: dass eine
-/// Typ-5-Zeile ueber MSK144 wieder herauskommt. Sobald der Kodierer
-/// auf main ist, kann der Fall den Rundlauf ueber `pack77` nehmen.
+/// Den Rundlauf UEBER `pack77` fuehrt
+/// `derEuVhfContestLaeuftUeberPack77` -- seit dem Merge von #392
+/// (2026-11-05) liegt `ftx_message_encode_eu_vhf` auf `main`.
 ///
 /// Felder nach WSJT-X `packjt77.f90` (`h12 h22 r1 s3 s11 g25`,
 /// zusammen 74 Bit, dann i3 in 74..76).
@@ -246,6 +246,39 @@ private slots:
                  qPrintable(QStringLiteral("Locator fehlt: %1").arg(text)));
         QVERIFY2(text.contains(QStringLiteral(" R ")),
                  qPrintable(QStringLiteral("das R fehlt: %1").arg(text)));
+    }
+
+    /// **Der ganze Rundlauf ueber `pack77`** — Text hinein, Text
+    /// heraus, Typ 5, ohne die Nutzlast von Hand zu bauen.
+    ///
+    /// Das ging bis zum 2026-11-05 nicht: der Typ-5-KODIERER lag
+    /// auf einem Zweig und nicht auf `main`
+    /// (`ftx_message_encode_eu_vhf`, gefunden mit
+    /// `git merge-base --is-ancestor`). Mit dem Merge von #392 ist
+    /// er da, und damit ist der Contest-Austausch auf MSK144 in
+    /// **beiden** Richtungen belegt.
+    void derEuVhfContestLaeuftUeberPack77()
+    {
+        Msk144Ldpc ldpc(true);
+        Msk144Pack77 pack;
+        ldpc.setzePack(&pack);
+
+        int i3 = -1;
+        const QString heraus = durchDieKette(
+            ldpc, pack,
+            QStringLiteral("<OE3ABC> <OE5SOS> R 580003 JN78DK"), &i3);
+
+        QVERIFY2(i3 == 5,
+                 qPrintable(QStringLiteral("i3=%1, erwartet 5 -- liegt der "
+                                           "Kodierer wieder nicht auf main?")
+                                .arg(i3)));
+        QVERIFY2(!heraus.isEmpty(), "Typ 5 ging nicht auf");
+        QVERIFY2(heraus.contains(QStringLiteral("580003")),
+                 qPrintable(QStringLiteral("Austausch fehlt: %1").arg(heraus)));
+        QVERIFY2(heraus.contains(QStringLiteral("JN78DK")),
+                 qPrintable(QStringLiteral("Locator fehlt: %1").arg(heraus)));
+        QVERIFY2(heraus.contains(QStringLiteral(" R ")),
+                 qPrintable(QStringLiteral("das R fehlt: %1").arg(heraus)));
     }
 
     /// Ohne gemerkte Rufzeichen stehen Klammern -- das ist kein
