@@ -5788,6 +5788,22 @@ target_include_directories(tst_msk144_fft PRIVATE
 longpath_add_test(tst_msk144_crc13 ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_crc13.cpp)
 target_include_directories(tst_msk144_crc13 PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
+# 2026-11-04: der LDPC-Kern, gegen sich selbst gefahren. Kodieren,
+# dekodieren, vergleichen -- und ausdruecklich MIT gekippten Bits,
+# denn ein LDPC, der nur das fehlerfreie Wort zurueckgibt, ist
+# keiner. Dazu der Fall, der im Contest zaehlt: reines Rauschen darf
+# NICHT aufgehen.
+longpath_add_test(tst_msk144_ldpc
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_encode.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_crc13.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decoder.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decode.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk40_decode.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_fft.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_pom.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/nhash.cpp)
+target_include_directories(tst_msk144_ldpc PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_decoder_laeuft
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decode.cpp
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk40_decode.cpp

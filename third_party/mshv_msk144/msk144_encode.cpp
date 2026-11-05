@@ -11,8 +11,8 @@
  * May be used under the terms of the GNU General Public License (GPL)
  */
 
-#include "genmesage_msk.h"
-#include "../../../nhash.h"
+#include "msk144_ldpc.h"
+#include "nhash.h"
 
 #include "bpdecode_msk.h"
 #include "bpdecode_msk_128_90.h"
@@ -20,7 +20,7 @@
 
 //#include <QtGui>
 
-GenMsk::GenMsk(bool f_dec_gen)//f_dec_gen = dec=true gen=false
+Msk144Ldpc::Msk144Ldpc(bool f_dec_gen)//f_dec_gen = dec=true gen=false
 {
     twopi=8.0*atan(1.0);
     //first_short_msk = true;
@@ -33,36 +33,72 @@ GenMsk::GenMsk(bool f_dec_gen)//f_dec_gen = dec=true gen=false
     first_msk40_enc = true;
     //first_msk40 = true;
 
-    TPackUnpackMsg77.initPackUnpack77(f_dec_gen);//f_dec_gen = dec=true gen=false
+    // Longpath: hier rief MSHV `TPackUnpackMsg77.initPackUnpack77`.
+    // Die Pack-Schicht kommt in Longpath erst nach dem Bauen
+    // (`setzePack()`), also wird der Wunsch gemerkt und dort
+    // nachgeholt. Ein Ruf hier waere auf `nullptr` gegangen -- und
+    // genau das hat AddressSanitizer beim ersten Lauf gemeldet.
+    m_packDecGen = f_dec_gen;
     first_msk144_enc_v2 = true;
 }
-GenMsk::~GenMsk()
+Msk144Ldpc::~Msk144Ldpc()
 {}
 // vremenno mai postoianno 1.46
-QString GenMsk::unpackmsg144(int *dat,char &ident,QString &c1,QString &c2,bool f)
+QString Msk144Ldpc::unpackmsg144(int *dat,char &ident,QString &c1,QString &c2,bool f)
 {
-    return TPackUnpackMsg.unpackmsg144(dat,ident,c1,c2,f);
+    // Longpath: ohne Pack-Schicht „nicht aufgegangen" statt Absturz.
+    if (m_pack == nullptr) { return QString(); }
+    return m_pack->unpackmsg144(dat,ident,c1,c2,f);
 }
-void GenMsk::save_hash_call_my_his_r1_r2(QString call,int pos)
+void Msk144Ldpc::save_hash_call_my_his_r1_r2(QString call,int pos)
 {
-    TPackUnpackMsg77.save_hash_call_my_his_r1_r2(call,pos);
+    if (m_pack == nullptr) { return; }
+    m_pack->save_hash_call_my_his_r1_r2(call,pos);
 }
-QString GenMsk::unpack77(bool *c77,bool &unpk77_success)
+QString Msk144Ldpc::unpack77(bool *c77,bool &unpk77_success)
 {
-    return TPackUnpackMsg77.unpack77(c77,unpk77_success);
+    if (m_pack == nullptr) { unpk77_success = false; return QString(); }
+    return m_pack->unpack77(c77,unpk77_success);
 }
-void GenMsk::Get_C1_C2_RX_Calls(QString &c1,QString &c2)
+void Msk144Ldpc::Get_C1_C2_RX_Calls(QString &c1,QString &c2)
 {
-    c1=TPackUnpackMsg77.c1_rx_calls;
-    c2=TPackUnpackMsg77.c2_rx_calls;
+    if (m_pack == nullptr) { c1.clear(); c2.clear(); return; }
+    // Longpath: upstream zwei oeffentliche Felder, hier eine Methode.
+    m_pack->c1_c2_rx_calls(c1,c2);
 }
-QString GenMsk::RemWSpacesInside(QString s)
+// From MSHV HvPackUnpackMsg/pack_msg.cpp:PackUnpackMsg::qstr_beg_end [2.76.7]
+// Longpath: upstream in der Pack-Klasse. Reine Stringarbeit -- sie
+// mitzunehmen ist billiger, als sie durch die Schnittstelle zu
+// fuehren.
+QString Msk144Ldpc::qstr_beg_end(QString s_in,int b,int e)
+{
+    QString str;
+    str=s_in.mid(b,e-b);
+    return str;
+}
+// From MSHV HvPackUnpackMsg/pack_msg.cpp:PackUnpackMsg::index [2.76.7]
+int Msk144Ldpc::index(QString in,char search)
+{
+    int res = -1; // if not search return -1
+
+    for (int i = 0; i < in.count(); i++)
+    {
+        if (in[i]==search)
+        {
+            res = i;
+            break;
+        }
+    }
+
+    return res;
+}
+QString Msk144Ldpc::RemWSpacesInside(QString s)
 {
     for (int i = 0; i<s.count(); i++)
         s.replace("  "," ");
     return s;
 }
-int GenMsk::hash(QString string,int len,int ihash)
+int Msk144Ldpc::hash(QString string,int len,int ihash)
 {
     //use iso_c_binding, only: c_loc,c_size_t
     //use hashing
@@ -90,7 +126,7 @@ int GenMsk::hash(QString string,int len,int ihash)
 }
 
 ////MSK144/////////////
-void GenMsk::copy_char_ar(char*a,int a_beg,int a_end,char*b,int b_beg,int b_odd)
+void Msk144Ldpc::copy_char_ar(char*a,int a_beg,int a_end,char*b,int b_beg,int b_odd)
 {
     int c = 0;
     for (int i = a_beg; i < a_end; i++)
@@ -99,7 +135,7 @@ void GenMsk::copy_char_ar(char*a,int a_beg,int a_end,char*b,int b_beg,int b_odd)
         c+=b_odd;
     }
 }
-void GenMsk::copy_double_ar(double*a,int a_beg,int a_end,double*b,int b_beg)
+void Msk144Ldpc::copy_double_ar(double*a,int a_beg,int a_end,double*b,int b_beg)
 {
     int c = 0;
     for (int i = a_beg; i < a_end; i++)
@@ -108,7 +144,7 @@ void GenMsk::copy_double_ar(double*a,int a_beg,int a_end,double*b,int b_beg)
         c++;
     }
 }
-void GenMsk::platanh(double x, double &y)
+void Msk144Ldpc::platanh(double x, double &y)
 {
     double isign=+1.0;
     double z;
@@ -145,7 +181,7 @@ void GenMsk::platanh(double x, double &y)
         return;
     }
 }
-void GenMsk::bpdecode144(double *llr,int maxiterations,char *decoded,int &niterations)
+void Msk144Ldpc::bpdecode144(double *llr,int maxiterations,char *decoded,int &niterations)
 {
     const int N=128;
     const int K=80;
@@ -309,7 +345,7 @@ void GenMsk::bpdecode144(double *llr,int maxiterations,char *decoded,int &nitera
     niterations=-1;
 }
 // for mskms v1
-void GenMsk::encode_msk144(char *message, char *codeword)
+void Msk144Ldpc::encode_msk144(char *message, char *codeword)
 {
     //! Encode an 80-bit message and return a 128-bit codeword.
     //! The generator matrix has dimensions (48,80).
@@ -420,27 +456,22 @@ void GenMsk::encode_msk144(char *message, char *codeword)
         codeword[(int)colorder_msk144[i]]=itmp[i];//codeword(colorder+1)=itmp(1:128)
 }
 // for msk144 v2
-#include "../boost/crc.hpp"
-#include "../boost/config.hpp"
-#define POLY13 0x15D7
-#ifdef BOOST_NO_CXX11_CONSTEXPR
-#define TRUNCATED_POLYNOMIAL13 POLY13
-#else
-namespace
+// Longpath: boost entfaellt, siehe crc13 unten.
+#include "msk144_crc13.h"
+// Longpath: hier stand boosts `augmented_crc<13, 0x15D7>`. Longpath
+// hat kein boost; `msk144_crc13()` rechnet dasselbe, gegen MSHVs
+// eigene boost-Kopie gemessen (0 von 200000 ungleich, 2026-11-04).
+// Siehe msk144_crc13.h.
+//
+//   #define POLY13 0x15D7
+//   short crc13_(unsigned char const * data, int length)
+//   { return boost::augmented_crc<13, TRUNCATED_POLYNOMIAL13>(data, length); }
+short Msk144Ldpc::crc13(unsigned char const * data, int length)
 {
-unsigned long constexpr TRUNCATED_POLYNOMIAL13 = POLY13;
-}
-#endif
-short crc13_(unsigned char const * data, int length)
-{
-    return boost::augmented_crc<13, TRUNCATED_POLYNOMIAL13>(data, length);
-}
-short GenMsk::crc13(unsigned char const * data, int length)
-{
-    return crc13_(data,length);
+    return short(msk144_crc13(data,length));
 }
 // for msk144 v2
-void GenMsk::chkcrc13a(bool *decoded,int &nbadcrc)
+void Msk144Ldpc::chkcrc13a(bool *decoded,int &nbadcrc)
 {
     /*  use crc
     integer*1 decoded(90)
@@ -491,7 +522,7 @@ void GenMsk::chkcrc13a(bool *decoded,int &nbadcrc)
     if (ncrc13==icrc13)// && ncrc14!=0  sum_5687   || sum_5687==0
         nbadcrc=0;
 }
-void GenMsk::bpdecode128_90(double *llr,int maxiterations,bool *message77,int &nharderror)//bool *cw,bool *apmask,int &iter
+void Msk144Ldpc::bpdecode128_90(double *llr,int maxiterations,bool *message77,int &nharderror)//bool *cw,bool *apmask,int &iter
 {
     /*! A log-domain belief propagation decoder for the (128,90) code.
      include "ldpc_128_90_reordered_parity.f90"*/
@@ -658,7 +689,7 @@ void GenMsk::bpdecode128_90(double *llr,int maxiterations,bool *message77,int &n
     }
     nharderror=-1;
 }
-void GenMsk::encode_128_90(bool *message77,bool* codeword)
+void Msk144Ldpc::encode_128_90(bool *message77,bool* codeword)
 {
     const int N=128;
     const int K=90;
@@ -786,7 +817,7 @@ void GenMsk::encode_128_90(bool *message77,bool* codeword)
     for (int i = 0; i < M; ++i)//128-90=38
         codeword[i+K]=pchecks[i];
 }
-void GenMsk::genmsk144(int *i4Msg6BitWords, unsigned char *i1Msg8BitBytes, int *i4tone,bool *c77,bool msk144ms)
+void Msk144Ldpc::genmsk144(int *i4Msg6BitWords, unsigned char *i1Msg8BitBytes, int *i4tone,bool *c77,bool msk144ms)
 {
     int i=0;
     unsigned char i1hash[4] = {0};
@@ -900,7 +931,7 @@ void GenMsk::genmsk144(int *i4Msg6BitWords, unsigned char *i1Msg8BitBytes, int *
             xi[j]=xi[j]*bitseq[2*i];
     }
 
-    //! Map I and Q  to tones.
+    //! Map mshv_I and Q  to tones.
     //i4tone=0
     for (i = 0; i < 72; i++)
     {//do i=1,72
@@ -921,7 +952,7 @@ void GenMsk::genmsk144(int *i4Msg6BitWords, unsigned char *i1Msg8BitBytes, int *
 ////MSK144/////////////
 
 ////MSK40/////////////
-void GenMsk::bpdecode40(double *llr,int maxiterations,char *decoded,int &niterations)
+void Msk144Ldpc::bpdecode40(double *llr,int maxiterations,char *decoded,int &niterations)
 {
     const int N=32;
     const int K=16;
@@ -1071,7 +1102,7 @@ void GenMsk::bpdecode40(double *llr,int maxiterations,char *decoded,int &niterat
     niterations=-1;
 }
 
-void GenMsk::encode_msk40(char *message,char *codeword)
+void Msk144Ldpc::encode_msk40(char *message,char *codeword)
 {
     //! Encode a 16-bit message and return a 32-bit codeword.
     //! The code is a (32,16) regular ldpc code with column weight 3.
@@ -1131,7 +1162,7 @@ void GenMsk::encode_msk40(char *message,char *codeword)
     for (int i = 0; i < 32; i++)
         codeword[(int)colorder_msk40[i+0]]=itmp[i];//codeword(colorder+1)=itmp(1:32)
 }
-int GenMsk::hash_msk40(QString s)
+int Msk144Ldpc::hash_msk40(QString s)
 {
     int res = 0;
     int len = 37;//22 old
@@ -1139,7 +1170,7 @@ int GenMsk::hash_msk40(QString s)
     res = (res & 4095);     //qDebug()<<"Calls Hash 4095="<<s<<res; //!12-bit hash
     return res;
 }
-QString GenMsk::genmsk40(QString msg,int ichk,int *itone,int &itype)
+QString Msk144Ldpc::genmsk40(QString msg,int ichk,int *itone,int &itype)
 {
     QString msgsent;
     QString crpt;
@@ -1165,13 +1196,13 @@ QString GenMsk::genmsk40(QString msg,int ichk,int *itone,int &itype)
         itone[i]=0;
 
     //c++   ==.EQ. !=.NE. >.GT. <.LT. >=.GE. <=.LE.
-    i1=TPackUnpackMsg.index(msg,'>');//"<C1ALL C2ALL> 73"
+    i1=index(msg,'>');//"<C1ALL C2ALL> 73"
     if (i1<8) goto c900; //org->(i1<9)
 
     msg = RemWSpacesInside(msg);//fmtmsg(msg,iz);
     msg.append(" ");//HV pri men e taka
 
-    crpt=TPackUnpackMsg.qstr_beg_end(msg,i1+2,i1+6);//msg.mid(i1+2,3);  //rpt=msg(i1+2:i1+5)
+    crpt=qstr_beg_end(msg,i1+2,i1+6);//msg.mid(i1+2,3);  //rpt=msg(i1+2:i1+5)
     //qDebug()<<"MSK32crpt="<<crpt<<msg;
     for (i = 0; i < 16; i++)
     {//do i=0,31
@@ -1188,7 +1219,7 @@ c10:
     {
         //QString hashmsg = "                      ";
         //old ihash = hash(qstr_beg_end(msg,1,i1-0),i1-1,ihash);  //ihash = hash(msg(2:i1-1),i1-2,ihash);
-        QString hashmsg = TPackUnpackMsg.qstr_beg_end(msg,1,i1-0); //+" "+crpt;//proveri??? hashmsg=msg(2:i1-1)//' '//crpt
+        QString hashmsg = qstr_beg_end(msg,1,i1-0); //+" "+crpt;//proveri??? hashmsg=msg(2:i1-1)//' '//crpt
         //qDebug()<<"hashmsg="<<hashmsg;
         //ihash = hash(hashmsg,22,ihash);          //call hash(hashmsg,22,ihash)   ihash = hash(msg(2:i1-1),i1-2,ihash);
         //ihash=(ihash & 4095);                       //ihash=iand(ihash,4095)                 !12-bit hash
@@ -1235,7 +1266,7 @@ c10:
     for (i = 0; i < 40; i++)
         bitseq[i]=2*bitseq[i]-1;//bitseq=2*bitseq-1
 
-    //! Map I and Q  to tones.
+    //! Map mshv_I and Q  to tones.
     //itone=0
     for (i = 0; i < 20; i++)
     {//do i=1, 16
@@ -1255,7 +1286,7 @@ c10:
         //qDebug()<< bitseq[i];
     }
     //LZ2HV REAL SEND MSG
-    msgsent = TPackUnpackMsg.qstr_beg_end(msg,0,i1+1)+" "+crpt;
+    msgsent = qstr_beg_end(msg,0,i1+1)+" "+crpt;
     //msgsent=msg;
 
     itype=7;
@@ -1265,7 +1296,7 @@ c900:
 ////MSK40
 
 
-int GenMsk::genmsk(char *message,double samfac,int *i4tone,bool f_generate,
+int Msk144Ldpc::genmsk(char *message,double samfac,int *i4tone,bool f_generate,
                    int *t_iwave,double GEN_SAMPLE_RATE,double koef_srate,int ichk,int mode,
                    bool msk144ms)
 {
@@ -1321,25 +1352,25 @@ int GenMsk::genmsk(char *message,double samfac,int *i4tone,bool f_generate,
 
     //qDebug()<<message;
     itype = 0;
-    if (msk144ms) TPackUnpackMsg.packmsg(message,i4Msg6BitWords,itype,msk144ms);
+    if (msk144ms) m_pack->packmsg(message,i4Msg6BitWords,itype,msk144ms);
     else
     {
-    	if (f_generate) TPackUnpackMsg77.reset_save_hash_calls_gen();//2.76.2
+    	if (f_generate) m_pack->reset_save_hash_calls_gen();//2.76.2
         int i3 = -1;
         int n3 = -1;
-        TPackUnpackMsg77.pack77(msg_short,i3,n3,c77);
+        m_pack->pack77(msg_short,i3,n3,c77);
     }
     if (f_generate)
     {
         if (msk144ms)
         {
             char tempp;
-            s_unpack_msg = TPackUnpackMsg.unpackmsg(i4Msg6BitWords,tempp,msk144ms);
+            s_unpack_msg = m_pack->unpackmsg(i4Msg6BitWords,tempp,msk144ms);
         }
         else
         {
             bool unpk77_success;
-            s_unpack_msg = TPackUnpackMsg77.unpack77(c77,unpk77_success);
+            s_unpack_msg = m_pack->unpack77(c77,unpk77_success);
         }
     }
     if (mode == 0 || mode == 12) //msk144 msk144ms
