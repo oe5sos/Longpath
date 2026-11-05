@@ -208,8 +208,12 @@ void Msk144Stream::blockGeben(const float* proben, qint64 probenIndex)
     //  * und er nullt 7168..8191 selbst (`NZ` bis `NFFT1`).
     // Siehe Kopf von Msk144Stream.h und
     // tests/tst_msk144_decoder_laeuft.cpp.
+    // Der Maßstab: ohne ihn öffnet das Tor `rms < 1.0` nie, und
+    // nichts dekodiert. Siehe kProbenMassstab in Msk144Stream.h —
+    // der gefährlichste Punkt der ganzen Verdrahtung, weil er
+    // stumm zuschlägt.
     for (int i = 0; i < kBlockProben; ++i) {
-        m_arbeit[i] = double(proben[i]);
+        m_arbeit[i] = kProbenMassstab * double(proben[i]);
     }
     for (int i = kBlockProben; i < kPufferProben; ++i) {
         m_arbeit[i] = 0.0;
@@ -231,9 +235,13 @@ void Msk144Stream::amStueckGeben()
     // Auch hier eine Kopie: der Dekoder verändert die Proben. Hier
     // reicht `npts` als Größe — das Nullen bis zur Zweierpotenz
     // passiert im komplexen Puffer, nicht in diesem.
+    // Derselbe Maßstab wie beim laufenden Weg. Der Volldekoder
+    // hätte ihn nicht nötig (er normiert selbst und hat kein
+    // `rms < 1.0`-Tor), aber zwei verschiedene Maßstäbe im selben
+    // Objekt wären eine Falle für den Nächsten.
     QVector<double> dat(m_fenster.size());
     for (int i = 0; i < m_fenster.size(); ++i) {
-        dat[i] = double(m_fenster[i]);
+        dat[i] = kProbenMassstab * double(m_fenster[i]);
     }
 
     m_decoder->s_f_rtd = false;

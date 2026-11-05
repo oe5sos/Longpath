@@ -458,6 +458,79 @@ ersten 0,14 s nach dem Einschalten -- harmlos, aber es darf spaeter
 nicht fuer einen Fehler gehalten werden. `tst_msk144_takt` haelt
 beides fest.
 
+## Das Tor, das stumm zubleibt — der gefaehrlichste Punkt (05.11.)
+
+`msk144_decode.cpp:2419`, im **laufenden** Dekoder:
+
+```c
+rms = sqrt(dot_product_da_da(dat,dat,NZ,0)/(double)NZ);
+if (rms < 1.0) goto end;
+```
+
+Der laufende Weg gibt bei einem RMS unter **1,0** auf — ohne
+Meldung, ohne Spur im Log. Longpaths Ton laeuft von −1 bis +1, der
+RMS eines vollausgesteuerten Signals liegt also bei etwa 0,5.
+**Damit dekodiert nie etwas, und es sieht aus wie „keine Station".**
+
+Bei Meteorscatter, wo ohnehin minutenlang nichts kommt, waere das
+wochenlang nicht aufgefallen.
+
+**Gemessen am 2026-11-05** mit einer selbst erzeugten Aussendung,
+27 Kombinationen aus Versatz (0/128/432), Rahmenzahl (8/7/3) und
+Suchtiefe (1/2/3):
+
+| | |
+| --- | --- |
+| Proben in Longpaths Maßstab (±1) | **0 von 27** |
+| Proben in MSHVs Maßstab (±3277) | **27 von 27** |
+
+Der Volldekoder las sie in **beiden** Faellen — er hat kein solches
+Tor (`:2781` normiert und prueft nur auf null). Genau darum war der
+Befund so leicht zu uebersehen: ein Weg ging, der andere nicht.
+
+Der Maßstab ist nicht erfunden, sondern MSHVs eigener.
+`decoderms.cpp:2697` fuellt seinen Puffer mit
+
+```c
+static_dat0[i] = (double)raw_in_s[i] * 0.000390625;   // = 1/2560, von 24 Bit
+```
+
+MSHVs Ton laeuft also bis 8388607/2560 ≈ **3277**. Das ist der
+Faktor in `Msk144Stream::kProbenMassstab`.
+
+`tests/tst_msk144_sender.cpp` haelt das als eigenen Fall fest
+(`ohneDenMassstabOeffnetDasTorNicht`): dieselbe Aussendung, einmal
+in jedem Maßstab, und nur die zweite kommt durch. Nimmt jemand den
+Faktor spaeter heraus, faellt der Lauf.
+
+## Sender gegen eigenen Empfaenger (05.11.)
+
+Die Zahlen des Senders, aus `genmsk` gelesen und nachgemessen:
+
+| | |
+| --- | --- |
+| Symbole je Rahmen | 144 |
+| Proben je Symbol | `nsps = 6 * koef_srate` |
+| Rahmen bei 12 kHz | **864** Proben = **72 ms** (= `NSPM`) |
+| Tonlagen | 1000 und 2000 Hz (`f0 = 1000`, `df = 1000`) |
+| Vollaussteuerung | 8380000 von 8388607 |
+
+Die zwei Tonlagen folgen aus der Rechnung: 12000/6 = 2000 Baud, MSK
+weicht um ein Viertel davon ab, also 1500 ± 500 Hz. Im Pruefstand
+ueber die Nulldurchgaenge gemessen, nicht aus dem Quelltext
+abgelesen.
+
+**Ein einzelner Rahmen von 72 ms reicht** — der kuerzeste Burst, der
+eine ganze Nachricht traegt. Das ist die Grenze, um die es bei
+Meteorscatter geht, und sie ist belegt.
+
+Dabei gefunden: `genmsk` ging ohne Pack-Schicht in
+`m_pack->pack77()` auf einem Nullzeiger (SIGSEGV). Upstream konnte
+das nicht passieren — dort war die Pack-Schicht ein festes Mitglied
+der Gott-Klasse. Jetzt gibt es null Proben zurueck: „keine
+Aussendung" ist besser als ein Rahmen aus Nullen, den man dann auch
+noch sendet.
+
 ## Was weiterhin fehlt
 
 **1. Das Applet und der Abgriff.** `Msk144Stream` ist da, aber

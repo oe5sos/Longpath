@@ -1307,6 +1307,17 @@ int Msk144Ldpc::genmsk(char *message,double samfac,int *i4tone,bool f_generate,
     //i1Msg8BitBytes[13] =0;
     int x = 0;
 
+    // Longpath: ohne Pack-Schicht geht hier nichts. Upstream war
+    // sie ein festes Mitglied der Klasse und konnte nicht fehlen;
+    // hier kommt sie von aussen. Ohne Pruefung lief `genmsk` in
+    // `m_pack->pack77()` auf einem Nullzeiger -- gefunden von
+    // tests/tst_msk144_sender.cpp (`ohnePackSchichtKommtKeinRahmen`),
+    // als SIGSEGV.
+    //
+    // Null zurueck heisst „keine Aussendung". Besser als ein Rahmen
+    // aus Nullen, den man dann auch noch sendet.
+    if (m_pack == nullptr) { return 0; }
+
     int itype = -1;
     //int nsym=0;                                    //!(72+12+15)*2 = 198
     int nsym_gen=234;

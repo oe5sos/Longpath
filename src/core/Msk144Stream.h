@@ -102,6 +102,35 @@ public:
     /// Die Periode. MSK144 läuft in 15-s-Folgen.
     static constexpr int kPeriodeMs = 15000;
 
+    // ── Der Maßstab der Proben. **Hierauf hängt alles.** ───────────
+    //
+    // `msk144_decode.cpp:2419`, im laufenden Dekoder:
+    //
+    //     rms = sqrt(dot_product(dat,dat,NZ)/NZ);
+    //     if (rms < 1.0) goto end;
+    //
+    // Der laufende Weg gibt bei einem RMS unter **1,0** auf — ohne
+    // Meldung, ohne Spur im Log. Longpaths Ton läuft von −1 bis +1,
+    // der RMS eines Vollaussteuerungssignals liegt also bei etwa
+    // 0,5. **Damit dekodiert nie etwas, und es sieht aus wie „keine
+    // Station".**
+    //
+    // Gemessen am 2026-11-05: eine selbst erzeugte Aussendung,
+    // 27 Kombinationen aus Versatz, Rahmenzahl und Suchtiefe —
+    // ungeskaliert **0 von 27**, geskaliert **27 von 27**. Der
+    // Volldekoder las sie in beiden Fällen, weil er kein solches
+    // Tor hat (`:2781` normiert und prüft nur auf null).
+    //
+    // Der Maßstab ist nicht erfunden, sondern MSHVs eigener:
+    // `decoderms.cpp:2697` füllt seinen Puffer mit
+    //
+    //     static_dat0[i] = (double)raw_in_s[i] * 0.000390625;
+    //                                            // = 1/2560, von 24 Bit
+    //
+    // Also läuft MSHVs Ton bis 8388607/2560 ≈ 3277. Das ist der
+    // Faktor, mit dem Longpaths ±1 auf MSHVs Maßstab kommt.
+    static constexpr double kProbenMassstab = 8388607.0 / 2560.0;
+
     explicit Msk144Stream(QObject* parent = nullptr);
     ~Msk144Stream() override;
 

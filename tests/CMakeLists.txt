@@ -5806,6 +5806,14 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 # rechnet er die gemeldete Zeit -- laeuft er ueber eine
 # Periodengrenze weiter, ist jede Zeit falsch). Keine davon bringt
 # eine Fehlermeldung.
+# 2026-11-05: Sender gegen eigenen Empfaenger. Eine selbst erzeugte
+# MSK144-Aussendung muss der eigene Dekoder wieder lesen -- auch als
+# EINZELNER Rahmen von 72 ms, denn das ist die Grenze, um die es bei
+# Meteorscatter geht. Mit Gegenprobe: aus Rauschen darf nichts
+# kommen.
+longpath_add_test(tst_msk144_sender)
+target_include_directories(tst_msk144_sender PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_takt)
 target_include_directories(tst_msk144_takt PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
