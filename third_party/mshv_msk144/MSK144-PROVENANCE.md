@@ -565,6 +565,67 @@ RTTY-Dekoder abgenommen ist (Statuszeile, Tabelle, eine Reihe
 Knoepfe), die Spalten sind die von WSJT-X. Eine eigene
 Gestaltungsrunde hat es nicht gehabt.
 
+## Die Sendequelle (05.11.)
+
+`src/core/Msk144Tx.{h,cpp}` — `Msk144TxSource : TxMicRouter`, wie
+`Ft8TxSource`, mit **einem** Unterschied, der die Betriebsart
+ausmacht: der Rahmen **wiederholt sich**.
+
+`Ft8TxSource` spielt eine Kurve von 12,6 s einmal ab. Wer das fuer
+MSK144 uebernimmt, sendet 72 ms und dann 14,9 s Stille — und die
+Gegenstation hoert nichts, weil die Meteorspur irgendwann in diesen
+14,9 s kommt. `tests/tst_msk144_sendequelle.cpp` greift darum
+**mitten in den Strom** und verlangt dort einen ganzen Rahmen.
+Gegenprobe gefahren: `break` statt `pos = 0` (FT8s Verhalten) laesst
+zwei Faelle fallen.
+
+### Kein Umtaster auf der Sendeseite
+
+Der erste Entwurf baute den Rahmen bei 12 kHz und tastete auf
+48 kHz um. **Das ging nicht:** r8brains Polyphasenfilter muss seine
+Verzoegerungskette fuellen, und bei EINEM Rahmen von 864 Proben
+kommt nichts heraus — `vorbereiten` gab jedes Mal falsch zurueck.
+Derselbe Effekt wie im Empfang (dort die ersten 0,14 s), nur dass
+hier das ganze Stueck kuerzer ist als die Anlaufzeit.
+
+MSHV hat dafuer einen Parameter, und zwar genau dafuer:
+
+```c
+dt   = 1.0 / (samfac * GEN_SAMPLE_RATE);
+nsps = 6 * koef_srate;
+```
+
+Mit `GEN_SAMPLE_RATE = 48000` und `koef_srate = 4` werden aus 6
+Proben je Symbol 24 — dieselbe Symboldauer, viermal so fein
+abgetastet. 144 × 24 = **3456** Proben, genau ein Rahmen bei
+48 kHz. Der Umtaster entfaellt damit ganz: ein Rechenschritt
+weniger und eine Fehlerquelle weniger.
+
+### Der Beleg, dass der 48-kHz-Weg richtig rechnet
+
+Gegen den Dekoder belegt ist der **12-kHz**-Rahmen. Der
+48-kHz-Rahmen muss also derselbe sein — und zwar exakt, weil
+`dpha = twopi*f*dt` bei vierfacher Rate ein Viertel so gross ist
+und viermal so oft kommt.
+
+Nur: `genmsk` dreht die Phase **vor** dem Schreiben
+(`pha = pha + dpha;` dann `t_iwave[k] = …`). Die erste geschriebene
+Probe hat also schon einen Schritt hinter sich, und gleich sind die
+Reihen bei **j = 4k+3**, nicht bei j = 4k.
+
+Der erste Vergleich (bei 4k) ergab eine Abweichung von
+**5 925 554** von 8 380 000 — also gar keine Aehnlichkeit. Mit dem
+richtigen Index: **hoechstens 2**, und das ist die Rundung auf
+`int`. Eine Zeile Vorzeichen-Arithmetik zwischen „gar nichts passt"
+und „auf eins genau".
+
+### Was die Quelle NICHT tut
+
+Sie tastet den Sender nicht. Wie bei `Ft8TxSource` mit Absicht: wer
+tastet, entscheidet auch ueber SWR-Grenze und Bandkante, und das
+gehoert zu `BandPlanGuard` (`CLAUDE.local.md`: „Keine Ansicht, kein
+Regler und kein Vorwahlsatz umgeht ihn").
+
 ## Was weiterhin fehlt
 
 **2. Die Wellenform.** `genmsk`/`genmsk40`/`genmsk144` sind

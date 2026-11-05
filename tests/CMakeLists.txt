@@ -5818,6 +5818,15 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 # Dieser Lauf prueft, dass vom MSK144-Dekoder im Programm etwas
 # ankommt: Applet da, Kette dahinter da, Tor der Betriebsart richtig,
 # ab Werk aus, und die Tabelle sammelt statt zu raeumen.
+# 2026-11-05: die Sendequelle. Der eine Punkt, der MSK144 vom
+# Senden her ausmacht: der Rahmen WIEDERHOLT sich. Wer FT8s
+# Verhalten uebernimmt (eine Kurve, einmal abspielen), sendet 72 ms
+# und dann 14,9 s Stille -- und die Gegenstation hoert nichts, weil
+# die Meteorspur irgendwann in diesen 14,9 s kommt. Die Faelle
+# greifen darum MITTEN in den Strom.
+longpath_add_test(tst_msk144_sendequelle)
+target_include_directories(tst_msk144_sendequelle PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_applet)
 target_include_directories(tst_msk144_applet PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
