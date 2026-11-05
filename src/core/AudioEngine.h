@@ -228,6 +228,8 @@ public:
     // Sechster Abgriff, fuer den nativen FT8/FT4-Dekoder (2026-10-15).
     std::atomic<AudioTapRing*> m_ft8Tap{nullptr};
     std::atomic<int>           m_ft8TapSlice{-1};
+    std::atomic<AudioTapRing*> m_msk144Tap{nullptr};
+    std::atomic<int>           m_msk144TapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -507,6 +509,15 @@ public:
     /// Fenstern (15 s), CW und RTTY in kurzen Haeppchen — ein
     /// geteilter Ring haette einen Leser zu wenig.
     void setFt8Tap(AudioTapRing* ring, int sliceId);
+    /// Und der siebte, fuer MSK144 (Meteorscatter, 2026-11-05).
+    /// Wieder ein EIGENER Ring, und hier aus dem deutlichsten Grund
+    /// von allen: MSK144 liest alle **0,6 s** einen Block von 7168
+    /// Proben, FT8 alle 15 s eines von 180 000. Ein geteilter Ring
+    /// haette einen Leser zu wenig -- und der schnellere wuerde dem
+    /// langsameren den Ton unter den Fuessen wegziehen.
+    ///
+    /// Siehe Msk144Stream.h.
+    void setMsk144Tap(AudioTapRing* ring, int sliceId);
 
     /// Den RX-Driftausgleich beim naechsten Tonblock neu anfangen
     /// lassen. Aufzurufen, wenn eine BEKANNTE Luecke im Empfangston
@@ -1184,6 +1195,7 @@ private:
     std::atomic<unsigned> m_rttyTapBusy{0};
     std::atomic<unsigned> m_cwTapBusy{0};
     std::atomic<unsigned> m_ft8TapBusy{0};
+    std::atomic<unsigned> m_msk144TapBusy{0};
 
     // Test-only seam for the four counters above (2026-09-06). Fires on
     // the audio thread from inside writeToTapIfCurrent (AudioEngine.cpp),

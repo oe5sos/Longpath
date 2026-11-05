@@ -155,6 +155,18 @@ private slots:
             [](AudioEngine* e, AudioTapRing* r, int s) { e->setRttyTap(r, s); },
             [](AudioEngine* e) { e->setRttyTap(nullptr, -1); });
     }
+
+    /// Der siebte Abgriff (MSK144, 2026-11-05). Steht hier, weil
+    /// genau diese Klasse Fehler schon zweimal gebracht hat: ein
+    /// Abgriff, der beim Abschalten nicht auf den laufenden Schreiber
+    /// wartet, laesst den Tonfaden in einen freigegebenen Ring
+    /// greifen -- und das stuerzt beim Beenden ab, nicht im Betrieb.
+    void msk144TapWaitsForInFlightWrite()
+    {
+        checkTapWaitsForInFlightWrite(
+            [](AudioEngine* e, AudioTapRing* r, int s) { e->setMsk144Tap(r, s); },
+            [](AudioEngine* e) { e->setMsk144Tap(nullptr, -1); });
+    }
 };
 
 QTEST_MAIN(TstAudioEngineTapTeardownRace)

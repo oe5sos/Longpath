@@ -1369,6 +1369,19 @@ void AudioEngine::setFt8Tap(AudioTapRing* ring, int sliceId)
     }
 }
 
+void AudioEngine::setMsk144Tap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_msk144TapSlice.store(sliceId, std::memory_order_release);
+        m_msk144Tap.store(ring, std::memory_order_release);
+    } else {
+        m_msk144Tap.store(nullptr, std::memory_order_seq_cst);
+        m_msk144TapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_msk144TapBusy);
+    }
+}
+
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
     if (m_mixAdmissionClosed.load(std::memory_order_acquire)) {
@@ -1603,6 +1616,13 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // Ring, derselbe Grund. Siehe Ft8Stream.h.
     writeToTapIfCurrent(m_ft8Tap, m_ft8TapSlice, m_ft8TapBusy, sliceId,
                         samples, frames, m_tapWriteDelayHookForTest);
+
+    // Und der siebte, fuer MSK144 (2026-11-05): eigener Ring, weil
+    // MSK144 alle 0,6 s liest und FT8 alle 15 s. Siehe
+    // Msk144Stream.h.
+    writeToTapIfCurrent(m_msk144Tap, m_msk144TapSlice, m_msk144TapBusy,
+                        sliceId, samples, frames,
+                        m_tapWriteDelayHookForTest);
 
     // Flush synchronously on the DSP thread. thread_local scratch so the
     // per-block vector reuse costs zero allocation after the first block
