@@ -628,18 +628,59 @@ Regler und kein Vorwahlsatz umgeht ihn").
 
 ## Was weiterhin fehlt
 
-**2. Die Wellenform.** `genmsk`/`genmsk40`/`genmsk144` sind
-uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --
+### 1. Die Sendequelle hat KEINEN Aufrufer
+
+`Msk144TxSource` ist gebaut, hat 13 Pruefffaelle und wird
+**nirgends im Programm erzeugt** — nachgezaehlt am 2026-11-05:
+
+```
+grep -rn 'Msk144TxSource' src/ | grep -v 'core/Msk144Tx'
+   0 Treffer
+```
+
+Das steht hier so deutlich, weil genau diese Falle in diesem Baum
+schon zugeschlagen hat: `WavRecorder`, `IqRecorder`,
+`RecordingScheduler` und `PlaybackRadioConnection` sind fertig, mit
+Pruefstaenden, und werden nirgends erzeugt — jahrelang als
+„Complete" gefuehrt (`CLAUDE.md`, Zeile 3M). **MSK144 kann hoeren,
+nicht sprechen.**
+
+Was dazwischen liegt, ist nicht Tipparbeit: wer sendet, muss tasten,
+und wer tastet, faellt unter die harte Grenze
+(`CLAUDE.local.md`: „sollte SWR ueber 2,5 sein, bitte nicht
+senden"; `BandPlanGuard` ist die Autoritaet, „keine Ansicht, kein
+Regler und kein Vorwahlsatz umgeht ihn"). Dazu gehoert die
+Ablaufsteuerung — wann in der Periode angefangen wird, wie lange,
+und wer abbricht. Das ist eine Entscheidung des Betreibers, keine
+meine.
+
+### 2. Die Wellenform fuer den Entzerrer
+
+`genmsk`/`genmsk40`/`genmsk144` sind uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --
 ersteres geht jetzt ueber ft8_lib, letzteres (das alte Format) nicht.
 Fuer den Empfang wird `genmsk` nur von `msk144signalquality`
 gebraucht (die Bezugskurve des Entzerrers); ohne sie dekodiert es,
 nur ohne Entzerrung.
 
-**3. Das alte 72-Bit-Format (MSHVs „MSKMS").** ft8_lib kennt es
+### 3. Das alte 72-Bit-Format (MSHVs „MSKMS")
+
+ft8_lib kennt es
 nicht; `unpackmsg144`/`unpackmsg`/`packmsg` melden „nicht
 aufgegangen". Der Dekoder nimmt diesen Weg nur bei gesetztem
 `ss_msk144ms`, im Normalbetrieb also nie. Wer es will, muesste
 MSHVs `pack_msg.cpp`/`unpack_msg.cpp` (1487 Zeilen) nachholen.
 
-**4. Zwei leere Rumpfe:** `SetBackColor` (Zeilenfarbe) und die
-Weiterleitung an Longpaths Logbuch. Aendern am Dekodieren nichts.
+### 4. Zwei leere Rumpfe
+
+ `SetBackColor` (Zeilenfarbe) und die Weiterleitung an Longpaths
+Logbuch. Aendern am Dekodieren nichts.
+
+### 5. Die Gestaltung des Applets
+
+`CLAUDE.local.md`: „Technik Nereus, Design ich."
+
+### Und der Betrieb am Gerät
+
+Nichts davon war auf einer Antenne. Meteorscatter laesst sich am
+Schreibtisch nicht belegen — es braucht einen Meteorschauer oder
+eine verabredete Verbindung.
