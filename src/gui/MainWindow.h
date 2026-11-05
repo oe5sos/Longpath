@@ -306,6 +306,7 @@ public:
     /// schon oeffentlich, und ein Paar darum kippte am 2026-10-21
     /// alles dahinter auf privat (sieben rote CI-Laeufe).
     class Ft8Applet* ft8AppletForTest() const { return m_ft8Applet; }
+    class Msk144Applet* msk144AppletForTest() const { return m_msk144Applet; }
     class Ft8PlaetzeApplet* ft8PlaetzeAppletForTest() const
     { return m_ft8PlaetzeApplet; }
     /// Ein Durchgang der Plaetze-Automatik, ohne das Prueflauf-Tor
@@ -1981,6 +1982,7 @@ private:
     class RttyDecoderApplet* m_rttyDecoderApplet{nullptr};
     class CwDecoderApplet*   m_cwDecoderApplet{nullptr};
     class Ft8Applet*         m_ft8Applet{nullptr};
+    class Msk144Applet*      m_msk144Applet{nullptr};
     class Ft8PlaetzeApplet*  m_ft8PlaetzeApplet{nullptr};
     /// Das Plaetze-Panel geht von selbst auf, wenn etwas laeuft, und
     /// nach einer Nachlaufzeit wieder zu. Betreiber am 2026-10-30:

@@ -398,6 +398,7 @@ warren@wpratt.com
 #include "applets/RttyDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
+#include "applets/Msk144Applet.h"
 #include "applets/Ft8PlaetzeApplet.h"
 #include "applets/PanelAutomatik.h"
 #include "applets/QsoRecorderApplet.h"
@@ -8087,6 +8088,13 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_ft8Applet);
     m_ft8Applet->setVisible(false);
 
+    // Msk144Applet (2026-11-05) -- Meteorscatter. Dieselbe
+    // Verdrahtung wie FT8, dieselben Datenmodi. Die Gestaltung steht
+    // noch aus (CLAUDE.local.md: „Technik Nereus, Design ich").
+    m_msk144Applet = new Msk144Applet(m_radioModel, nullptr);
+    panel->addApplet(m_msk144Applet);
+    m_msk144Applet->setVisible(false);
+
     // Ein fertiges QSO aus dem FT8-Ablauf geht denselben Weg wie eines
     // aus WSJT-X (siehe die Verdrahtung von WsjtxClient::qsoLogged
     // weiter oben): das Panel entscheidet ueber Doppelt-Regel, Datei
@@ -9049,6 +9057,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Eq")]         = m_eqApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Ft8Decoder")] = m_ft8Applet;
+    m_appletsById[QStringLiteral("Msk144")] = m_msk144Applet;
     m_appletsById[QStringLiteral("Ft8Slots")]   = m_ft8PlaetzeApplet;
     m_appletsById[QStringLiteral("Eq")]         = m_eqApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
@@ -9146,6 +9155,12 @@ void MainWindow::populateDefaultMeter()
     // FT8/FT4: dieselbe Form, gehaengt an die Datenmodi (2026-10-15).
     m_appletVis->registerApplet(QStringLiteral("Ft8Decoder"),
                                 QStringLiteral("FT8 Decoder"), true);
+    // MSK144 (2026-11-05). **Ab Werk AUS**, anders als FT8: wer kein
+    // Meteorscatter macht, soll es nicht im Weg haben -- und MSK144
+    // rechnet alle 0,6 s, nicht alle 15 s. Wer es will, holt es sich
+    // im Auswaehler.
+    m_appletVis->registerApplet(QStringLiteral("Msk144"),
+                                QStringLiteral("MSK144"), false);
     // Ab Werk AUS: mit einem Platz (der Voreinstellung) hat es nichts
     // zu zeigen. Wer `slots` hochstellt, holt es sich dazu -- und
     // bekommt dann auch den Hinweis, falls er es leer vorfindet.
@@ -9387,6 +9402,13 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->describeApplet(QStringLiteral("Ft8Decoder"),
         QStringLiteral("Digital"),
         {QStringLiteral("ft8"), QStringLiteral("ft4"), QStringLiteral("digital"),
+         QStringLiteral("decoder"), QStringLiteral("wsjt"),
+         QStringLiteral("digu"), QStringLiteral("digl")});
+    m_appletVis->describeApplet(QStringLiteral("Msk144"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("msk144"), QStringLiteral("msk"),
+         QStringLiteral("meteor"), QStringLiteral("meteorscatter"),
+         QStringLiteral("ms"), QStringLiteral("digital"),
          QStringLiteral("decoder"), QStringLiteral("wsjt"),
          QStringLiteral("digu"), QStringLiteral("digl")});
     // FT8 Slots stand bisher ohne Stichwortzeile im Auswaehler --
@@ -15173,6 +15195,12 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
     if (m_ft8Applet) {
         m_ft8Applet->setSlice(slice);
     }
+    if (m_msk144Applet) {
+        // Den GEBUNDENEN, wie bei CW und RTTY -- siehe den Absatz
+        // darueber. Haengt der Dekoder an einem festen Empfaenger,
+        // zieht ihn ein Wechsel woanders nicht weg.
+        m_msk144Applet->setSlice(m_msk144Applet->boundSlice());
+    }
 
     if (!m_appletVis) { return; }
 
@@ -15181,6 +15209,7 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         m_appletVis->setAvailable(QStringLiteral("RttyDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("CwDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("Msk144"), false);
         return;
     }
 
@@ -15204,6 +15233,11 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // FT8 wird ueblicherweise in USB/DIGU gehoert, und wer DIGL
         // stellt, soll den Dekoder nicht verlieren.
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"),
+                                  mode == DSPMode::DIGU || mode == DSPMode::DIGL);
+        // MSK144 haengt an denselben Datenmodi. Auf 2 m wird es in
+        // USB gehoert, also DIGU -- aber wer DIGL stellt, soll den
+        // Dekoder so wenig verlieren wie bei FT8.
+        m_appletVis->setAvailable(QStringLiteral("Msk144"),
                                   mode == DSPMode::DIGU || mode == DSPMode::DIGL);
     };
     applyForMode(slice->dspMode());

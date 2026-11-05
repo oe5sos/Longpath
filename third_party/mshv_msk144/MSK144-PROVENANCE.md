@@ -531,11 +531,41 @@ der Gott-Klasse. Jetzt gibt es null Proben zurueck: „keine
 Aussendung" ist besser als ein Rahmen aus Nullen, den man dann auch
 noch sendet.
 
-## Was weiterhin fehlt
+## Die Kette ist durchgaengig (05.11.)
 
-**1. Das Applet und der Abgriff.** `Msk144Stream` ist da, aber
-`AudioEngine` hat noch keinen siebten Abgriff (`setMsk144Tap`), und
-es gibt kein Fenster, das die Zeilen zeigt.
+Abgriff → Takt → Dekoder → LDPC → 77 Bit → Fenster:
+
+| Stueck | wo |
+| --- | --- |
+| siebter Abgriff | `AudioEngine::setMsk144Tap` |
+| Takt | `src/core/Msk144Stream.{h,cpp}` |
+| Dekoder | `third_party/mshv_msk144/msk144_decode.cpp` |
+| LDPC | `third_party/mshv_msk144/msk144_encode.cpp` |
+| 77 Bit | `src/core/Msk144Pack77.{h,cpp}` → ft8_lib |
+| Fenster | `src/gui/applets/Msk144Applet.{h,cpp}` |
+
+**Das Applet ist in `MainWindow` erzeugt und angemeldet**, mit Tor
+auf DIGU/DIGL wie FT8 und **ab Werk AUS** (MSK144 rechnet alle
+0,6 s; wer kein Meteorscatter macht, soll das nicht mitlaufen
+haben). `tests/tst_msk144_applet.cpp` prueft genau das -- weil
+„gebaut, aber nicht erreichbar" in diesem Baum schon einmal
+zugeschlagen hat (`WavRecorder`, `IqRecorder`,
+`RecordingScheduler`, `PlaybackRadioConnection`: fertig, mit
+Pruefstaenden, nirgends erzeugt).
+
+**Das Fenster raeumt nicht je Periode.** Das ist der Unterschied
+zum FT8-Applet, und keine Geschmacksfrage: ein Burst um 20:14:03,4
+ist nicht weniger wert, weil um 20:14:15 die Periode zu Ende war.
+Die Zeit in der Tabelle ist Periodenbeginn plus Lage im Fenster --
+bei Meteorscatter ist genau diese Lage die halbe Information.
+
+**Die Gestaltung steht noch aus.** `CLAUDE.local.md`: „Technik
+Nereus, Design ich." Das Applet folgt dem Muster, das beim CW- und
+RTTY-Dekoder abgenommen ist (Statuszeile, Tabelle, eine Reihe
+Knoepfe), die Spalten sind die von WSJT-X. Eine eigene
+Gestaltungsrunde hat es nicht gehabt.
+
+## Was weiterhin fehlt
 
 **2. Die Wellenform.** `genmsk`/`genmsk40`/`genmsk144` sind
 uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --

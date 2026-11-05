@@ -1303,6 +1303,7 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
     src/gui/applets/CwDecoderApplet.cpp
+    src/gui/applets/Msk144Applet.cpp
     src/gui/applets/Ft8Applet.cpp
     src/gui/applets/Ft8PlaetzeApplet.cpp
     src/gui/applets/QsoRecorderApplet.cpp

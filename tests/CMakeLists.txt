@@ -5811,6 +5811,16 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 # EINZELNER Rahmen von 72 ms, denn das ist die Grenze, um die es bei
 # Meteorscatter geht. Mit Gegenprobe: aus Rauschen darf nichts
 # kommen.
+# 2026-11-05: **erreichbar**, nicht nur gebaut. Das ist die Falle,
+# die hier schon zugeschlagen hat -- WavRecorder, IqRecorder,
+# RecordingScheduler und PlaybackRadioConnection sind fertig, haben
+# eigene Pruefstaende, und werden NIRGENDS im Programm erzeugt.
+# Dieser Lauf prueft, dass vom MSK144-Dekoder im Programm etwas
+# ankommt: Applet da, Kette dahinter da, Tor der Betriebsart richtig,
+# ab Werk aus, und die Tabelle sammelt statt zu raeumen.
+longpath_add_test(tst_msk144_applet)
+target_include_directories(tst_msk144_applet PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_sender)
 target_include_directories(tst_msk144_sender PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
