@@ -192,6 +192,14 @@ PA_INC="$(find "$ROOT" -maxdepth 4 -type d -path '*/_deps/portaudio-src/include'
 # present in the tree, not something a build creates -- so no find/fallback
 # is needed.
 WDSP_INC="$ROOT/third_party/wdsp/src"
+# 2026-11-05: MSK144. src/core/Msk144Pack77.h und Msk144Stream.h holen
+# `msk144_ldpc.h` bzw. `msk144_decoder.h` aus dem MSHV-Ordner, so wie
+# CMake es mit `target_include_directories(mshv_msk144_static PUBLIC …)`
+# tut. Ohne diese Zeile meldet der Pruefer „file not found" und damit
+# einen Fehler, den es nicht gibt -- und ein Pruefer, der Falsches
+# meldet, wird bald ignoriert.
+MSK144_INC="$ROOT/third_party/mshv_msk144"
+FT8LIB_INC="$ROOT/third_party/ft8_lib"
 
 # ── rnnoise / libspecbleach (WDSP NR3/NR4 backends) ─────────────────────
 #
@@ -253,7 +261,7 @@ compile() {
         -I"$QTINC" -I"$QTINC/QtCore" -I"$QTINC/QtGui" -I"$QTINC/QtWidgets" \
         -I"$QTINC/QtNetwork" -I"$QTINC/QtTest" -I"$QTINC/rhi" \
         -I"$QTINC/QtMultimedia" -I"$QTINC/QtSvg" -I"$QTINC/QtWebSockets" \
-        ${PA_INC:+-I"$PA_INC"} -I"$WDSP_INC" \
+        ${PA_INC:+-I"$PA_INC"} -I"$WDSP_INC" -I"$MSK144_INC" -I"$FT8LIB_INC" \
         ${RNNOISE_INC:+-I"$RNNOISE_INC"} ${SPECBLEACH_INC:+-I"$SPECBLEACH_INC"} \
         -I"$ROOT/src" -I"$ROOT" "$1" 2>&1
 }

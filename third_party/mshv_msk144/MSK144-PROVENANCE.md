@@ -404,14 +404,65 @@ Der Blockabstand gibt damit auch den Takt vor: 7168 Proben bei
 Meteor-Burst sichtbar wird -- auf das Fensterende zu warten heisst,
 ihn zu verpassen.
 
+## Der Takt steht (2026-11-05)
+
+`src/core/Msk144Stream.{h,cpp}` -- nicht fensterweise wie
+`Ft8Stream`, sondern alle **0,597 s** (7168 Proben bei 12 kHz).
+
+Warum nicht fensterweise: eine FT8-Aussendung dauert 12,6 s und ist
+erst am Fensterende vollstaendig. Ein Meteor-Burst dauert
+Bruchteile einer Sekunde -- auf das Fensterende zu warten heisst
+nicht „spaeter melden", sondern den Burst verpassen: er ist dann
+einer von 180 000 Proben.
+
+**Entweder laufend oder am Stueck, nicht beides.** MSHV entscheidet
+mit `s_f_rtd` (`decoderms.cpp:2057-2058`). Uebernommen, und zwar
+bewusst: beides zusammen kostet doppelt Rechenzeit und erzeugt jede
+Zeile zweimal. Longpaths Vorgabe ist laufend.
+
+`EndRtdPeriod()` wird NICHT gerufen -- MSHV tut das nur beim alten
+Format (`decoderms.cpp:2143`: `if (ss_msk144ms && s_f_rtd)`).
+
+### Die elf Felder, die MSHV meldet
+
+Aus `print_rtd_decode_text` gelesen; dass Feld **6** die Nachricht
+ist, bestaetigt `SetDecodetTextMsk2DL` von der anderen Seite (es
+liest genau `list.at(6)` und sucht darin das eigene Rufzeichen).
+
+| Nr. | Inhalt |
+| --- | --- |
+| 0 | Zeitstempel (`s_time`) |
+| 1 | Zeit in der Periode |
+| 3 | Stoerabstand in dB |
+| 6 | **die Nachricht** |
+| 10 | Kennung + Leerzeichen + Tonlage |
+
+Eine Zeile mit dem eigenen Rufzeichen meldet MSHV **zweimal**
+(`SetDecodetTextMsk2DL` sendet beide Signale). Der Takt verwirft
+die zweite -- sonst stuende jeder Anruf doppelt da.
+
+### `s_time` ist nicht Zierde
+
+`msk144_decode.cpp:2397` stellt den Doppelten-Filter zurueck, wenn
+`s_time_last != s_time` oder `tsec` kleiner wird. Bliebe `s_time`
+leer, traege allein `tsec` -- und das ginge gut, weil `s_istart` an
+jeder Periodengrenze auf null geht. Es waere richtig aus dem
+falschen Grund. Darum wird sie je Periode gesetzt.
+
+### Der Umtaster verliert einmal, nicht laufend
+
+Gemessen: erste Periode **22301** von 24000 Proben, zweite
+**24000 von 24000**. r8brains Polyphasenfilter muss seine
+Verzoegerungskette fuellen. Ueber ein 15-s-Fenster sind das die
+ersten 0,14 s nach dem Einschalten -- harmlos, aber es darf spaeter
+nicht fuer einen Fehler gehalten werden. `tst_msk144_takt` haelt
+beides fest.
+
 ## Was weiterhin fehlt
 
-**1. Die Anbindung.** Ein siebter `AudioEngine`-Abgriff, ein Applet,
-die Sendeseite. MSK144 laeuft in 15-s-Folgen mit kurzen Bursts --
-`Ft8Stream`s Takt taugt dafuer nicht. Der laufende Weg
-(`msk_144_40_rtd`) ist der wichtige: ein Burst dauert Bruchteile
-einer Sekunde, auf das Fensterende zu warten heisst, ihn zu
-verpassen.
+**1. Das Applet und der Abgriff.** `Msk144Stream` ist da, aber
+`AudioEngine` hat noch keinen siebten Abgriff (`setMsk144Tap`), und
+es gibt kein Fenster, das die Zeilen zeigt.
 
 **2. Die Wellenform.** `genmsk`/`genmsk40`/`genmsk144` sind
 uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --

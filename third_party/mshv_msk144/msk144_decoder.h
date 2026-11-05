@@ -216,16 +216,23 @@ public:
     // ── Die beiden Eingaenge ────────────────────────────────────────
 
     /// Ein ganzes Fenster auf einmal (`decodermsk144.cpp:2764`).
-    void msk_144_40_decode(double* dat, int npts_in, double s_istart,
-                           bool rpt_db_msk);
+    ///
+    /// **Virtuell, weil der Takt es braucht.** Longpath-Zusatz: ein
+    /// Pruefstand muss mitzaehlen koennen, mit welcher Blockgroesse
+    /// und welchem `s_istart` gerufen wird -- und genau das ist die
+    /// Stelle, an der man sich beim Verdrahten vertut (siehe die
+    /// 7168/8192-Falle im Kopf von src/core/Msk144Stream.h).
+    virtual void msk_144_40_decode(double* dat, int npts_in,
+                                   double s_istart, bool rpt_db_msk);
 
     /// Laufend, waehrend das Fenster noch fuellt
     /// (`decodermsk144.cpp:2311`). Darauf sitzt im Betrieb die
     /// Meteorscatter-Anzeige: ein Burst dauert Bruchteile einer
     /// Sekunde, auf das Fensterende zu warten heisst, ihn zu
     /// verpassen.
-    void msk_144_40_rtd(double* dat, int n, double s_istart,
-                        bool rpt_db_msk);
+    /// Virtuell aus demselben Grund wie `msk_144_40_decode`.
+    virtual void msk_144_40_rtd(double* dat, int n, double s_istart,
+                                bool rpt_db_msk);
 
     /// Fenster zu (`decodermsk144.cpp:2673`).
     void EndRtdPeriod();
@@ -279,6 +286,14 @@ protected:
     virtual void EmitDecodetTextRxFreq(QStringList list, bool fopen, bool b);
     virtual void EmitDecLinesPosToDisplay(int count, double pos,
                                           double pos_ping, QString p_time);
+
+    /// Geschuetzt statt privat: hier entscheidet der Dekoder, ob eine
+    /// Zeile ZUSAETZLICH auf dem Empfangsweg gemeldet wird (wenn sie
+    /// das eigene Rufzeichen traegt). Ein Pruefstand muss genau das
+    /// nachspielen koennen -- eine Zeile an mich kommt bei MSHV
+    /// zweimal heraus, und wer das nicht nachbaut, merkt den
+    /// Doppelten erst im Betrieb.
+    void SetDecodetTextMsk2DL(QStringList list);
 
     /// Zeilenfarbe wechseln -- upstream `decoderms.cpp` kippt ein
     /// Flag und sendet `EmitBackColor`, damit aufeinanderfolgende
@@ -481,7 +496,6 @@ private:
     QString GetStandardRPT(double width, double peak);
     double MskPingDuration(double* detmet_dur, int istp_real, int il,
                            double level, int nstepsize, int nspm, double dt);
-    void SetDecodetTextMsk2DL(QStringList list);
     void detectmsk144(mshv_cdouble* cbig, int n, double s_istart,
                       int& nmessages);
     void cshift2(mshv_cdouble* a, mshv_cdouble* b, int cou, int ish);

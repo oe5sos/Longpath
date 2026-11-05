@@ -554,6 +554,7 @@ set(CORE_SOURCES
     src/core/Ft8Decoder.cpp
     src/core/Ft8Rufzeichen.cpp
     src/core/Msk144Pack77.cpp
+    src/core/Msk144Stream.cpp
     src/core/Ft8Subtract.cpp
     src/core/Ft8Ablauf.cpp
     src/core/Ft8Mehrfach.cpp

@@ -5800,6 +5800,15 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 # benutzt und nicht MSHVs eigene. Und die geteilte
 # Rufzeichen-Tabelle: ein gemerktes Rufzeichen kommt im Klartext
 # zurueck, ohne Merken bleiben die Klammern stehen.
+# 2026-11-05: der Takt. Drei stille Fallen: die Blockgroesse (7168,
+# fest, der Laengenparameter wird ignoriert), die Puffergroesse
+# (8192, weil der Dekoder dorthin nullt) und `s_istart` (daraus
+# rechnet er die gemeldete Zeit -- laeuft er ueber eine
+# Periodengrenze weiter, ist jede Zeit falsch). Keine davon bringt
+# eine Fehlermeldung.
+longpath_add_test(tst_msk144_takt)
+target_include_directories(tst_msk144_takt PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_ende_zu_ende)
 target_include_directories(tst_msk144_ende_zu_ende PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
