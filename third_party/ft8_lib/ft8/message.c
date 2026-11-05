@@ -938,6 +938,16 @@ static void add_brackets(char* result, const char* original, int length)
     result[length + 2] = '\0';
 }
 
+// Longpath-Zusatz (2026-11-04): `save_callsign` ist upstream static.
+// MSK144 muss Rufzeichen ablegen, bevor eine Nachricht da ist --
+// warum, steht an der Deklaration in message.h.
+bool ftx_message_save_callsign(ftx_callsign_hash_interface_t* hash_if, const char* callsign)
+{
+    if (hash_if == NULL || callsign == NULL)
+        return false;
+    return save_callsign(hash_if, callsign, NULL, NULL, NULL);
+}
+
 static bool save_callsign(const ftx_callsign_hash_interface_t* hash_if, const char* callsign, uint32_t* n22_out, uint16_t* n12_out, uint16_t* n10_out)
 {
     uint64_t n58 = 0;

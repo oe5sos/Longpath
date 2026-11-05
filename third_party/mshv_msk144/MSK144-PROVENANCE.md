@@ -272,3 +272,125 @@ Sekunde, auf das Fensterende zu warten heisst, ihn zu verpassen.
 (Zeilenfarbe) und `update_recent_calls` kommen zwar aus MSHV, aber
 `SetBackColor` sendet in Longpath noch nichts. Aendern am Dekodieren
 nichts.
+
+
+---
+
+# Die 77 Bit: Naht statt zweiter Schicht (2026-11-04 abends)
+
+## Die Entscheidung, und warum sie nicht um Zeilen geht
+
+MSHVs `GenMsk` haengt an
+`HvMsPlayer/libsound/HvPackUnpackMsg/pack_unpack_msg{,77}.{h,cpp}` --
+**4043 Zeilen**, davon 2427 die 77-Bit-Schicht.
+
+Die hat Longpath schon: `third_party/ft8_lib/ft8/message.c`.
+
+Dass MSK144 dieselben 77 Bit traegt, ist nicht Vermutung, sondern
+steht im Dekoder selbst (`msk144_decode.cpp`, `bpdecode128_90`-Zweig):
+
+```
+n3=4*decoded77[71] + 2*decoded77[72] + decoded77[73];
+i3=4*decoded77[74] + 2*decoded77[75] + decoded77[76];
+```
+
+Dieselben Bitlagen, die `message.c` liest.
+
+**Der Grund gegen eine zweite Schicht ist nicht Sparsamkeit.** Am
+Vormittag desselben Tages wurde `message.c` um **Typ 5
+(EU-VHF-Contest)** erweitert, weil dort jede Contest-Station still
+durchfiel: upstream lief der Typ in den `default`-Zweig und die
+Zeile wurde verworfen. Eine zweite 77-Bit-Schicht haette diese
+Behebung nicht. FT8 lese den Contest, MSK144 nicht -- und niemand
+saehe, warum. Fuer einen 2-m-Contest, wo Meteorscatter der Weg ueber
+1000 km ist, ist das genau der Fall, der zaehlt.
+
+`tests/tst_msk144_ende_zu_ende.cpp` haelt das fest: eine
+Typ-5-Zeile geht durch die ganze Kette und kommt mit Austausch und
+Locator zurueck.
+
+## Was dabei noch herausfiel: eine Tabelle fuer beide
+
+Weil beide Betriebsarten durch dieselbe Schicht gehen, benutzen sie
+auch **dieselbe Rufzeichen-Hashtabelle** (`Ft8Rufzeichenspeicher`).
+MSK144 sendet Rufzeichen teils nur als 12- oder 22-Bit-Streuwert; ein
+Rufzeichen, das vorher auf FT8 im Klartext kam, loest MSK144 dann
+auf. Mit zwei getrennten Schichten waere das nicht so.
+
+Belegt mit Gegenprobe: ohne Merken bleiben die Klammern stehen, mit
+Merken kommen beide Rufzeichen im Klartext.
+
+## Ein Export in ft8_lib, statt einer zweiten Rechnung
+
+`save_callsign()` ist in `message.c` **static**. MSK144 braucht es
+aber vorher: MSHVs `save_hash_call_my_his_r1_r2()` legt das eigene
+und das Gegen-Rufzeichen ab, BEVOR eine Nachricht da ist.
+
+Darum: **ein** neuer Export, `ftx_message_save_callsign()`, der nur
+`save_callsign()` ruft. Nicht die Formel nachschreiben -- der
+Streuwert haengt an einer einzigen Zeile
+(`47055833459 * n58 >> 42`, `message.c:960`), und zwei Stellen
+koennen auseinanderlaufen. Auseinandergelaufene Streuwerte heissen:
+Rufzeichen bleibt `<...>`, und niemand sieht, warum.
+
+## Der LDPC-Kern
+
+| Code | wofuer | Rundlauf |
+| --- | --- | --- |
+| (128,90) | heute, 77 Nutzbits + 13 CRC | 200 von 200 |
+| (128,80) | das alte „MSKMS" | 100 von 100 |
+| (32,16) | MSK40, Kurznachrichten | 100 von 100 |
+
+Fehlerkorrektur gemessen (`bpdecode128_90`, LLR 6,0, 20 Runden):
+
+| gekippte Bits | wiederhergestellt |
+| --- | --- |
+| 1 | 100 von 100 |
+| 2 | 100 von 100 |
+| 3 | **84 von 100** |
+
+Die 84 sind kein Fehler im Umbau. WSJT-X ruft fuer MSK144 in
+`lib/msk144decodeframe.f90:98` ebenfalls **nur** `bpdecode128_90` --
+ohne das `osd128_90`, das sein eigenes Pruefprogramm
+(`ldpcsim128_90.f90:112`) danach noch anhaengt. Belief-Propagation
+allein ist bei 128 Bit und 38 Pruefbits bei drei Fehlern nicht
+sicher. Die Uebernahme ist an dieser Stelle also treu.
+
+Und der Fall, der im Contest zaehlt: **reines Rauschen, 0 von 300
+gingen auf.**
+
+## Der CRC-13 ohne boost
+
+WSJT-X (`lib/crc13.cpp`) und MSHV (`genmesage_msk.cpp:434`) rufen
+beide `boost::augmented_crc<13, 0x15D7>`. Longpath hat kein boost.
+
+Ein falscher CRC-13 erzeugt keine falschen Zeilen -- er laesst
+**keine** durch, und das sieht wie Funkwetter aus. Darum gemessen,
+nicht hergeleitet: gegen MSHVs eigene boost-Kopie,
+**0 von 200000 ungleich**. Gegenprobe: LSB-zuerst faellt in 2
+Faellen, Anfangswert 0x1FFF in 3.
+
+## Was weiterhin fehlt
+
+**1. Die Anbindung.** Ein siebter `AudioEngine`-Abgriff, ein Applet,
+die Sendeseite. MSK144 laeuft in 15-s-Folgen mit kurzen Bursts --
+`Ft8Stream`s Takt taugt dafuer nicht. Der laufende Weg
+(`msk_144_40_rtd`) ist der wichtige: ein Burst dauert Bruchteile
+einer Sekunde, auf das Fensterende zu warten heisst, ihn zu
+verpassen.
+
+**2. Die Wellenform.** `genmsk`/`genmsk40`/`genmsk144` sind
+uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --
+ersteres geht jetzt ueber ft8_lib, letzteres (das alte Format) nicht.
+Fuer den Empfang wird `genmsk` nur von `msk144signalquality`
+gebraucht (die Bezugskurve des Entzerrers); ohne sie dekodiert es,
+nur ohne Entzerrung.
+
+**3. Das alte 72-Bit-Format (MSHVs „MSKMS").** ft8_lib kennt es
+nicht; `unpackmsg144`/`unpackmsg`/`packmsg` melden „nicht
+aufgegangen". Der Dekoder nimmt diesen Weg nur bei gesetztem
+`ss_msk144ms`, im Normalbetrieb also nie. Wer es will, muesste
+MSHVs `pack_msg.cpp`/`unpack_msg.cpp` (1487 Zeilen) nachholen.
+
+**4. Zwei leere Rumpfe:** `SetBackColor` (Zeilenfarbe) und die
+Weiterleitung an Longpaths Logbuch. Aendern am Dekodieren nichts.

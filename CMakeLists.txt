@@ -553,6 +553,7 @@ set(CORE_SOURCES
     src/core/DigiFrequenzen.cpp
     src/core/Ft8Decoder.cpp
     src/core/Ft8Rufzeichen.cpp
+    src/core/Msk144Pack77.cpp
     src/core/Ft8Subtract.cpp
     src/core/Ft8Ablauf.cpp
     src/core/Ft8Mehrfach.cpp
@@ -1899,6 +1900,41 @@ else()
     target_compile_options(ft8_static PRIVATE /w)
 endif()
 
+# ── MSHV MSK144/MSK40 (Meteorscatter, GPLv3) ────────────────────────
+#
+# MSHVs MSK144-Dekoder, aus seiner Sammelklasse herausgeloest; siehe
+# third_party/mshv_msk144/MSK144-PROVENANCE.md fuer Herkunft, die
+# sechs mechanischen Regeln und die Messungen. Eigene statische
+# Bibliothek wie ft8_static, aus demselben Grund: Longpaths
+# Warnungseinstellungen gehen nicht auf fremden Quelltext los.
+#
+# Die 77-Bit-Schicht ist absichtlich NICHT dabei -- die kommt aus
+# ft8_lib, damit Typ 5 (EU-VHF-Contest) in beiden Betriebsarten
+# gelesen wird und nicht nur in einer. Die Naht ist
+# src/core/Msk144Pack77.cpp.
+add_library(mshv_msk144_static STATIC
+    third_party/mshv_msk144/msk144_decode.cpp
+    third_party/mshv_msk144/msk40_decode.cpp
+    third_party/mshv_msk144/msk144_decoder.cpp
+    third_party/mshv_msk144/msk144_encode.cpp
+    third_party/mshv_msk144/msk144_fft.cpp
+    third_party/mshv_msk144/msk144_pom.cpp
+    third_party/mshv_msk144/msk144_crc13.cpp
+    third_party/mshv_msk144/nhash.cpp)
+target_include_directories(mshv_msk144_static PUBLIC third_party/mshv_msk144)
+target_link_libraries(mshv_msk144_static PUBLIC Qt6::Core)
+if(FFTW3_INCLUDE_DIRS)
+    target_include_directories(mshv_msk144_static PRIVATE ${FFTW3_INCLUDE_DIRS})
+endif()
+target_link_libraries(mshv_msk144_static PRIVATE ${FFTW3_LIBRARIES})
+set_target_properties(mshv_msk144_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Fremder Quelltext: keine Warnungen, keine Warnungen-als-Fehler.
+if(NOT MSVC)
+    target_compile_options(mshv_msk144_static PRIVATE -w)
+else()
+    target_compile_options(mshv_msk144_static PRIVATE /w)
+endif()
+
 # Und keine drei Zeilen nach stderr bei JEDEM Fenster.
 #
 # common/monitor.c:4 setzt `#define LOG_LEVEL LOG_INFO` fest und
@@ -1924,6 +1960,7 @@ if(NOT MSVC)
 endif()
 
 target_link_libraries(LongpathObjs PUBLIC ft8_static)
+target_link_libraries(LongpathObjs PUBLIC mshv_msk144_static)
 
 # --------------------------------------------------------------------------
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)

@@ -5793,6 +5793,16 @@ target_include_directories(tst_msk144_crc13 PRIVATE
 # denn ein LDPC, der nur das fehlerfreie Wort zurueckgibt, ist
 # keiner. Dazu der Fall, der im Contest zaehlt: reines Rauschen darf
 # NICHT aufgehen.
+# 2026-11-04: die ganze Kette. Text -> 77 Bit -> LDPC -> weiche
+# Entscheidungen -> LDPC zurueck -> 77 Bit -> Text. Darunter Typ 5
+# (EU-VHF-Contest) ueber MSK144: er belegt, dass die Behebung vom
+# Vormittag auch hier wirkt, weil MSK144 Longpaths 77-Bit-Schicht
+# benutzt und nicht MSHVs eigene. Und die geteilte
+# Rufzeichen-Tabelle: ein gemerktes Rufzeichen kommt im Klartext
+# zurueck, ohne Merken bleiben die Klammern stehen.
+longpath_add_test(tst_msk144_ende_zu_ende)
+target_include_directories(tst_msk144_ende_zu_ende PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_ldpc
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_encode.cpp
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_crc13.cpp

@@ -182,6 +182,26 @@ void ftx_message_decode_free(const ftx_message_t* msg, char* text);
 void ftx_message_decode_telemetry_hex(const ftx_message_t* msg, char* telemetry_hex);
 void ftx_message_decode_telemetry(const ftx_message_t* msg, uint8_t* telemetry);
 
+/// Ein Rufzeichen in die Hashtabelle legen, ohne eine Nachricht zu
+/// bauen.
+///
+/// Longpath-Zusatz (2026-11-04). `save_callsign()` ist upstream
+/// `static` und wird nur beim Packen und Auspacken gerufen. MSK144
+/// braucht es aber vorher: MSHVs `save_hash_call_my_his_r1_r2()`
+/// legt das eigene und das Gegen-Rufzeichen ab, BEVOR eine
+/// Nachricht da ist -- MSK144 sendet Rufzeichen teils nur als
+/// Streuwert, der Empfaenger muss sie also schon kennen.
+///
+/// Warum ein Export und keine zweite Rechnung: der Streuwert haengt
+/// an einer einzigen Formel (`47055833459 * n58 >> 42`,
+/// `message.c:960`). Sie ein zweites Mal hinzuschreiben hiesse, dass
+/// zwei Stellen auseinanderlaufen koennen -- und auseinandergelaufene
+/// Streuwerte heissen: Rufzeichen bleibt `<...>`, und niemand sieht,
+/// warum.
+///
+/// Gibt false, wenn das Rufzeichen Zeichen ausserhalb der Tafel hat.
+bool ftx_message_save_callsign(ftx_callsign_hash_interface_t* hash_if, const char* callsign);
+
 #ifdef FTX_DEBUG_PRINT
 void ftx_message_print(ftx_message_t* msg);
 #endif
