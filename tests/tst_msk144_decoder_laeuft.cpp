@@ -307,6 +307,125 @@ private slots:
                                 .arg(senke.zeilen.size())));
     }
 
+    // ── Die Puffergroessen, die der Aufrufer schulden muss ────────
+    //
+    // Gemessen am 2026-11-04, aus der Quelle gelesen, nicht
+    // geschaetzt. Wer das falsch macht, schreibt in fremden Speicher
+    // -- und das faellt ohne AddressSanitizer irgendwann an einer
+    // ganz anderen Stelle auf.
+
+    /// `msk_144_40_rtd` nimmt einen Block von **7168** Proben (`NZ`),
+    /// braucht den Puffer aber **8192** Proben gross (`NFFT1`): es
+    /// nullt 7168..8191 selbst
+    /// (`msk144_decode.cpp:2428, zero_double_beg_end(dat,NZ,NFFT1)`).
+    ///
+    /// Dieser Fall belegt, dass es wirklich dorthin schreibt -- und
+    /// ist damit die Begruendung fuer die 8192 in der Verdrahtung.
+    void derLaufendeWegSchreibtBis8192()
+    {
+        Msk144Decoder d;
+        SammelSenke senke;
+        ZaehlendeAttrappe nachrichten;
+        d.setzeSenke(&senke);
+        d.setzeNachrichten(&nachrichten);
+        d.s_MyCall = QStringLiteral("OE5SOS");
+        d.s_f_rtd = true;
+
+        // 8192 Plaetze, hinten Markierungen hineingelegt.
+        std::vector<double> dat(8192, 0.0);
+        const std::vector<double> rohe = rauschen(7168, 31337u);
+        for (int i = 0; i < 7168; ++i) { dat[size_t(i)] = rohe[size_t(i)]; }
+        for (int i = 7168; i < 8192; ++i) { dat[size_t(i)] = 12345.0; }
+
+        d.msk_144_40_rtd(dat.data(), 7168, 0.0, true);
+
+        int nochMarkiert = 0;
+        for (int i = 7168; i < 8192; ++i) {
+            if (dat[size_t(i)] == 12345.0) { ++nochMarkiert; }
+        }
+        QVERIFY2(nochMarkiert == 0,
+                 qPrintable(QStringLiteral("%1 von 1024 Markierungen stehen "
+                                           "noch -- dann nullt es NICHT bis "
+                                           "8192, und die Verdrahtung darf "
+                                           "kleiner sein")
+                                .arg(nochMarkiert)));
+    }
+
+    /// Und er **veraendert** die Proben: beide Eingaenge teilen durch
+    /// `rms/2` an der Stelle
+    /// (`msk144_decode.cpp:2425` und `:2784`). Der Aufrufer darf also
+    /// keinen Puffer hergeben, den er danach noch braucht -- etwa den
+    /// Ring des Tonabgriffs.
+    void beideEingaengeVeraendernDieProben()
+    {
+        Msk144Decoder d;
+        SammelSenke senke;
+        ZaehlendeAttrappe nachrichten;
+        d.setzeSenke(&senke);
+        d.setzeNachrichten(&nachrichten);
+        d.s_MyCall = QStringLiteral("OE5SOS");
+
+        // laufender Weg
+        std::vector<double> rtd(8192, 0.0);
+        const std::vector<double> rohe = rauschen(7168, 4242u);
+        for (int i = 0; i < 7168; ++i) { rtd[size_t(i)] = rohe[size_t(i)]; }
+        d.s_f_rtd = true;
+        d.msk_144_40_rtd(rtd.data(), 7168, 0.0, true);
+        int gleich = 0;
+        for (int i = 0; i < 7168; ++i) {
+            if (rtd[size_t(i)] == rohe[size_t(i)]) { ++gleich; }
+        }
+        QVERIFY2(gleich < 7168 / 2,
+                 qPrintable(QStringLiteral("laufender Weg liess %1 von 7168 "
+                                           "Proben unberuehrt").arg(gleich)));
+
+        // Volldekoder
+        Msk144Decoder d2;
+        d2.setzeSenke(&senke);
+        d2.setzeNachrichten(&nachrichten);
+        d2.s_MyCall = QStringLiteral("OE5SOS");
+        std::vector<double> voll = rauschen(kFensterProben, 4243u);
+        const std::vector<double> kopie = voll;
+        d2.msk_144_40_decode(voll.data(), kFensterProben, 0.0, true);
+        int gleich2 = 0;
+        for (int i = 0; i < kFensterProben; ++i) {
+            if (voll[size_t(i)] == kopie[size_t(i)]) { ++gleich2; }
+        }
+        QVERIFY2(gleich2 < kFensterProben / 2,
+                 qPrintable(QStringLiteral("Volldekoder liess %1 von %2 "
+                                           "Proben unberuehrt")
+                                .arg(gleich2).arg(kFensterProben)));
+    }
+
+    /// Der Volldekoder braucht den Puffer dagegen NUR `npts` gross:
+    /// das Nullen bis zur Zweierpotenz passiert im **komplexen**
+    /// Puffer (`analytic_msk144_2`, `c[j]=0` fuer j in npts..nfft),
+    /// nicht in `dat`. Belegt mit Markierungen direkt hinter den
+    /// Proben: sie bleiben stehen.
+    void derVolldekoderBrauchtNurNpts()
+    {
+        Msk144Decoder d;
+        SammelSenke senke;
+        ZaehlendeAttrappe nachrichten;
+        d.setzeSenke(&senke);
+        d.setzeNachrichten(&nachrichten);
+        d.s_MyCall = QStringLiteral("OE5SOS");
+
+        const int npts = 12000 * 2;   // zwei Sekunden reichen dafuer
+        std::vector<double> dat(size_t(npts) + 64, 0.0);
+        const std::vector<double> rohe = rauschen(npts, 606u);
+        for (int i = 0; i < npts; ++i) { dat[size_t(i)] = rohe[size_t(i)]; }
+        for (int i = npts; i < npts + 64; ++i) { dat[size_t(i)] = 777.0; }
+
+        d.msk_144_40_decode(dat.data(), npts, 0.0, true);
+
+        for (int i = npts; i < npts + 64; ++i) {
+            QVERIFY2(dat[size_t(i)] == 777.0,
+                     qPrintable(QStringLiteral("Platz %1 hinter den Proben "
+                                               "wurde beschrieben").arg(i)));
+        }
+    }
+
     /// Die Senke ist wirklich angeschlossen. `emit X(…)` auf eine
     /// virtuelle Methode ist stumm, wenn die Weiterleitung fehlt --
     /// dann dekodiert alles richtig und niemand sieht eine Zeile.

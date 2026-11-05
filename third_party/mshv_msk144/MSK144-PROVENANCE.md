@@ -370,6 +370,40 @@ nicht hergeleitet: gegen MSHVs eigene boost-Kopie,
 **0 von 200000 ungleich**. Gegenprobe: LSB-zuerst faellt in 2
 Faellen, Anfangswert 0x1FFF in 3.
 
+## Die Puffer, die der Aufrufer schulden muss (gemessen)
+
+Bevor irgendetwas verdrahtet wird: die beiden Eingaenge haben
+Anforderungen, die man nicht errat. Gelesen aus der Quelle und mit
+Markierungen im Puffer **nachgemessen**
+(`tests/tst_msk144_decoder_laeuft.cpp`, drei Faelle):
+
+| Eingang | Puffer muss gross sein | gueltige Proben | aendert die Proben? |
+| --- | --- | --- | --- |
+| `msk_144_40_rtd` | **8192** (`NFFT1`) | **7168** (`NZ`) | **ja** |
+| `msk_144_40_decode` | `npts` | `npts`, hoechstens 360000 (30 s) | **ja** |
+
+**Die 8192 sind die Falle.** `msk_144_40_rtd` nimmt einen Block von
+7168 Proben, nullt aber 7168..8191 selbst
+(`msk144_decode.cpp:2428`). Wer nur 7168 hergibt, schreibt 1024
+doubles in fremden Speicher -- und das faellt ohne
+AddressSanitizer irgendwann an einer ganz anderen Stelle auf.
+Nachgemessen: nach einem Aufruf stehen **0 von 1024** Markierungen
+noch.
+
+**Beide teilen die Proben an der Stelle durch `rms/2`**
+(`:2425` und `:2784`). Der Ring des Tonabgriffs darf also nicht
+direkt hineingegeben werden -- es muss eine Kopie sein.
+
+Der Volldekoder braucht dagegen **nicht** bis zur Zweierpotenz:
+das Nullen bis `nfft` passiert im **komplexen** Puffer
+(`analytic_msk144_2`: `c[j]=0` fuer j in npts..nfft), nicht in `dat`.
+Nachgemessen: Markierungen direkt hinter den Proben bleiben stehen.
+
+Der Blockabstand gibt damit auch den Takt vor: 7168 Proben bei
+12000 Hz sind **0,597 s**. Das ist die Spanne, in der ein
+Meteor-Burst sichtbar wird -- auf das Fensterende zu warten heisst,
+ihn zu verpassen.
+
 ## Was weiterhin fehlt
 
 **1. Die Anbindung.** Ein siebter `AudioEngine`-Abgriff, ein Applet,
