@@ -228,7 +228,12 @@ riskantere Weg. Dass die Operatoren fehlen, bricht den Uebersetzer
 | `tst_msk144_fft` | **14 Faelle gruen.** Gegenprobe gefahren: ein eingebautes `1/N` auf dem Rueckweg laesst **4 Faelle fallen** (64 Zusicherungen) -- und `dieFftIstLinear` bleibt dabei gruen, weshalb Linearitaet allein nichts belegt. |
 | `tst_msk144_pom` | 14 Faelle gruen (die ersten acht Helfer) |
 | `tst_mshv_complex` | 10 Faelle gruen, Erwartungswerte aus einem echten C99-Programm gemessen |
-| `tst_msk144_decoder_laeuft` | geschrieben, 9 Faelle; **Bau beim Abbruch der Sitzung noch nicht fertig** |
+| `tst_msk144_decoder_laeuft` | **11 Faelle gruen**, 15,4 s. Darunter `derWegFuehrtBisZurLdpcNaht`: der Dekoder laeuft bei Rauschen wirklich durch Suche, Takt, Mittelung und Entzerrer bis an die LDPC-Naht -- ein Lauf, der nur schweigt, weil er vorne aussteigt, belegt nichts. |
+
+Beim Binden fiel noch ein Doppelter auf: `update_recent_calls` hatte
+einen Rumpf in `msk144_decoder.cpp` **und** den echten aus
+`msk40_decode.cpp:775`. Die Deklaration im Kopf war schon weg, die
+Definition nicht -- das sieht der Uebersetzer nicht, nur der Binder.
 
 ## Was noch fehlt
 

@@ -65,14 +65,11 @@ void Msk144Decoder::EmitDecLinesPosToDisplay(int count, double pos,
     }
 }
 
-void Msk144Decoder::update_recent_calls(QString call)
-{
-    // Upstream fuellt das MSHVs Vorschlagsliste
-    // (`decoderms.h:1023`). Longpath hat dafuer sein eigenes
-    // Logbuch; bis die Naht gezogen ist, bleibt der Rumpf leer --
-    // ein leerer Rumpf aendert am Dekodieren nichts.
-    Q_UNUSED(call)
-}
+// `update_recent_calls` steht NICHT hier: sie kommt echt aus
+// `msk40_decode.cpp:775` (MSHVs eigene Fassung, mit
+// `recent_calls` und `hash_msk40_swl`). Ein Rumpf hier wuerde
+// doppelt definieren -- und genau das hat der Binder gemeldet,
+// nachdem die Deklaration im Kopf schon weg war.
 
 // ── Die vierte Naht: die Zeilenfarbe ──────────────────────────────
 
