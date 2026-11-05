@@ -241,6 +241,20 @@ public:
 
     void SetMsk144RxEqual(int i);
 
+    /// Der Entzerrer: 0 = aus, 1 = s, 2 = d, 3 = beide.
+    /// Trainiert wird IMMER (`msk144signalquality` rechnet die drei
+    /// Koeffizienten bei jeder gelungenen Zeile); angewendet wird
+    /// nur, was hier eingeschaltet ist -- `analytic_msk144_2`
+    /// bekommt die Schalter als `bseq`/`bdeq`.
+    ///
+    /// Fuer den Pruefstand und die Anzeige: hat er schon trainiert,
+    /// und mit welchen Koeffizienten?
+    bool entzerrerTrainiert() const { return s_trained_msk144; }
+    double entzerrerKoeffizient(int i) const
+    { return (i >= 0 && i < 3) ? s_pcoeffs_msk144[i] : 0.0; }
+    bool entzerrerAnS() const { return s_msk144rxequal_s; }
+    bool entzerrerAnD() const { return s_msk144rxequal_d; }
+
     /// MSK40 -- Kurznachrichten. `msk40_decode.cpp:86/91`.
     void SetShOpt(bool f);
     void SetSwlOpt(bool f);
@@ -261,7 +275,33 @@ public:
     QString HisGridLoc;      // decoderms.h:1315
     QString s_R1HisCall;     // decoderms.h:1316 -- fuer FT8 Fox/Hound
     QString s_R2HisCall;     // decoderms.h:1317
-    int s_mode = 7;          // decoderms.h:853 -- >6 heisst 12000 Hz
+    // ── `s_mode` MUSS 0 sein. ───────────────────────────────────────
+    //
+    // decoderms.h:853. Hier stand zuerst 7, mit der Begruendung
+    // „>6 heisst 12000 Hz" (`decoderms.cpp:623-624`). Die Abtastrate
+    // stimmt damit auch — aber die Nummer bedeutet noch etwas
+    // anderes, und das war der Fehler.
+    //
+    // `decoderms.cpp:2054` sagt, was 0 ist:
+    //
+    //     if (s_mode == 0 || s_mode == 12)  // msk144 msk144ms
+    //
+    // **0 IST MSK144.** Und `s_mode` wird weitergegeben: der
+    // Entzerrer ruft in `msk144signalquality`
+    //
+    //     TGenMsk->genmsk(c_msg, …, s_mode, ss_msk144ms);
+    //
+    // um die Tonfolge der dekodierten Nachricht zu holen, aus der er
+    // seine Bezugskurve baut. `genmsk` fuellt `i4tone` aber nur in
+    // `if (mode == 0 || mode == 12)`. Mit 7 bleibt die Tonfolge
+    // **ganz auf null** — und der Entzerrer trainiert dann auf eine
+    // Kurve aus einem einzigen Dauerton.
+    //
+    // Das haette den Empfang VERSCHLECHTERT, sobald jemand den
+    // Entzerrer einschaltet, und nichts haette es gemeldet.
+    // Gefunden am 2026-11-05, beim Nachmessen der Frage „trainiert
+    // der Entzerrer eigentlich?".
+    int s_mode = 0;          // 0 = MSK144 (decoderms.cpp:2054)
     QString s_time;          // decoderms.h:1360
     bool s_fopen = false;    // decoderms.h:844
     int s_decoder_deep = 2;  // decoderms.h:848  1-fast 2-normal 3-deep

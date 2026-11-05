@@ -654,13 +654,52 @@ Ablaufsteuerung — wann in der Periode angefangen wird, wie lange,
 und wer abbricht. Das ist eine Entscheidung des Betreibers, keine
 meine.
 
-### 2. Die Wellenform fuer den Entzerrer
+### 2. ~~Die Wellenform fuer den Entzerrer~~ — erledigt, mit Befund
 
-`genmsk`/`genmsk40`/`genmsk144` sind uebernommen, aber `genmsk` ruft `pack77` und `packmsg` --
-ersteres geht jetzt ueber ft8_lib, letzteres (das alte Format) nicht.
-Fuer den Empfang wird `genmsk` nur von `msk144signalquality`
-gebraucht (die Bezugskurve des Entzerrers); ohne sie dekodiert es,
-nur ohne Entzerrung.
+**Nachgemessen am 2026-11-05: der Weg ist erreichbar.**
+`msk144signalquality` ruft `genmsk` (mit `f_generate = false`, nur
+fuer die Tonfolge), und seit der Dekoder eine echte
+Nachrichtenschicht hat, laeuft das.
+
+**Dabei ein echter Fehler in Longpaths Verdrahtung gefunden:
+`s_mode` stand auf 7.** Die Begruendung war „>6 heisst 12000 Hz"
+(`decoderms.cpp:623-624`) — die Abtastrate stimmt damit auch, aber
+die Nummer bedeutet noch etwas anderes:
+
+```c
+if (s_mode == 0 || s_mode == 12)   // msk144 msk144ms  (decoderms.cpp:2054)
+```
+
+**0 IST MSK144.** Und `s_mode` wird an `genmsk` weitergegeben, das
+`i4tone` nur in `if (mode == 0 || mode == 12)` fuellt. Mit 7 bleibt
+die Tonfolge **ganz auf null** — der Entzerrer haette seine
+Bezugskurve aus einem einzigen Dauerton gebaut und den Empfang
+**verschlechtert**, sobald jemand ihn einschaltet. Nichts haette es
+gemeldet.
+
+Jetzt 0, und `tst_msk144_sender.cpp` nagelt es fest: mit Modus 0
+kommen Toene, mit Modus 7 **null**.
+
+### Die Trainingstore, falls sich jemand wundert
+
+```c
+if ((snr > 5.0 && nbiterrors < 7)
+    && (fabs(t0 - tlast_sq) > 0.072) && msg_has_dxcall)
+    is_training_frame = true;
+```
+
+Also: ein **starkes** Signal (ueber 5 dB), wenige Bitfehler,
+mindestens ein Rahmen Abstand zum letzten Trainingsrahmen, und das
+Gegenrufzeichen in der Nachricht — wobei `msg_has_dxcall` an
+`indx_dxcall >= 4` haengt, der Stelle des Rufzeichens im Text. In
+„CQ OE5SOS JN78" ist die 3, in „OE3ABC OE5SOS +03" die 7: **auf
+einen CQ-Ruf wird nicht trainiert**, nur auf die Station, die man
+arbeitet.
+
+Angewendet wird der Entzerrer ausserdem nur, wenn er eingeschaltet
+ist (`SetMsk144RxEqual`, 0/1/2/3). Ab Werk ist er aus. Longpath hat
+dafuer noch keinen Schalter in der Flaeche — das gehoert in die
+Gestaltungsrunde.
 
 ### 3. Das alte 72-Bit-Format (MSHVs „MSKMS")
 
