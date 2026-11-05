@@ -5779,6 +5779,15 @@ target_include_directories(tst_msk144_fft PRIVATE
 # alten Konstruktor, und eine Senke, die bei `emit` still wegfallen
 # kann. Dazu: aus Rauschen darf keine Zeile werden -- im Contest
 # wuerde man danach Verbindungen ins Log schreiben, die es nie gab.
+# 2026-11-04: CRC-13 ohne boost. WSJT-X und MSHV rufen beide
+# `boost::augmented_crc<13,0x15D7>`; Longpath hat kein boost. Die
+# Erwartungswerte sind gegen MSHVs eigene boost-Kopie GEMESSEN
+# (0 von 200000 ungleich), nicht hergeleitet -- ein falscher CRC-13
+# erzeugt keine falschen Zeilen, er laesst KEINE durch, und das
+# sieht wie Funkwetter aus.
+longpath_add_test(tst_msk144_crc13 ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_crc13.cpp)
+target_include_directories(tst_msk144_crc13 PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144)
 longpath_add_test(tst_msk144_decoder_laeuft
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk144_decode.cpp
     ${CMAKE_SOURCE_DIR}/third_party/mshv_msk144/msk40_decode.cpp
