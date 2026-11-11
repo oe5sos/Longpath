@@ -1139,6 +1139,80 @@ if(TEST tst_transverter_anzeige)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+# Transverter "nur Empfang" (2026-11-08): das SDR an IFo2 darf nicht
+# senden, und der Bandplan-Waechter faengt das nicht (28,300 -> 144,300
+# ist erlaubt). MOX/TUNE ueber die echte MOX-Pruefung, die Flex-Wege und
+# das Kaestchen auf der Seite. Ein Fall liest RadioModel.cpp.
+longpath_add_test(tst_transverter_nur_empfang)
+# tst_tune_abgewiesen (2026-11-08): ein abgewiesenes TUNE setzt weder
+#   Handbetrieb noch PTT-Modus (Thetis console.cs:30061-30069) -- vorher
+#   meldete es "transmit tune=1" an TGXL/PGXL, ohne Traeger.
+longpath_add_test(tst_tune_abgewiesen)
+# tst_s_stufen (2026-11-08): S-Stufen nach Thetis common.cs mit VHF-Bezug
+#   (S9 = -93 dBm ueber 30 MHz), die RX-Verstaerkung des Transverters im
+#   Pegelversatz (Thetis RXCalibrationOffset) und die S-Striche am Panadapter.
+longpath_add_test(tst_s_stufen)
+# tst_frequenz_eichung (2026-11-08): LO-Fehler des Transverters (Thetis
+#   xvtr.cs), Einmessen an einem Traeger (Thetis CalibrateFreq) auf KW und
+#   UKW, und der Korrekturfaktor auch bei P1 (Thetis NetworkIO.cs VFOfreq).
+longpath_add_test(tst_frequenz_eichung)
+# tst_rundum_lauf (2026-11-08): Rotor einmal herum in 30-Grad-Schritten,
+#   Belegung und Rauschboden je 5-Grad-Sektor, Rueckkehr, Abbruch.
+longpath_add_test(tst_rundum_lauf)
+# tst_rotor_bereich (2026-11-08): erlaubter Bereich des Rotors -- der Weg
+#   zaehlt, nicht nur das Ziel (Anschlag Nord/Sued/frei), und der
+#   Rundum-Lauf bleibt darin.
+longpath_add_test(tst_rotor_bereich)
+# tst_logbuch_blaetter (2026-11-08): Entwurfswerkzeug, rendert drei
+#   Logbuch-Ideen aus einer Logbuch-Kopie (LONGPATH_LOGBOOK_FIXTURE +
+#   LONGPATH_GRAB_DIR); ohne beide uebersprungen.
+longpath_add_test(tst_logbuch_blaetter)
+# tst_logbuch_bilder (2026-11-08): Bedarfs-Matrix, Band x Stunde und
+#   Richtungsrose -- Rechnung und Einbindung ins Logbuch-Fenster.
+# tst_single_instance_guard (2026-11-08): ein Longpath je Einstellungsordner;
+#   ein zweiter Start holt den laufenden nach vorne bzw. laesst ihn in den
+#   neueren Bau neu starten (aus dem Contestprogramm uebernommen).
+longpath_add_test(tst_single_instance_guard)
+longpath_add_test(tst_logbuch_bilder)
+if(TEST tst_logbuch_bilder)
+    set_tests_properties(tst_logbuch_bilder PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+# tst_logbuch_gesamtbilder (2026-11-10): Sonnenzyklus, Kontinent-Uhr und
+#   DXCC-Wand -- Rechnung, Flux-Cache, Widgets und der Weg ueber Stats/↗/
+#   Reiter im Logbuch-Fenster. Ein Renderfall aus einer Logbuch-Kopie nur
+#   mit LONGPATH_LOGBOOK_FIXTURE + LONGPATH_GRAB_DIR.
+longpath_add_test(tst_logbuch_gesamtbilder)
+if(TEST tst_logbuch_gesamtbilder)
+    set_tests_properties(tst_logbuch_gesamtbilder PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+# tst_hoehenprofil / tst_sota_gipfel / tst_sota_nachtrag /
+#   tst_hoehenprofil_fenster (2026-11-11): UKW-Hoehenprofil je QSO und der
+#   eigene Standort vom SOTA-Gipfel -- Geometrie gegen Handrechnung und
+#   gegen das Entwurfsblatt, Gipfel-Cache, CSV-Nachtrag, die Bedienung.
+#   Aufgezeichnete Hoehen/Antworten in tests/data/hoehenprofil, kein Netz.
+longpath_add_test(tst_hoehenprofil)
+longpath_add_test(tst_sota_gipfel)
+longpath_add_test(tst_sota_nachtrag)
+longpath_add_test(tst_hoehenprofil_fenster)
+foreach(_t tst_hoehenprofil tst_sota_gipfel tst_sota_nachtrag tst_hoehenprofil_fenster)
+    if(TEST ${_t})
+        set_tests_properties(${_t} PROPERTIES
+            ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+    endif()
+endforeach()
+# tst_grauzone (2026-11-10): Grauzone an beiden Enden je QSO, SFI und Kp
+#   des Tages aus der GFZ-Datei (aufgezeichneter Ausschnitt, kein Netz),
+#   Filter, Statistik und die Zeile in der Detailkarte.
+longpath_add_test(tst_grauzone)
+target_compile_definitions(tst_grauzone PRIVATE
+    LONGPATH_SRC_DIR="${CMAKE_SOURCE_DIR}")
+if(TEST tst_transverter_nur_empfang)
+    set_tests_properties(tst_transverter_nur_empfang PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+
 # Die Marke im Panadapter: wo sie sitzt (in der ZF) und was daran
 # steht (auf der Antenne) -- zwei Dinge, die man leicht vertauscht.
 longpath_add_test(tst_begleitgeraet_marke)
@@ -2706,6 +2780,19 @@ if(TEST tst_flex_rauschsperre)
     set_tests_properties(tst_flex_rauschsperre PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+# tst_flex_auto_sql (2026-11-08): Auto-SQL an der Flex -- Stufe = Rauschen
+#   der Scheibe (unteres Zehntel, 20 s) + Abstand; Knopf Aus/SQL/AUTO.
+longpath_add_test(tst_flex_auto_sql)
+if(TEST tst_flex_auto_sql)
+    set_tests_properties(tst_flex_auto_sql PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+# tst_logbuch_rotor_knopf (2026-11-10): ROTOR in der Eingabezeile --
+#   Peilung auch fuer neue Stationen, Rotate/LP, erlaubter Bereich, Lagequelle.
+longpath_add_test(tst_logbuch_rotor_knopf)
+# tst_rotorzeile_entwuerfe (2026-11-11): Werkzeug, Entwurfsblaetter der
+#   Rotorzeile (nur mit LONGPATH_GRAB_DIR, sonst uebersprungen).
+longpath_add_test(tst_rotorzeile_entwuerfe)
 
 longpath_add_test(tst_kombi_entwuerfe)
 longpath_add_test(tst_startmaske)
@@ -5485,6 +5572,11 @@ longpath_add_test(tst_real_status_bar_chain_indicators)
 longpath_add_test(tst_app_settings_autosave)
 longpath_add_test(tst_whisper_server_launcher)
 target_link_libraries(tst_whisper_server_launcher PRIVATE Qt6::Network)
+# -- Mitschrift im Contest (2026-11-11): Schneiden am Rauschboden statt
+#    an einer festen Schwelle (im Pileup lief jeder Abschnitt bis zum
+#    20-s-Deckel), und die Sprache hinter dem Zahnrad der Mitschrift. --
+longpath_add_test(tst_asr_rauschboden)
+longpath_add_test(tst_asr_sprache_menue)
 longpath_add_test(tst_pan_options_button)
 longpath_add_test(tst_window_widgets)
 # -- Roter Knopf = zu, auch beim naechsten Start (2026-09-27): Kanalzug,
@@ -6177,6 +6269,24 @@ longpath_add_test(tst_logbook_entry_row)
 # Logbuch-Durchgangstest (Nacht 2026-09-26): Neuschreiben verliert nichts, alle Ablaeufe.
 longpath_add_test(tst_logbook_durchgang)
 longpath_add_test(tst_qso_map_flyto_window)
+# 2026-11-10: das Logbuch soll herausstechen -- der eigene Google-Schluessel
+# (Schluesselbund, Test gegen die Map Tiles API, Anleitung) und der 3D-Flug
+# im Kartenfenster samt Rueckfall auf NASA + Google Earth. Beide ohne
+# WebEngine: die Karte kennt nur die Schnittstelle Station3dSurface.
+longpath_add_test(tst_google_map_tiles)
+longpath_add_test(tst_qso_map_3d_flug)
+# 2026-11-10: der QRZ-Zugang war seit 57d524b0f (2026-08-07) ueber kein
+# Menue mehr erreichbar, waehrend vier Stellen „in Tools" auf ihn zeigten.
+longpath_add_test(tst_qrz_konto_im_menue)
+# 2026-11-10, Live-Befund: „3D" in der eingebetteten Logbuch-Karte tat
+# ohne Schluessel sichtbar nichts. Echter Mausklick im echten Logbuch.
+longpath_add_test(tst_logbuch_3d_knopf)
+# Die WebEngine-Fassung selbst, nur wo Qt WebEngine gefunden wurde
+# (Homebrew-Qt am Mac; die Linux-/Windows-Laeufer haben es nicht).
+if(LONGPATH_HAS_WEBENGINE)
+    longpath_add_test(tst_station3d_view)
+    target_link_libraries(tst_station3d_view PRIVATE LongpathWeb3d)
+endif()
 # -- Satelliten ueber dem Horizont auf der Karte + Stempel im Detailpaneel --
 longpath_add_test(tst_qso_map_satellites)
 # -- Logbuch-Werkzeugleiste bricht um statt das Fenster breit zu halten --
@@ -6189,6 +6299,13 @@ longpath_add_test(tst_logbook_one_page)
 longpath_add_test(tst_blue_marble_fetcher)
 # -- DX-Radar: Wurzelskala, Himmelsrichtungen, Punkte, dritte Ansicht --
 longpath_add_test(tst_dx_radar)
+# -- Azimutalkarte als vierte Ansicht der QSO-Karte: Projektion hin und
+#    zurueck, Strahlenebene, Rotorkeil, Ziel, Ansichtswechsel --
+longpath_add_test(tst_azimutalkarte)
+# -- Locator-Jagd mit FT8 (2026-11-11): Mosaik je Band, gehoerte Stationen,
+#    der Klick auf der Karte geht denselben Weg wie der Doppelklick in der
+#    Fundliste, und ohne FT8 sagt er warum nicht --
+longpath_add_test(tst_ft8_locatorjagd)
 # -- Verbindungsfenster: der lange Fehlschlag-Text passt (Leiste + darunter, Hinweis) --
 longpath_add_test(tst_connect_failure_text_fits)
 
@@ -8374,6 +8491,13 @@ longpath_add_test(tst_rendering_werkbank)
 longpath_add_test(tst_waterfall_column_reduce)
 longpath_add_test(tst_freq_scale_labels)
 
+# tst_panadapter_schaerfe (2026-11-08): Betreiber an den Entwurfsblaettern
+#   „Alles zusammen" -- Wasserfall in Geraete-Pixeln, Haarlinien-Raster,
+#   kurze Kurvenkante sind AN ab Werk. Prueft die Vorgabe, das Speichern
+#   und (mit QT_SCALE_FACTOR=2, auch offscreen) eine Wasserfallspalte je
+#   Geraete-Pixel. Gegenprobe gegen die alte Fassung gefahren.
+longpath_add_test(tst_panadapter_schaerfe)
+
 # ── Weiche Kante und Hof: die Zusage "beide aus = wie vorher" (2026-10-08) ──
 # tst_kurven_streifen: `Kurve::baue` entscheidet, aus wie vielen Baendern die
 #   GPU die Kurve zeichnet. Die Vorgabe beider Schalter ist AUS, und sie taugt
@@ -8386,6 +8510,13 @@ longpath_add_test(tst_freq_scale_labels)
 #   Schalterkombination schreibt mehr Streifen, als der GPU-Puffer hat.
 #   Reine Geometrie -- kein Fenster, keine GPU, laeuft offscreen im CI.
 longpath_add_test(tst_kurven_streifen)
+
+# tst_durchlass (2026-11-08): der Messkern hinter Bandbreite ablesbar,
+#   Signal-Klammern, Durchlass-Lupe und Lueckenfinder -- ohne Fenster.
+longpath_add_test(tst_durchlass)
+# tst_durchlass_anzeige: dieselben vier am Widget, mit echten Maus-
+#   ereignissen (Luecken-Klick, Kanten-Rast) und den Haken im Zahnrad.
+longpath_add_test(tst_durchlass_anzeige)
 
 # tst_kurve_setup_schalter: der haeufigste Fehler an einem neuen Schalter ist
 #   nicht, dass er falsch rechnet, sondern dass er NICHTS tut -- Kaestchen

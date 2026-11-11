@@ -246,6 +246,7 @@ warren@wpratt.com
 #include "gui/MacVollflaeche.h"
 #include "gui/DxccSpotColours.h"
 #include "gui/ScopedChildWidget.h"
+#include "gui/Google3dSetupDialog.h"
 #include "gui/styles/ThemeQss.h"
 #include "ConnectionPanel.h"
 #include "NetworkDiagnosticsDialog.h"
@@ -339,6 +340,8 @@ warren@wpratt.com
 #include "applets/AppletPanelWidget.h"
 #include "applets/FrequencyApplet.h"
 #include "applets/InstrumentApplet.h"
+#include "TraegerEichDialog.h"
+#include "RundumDialog.h"
 #include "gui/widgets/RasterOverlay.h"
 #include "gui/WindowPlacement.h"
 #include "gui/SideAreaWindow.h"
@@ -402,6 +405,7 @@ warren@wpratt.com
 #include "applets/RttyDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
+#include "Ft8KartenBruecke.h"
 #include "applets/Ft8PlaetzeApplet.h"
 #include "applets/BandStackApplet.h"
 #include "applets/PanelAutomatik.h"
@@ -4105,6 +4109,9 @@ void MainWindow::wirePanNotchHandlers()
         // pan from sender() instead.
         connect(sw, &SpectrumWidget::notchCreateRequested,
                 this, &MainWindow::onNotchCreateFromPan,
+                Qt::UniqueConnection);
+        connect(sw, &SpectrumWidget::traegerGemessen,
+                this, &MainWindow::zeigeTraegerEichung,
                 Qt::UniqueConnection);
         connect(sw, &SpectrumWidget::notchMoveRequested,
                 this, &MainWindow::onNotchMoveRequested,
@@ -8437,6 +8444,10 @@ void MainWindow::populateDefaultMeter()
     m_ft8Applet = new Ft8Applet(m_radioModel, nullptr);
     panel->addApplet(m_ft8Applet);
     m_ft8Applet->setVisible(false);
+    // Locator-Jagd (2026-11-11): die QSO-Karte bekommt jede gehoerte
+    // Station und ruft per Klick ueber DIESES Fenster an -- denselben
+    // Weg wie ein Doppelklick in der Fundliste. Siehe Ft8KartenBruecke.h.
+    Ft8KartenBruecke::instanz().verbinde(m_ft8Applet);
 
     // Ein fertiges QSO aus dem FT8-Ablauf geht denselben Weg wie eines
     // aus WSJT-X (siehe die Verdrahtung von WsjtxClient::qsoLogged
@@ -8872,6 +8883,8 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_asrApplet);
     connect(m_asrApplet, &AsrApplet::enableRequested,
             this, &MainWindow::setAsrEnabled);
+    connect(m_asrApplet, &AsrApplet::languageChanged,
+            this, [this](const QString&) { uebernehmeAsrSprache(); });
 
     // Phase 23: TCI applets — live in Container #0 below the existing applets.
     // Visibility is now managed by AppletVisibilityController below
@@ -13328,6 +13341,16 @@ void MainWindow::buildMenuBar()
             "Open the antenna rotator dial."));
         connect(rotorAction, &QAction::triggered,
                 this, &MainWindow::openRotorDial);
+
+        // Rundum-Lauf (2026-11-08): der Rotor dreht einmal herum, der
+        // Panadapter misst je Richtung Belegung und Rauschboden.
+        QAction* sweepAction = toolsMenu->addAction(QStringLiteral("Rotor &sweep..."));
+        sweepAction->setObjectName(QStringLiteral("actRotorSweep"));
+        sweepAction->setToolTip(QStringLiteral(
+            "Turn the antenna once around and see, per direction, how busy the "
+            "band is and where the noise comes from."));
+        connect(sweepAction, &QAction::triggered,
+                this, &MainWindow::oeffneRundumLauf);
     }
 
     // The channel strip. Next to the voice check because they are two
@@ -13403,6 +13426,22 @@ void MainWindow::buildMenuBar()
                 this, &MainWindow::openLogbookWindow);
     }
 
+    // The QRZ login (XML lookups) and the QRZ logbook key. Back in the
+    // menu 2026-11-10: the only way in was a "QRZ…" button in the old
+    // rotor window, which went with it on 2026-08-07 (57d524b0f) --
+    // while four places kept telling the operator "Add your QRZ account
+    // in Tools".
+    {
+        QAction* qrzAction =
+            toolsMenu->addAction(QStringLiteral("&QRZ account..."));
+        qrzAction->setObjectName(QStringLiteral("actQrzAccount"));
+        qrzAction->setToolTip(QStringLiteral(
+            "Your QRZ login for callsign lookups, and the logbook key for "
+            "uploading QSOs."));
+        connect(qrzAction, &QAction::triggered,
+                this, &MainWindow::openQrzCredentialsDialog);
+    }
+
     // Where logged contacts can be sent on to. Separate from the QRZ
     // account entry, because these are separate services with separate
     // credentials and one combined dialog would invite mixing them up.
@@ -13414,6 +13453,21 @@ void MainWindow::buildMenuBar()
             "Set up Cloudlog / Wavelog and a local logger such as Log4OM."));
         connect(svcAction, &QAction::triggered,
                 this, &MainWindow::openLoggingServicesDialog);
+    }
+
+    // Der eigene Zugang fuer den 3D-Flug im Logbuch (2026-11-10):
+    // kostenloses Cesium-ion-Konto oder eigener Google-Schluessel.
+    // Optional; ohne ihn bleibt die Karte bei NASA.
+    {
+        QAction* g3dAction =
+            toolsMenu->addAction(QStringLiteral("Google &3D map..."));
+        g3dAction->setObjectName(QStringLiteral("actGoogle3dMap"));
+        g3dAction->setToolTip(QStringLiteral(
+            "Optional: a free Cesium ion account (or your own Google key), so "
+            "looked-up stations are shown in photorealistic 3D, down to the "
+            "house and the antenna."));
+        connect(g3dAction, &QAction::triggered, this,
+                [this]() { Google3dSetupDialog::showFor(this); });
     }
 
     // Phase 3J-2 H1: FreeDV Reporter live station map.
@@ -15840,8 +15894,10 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // FT8/FT4 liegen in den Datenmodi -- beiden, nicht nur DIGL:
         // FT8 wird ueblicherweise in USB/DIGU gehoert, und wer DIGL
         // stellt, soll den Dekoder nicht verlieren.
+        // Seit 2026-11-11 die EINE Regel in Ft8Applet::istFt8Modus --
+        // dieselbe, nach der ein Klick auf der QSO-Karte anrufen darf.
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"),
-                                  mode == DSPMode::DIGU || mode == DSPMode::DIGL);
+                                  Ft8Applet::istFt8Modus(mode));
     };
     applyForMode(slice->dspMode());
 
@@ -18533,7 +18589,12 @@ void MainWindow::openQrzCredentialsDialog()
     ensureQrzClient();
     ensureQrzUploader();
 
-    QDialog dlg(this);
+    // Nicht auf dem Stapel: stirbt das Hauptfenster waehrend exec(),
+    // raeumt Qt den Dialog ab und der Rahmenausgang gaebe ihn ein
+    // zweites Mal frei (siehe ScopedChildWidget.h).
+    ScopedChildWidget<QDialog> dlgOwner(this);
+    QDialog& dlg = *dlgOwner.get();
+    dlg.setObjectName(QStringLiteral("qrzAccountDialog"));
     dlg.setWindowTitle(QStringLiteral("QRZ account"));
     Style::applyDarkPageStyle(&dlg);
 
@@ -21518,12 +21579,59 @@ void MainWindow::checkVaxFirstRun()
     dlg->show();
 }
 
+void MainWindow::oeffneRundumLauf()
+{
+    if (m_rundumDialog) {
+        m_rundumDialog->raise();
+        m_rundumDialog->activateWindow();
+        return;
+    }
+    // Gemessen wird am aktiven Panadapter -- dem, den der Betreiber sieht.
+    SpectrumWidget* sw = nullptr;
+    if (m_panStack) {
+        const QString aktiv = m_panStack->activePanId();
+        for (PanadapterApplet* a : m_panStack->allApplets()) {
+            if (!a) { continue; }
+            if (!sw || a->panId() == aktiv) { sw = a->spectrumWidget(); }
+            if (a->panId() == aktiv) { break; }
+        }
+    }
+    auto* d = new RundumDialog(m_radioModel, sw, this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    m_rundumDialog = d;
+    d->show();
+}
+
+void MainWindow::zeigeTraegerEichung(bool gefunden, double geraetHz, double anzeigeHz,
+                                     float snrDb)
+{
+    // open(), nicht exec(): keine verschachtelte Schleife, und das
+    // Fenster raeumt sich selbst weg (WA_DeleteOnClose).
+    auto* d = new TraegerEichDialog(m_radioModel, gefunden, geraetHz, anzeigeHz,
+                                    snrDb, this);
+    d->open();
+}
+
+InstrumentApplet* MainWindow::signalInstrumentForTest() const
+{
+    return m_signalInstrument;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     // Mark shutting-down BEFORE anything else so the "auto-open
     // ConnectionPanel on Disconnect" slot below doesn't re-trigger
     // discovery via ConnectionPanel's ctor while teardown runs.
     m_shuttingDown = true;
+
+    // Wer ordentlich beendet, ist durchgekommen (2026-11-08). Der
+    // Startwaechter zaehlte jeden Lauf unter 20 s als steckengeblieben --
+    // auch einen, den der Betreiber nach 18 s sauber geschlossen hat
+    // (Protokoll 13:37 -> „1 Start(s) in Folge kamen nicht durch" um
+    // 15:03). Zweimal so, und der dritte Start kaeme ohne seine Anordnung
+    // hoch. Ein haengender Start erreicht dieses closeEvent nicht, ein
+    // Absturz auch nicht -- die bleiben gezaehlt.
+    StartWatch::markRunning();
 
     // ── Profil-Stand sichern, SOFORT, nicht ueber aboutToQuit ────────
     //
