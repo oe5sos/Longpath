@@ -11,11 +11,14 @@
 #include <QtTest>
 #include <QPushButton>
 #include <QPointer>
+#include <QSignalSpy>
 #include <QFile>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QWidget>
+#include <QScreen>
+#include <QVBoxLayout>
 
 #include "ContestFenster.h"
 #include "FensterFrist.h"
@@ -228,6 +231,234 @@ private slots:
         QCOMPARE(bruecke.fenster(), log);
         QVERIFY(log->isVisible());
         bruecke.schliesse();
+    }
+
+    // ── Aufs Raster wie Longpaths eigene Fenster ─────────────────────
+    //
+    // Betreiber 2026-11-05, mit Bild: "hier funktioniert der raster nicht
+    // mit der anordnung der fenster". Ein abgeloestes Panel, das der
+    // Bediener zieht (drei Lagen nacheinander, wie beim Ziehen), muss nach
+    // dem Loslassen auf dem 16er-Raster stehen -- wie PanFloatingWindow.
+    void einPanelRastetNachDemZugEin()
+    {
+        QTemporaryDir ordner;
+        QVERIFY(ordner.isValid());
+        qputenv("CONTESTPROGRAMM_DATA_DIR", ordner.path().toUtf8());
+        QVERIFY(belegeLogVor(ordner.path()));
+
+        QWidget eltern;
+        eltern.resize(800, 600);
+        eltern.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&eltern, kFensterFrist));
+
+        ContestFenster bruecke;
+        QString grund;
+        QVERIFY2(bruecke.zeigePanelAlsFenster(QStringLiteral("chat"), &grund, &eltern),
+                 qPrintable(grund));
+        QWidget* chat = bruecke.panelFenster(QStringLiteral("chat"));
+        QVERIFY(chat && chat->isWindow());
+        QVERIFY(QTest::qWaitForWindowExposed(chat, kFensterFrist));
+        QTest::qWait(400);   // ein etwaiger Rasterlauf des Aufbaus ist vorbei
+
+        // Ziehen: drei Lagen, alle neben dem Raster.
+        const QPoint ziel(chat->x() + 5, chat->y() + 7);
+        chat->move(ziel - QPoint(4, 4));
+        chat->move(ziel - QPoint(2, 2));
+        chat->move(ziel);
+        QCOMPARE(chat->frameGeometry().topLeft(), ziel);
+        QVERIFY(ziel.x() % 16 != 0 || ziel.y() % 16 != 0);
+
+        // Nach der Ruhe (180 ms Daempfung) liegt der Rahmen auf dem Raster.
+        QTRY_VERIFY2_WITH_TIMEOUT(chat->frameGeometry().x() % 16 == 0
+                                      && chat->frameGeometry().y() % 16 == 0,
+                                  qPrintable(QStringLiteral("steht bei (%1,%2)")
+                                                 .arg(chat->frameGeometry().x())
+                                                 .arg(chat->frameGeometry().y())),
+                                  3000);
+        bruecke.schliesse();
+    }
+
+    // ── Die Anordnung kommt aus dem Profil zurueck (2026-11-05) ─────
+    //
+    // Betreiber nach einem Neustart: "so war mein letzter zustand
+    // nicht!!!!" Zwei Panels als Fenster an bekannten Stellen, Logbuch
+    // zu -> Werte fuer das Profil -> alles abbauen -> aus den Werten
+    // wiederherstellen: dieselben Fenster an denselben Stellen, Logbuch
+    // weiter zu. Die Rahmen liegen auf dem Raster (16er-Linien, 3 Luft),
+    // damit der Rasterlauf nach dem Herstellen nichts verschiebt.
+    void dieAnordnungKommtAusDemProfilZurueck()
+    {
+        QTemporaryDir ordner;
+        QVERIFY(ordner.isValid());
+        qputenv("CONTESTPROGRAMM_DATA_DIR", ordner.path().toUtf8());
+        QVERIFY(belegeLogVor(ordner.path()));
+
+        QWidget eltern;
+        eltern.resize(800, 600);
+        eltern.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&eltern, kFensterFrist));
+
+        const QRect chatSoll(128, 144, 397, 301);
+        const QRect bandmapSoll(400, 464, 301, 237);   // im 800x800-Schirm des Pruefstands
+        QVariantMap gesichert;
+        {
+            ContestFenster bruecke;
+            QString grund;
+            QVERIFY2(bruecke.zeigePanelAlsFenster(QStringLiteral("chat"), &grund, &eltern),
+                     qPrintable(grund));
+            QVERIFY2(bruecke.zeigePanelAlsFenster(QStringLiteral("bandmap"), &grund, &eltern),
+                     qPrintable(grund));
+            bruecke.panelFenster(QStringLiteral("chat"))->setGeometry(chatSoll);
+            bruecke.panelFenster(QStringLiteral("bandmap"))->setGeometry(bandmapSoll);
+            QTest::qWait(500);
+            QVERIFY(!bruecke.logbuchSichtbar());
+            gesichert = bruecke.anordnungDerPanels();
+            QCOMPARE(gesichert.size(), 2);
+            const QVariantMap c = gesichert.value(QStringLiteral("chat")).toMap();
+            QCOMPARE(QRect(c.value("x").toInt(), c.value("y").toInt(),
+                           c.value("w").toInt(), c.value("h").toInt()), chatSoll);
+            bruecke.schliesse();
+        }
+
+        ContestFenster neu;
+        QString grund;
+        QVERIFY2(neu.stelleAnordnungHer(gesichert, false, &grund, &eltern), qPrintable(grund));
+        QTest::qWait(500);
+        QVERIFY(neu.istPanelSchwebend(QStringLiteral("chat")));
+        QVERIFY(neu.istPanelSchwebend(QStringLiteral("bandmap")));
+        QVERIFY(!neu.istPanelSchwebend(QStringLiteral("map")));
+        QCOMPARE(neu.panelFenster(QStringLiteral("chat"))->frameGeometry(), chatSoll);
+        QCOMPARE(neu.panelFenster(QStringLiteral("bandmap"))->frameGeometry(), bandmapSoll);
+        QVERIFY2(!neu.logbuchSichtbar(), "das Logbuch-Fenster bleibt zu");
+
+        // Ein Rahmen, der rechts/unten ueber den Schirm hinausragt, rueckt
+        // hinein (Groesse bleibt) -- live ragte der Chat rechts hinaus.
+        {
+            const QRect frei = eltern.screen()->availableGeometry();
+            QVariantMap weit;
+            weit.insert(QStringLiteral("map"),
+                        QVariantMap{{QStringLiteral("x"), frei.right() - 100},
+                                    {QStringLiteral("y"), frei.bottom() - 100},
+                                    {QStringLiteral("w"), 397}, {QStringLiteral("h"), 301}});
+            QVERIFY2(neu.stelleAnordnungHer(weit, false, &grund, &eltern), qPrintable(grund));
+            const QRect r = neu.panelFenster(QStringLiteral("map"))->frameGeometry();
+            QVERIFY2(frei.contains(r), qPrintable(QStringLiteral("Karte steht bei %1,%2 %3x%4, Schirm %5x%6")
+                                                      .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())
+                                                      .arg(frei.width()).arg(frei.height())));
+            QCOMPARE(r.size(), QSize(397, 301));
+        }
+
+        // Ein Profil ohne Contest raeumt auf, laesst aber das Logbuch leben.
+        neu.raeumeAnordnung();
+        QVERIFY(!neu.istPanelSchwebend(QStringLiteral("chat")));
+        QVERIFY(neu.istOffen());
+
+        // Und mit sichtbarem Logbuch kommt es sichtbar zurueck.
+        QVERIFY2(neu.stelleAnordnungHer(QVariantMap(), true, &grund, &eltern), qPrintable(grund));
+        QVERIFY(neu.logbuchSichtbar());
+        neu.schliesse();
+    }
+
+    // ── Ein Panel in einem fremden Gehaeuse (2026-11-05) ────────────
+    //
+    // Betreiber: "im combined sollten auch alle contest optionen
+    // moeglich sein". Das Gehaeuse ist hier ein Widget mit Layout.
+    void einPanelGehtInEinFremdesGehaeuseUndZurueck()
+    {
+        QTemporaryDir ordner;
+        QVERIFY(ordner.isValid());
+        qputenv("CONTESTPROGRAMM_DATA_DIR", ordner.path().toUtf8());
+        QVERIFY(belegeLogVor(ordner.path()));
+
+        QWidget eltern;
+        eltern.resize(800, 600);
+        eltern.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&eltern, kFensterFrist));
+
+        ContestFenster bruecke;
+        QString grund;
+        QWidget* chat = bruecke.panelFuerFremdesGehaeuse(QStringLiteral("chat"), &grund, &eltern);
+        QVERIFY2(chat, qPrintable(grund));
+        QCOMPARE(ContestFenster::panelIdVon(chat), QStringLiteral("chat"));
+        QVERIFY(ContestFenster::panelIdVon(&eltern).isEmpty());
+        QVERIFY(bruecke.panelInFremdemGehaeuse(QStringLiteral("chat")));
+        QVERIFY2(!chat->isVisible(), "verborgen uebergeben -- das Gehaeuse zeigt es");
+
+        QWidget gehaeuse(&eltern, Qt::Window);
+        auto* lay = new QVBoxLayout(&gehaeuse);
+        lay->addWidget(chat);
+        gehaeuse.show();
+        QVERIFY(!chat->isWindow());
+        QVERIFY(bruecke.istPanelSchwebend(QStringLiteral("chat")));
+        // Das Profil fuehrt es nicht als Fenster, und das Herstellen einer
+        // Anordnung ohne chat laesst es im Gehaeuse.
+        QVERIFY(!bruecke.anordnungDerPanels().contains(QStringLiteral("chat")));
+        QVERIFY2(bruecke.stelleAnordnungHer(QVariantMap(), false, &grund, &eltern), qPrintable(grund));
+        QCOMPARE(chat->parentWidget(), &gehaeuse);
+        bruecke.raeumeAnordnung();
+        QCOMPARE(chat->parentWidget(), &gehaeuse);
+
+        // Zurueck: das Gehaeuse gibt frei, die Bruecke macht ein Fenster daraus.
+        lay->removeWidget(chat);
+        chat->setParent(nullptr);
+        const QRect dort(128, 144, 397, 301);
+        bruecke.nimmPanelZurueck(QStringLiteral("chat"), dort);
+        QVERIFY(!bruecke.panelInFremdemGehaeuse(QStringLiteral("chat")));
+        QVERIFY(chat->isWindow() && bruecke.istPanelSchwebend(QStringLiteral("chat")));
+        QCOMPARE(chat->frameGeometry(), dort);
+        QVERIFY(bruecke.anordnungDerPanels().contains(QStringLiteral("chat")));
+
+        // Ohne Ziel: zurueck in die Flaeche.
+        QWidget* karte = bruecke.panelFuerFremdesGehaeuse(QStringLiteral("map"), &grund, &eltern);
+        QVERIFY2(karte, qPrintable(grund));
+        karte->setParent(nullptr);
+        bruecke.nimmPanelZurueck(QStringLiteral("map"), QRect());
+        QVERIFY(!bruecke.istPanelSchwebend(QStringLiteral("map")));
+        bruecke.schliesse();
+    }
+
+    // ── Das ✕ am eingebetteten Logbuch versteckt nur ────────────────
+    //
+    // Vorher: WA_DeleteOnClose -> Controller fort, die schwebenden Panels
+    // (Geschwister am Hauptfenster) blieben mit totem Controller stehen,
+    // und ihre Anordnung sicherte niemand mehr.
+    void dasKreuzAmLogbuchVerstecktNur()
+    {
+        QTemporaryDir ordner;
+        QVERIFY(ordner.isValid());
+        qputenv("CONTESTPROGRAMM_DATA_DIR", ordner.path().toUtf8());
+        QVERIFY(belegeLogVor(ordner.path()));
+
+        QWidget eltern;
+        eltern.resize(800, 600);
+        eltern.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&eltern, kFensterFrist));
+
+        ContestFenster bruecke;
+        QString grund;
+        QVERIFY2(bruecke.oeffne(&grund, &eltern), qPrintable(grund));
+        QWidget* log = bruecke.fenster();
+        QVERIFY(log && log->isVisible());
+        QVERIFY2(bruecke.zeigePanelAlsFenster(QStringLiteral("chat"), &grund, &eltern),
+                 qPrintable(grund));
+        QSignalSpy geaendert(&bruecke, &ContestFenster::anordnungGeaendert);
+
+        QVERIFY(!log->close());          // abgefangen: nur verstecken
+        QVERIFY(bruecke.istOffen());
+        QCOMPARE(bruecke.fenster(), log);
+        QVERIFY(!log->isVisible());
+        QVERIFY(geaendert.count() >= 1);
+        // Die Panels leben weiter und lassen sich bedienen.
+        QVERIFY(bruecke.istPanelSchwebend(QStringLiteral("chat")));
+        bruecke.dockePanel(QStringLiteral("chat"));
+        QVERIFY(!bruecke.istPanelSchwebend(QStringLiteral("chat")));
+        // Tools > Contest Logbook: dieselbe Ansicht wieder.
+        QVERIFY2(bruecke.oeffne(&grund, &eltern), qPrintable(grund));
+        QCOMPARE(bruecke.fenster(), log);
+        QVERIFY(log->isVisible());
+        // schliesse() baut trotz Filter wirklich ab.
+        bruecke.schliesse();
+        QVERIFY(!bruecke.istOffen());
     }
 
     // ── ✕ am Panel: zurueck ins Logbuch und ausgeblendet ─────────────

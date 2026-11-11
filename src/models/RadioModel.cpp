@@ -289,6 +289,7 @@ warren@wpratt.com
 #include "core/audio/RealtimeAudioPriority.h"
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
+#include "core/hotkeys/HotKeyBindings.h"
 #include "core/audio/TxMicSource.h"
 #include "core/RadioConnection.h"
 #include "core/RadioConnectionTeardown.h"
@@ -306,6 +307,7 @@ warren@wpratt.com
 #include "core/WdspEngine.h"
 #include "core/RxChannel.h"
 #include "core/AppSettings.h"
+#include "core/CatRigConnection.h"
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
 #include "core/NoiseFloorTracker.h"
@@ -923,6 +925,47 @@ RadioModel::RadioModel(QObject* parent)
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+
+    // ── Sprachspeicher: Senden und Aufnehmen (2026-11-10) ───────────
+    //
+    // Der Spieler kennt weder Router noch MoxController; er bekommt
+    // beides als Haken. Getastet wird wie beim eigenen FT8
+    // (Ft8Applet): erst den Weg legen, dann setMox, eine Ablehnung des
+    // Bandplans kommt synchron als moxRejected und wird zum Satz fuer
+    // den Betreiber. Der Router entsteht erst beim Verbinden -- bis
+    // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
+    m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
+    m_hotKeyBindings = std::make_unique<HotKeyBindings>();
+    {
+        VoiceKeyerPlayer::Hooks hooks;
+        hooks.routeToVoiceKeyer = [this]() {
+            if (!m_compositeMicRouter) { return false; }
+            m_dvkQuelleVorher = static_cast<int>(m_compositeMicRouter->activeSource());
+            m_compositeMicRouter->setActiveSource(MicSource::Dvk);
+            return true;
+        };
+        hooks.restoreRoute = [this]() {
+            if (!m_compositeMicRouter) { return; }
+            m_compositeMicRouter->setActiveSource(static_cast<MicSource>(m_dvkQuelleVorher));
+        };
+        hooks.key = [this](bool on) {
+            QString grund;
+            if (!m_moxController) { return QStringLiteral("no transmit controller"); }
+            const QMetaObject::Connection c = connect(
+                m_moxController, &MoxController::moxRejected, this,
+                [&grund](const QString& g) { grund = g; });
+            m_moxController->setMox(on);
+            disconnect(c);
+            return grund;
+        };
+        hooks.keyed = [this]() {
+            return m_moxController != nullptr && m_moxController->isMox();
+        };
+        hooks.txWorker = [this]() { return m_txWorker.get(); };
+        m_voiceKeyerPlayer->setHooks(std::move(hooks));
+        connect(m_moxController, &MoxController::moxStateChanged,
+                m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::onKeyedChanged);
+    }
 
     // ── Phase 3F Sub-Epic C Task 6: TxSliceArbiter construction + wiring ──
     // Owned QObject child of RadioModel (Qt parent semantics handle the
@@ -7010,28 +7053,10 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Zustand sonst von keiner anderen Stelle gefuehrt wird.
             // `apply` meldet nur, wenn sich wirklich etwas geaendert
             // hat — die Maschine schiebt denselben Zustand mehrfach.
-            if (m_flexApd.apply(object, kv)) {
-                // Laut, aber nur bei echten Aenderungen: ohne diese
-                // Zeile sieht man am Geraet nicht, OB die Maschine
-                // eine Vorverzerrung hat — und eine fehlende Anzeige
-                // sieht dann aus wie ein Fehler in der Bedienung.
-                const QString ant = m_flexApd.antenne();
-                qCInfo(lcConnection).nospace()
-                    << "Flex-APD: " << (m_flexApd.eingeschaltet() ? "ein" : "aus")
-                    << ", einstellbar " << m_flexApd.einstellbar()
-                    << ", Kurve traegt " << m_flexApd.kurveTraegt()
-                    << ", Antenne " << (ant.isEmpty() ? QStringLiteral("—") : ant)
-                    // „INVALID" ist das Wort der Maschine fuer „keiner
-                    // gewaehlt" — hier steht dafuer derselbe Strich wie
-                    // fuer eine fehlende Angabe, sonst liest man es als
-                    // Fehler.
-                    << ", Messpunkt "
-                    << (m_flexApd.hatMesspunkt(ant)
-                            ? m_flexApd.gewaehlterMesspunkt(ant)
-                            : QStringLiteral("— (eingebauter Koppler)"))
-                    << ", Sendeantennen " << m_flexApd.sendeantennen().join(QLatin1Char(','));
-                emit flexApdGeaendert();
-            }
+            // Beide Zustandsarten gehen durch denselben Weg wie im
+            // Prueflauf: `verarbeiteFlexZustandszeile`. Ein zweiter
+            // Weg hier waere ein zweiter Stand der Wahrheit.
+            verarbeiteFlexZustandszeile(object, kv);
 
             if (m_flexPanId.isEmpty() && object.startsWith(QLatin1String("display pan "))) {
                 m_flexPanId = object.split(QLatin1Char(' ')).value(2);
@@ -7356,6 +7381,13 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Der gemerkte APD-Zustand gehoert der Maschine, nicht uns.
             m_flexApd.clear();
             emit flexApdGeaendert();
+            if (flexZweitonAktiv()) {
+                m_flexTuneAn = false;
+                m_flexTuneZweiton = false;
+                emit flexZweitonGeaendert(false);
+            }
+            m_flexTuneAn = false;
+            m_flexTuneZweiton = false;
             setConnectionState(ConnectionState::Disconnected);
         });
 
@@ -8095,6 +8127,86 @@ bool RadioModel::flexApdMesspunktSetzen(const QString& sendeantenne,
 
     m_flexConnection->sendCommand(befehl);
     qCInfo(lcConnection) << "Flex-APD: Messpunkt" << punkt << "fuer" << ant;
+    return true;
+}
+
+// ── Eine Zustandszeile der Flex, ausgewertet ─────────────────────────
+//
+// Absichtlich EINE Stelle: die Verbindung schickt hier herein, und der
+// Prueflauf (ueber `flexApdStatusForTest`) ebenfalls. Was im Prueflauf
+// gruen ist, ist damit auch der Weg, den das Geraet nimmt — und nicht
+// ein Nachbau davon.
+void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
+                                             const QMap<QString, QString>& kv)
+{
+    // ── Der Zweiton der Maschine (2026-11-01) ────────────────────────
+    //
+    // `transmit tune=0 tune_mode=single_tone` steht in jedem
+    // Zustandsschub der Sendeebene. Beides zusammen ist das Tor fuer
+    // die IMD-Messung: ein Zweiton, der nicht ausgesendet wird, ist
+    // keine Messgelegenheit, und ein Abstimmtraeger mit EINEM Ton auch
+    // nicht.
+    //
+    // Je SCHLUESSEL lesen, nicht je Zeile: die Maschine schickt auch
+    // Teilmeldungen der Sendeebene (nur `dax=`, nur `mic_level=`), und
+    // was nicht dasteht, hat sich nicht geaendert. Dieselbe Falle wie
+    // bei `apd`.
+    if (object == QLatin1String("transmit")) {
+        const bool vorher = flexZweitonAktiv();
+        if (kv.contains(QStringLiteral("tune"))) {
+            m_flexTuneAn = kv.value(QStringLiteral("tune")) == QLatin1String("1");
+        }
+        if (kv.contains(QStringLiteral("tune_mode"))) {
+            m_flexTuneZweiton =
+                kv.value(QStringLiteral("tune_mode")) == QLatin1String("two_tone");
+        }
+        if (flexZweitonAktiv() != vorher) {
+            qCInfo(lcConnection) << "Flex-Zweiton:"
+                                 << (flexZweitonAktiv() ? "laeuft" : "aus")
+                                 << "(tune" << m_flexTuneAn
+                                 << ", two_tone" << m_flexTuneZweiton << ")";
+            emit flexZweitonGeaendert(flexZweitonAktiv());
+        }
+    }
+
+    // ── Die Vorverzerrung ────────────────────────────────────────────
+    //
+    // `apply` meldet nur, wenn sich wirklich etwas geaendert hat — die
+    // Maschine schiebt denselben Zustand mehrfach.
+    if (m_flexApd.apply(object, kv)) {
+        // Laut, aber nur bei echten Aenderungen: ohne diese Zeile
+        // sieht man am Geraet nicht, OB die Maschine eine
+        // Vorverzerrung hat — und eine fehlende Anzeige sieht dann aus
+        // wie ein Fehler in der Bedienung.
+        const QString ant = m_flexApd.antenne();
+        qCInfo(lcConnection).nospace()
+            << "Flex-APD: " << (m_flexApd.eingeschaltet() ? "ein" : "aus")
+            << ", einstellbar " << m_flexApd.einstellbar()
+            << ", Kurve traegt " << m_flexApd.kurveTraegt()
+            << ", Antenne " << (ant.isEmpty() ? QStringLiteral("—") : ant)
+            // „INVALID" ist das Wort der Maschine fuer „keiner
+            // gewaehlt" — hier steht dafuer derselbe Strich wie fuer
+            // eine fehlende Angabe, sonst liest man es als Fehler.
+            << ", Messpunkt "
+            << (m_flexApd.hatMesspunkt(ant)
+                    ? m_flexApd.gewaehlterMesspunkt(ant)
+                    : QStringLiteral("— (eingebauter Koppler)"))
+            << ", Sendeantennen " << m_flexApd.sendeantennen().join(QLatin1Char(','));
+        emit flexApdGeaendert();
+    }
+}
+
+bool RadioModel::flexZweitonModus(bool an)
+{
+    if (!m_flexConnection || !m_flexConnection->isConnected()) {
+        qCWarning(lcConnection) << "Flex-Zweiton: nicht gestellt — keine Verbindung";
+        return false;
+    }
+    m_flexConnection->sendCommand(FlexCommandWire::setTuneModeCommand(an));
+    // Ausdruecklich dazusagen, dass jetzt NOCH NICHTS passiert: der
+    // Modus steht, gesendet wird erst mit dem Abstimmtraeger.
+    qCInfo(lcConnection) << "Flex-Zweiton:" << (an ? "two_tone" : "single_tone")
+                         << "gestellt — TUNE loest ihn aus, nicht dieser Befehl";
     return true;
 }
 
@@ -9779,6 +9891,14 @@ void RadioModel::connectToRadio(const RadioInfo& info)
     }
     m_connection = conn.release();
 
+    // Der Ton des Geraets: Faustwert ist der Name, unter dem der TS-590
+    // sich als USB-Tongeraet meldet.
+    if (auto* cat = qobject_cast<CatRigConnection*>(m_connection)) {
+        cat->setTonEingang(AppSettings::instance()
+            .value(QStringLiteral("CompanionRigAudioInput"),
+                   QStringLiteral("USB Audio CODEC")).toString());
+    }
+
     // Phase 3M: eine Wiedergabe braucht ihre Datei, bevor sie laeuft.
     // RadioConnection::create() kennt nur die RadioInfo, und die traegt
     // keinen Dateinamen -- darum hier, an der einen Stelle, an der die
@@ -9932,6 +10052,13 @@ void RadioModel::connectToRadio(const RadioInfo& info)
             // MoxController.
             m_rttyTxSource = std::make_unique<RttyTxSource>(48000);
             m_compositeMicRouter->setRttySource(m_rttyTxSource.get());
+
+            // Der Sprachspeicher (2026-11-10): ebenfalls angemeldet und
+            // still, bis der Spieler MicSource::Dvk waehlt. Getastet
+            // wird ueber den MoxController, nicht hier.
+            if (m_voiceKeyerPlayer) {
+                m_compositeMicRouter->setDvkSource(m_voiceKeyerPlayer->source());
+            }
 
             // Replace the 3M-1a NullMicSource stub with the composite router.
             m_txChannel->setMicRouter(m_compositeMicRouter.get());
@@ -12952,6 +13079,15 @@ void RadioModel::installBandPlanMoxCheck()
     }
 
     m_moxController->setMoxCheck([this]() -> safety::BandPlanGuard::MoxCheckResult {
+        // Ein Geraet hinter CAT sendet an seiner eigenen Taste. Die
+        // Verbindung koennte ohnehin nicht tasten (CatRigConnection::
+        // setMox ist leer); hier bekommt der Betreiber den Grund zu sehen,
+        // statt einer MOX-Taste, die aufleuchtet und nichts tut.
+        if (m_lastRadioInfo.protocol == ProtocolVersion::CatRig) {
+            return {false, QStringLiteral("%1 transmits at the rig, not from Longpath")
+                               .arg(m_lastRadioInfo.name)};
+        }
+
         // ── The guard was reading a key nobody wrote ──────────────────
         //
         // 2026-08-14. This read "BandPlanRegion" and defaulted to
@@ -15563,8 +15699,52 @@ void RadioModel::saveSliceState(SliceModel* slice)
     m_transmitModel.save();
 }
 
+void RadioModel::starteCatBetriebWennNoetig()
+{
+    if (m_lastRadioInfo.protocol != ProtocolVersion::CatRig || !m_companionRig) {
+        return;
+    }
+    if (m_catRigBruecke) { return; }
+
+    m_companionRig->setCatBetrieb(true);
+    SliceModel* scheibe = m_activeSlice ? m_activeSlice
+                                        : (m_slices.isEmpty() ? nullptr : m_slices.first());
+    if (!scheibe) {
+        qCWarning(lcConnection) << "CAT rig connected without a slice";
+        return;
+    }
+    m_catRigBruecke = std::make_unique<CatRigBruecke>(m_companionRig.get(), scheibe);
+
+    auto traegerFuer = [this](double hz) {
+        if (auto* cat = qobject_cast<CatRigConnection*>(m_connection)) {
+            cat->setTraegerHz(hz);
+        }
+    };
+    traegerFuer(scheibe->frequency());
+    m_catTraeger = connect(scheibe, &SliceModel::frequencyChanged, this, traegerFuer);
+
+    auto spiegelFuer = [this](DSPMode modus) {
+        auto* cat = qobject_cast<CatRigConnection*>(m_connection);
+        if (!cat) { return; }
+        cat->setGespiegelt(modus == DSPMode::LSB || modus == DSPMode::DIGL
+                           || modus == DSPMode::CWL);
+    };
+    spiegelFuer(scheibe->dspMode());
+    m_catSpiegel = connect(scheibe, &SliceModel::dspModeChanged, this, spiegelFuer);
+}
+
+void RadioModel::beendeCatBetrieb()
+{
+    QObject::disconnect(m_catSpiegel);
+    QObject::disconnect(m_catTraeger);
+    m_catRigBruecke.reset();
+    if (m_companionRig) { m_companionRig->setCatBetrieb(false); }
+}
+
 void RadioModel::teardownConnection()
 {
+    beendeCatBetrieb();
+
     if (!m_connection) {
         return;
     }
@@ -16073,7 +16253,8 @@ void RadioModel::applyHardwareProfileFor(const RadioInfo& info)
     // PureSignal -- lauter OpenHPSDR-Dinge, die dieses Geraet nicht hat;
     // der Atlas-Rueckfall ist dort der harmloseste Stand. Korrigiert wird
     // nur, WELCHE Kenndaten gelten: die des gemeldeten Boards.
-    if (info.protocol == ProtocolVersion::SunSdr) {
+    if (info.protocol == ProtocolVersion::SunSdr
+        || info.protocol == ProtocolVersion::CatRig) {
         m_hardwareProfile.effectiveBoard = info.boardType;
         m_hardwareProfile.caps           = &BoardCapsTable::forBoard(info.boardType);
         m_hardwareProfile.adcCount       = m_hardwareProfile.caps->adcCount;
@@ -16121,6 +16302,7 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
     switch (state) {
     case ConnectionState::Connected:
         qCDebug(lcConnection) << "Connected to" << m_name;
+        starteCatBetriebWennNoetig();
         // ── 3M-1c Phase L.2: TwoToneController power-on gate ─────────────────
         // The controller's setActive(true) refuses to engage unless powerOn
         // is true (mirrors !console.PowerOn at setup.cs:11063 [v2.10.3.13]).

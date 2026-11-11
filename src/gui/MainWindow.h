@@ -169,6 +169,11 @@ class TciLogWindow;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
+    // Die Tastenkuerzel (2026-11-10) gehen an dieselben Stellen wie die
+    // Bedienelemente und brauchen dafuer m_radioModel, m_shuttingDown
+    // und die zwei Wege darunter (stimmeVomBediener, panoramaZoomen).
+    friend class MainWindowHotKeyTargets;
+
 public:
 
     /// Die Scheibenflaggen ein- oder ausschalten (View > Slice
@@ -253,6 +258,14 @@ public:
     { return m_kiwiSdrManager; }
     RadioModel* radioModelForTest() const { return m_radioModel; }
     class ContestFenster* contestFensterForTest() const { return m_contestFenster; }
+    QByteArray layoutprofilAlsJsonForTest(const QString& name) { return layoutprofilAlsJson(name); }
+    void holeContestInsKombiFeldForTest(const QString& id, bool zweites = false)
+    { holeContestInsKombiFeld(zweites ? m_kombiApplet2 : m_kombiApplet, id); }
+    class KombiApplet* kombiFeldForTest(int nr) const { return nr == 2 ? m_kombiApplet2 : m_kombiApplet; }
+    QStringList kombiListeForTest(class KombiApplet* feld);
+    bool waehleKombiEintragForTest(class KombiApplet* feld, const QString& text);
+    bool waehleReiterEintragForTest(class KombiApplet* feld, QWidget* panel,
+                                    const QString& text);
     int sperreAlleFensterForTest(bool an) { return sperreAlleFenster(an); }
 
     /// Wie viele Rahmen des Sendetons jetzt faellig sind.
@@ -420,6 +433,9 @@ public:
     /// 2026-10-23 musste an drei Stellen einzeln nachgetragen werden,
     /// weil es diesen einen Weg noch nicht gab.
     void bandUmschalten(Longpath::Band band);
+
+    /// Die Tastenkuerzel (2026-11-10): der Verteiler, fuer Pruefstaende.
+    class HotKeyDispatcher* hotKeyDispatcher() const { return m_hotKeyDispatcher.get(); }
     /// Das an Band/Modus/Digimodus gebundene Layoutprofil aktivieren,
     /// falls eines passt. Siehe `LayoutProfiles::profileFor`.
     void profilNachstellen(
@@ -1094,7 +1110,7 @@ private:
     void applyDarkTheme();
     void openConnectionPanelOnLaunch();
     /// Was im Kombi-Feld lag, beim Start wieder hineinlegen.
-    void holeKombiInhaltZurueck(const QStringList& vorgabe = {});
+    void holeKombiInhaltZurueck(class KombiApplet* feld, const QStringList& vorgabe = {});
     void wireSliceToSpectrum();
 
     /// Re-bind RttyDecoderApplet and the RADE/RttyDecoder availability gate
@@ -1359,6 +1375,13 @@ private:
     void gibFremdesPanelZurueck(QWidget* panel, const QRect& dort);
     /// Rechtsklick auf ein Kombi-Feld: zeigt, was hineinkann.
     void zeigeKombiListe(class KombiApplet* feld, const QPoint& globalPos);
+    void fuelleKombiListe(class QMenu& menue, class KombiApplet* feld);
+    void fuelleReiterMenue(class QMenu& menue, class KombiApplet* feld, QWidget* panel);
+    void uebergibKombiPanel(class KombiApplet* ziel, QWidget* panel);
+    void entferneAusKombiFeld(class KombiApplet* feld, QWidget* panel);
+    void holeContestInsKombiFeld(class KombiApplet* feld, const QString& id);
+    QByteArray layoutprofilAlsJson(const QString& name);
+    void exportiereLayoutprofil(const QString& name);
     void holeInsKombiFeld(class KombiApplet* feld, AppletWidget* applet,
                           const QString& appletId);
 
@@ -1973,6 +1996,11 @@ private:
     class AmpApplet*   m_ampApplet{nullptr};
     bool               m_ampAppletWired{false};  // guards one-time AmpApplet signal connects
     class KombiApplet* m_kombiApplet{nullptr};
+    // Das zweite Feld (2026-11-06). Alle Stellen, die "das Feld" meinen,
+    // gehen ueber kombiFelder() -- eine Kopie der Liste vergaesse eines.
+    class KombiApplet* m_kombiApplet2{nullptr};
+    QList<class KombiApplet*> kombiFelder() const;
+    void verdrahteKombiFeld(class KombiApplet* feld);
     class RxApplet* m_rxApplet{nullptr};
     // Phase 3M-3a-ii Batch 6: cached so SetupDialog instances can route
     // CfcSetupPage's [Configure CFC bands…] button to the same modeless
@@ -2013,6 +2041,12 @@ private:
     /// Das Contestprogramm als Fenster in Longpath (2026-11-04), nur mit
     /// LONGPATH_CONTESTPROGRAMM gebaut; sonst bleibt der Zeiger leer.
     class ContestFenster* m_contestFenster{nullptr};
+    // Die Contest-Anordnung aus dem Profil, solange sie nicht hergestellt
+    // werden konnte (Logbuch laeuft eigenstaendig o. ae.): die Erfassung
+    // schreibt sie dann unveraendert zurueck, statt sie zu verlieren.
+    QVariantMap m_contestAnordnungGemerkt;
+    QTimer*     m_contestAnordnungTimer{nullptr};
+    void stelleContestAnordnungHer(const QVariantMap& s);
     /// Bruecke anlegen und Longpaths rigctld fuer die Sitzung starten
     /// (nur lesend). Gemeinsam fuer das Logbuch und die Panels einzeln.
     void bereiteContestFensterVor();
@@ -2030,6 +2064,24 @@ private:
     class DiversityApplet*  m_diversityApplet{nullptr};
     class CwxApplet*        m_cwxApplet{nullptr};
     class DvkApplet*        m_dvkApplet{nullptr};
+
+    // ── Tastenkuerzel (2026-11-10) ──────────────────────────────────
+    //
+    // Die Belegung liegt in RadioModel (hotKeyBindings). Hier die drei
+    // Teile, die das Fenster braucht. Reihenfolge ist Absicht: als
+    // Mitglieder werden sie in umgekehrter Reihenfolge abgebaut, also
+    // erst die Weiche (sie haengt als Ereignisfilter an der ganzen
+    // Anwendung), dann der Verteiler, zuletzt die Ziele -- und alle drei
+    // VOR den Kindern des Fensters, zu denen RadioModel gehoert.
+    void richteTastenkuerzelEin();
+    // Abstimmen wie ein Klick ins Panorama: Sperre meldet sich,
+    // Begleitgeraet folgt.
+    void stimmeVomBediener(class SliceModel* s, double hz);
+    // Die Lupe im Panorama: Faktor < 1 vergroessert.
+    void panoramaZoomen(double factor);
+    std::unique_ptr<class MainWindowHotKeyTargets> m_hotKeyTargets;
+    std::unique_ptr<class HotKeyDispatcher>        m_hotKeyDispatcher;
+    std::unique_ptr<class KeyboardRouter>          m_keyboardRouter;
     class QsoRecorderApplet* m_qsoRecorderApplet{nullptr};
     class RecordingApplet*   m_recordingApplet{nullptr};
 

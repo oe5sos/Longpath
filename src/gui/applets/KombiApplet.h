@@ -60,7 +60,11 @@ class KombiApplet : public AppletWidget {
     Q_OBJECT
 
 public:
-    explicit KombiApplet(RadioModel* model, QWidget* parent = nullptr);
+    /// `kennung`: "Kombi" oder "Kombi2" (2026-11-06, Betreiber: "ich will
+    /// auch ein 2tes combined fenster oeffnen!!"). Sie ist die appletId und
+    /// der Praefix der eigenen Einstellungen.
+    explicit KombiApplet(RadioModel* model, QWidget* parent = nullptr,
+                         const QString& kennung = QStringLiteral("Kombi"));
     ~KombiApplet() override;
 
     /// Alle lebenden Kombi-Felder, egal in welchem Gehaeuse.
@@ -79,7 +83,7 @@ public:
     /// Das sichtbare Feld unter dieser Stelle, oder nullptr.
     static KombiApplet* unter(const QPoint& globalPos);
 
-    QString appletId() const override    { return QStringLiteral("Kombi"); }
+    QString appletId() const override    { return m_kennung; }
     QString appletTitle() const override;
     void    syncFromModel() override;
 
@@ -157,12 +161,19 @@ signals:
     /// kennen musz. Was hineingeht, musz auf demselben Weg wieder
     /// hinaus.
     void herausgezogen(QWidget* panel, const QPoint& globalPos);
+    /// Ein Reiter wurde ueber einem ANDEREN Feld losgelassen (Betreiber
+    /// 2026-11-06: "oder rueberziehen"). Das Panel ist schon freigegeben.
+    void herueberGezogen(QWidget* panel, KombiApplet* ziel);
+    /// Rechtsklick auf einen Reiter: der Aufrufer zeigt, was mit dieser
+    /// Seite geschehen kann (anderes Feld, eigenes Fenster, entfernen).
+    void reiterMenueGewuenscht(QWidget* panel, const QPoint& globalPos);
     void seiteGewechselt(int welche);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* ev) override;
 
 private:
+    QString m_kennung;
     void baueReiter();
     void reiterNeu();
     void merkeStand() const;
@@ -185,6 +196,7 @@ private:
     /// ein Herausziehen statt eines Klicks.
     QPoint m_zugStart;
     QPointer<QWidget> m_zugPanel;
+    bool m_zugLaeuft{false};
     QWidget* m_aufklapp{nullptr};   ///< traegt die Seiten, wenn offen
     bool     m_aufgeklappt{false};
 };

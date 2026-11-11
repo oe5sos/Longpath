@@ -6,6 +6,7 @@
 // =================================================================
 
 #include "gui/WindowPlacement.h"
+#include "gui/WindowPlacementBruecke.h"
 
 #include <QSet>
 #include "gui/MacFloatingWindowBehavior.h"
@@ -239,6 +240,22 @@ QRect snappedFrameRect(const QRect& frame, const QSize& minSize, int grid,
     return QRect(left, top, right - luft - left, bottom - luft - top);
 }
 
+QPoint bezugspunktFuerProfil(Qt::WindowStates zustand, const QRect& rahmen,
+                             const QRect& verfuegbar)
+{
+    if ((zustand & Qt::WindowMaximized) && !(zustand & Qt::WindowFullScreen)
+        && verfuegbar.isValid()) {
+        return verfuegbar.topLeft();
+    }
+    return rahmen.topLeft();
+}
+
+bool hauptrahmenSteht(Qt::WindowStates zustand, const QRect& rahmen,
+                      const QRect& verfuegbar)
+{
+    return rahmen.topLeft() == bezugspunktFuerProfil(zustand, rahmen, verfuegbar);
+}
+
 QRect mitMindestabstand(const QRect& wunsch, const QList<QRect>& nachbarn,
                         int abstand, int maxUeberlappung)
 {
@@ -316,6 +333,16 @@ EigeneBewegung::EigeneBewegung()  { ++s_eigeneBewegungen; }
 EigeneBewegung::~EigeneBewegung() { --s_eigeneBewegungen; }
 
 bool eigeneBewegungLebt() { return s_eigeneBewegungen > 0; }
+EigeneBewegungBruecke::EigeneBewegungBruecke()  { ++s_eigeneBewegungen; }
+EigeneBewegungBruecke::~EigeneBewegungBruecke() { --s_eigeneBewegungen; }
+
+// Siehe WindowPlacementBruecke.h: dieselben zwei Zeilen wie in
+// PanFloatingWindow::moveEvent, fuer Fenster, die nicht von uns sind.
+void rasterWieSchwebendesFenster(QWidget* w)
+{
+    snapToGridAfterSettle(w);
+    meldeZug(w);
+}
 
 void meldeZug(QWidget* bewegtes)
 {
@@ -597,6 +624,16 @@ void snapToGridAfterSettle(QWidget* w, int grid, int delayMs, bool snapSize)
             const QPoint inset = w->geometry().topLeft() - frame.topLeft();
             const EigeneBewegung wirSelbst;
             w->setGeometry(QRect(target.topLeft() + inset, target.size() - deco));
+            // Sitzt es, ist der Versuch JETZT abgeschlossen -- nicht erst
+            // im Nachlauf 180 ms spaeter. Der Nachlauf faellt aus, sobald
+            // der Bediener vorher wieder zieht (jeder Zug startet den
+            // Timer neu), und dann galt der naechste Zug auf dieselben
+            // Rasterlinien als "das System haelt das Fenster fest" und
+            // wurde verworfen (gefunden 2026-11-05 am Contest-Panel, das
+            // nach einem kurzen Zug einfach neben dem Raster stehen blieb).
+            if (w->frameGeometry() == target) {
+                s_lastSnapAttempt.remove(w);
+            }
         });
         QObject::connect(w, &QObject::destroyed, w, [w]() {
             timers.remove(w);

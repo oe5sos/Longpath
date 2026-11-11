@@ -14,7 +14,12 @@
 // =================================================================
 
 #include <QtTest/QtTest>
+#include <QContextMenuEvent>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QSignalSpy>
 
+#include "core/AppSettings.h"
 #include "gui/applets/KombiApplet.h"
 
 using namespace Longpath;
@@ -474,6 +479,97 @@ private slots:
     // sache reinziehen können" -- und der Rotor ist kein Applet,
     // sondern der Inhalt eines Werkzeugfensters. Ein Behaelter, der
     // nach der Art fragt, kann ihn nicht aufnehmen.
+    // 2026-11-06: zwei Felder duerfen sich ihren Stand nicht teilen -- sonst
+    // las das zweite beim Start, was das erste zuletzt enthielt.
+    void jedesFeldMerktSichSeinenStandSelbst()
+    {
+        KombiApplet a(nullptr);
+        KombiApplet b(nullptr, nullptr, QStringLiteral("Kombi2"));
+        QCOMPARE(a.appletId(), QStringLiteral("Kombi"));
+        QCOMPARE(b.appletId(), QStringLiteral("Kombi2"));
+        auto* w = new QWidget;
+        w->setObjectName(QStringLiteral("NurImZweiten"));
+        b.nimmAuf(w);
+        const QString erstes = AppSettings::instance().value(QStringLiteral("Kombi/Inhalt"), QString()).toString();
+        const QString zweites = AppSettings::instance().value(QStringLiteral("Kombi2/Inhalt"), QString()).toString();
+        QVERIFY2(zweites.contains(QStringLiteral("NurImZweiten")), qPrintable(zweites));
+        QVERIFY2(!erstes.contains(QStringLiteral("NurImZweiten")), qPrintable(erstes));
+        b.gibFrei(w);
+        delete w;
+    }
+
+    // ── Der Griff gehoert den eigenen Reitern (2026-11-06) ──────────────
+    //
+    // Der Filter haengt an der Anwendung. Ohne die Frage nach dem eigenen
+    // Reiter griff ein Druck auf IRGENDEINEN Knopf die erste Seite.
+    void einFremderKnopfGreiftNichts()
+    {
+        KombiApplet k(nullptr);
+        auto* seite = new QWidget;
+        seite->setWindowTitle(QStringLiteral("Seite"));
+        k.nimmAuf(seite);
+        QPushButton fremd(QStringLiteral("fremd"));
+        const QPoint start(5, 5);
+        const QPoint gStart = fremd.mapToGlobal(start);
+        const QPoint weit = gStart + QPoint(300, 300);
+        QMouseEvent druck(QEvent::MouseButtonPress, QPointF(start), QPointF(gStart),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&fremd, &druck);
+        QMouseEvent zug(QEvent::MouseMove, QPointF(start), QPointF(weit),
+                        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&fremd, &zug);
+        QMouseEvent los(QEvent::MouseButtonRelease, QPointF(start), QPointF(weit),
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&fremd, &los);
+        QVERIFY2(k.seiten().contains(seite), "ein fremder Knopf riss die Seite heraus");
+    }
+
+    // Der Rechtsklick erreicht den Reiter; das Netz des Feldes fing ihn ab.
+    // Und aus dem Feld gezogen wird beim Loslassen, nicht beim ersten Weg.
+    void derReiterHatSeinMenueUndDerZugEndetBeimLoslassen()
+    {
+        KombiApplet k(nullptr);
+        k.resize(300, 200);
+        k.show();
+        auto* seite = new QWidget;
+        seite->setWindowTitle(QStringLiteral("Seite"));
+        k.nimmAuf(seite);
+        QPushButton* reiter = nullptr;
+        for (QPushButton* b : k.findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("Seite")) { reiter = b; }
+        }
+        QVERIFY(reiter);
+
+        QSignalSpy menue(&k, &KombiApplet::reiterMenueGewuenscht);
+        QSignalSpy liste(&k, &KombiApplet::listeGewuenscht);
+        QContextMenuEvent rechts(QContextMenuEvent::Mouse, QPoint(3, 3),
+                                 reiter->mapToGlobal(QPoint(3, 3)));
+        QApplication::sendEvent(reiter, &rechts);
+        QCOMPARE(menue.size(), 1);
+        QCOMPARE(liste.size(), 0);
+        QCOMPARE(menue.first().at(0).value<QWidget*>(), seite);
+
+        QSignalSpy raus(&k, &KombiApplet::herausgezogen);
+        const QPoint start(3, 3);
+        const QPoint gStart = reiter->mapToGlobal(start);
+        const QPoint draussen = k.mapToGlobal(QPoint(k.width() + 200, 0));
+        QMouseEvent druck(QEvent::MouseButtonPress, QPointF(start), QPointF(gStart),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(reiter, &druck);
+        QMouseEvent zug(QEvent::MouseMove, QPointF(start), QPointF(draussen),
+                        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(reiter, &zug);
+        QCOMPARE(raus.size(), 0);
+        QVERIFY2(k.seiten().contains(seite), "waehrend des Zuges bleibt es im Feld");
+        QMouseEvent los(QEvent::MouseButtonRelease, QPointF(start), QPointF(draussen),
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(reiter, &los);
+        QCOMPARE(raus.size(), 1);
+        QCOMPARE(raus.first().at(1).toPoint(), draussen);
+        QVERIFY(!k.seiten().contains(seite));
+        delete seite;
+    }
+
     void auchEinFremdesWidget()
     {
         KombiApplet k(nullptr);

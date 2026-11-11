@@ -72,6 +72,7 @@
 #include "core/ConnectionState.h"
 #include "core/CouplerZero.h"
 #include "core/audio/VoiceKeyer.h"
+#include "core/audio/VoiceKeyerPlayer.h"
 #include "core/audio/QsoRecorderController.h"
 #include "RecordingModel.h"
 #include "core/PgxlConnection.h"
@@ -123,6 +124,7 @@
 // Vollstaendig noetig: QPointer<T> kann T nicht vorwaerts deklariert
 // benutzen (static_cast auf QObject*). Der Kopf ist winzig.
 #include "core/RotorController.h"
+#include "core/CatRigBruecke.h"
 #include "core/CompanionRigController.h"
 #include <QHash>
 #include <QObject>
@@ -173,6 +175,7 @@ class PcMicSource;
 class RadioMicSource;
 class VaxTxMicSource;  // VAX TX consumer (added 2026-05-06).
 class CompositeTxMicRouter;
+class HotKeyBindings;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
 // (chunk F) + the TwoToneController activation orchestrator (chunk I).
 class MicProfileManager;
@@ -499,6 +502,15 @@ public:
     // dieselben Plaetze fuehren.
     VoiceKeyerStore& voiceKeyer() { return m_voiceKeyer; }
     const VoiceKeyerStore& voiceKeyer() const { return m_voiceKeyer; }
+    // Senden, Wiederholen und Aufnehmen der Ansagen (2026-11-10): ein
+    // Spieler fuer Panel und Tastenkuerzel. Tastet ueber den
+    // MoxController, spielt ueber den Mikrofon-Router (MicSource::Dvk).
+    VoiceKeyerPlayer* voiceKeyerPlayer() const { return m_voiceKeyerPlayer.get(); }
+    // Die Tastenkuerzel (2026-11-10). Hier, damit Setup-Seite und
+    // Sprachspeicher-Panel dieselbe Belegung sehen wie die Tastaturweiche
+    // im Hauptfenster. Gelesen wird sie vom Hauptfenster, sobald dessen
+    // Menues stehen (die Menue-Kuerzel sind fuer Tasten gesperrt).
+    HotKeyBindings* hotKeyBindings() const { return m_hotKeyBindings.get(); }
 
     // Die QSO-Aufnahme. Sie haengt an AudioEngine und TxWorkerThread,
     // sobald beide stehen — angeschlossen wird in wireConnectionSignals,
@@ -2827,6 +2839,9 @@ signals:
     /// Der Zustand der Flex-Vorverzerrung hat sich geaendert — der
     /// Schalter, der Messpunkt oder die gelernte Kurve.
     void flexApdGeaendert();
+    /// Der Zweiton der Maschine laeuft (oder nicht mehr). Oeffnet und
+    /// schliesst das Tor der IMD-Messung am Flex.
+    void flexZweitonGeaendert(bool aktiv);
     /// Der Stehwellenriegel hat zugemacht: entweder wurde gar nicht
     /// erst getastet, oder eine laufende Sendung wurde gebrochen.
     /// Betreiber am 2026-10-30: „Sollte SWR ueber 2,5 sein, bitte
@@ -3971,15 +3986,32 @@ public:
     bool flexApdMesspunktSetzen(const QString& sendeantenne, const QString& messpunkt);
     bool flexApdZuruecksetzen();
 
+    // ── Der Zweiton der Maschine (2026-11-01) ───────────────────────
+    //
+    // Nur der MODUS. Getastet wird nicht von hier: der Abstimmtraeger
+    // geht mit `flexAbstimmen(true)` hinaus, und den drueckt der
+    // Betreiber. Ein Programm, das zum Messen selbst tastet, ist genau
+    // das, was hier nie passieren soll.
+    bool flexZweitonModus(bool an);
+
+    /// Laeuft gerade ein Zweiton auf dem Sender? Beides muss stimmen:
+    /// der Abstimmtraeger ist an UND der Modus ist `two_tone`. Das ist
+    /// das Tor fuer die IMD-Messung am Flex.
+    bool flexZweitonAktiv() const { return m_flexTuneAn && m_flexTuneZweiton; }
+
 #ifdef LONGPATH_BUILD_TESTS
     /// Eine Statuszeile der Maschine einspeisen, ohne Maschine. Geht
-    /// durch DENSELBEN Parser wie der Zustandsschub — ein Prueflauf
-    /// oder ein Entwurfsblatt zeigt damit, was die echten Zeilen
-    /// ergeben, nicht was jemand hineingeschrieben hat.
+    /// durch DENSELBEN Weg wie der Zustandsschub
+    /// (`verarbeiteFlexZustandszeile`) — ein Prueflauf oder ein
+    /// Entwurfsblatt zeigt damit, was die echten Zeilen ergeben, nicht
+    /// was jemand hineingeschrieben hat.
+    ///
+    /// Der Name sagt „Apd", weil er dafuer entstand; er traegt
+    /// inzwischen auch die Sendeebene (`transmit`).
     void flexApdStatusForTest(const QString& object,
                               const QMap<QString, QString>& kvs)
     {
-        if (m_flexApd.apply(object, kvs)) { emit flexApdGeaendert(); }
+        verarbeiteFlexZustandszeile(object, kvs);
     }
 #endif
 
@@ -4084,10 +4116,20 @@ private:
     int                  m_flexMikGainDb{0};
     bool                 m_flexVerriegelungGehoert{false};
 
+    /// Eine Zustandszeile der Flex auswerten — Vorverzerrung und
+    /// Sendeebene. EINE Stelle fuer Verbindung und Prueflauf.
+    void verarbeiteFlexZustandszeile(const QString& object,
+                                     const QMap<QString, QString>& kv);
+
     /// Der Zustand der Flex-eigenen Vorverzerrung, wie die Maschine
     /// ihn meldet. Beim Trennen geleert — ein gemerkter Zustand ohne
     /// Maschine dahinter ist eine Behauptung.
     Longpath::FlexApdState m_flexApd;
+
+    /// `transmit tune=` und `transmit tune_mode=`, wie die Maschine
+    /// sie meldet. Zusammen ergeben sie `flexZweitonAktiv()`.
+    bool m_flexTuneAn{false};
+    bool m_flexTuneZweiton{false};
     /// „Sollte SWR ueber 2,5 sein, bitte nicht senden!" (Betreiber,
     /// 2026-10-30). Zwei Riegel: einer vor dem Tasten in
     /// `flexTasten()`, einer bei jeder Messung — FT8 tastet 13,2 s am
@@ -4257,6 +4299,11 @@ private:
     // MAC and load() are called on connect. Phase 3P-F Task 5a.
     ApolloController m_apolloController;
     VoiceKeyerStore m_voiceKeyer;
+    // VOR m_compositeMicRouter erklaert und damit NACH ihm zerstoert:
+    // der Router haelt einen nackten Zeiger auf die Quelle des Spielers.
+    std::unique_ptr<VoiceKeyerPlayer> m_voiceKeyerPlayer;
+    std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
+    int m_dvkQuelleVorher{0};   // MicSource vor der Ansage
     QsoRecorderController m_qsoRecorder;
     RecordingModel        m_recording;
     // Der Pfad wartet hier, bis die Fabrik die Verbindung gebaut hat:
@@ -4832,6 +4879,13 @@ private:
     QPointer<RotorController>             m_rotor;
     // Besessen -- siehe companionRig().
     std::unique_ptr<CompanionRigController> m_companionRig;
+    // Nur im Betrieb ohne SDR, siehe core/CatRigConnection.h. Steht hinter
+    // m_companionRig: die Bruecke geht beim Abbau zuerst.
+    std::unique_ptr<CatRigBruecke>          m_catRigBruecke;
+    QMetaObject::Connection                 m_catSpiegel;
+    QMetaObject::Connection                 m_catTraeger;
+    void starteCatBetriebWennNoetig();
+    void beendeCatBetrieb();
     std::unique_ptr<SpotTableModel>       m_spotTableModel;
     std::unique_ptr<FreeDVStationModel>   m_freeDvStationModel;
     std::unique_ptr<RxDecodeModel>        m_rxDecodeModel;

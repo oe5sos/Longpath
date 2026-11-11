@@ -395,6 +395,9 @@ warren@wpratt.com
 #include "applets/DiversityApplet.h"
 #include "applets/CwxApplet.h"
 #include "applets/DvkApplet.h"
+#include "gui/hotkeys/HotKeyDispatcher.h"
+#include "gui/hotkeys/KeyboardRouter.h"
+#include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "applets/RttyDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
@@ -1303,7 +1306,9 @@ MainWindow::MainWindow(QWidget* parent)
     QTimer::singleShot(0, this, &MainWindow::openConnectionPanelOnLaunch);
     // NACH dem Profil: erst muessen die Panels dort liegen, wo das
     // Profil sie haben will, dann holt das Kombi-Feld seine zurueck.
-    QTimer::singleShot(0, this, [this]() { holeKombiInhaltZurueck(); });
+    QTimer::singleShot(0, this, [this]() {
+        for (KombiApplet* feld : kombiFelder()) { holeKombiInhaltZurueck(feld); }
+    });
 
     // Phase 3J-2 + 3R M3: restore each spot client's auto-connect /
     // auto-start state. Sibling to the panel-open call above; deferred via
@@ -1523,6 +1528,11 @@ MainWindow::MainWindow(QWidget* parent)
         qInfo() << "[Autosave] Einstellungen gesichert";
     });
     autosave->start();
+
+    // Tastenkuerzel (2026-11-10) -- als Letztes, damit jedes Menue und
+    // jedes QShortcut schon steht: deren Tasten sind fuer Kuerzel
+    // gesperrt, und die Sperrliste wird aus ihnen gelesen.
+    richteTastenkuerzelEin();
 }
 
 MainWindow::~MainWindow()
@@ -2315,18 +2325,128 @@ void MainWindow::legeAufKombiFeld(const QString& appletId, const QPoint& globalP
 // Ziehen bleibt der eine Weg. Dies ist der andere, und fuer ein eben
 // erst geholtes, leeres Feld der bessere: man muss nicht wissen, was
 // es aufnehmen kann -- es steht da.
+QList<KombiApplet*> MainWindow::kombiFelder() const
+{
+    QList<KombiApplet*> felder;
+    if (m_kombiApplet)  { felder << m_kombiApplet; }
+    if (m_kombiApplet2) { felder << m_kombiApplet2; }
+    return felder;
+}
+
+void MainWindow::verdrahteKombiFeld(KombiApplet* feld)
+{
+    connect(feld, &KombiApplet::listeGewuenscht, this,
+            [this, feld](const QPoint& wo) { zeigeKombiListe(feld, wo); });
+    connect(feld, &KombiApplet::herueberGezogen, this,
+            [this](QWidget* w, KombiApplet* ziel) {
+        if (!m_shuttingDown) { uebergibKombiPanel(ziel, w); }
+    });
+    connect(feld, &KombiApplet::reiterMenueGewuenscht, this,
+            [this, feld](QWidget* w, const QPoint& wo) {
+        QMenu menue(this);
+        menue.setStyleSheet(QString::fromLatin1(kPopupMenu));
+        fuelleReiterMenue(menue, feld, w);
+        menue.exec(wo);
+    });
+    // ── Herausgezogen heiszt: dort stehen (2026-11-01) ───────────────
+    //
+    // Betreiber: „frequenz lässt sich reinziehen, soll sich aber
+    // wieder rausziehen lassen!" Das Feld gibt den Reiter frei
+    // (die Spalte faengt ihn auf, siehe addApplet), und hier
+    // bekommt er sofort ein eigenes Fenster an der Stelle, an der
+    // losgelassen wurde -- nicht irgendwo. Ein Fenster, das an
+    // fremder Stelle aufgeht, sieht aus wie ein neues
+    // (Betreiber, 2026-08-20).
+    connect(feld, &KombiApplet::herausgezogen, this,
+            [this](QWidget* w, const QPoint& wo) {
+        if (m_shuttingDown || !w) { return; }
+        const QRect dort(wo.x() - 40, wo.y() - 10, 360, 320);
+        if (auto* a = qobject_cast<AppletWidget*>(w)) {
+            detachApplet(a, -1, dort, QString());
+            return;
+        }
+        // Kein Applet (Rotor/Logbuch): es bekommt sein eigenes
+        // Werkzeugfenster zurueck, dort, wo losgelassen wurde.
+        gibFremdesPanelZurueck(w, dort);
+    });
+}
+
+bool MainWindow::waehleReiterEintragForTest(KombiApplet* feld, QWidget* panel,
+                                            const QString& text)
+{
+    QMenu menue(this);
+    fuelleReiterMenue(menue, feld, panel);
+    for (QAction* a : menue.actions()) {
+        if (a->text() == text) { a->trigger(); return true; }
+    }
+    return false;
+}
+
+bool MainWindow::waehleKombiEintragForTest(KombiApplet* feld, const QString& text)
+{
+    QMenu menue(this);
+    fuelleKombiListe(menue, feld);
+    for (QAction* a : menue.actions()) {
+        if (a->text() == text) { a->trigger(); return true; }
+    }
+    return false;
+}
+
+QStringList MainWindow::kombiListeForTest(KombiApplet* feld)
+{
+    QMenu menue(this);
+    fuelleKombiListe(menue, feld);
+    QStringList texte;
+    for (QAction* a : menue.actions()) { texte << a->text(); }
+    return texte;
+}
+
 void MainWindow::zeigeKombiListe(KombiApplet* feld, const QPoint& globalPos)
 {
     if (m_shuttingDown || !feld) { return; }
 
     QMenu menue(this);
     menue.setStyleSheet(QString::fromLatin1(kPopupMenu));
+    fuelleKombiListe(menue, feld);
+    menue.exec(globalPos);
+}
 
-    // Was schon drin ist, steht nicht noch einmal zur Wahl.
-    const QList<QWidget*> drin = feld->seiten();
+void MainWindow::fuelleKombiListe(QMenu& menue, KombiApplet* feld)
+{
+    // Was schon drin ist, steht nicht noch einmal zur Wahl -- auch nicht,
+    // wenn es im ANDEREN Feld liegt: ein Panel hat nur einen Platz.
+    QList<QWidget*> drin;
+    for (KombiApplet* f : kombiFelder()) { drin += f->seiten(); }
     const auto schonDrin = [&drin](QWidget* w) { return drin.contains(w); };
 
     int angeboten = 0;
+
+    // ── Was im ANDEREN Feld liegt, kommt per Klick heruber (2026-11-06) ──
+    //
+    // Betreiber, mit Bild der Liste von Combined 2: "sehe hier nicht den
+    // chat". Er lag im ersten Feld, und die Liste bot nur Freies an; der
+    // Weg ging ueber Herausziehen und erneutes Waehlen. Ganz oben, weil
+    // die Liste schon jetzt die Schirmhoehe fuellt. Das Panel wechselt
+    // das Feld, es bleibt bei einem Platz.
+    for (KombiApplet* anderes : kombiFelder()) {
+        if (!anderes || anderes == feld) { continue; }
+        const QString feldName = anderes->appletId() == QStringLiteral("Kombi2")
+                                     ? QStringLiteral("Combined 2")
+                                     : QStringLiteral("Combined");
+        for (QWidget* w : anderes->seiten()) {
+            QAction* act = menue.addAction(QStringLiteral("%1 (in %2)")
+                                               .arg(KombiApplet::nameVon(w), feldName));
+            connect(act, &QAction::triggered, this,
+                    [this, feld, anderes, w = QPointer<QWidget>(w)]() {
+                if (!w) { return; }
+                anderes->gibFrei(w);
+                uebergibKombiPanel(feld, w);
+            });
+            ++angeboten;
+        }
+    }
+    if (angeboten > 0) { menue.addSeparator(); }
+
     for (auto it = m_appletsById.constBegin(); it != m_appletsById.constEnd();
          ++it) {
         AppletWidget* a = it.value();
@@ -2355,9 +2475,12 @@ void MainWindow::zeigeKombiListe(KombiApplet* feld, const QPoint& globalPos)
     // Jetzt steht er immer da; ist er angedockt, wird er fuer den
     // Weg hierher kurz zum Fenster (`detachRotorPanel`) und geht von
     // dort ins Feld.
-    const bool rotorSchonDrin =
-        m_rotorWindow && m_rotorWindow->content()
-        && schonDrin(m_rotorWindow->content());
+    //
+    // Im Feld hat er kein Fenster mehr, m_rotorWindow ist dann leer; darum
+    // zaehlt der Name der Seite, sonst stuende er hier ein zweites Mal.
+    const bool rotorSchonDrin = std::any_of(drin.cbegin(), drin.cend(), [](QWidget* w) {
+        return w && w->objectName() == QStringLiteral("RotorLog");
+    });
     if (!rotorSchonDrin) {
         QAction* act = menue.addAction(QStringLiteral("Rotor / Log"));
         connect(act, &QAction::triggered, this, [this, feld]() {
@@ -2379,13 +2502,106 @@ void MainWindow::zeigeKombiListe(KombiApplet* feld, const QPoint& globalPos)
         ++angeboten;
     }
 
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    // ── Die Contest-Panels (2026-11-05) ──────────────────────────────
+    //
+    // Betreiber: "im combined sollten auch alle contest optionen
+    // moeglich sein". Jedes Panel des Logbuchs, das noch nicht im Feld
+    // ist -- das Logbuch wird bei Bedarf geladen (verborgen).
+    for (const ContestFenster::PanelEintrag& e : ContestFenster::panels()) {
+        if (m_contestFenster && schonDrin(m_contestFenster->panelFenster(e.id))) { continue; }
+        QAction* act = menue.addAction(QStringLiteral("Contest · %1").arg(e.titel));
+        const QString id = e.id;
+        connect(act, &QAction::triggered, this, [this, feld, id]() {
+            holeContestInsKombiFeld(feld, id);
+        });
+        ++angeboten;
+    }
+#endif
+
     if (angeboten == 0) {
         // Ein leeres Menue sieht aus wie ein kaputtes. Lieber sagen,
         // warum nichts darin steht.
         QAction* leer = menue.addAction(tr("Everything is already in here"));
         leer->setEnabled(false);
     }
-    menue.exec(globalPos);
+}
+
+// Ein Contest-Panel ins Feld holen (2026-11-05): die Bruecke macht es
+// bereit (geladen, abgeloest, ohne eigene Knoepfe), das Feld nimmt es.
+// Ein freigegebenes Panel in ein anderes Feld legen. Ein Applet hat die
+// Spalte aufgefangen (siehe addApplet); das erledigt holeInsKombiFeld.
+void MainWindow::uebergibKombiPanel(KombiApplet* ziel, QWidget* panel)
+{
+    if (!ziel || !panel) { return; }
+    if (auto* a = qobject_cast<AppletWidget*>(panel)) {
+        holeInsKombiFeld(ziel, a, panelIdFor(a));
+        return;
+    }
+    ziel->nimmAuf(panel);
+}
+
+// Rechtsklick auf einen Reiter (Betreiber 2026-11-06: "man sollte das auch
+// wieder loeschen koennen"). Remove nimmt das Panel aus dem Bild, ohne ein
+// Fenster zu hinterlassen; ueber Liste und Containers-Menue kommt es wieder.
+void MainWindow::fuelleReiterMenue(QMenu& menue, KombiApplet* feld, QWidget* panel)
+{
+    for (KombiApplet* ziel : kombiFelder()) {
+        if (!ziel || ziel == feld || !ziel->isVisible()) { continue; }
+        const QString name = ziel->appletId() == QStringLiteral("Kombi2")
+                                 ? QStringLiteral("Combined 2")
+                                 : QStringLiteral("Combined");
+        QAction* act = menue.addAction(tr("Move to %1").arg(name));
+        connect(act, &QAction::triggered, this,
+                [this, feld, ziel, w = QPointer<QWidget>(panel)]() {
+            if (!w) { return; }
+            feld->gibFrei(w);
+            uebergibKombiPanel(ziel, w);
+        });
+    }
+    QAction* fenster = menue.addAction(tr("Open as window"));
+    connect(fenster, &QAction::triggered, this,
+            [feld, w = QPointer<QWidget>(panel)]() {
+        if (!w) { return; }
+        feld->gibFrei(w);
+        emit feld->herausgezogen(w, QCursor::pos());
+    });
+    QAction* weg = menue.addAction(tr("Remove"));
+    connect(weg, &QAction::triggered, this,
+            [this, feld, w = QPointer<QWidget>(panel)]() {
+        if (w) { entferneAusKombiFeld(feld, w); }
+    });
+}
+
+void MainWindow::entferneAusKombiFeld(KombiApplet* feld, QWidget* panel)
+{
+    if (m_shuttingDown || !feld || !panel) { return; }
+    feld->gibFrei(panel);
+    if (auto* a = qobject_cast<AppletWidget*>(panel)) {
+        if (m_appletVis) { m_appletVis->setVisible(panelIdFor(a), false); }
+        return;
+    }
+    gibFremdesPanelZurueck(panel, QRect());
+    // Der Rotor bekam dabei sein Fenster zurueck; es bleibt verborgen.
+    if (m_rotorWindow && m_rotorWindow->content() == panel) { m_rotorWindow->hide(); }
+}
+
+void MainWindow::holeContestInsKombiFeld(KombiApplet* feld, const QString& id)
+{
+#ifndef LONGPATH_HAVE_CONTESTPROGRAMM
+    Q_UNUSED(feld); Q_UNUSED(id);
+#else
+    if (!feld || m_shuttingDown) { return; }
+    bereiteContestFensterVor();
+    QString grund;
+    QWidget* panel = m_contestFenster->panelFuerFremdesGehaeuse(id, &grund, this);
+    if (!panel) {
+        qWarning() << "Contest panel into the combined field failed:" << id << grund;
+        return;
+    }
+    feld->nimmAuf(panel);
+    qInfo() << "Contest panel into the combined field:" << id;
+#endif
 }
 
 // Ein Applet ins Feld holen, egal wo es gerade steckt: in der
@@ -2429,6 +2645,17 @@ void MainWindow::holeInsKombiFeld(KombiApplet* feld, AppletWidget* applet,
 void MainWindow::gibFremdesPanelZurueck(QWidget* panel, const QRect& dort)
 {
     if (m_shuttingDown || !panel) { return; }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    // Ein Contest-Panel geht zurueck an das Logbuch: als eigenes
+    // Fenster dort, wo es losgelassen wurde (2026-11-05).
+    if (m_contestFenster) {
+        const QString contestId = ContestFenster::panelIdVon(panel);
+        if (!contestId.isEmpty()) {
+            m_contestFenster->nimmPanelZurueck(contestId, dort);
+            return;
+        }
+    }
+#endif
     auto* fenster = new ToolWindow(panel, QStringLiteral("RotorLog"),
                                    QStringLiteral("Rotor / Log"), this);
     if (dort.isValid()) { fenster->setGeometry(dort); }
@@ -3110,6 +3337,57 @@ void MainWindow::setzeProfilschiene(Qt::Orientation richtung)
     wireProfileRail();
 }
 
+// ── Ein Layoutprofil als JSON (2026-08-30 / 2026-11-05) ─────────────
+//
+// Beim aktiven Profil erst captureIntoCurrent(), sonst wuerde eine
+// gerade eben umgebaute, aber noch nicht gesicherte Ansicht als der
+// VORHERIGE Stand exportiert -- bei einem anderen Profil ist dessen
+// zuletzt gesicherter Zustand schon das Richtige, da nie aktiv seit dem
+// letzten Umbau.
+QByteArray MainWindow::layoutprofilAlsJson(const QString& name)
+{
+    if (!m_layoutProfiles) { return {}; }
+    if (m_layoutProfiles->current() == name) {
+        m_layoutProfiles->captureIntoCurrent();
+    }
+    return m_layoutProfiles->exportToJson(name);
+}
+
+// Betreiber 2026-08-30: "Das Layout Profil ... sollten auf dem Desktop
+// zur Sicherheit abspeicherbar zu sein" -- eine Kopie neben AppSettings'
+// XML, unabhaengig lesbar und fuer ein Backup geeignet. Von der Schiene
+// (Rechtsklick auf einen Buchstaben) und seit 2026-11-05 aus dem
+// Datei-Menue fuer das AKTIVE Profil: Betreiber hatte auf "C"
+// exportiert und bekam das gespeicherte Profil C statt seiner
+// Live-Anordnung aus "N" ("habe es total anders gespeichert als
+// contest").
+void MainWindow::exportiereLayoutprofil(const QString& name)
+{
+    const QByteArray json = layoutprofilAlsJson(name);
+    if (json.isEmpty()) { return; }
+
+    const QString suggested =
+        QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)
+        + QStringLiteral("/Longpath-Layout-%1-%2.json")
+            .arg(name,
+                 QDateTime::currentDateTime()
+                     .toString(QStringLiteral("yyyy-MM-dd_HHmm")));
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Save layout profile to the Desktop"),
+        suggested, QStringLiteral("JSON (*.json)"));
+    if (path.isEmpty()) { return; }
+
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QMessageBox::warning(
+            this, tr("Profile"),
+            tr("“%1” could not be written.").arg(path));
+        return;
+    }
+    f.write(json);
+    qInfo() << "Layout profile exported:" << name << "->" << path;
+}
+
 void MainWindow::wireProfileRail()
 {
     if (!m_profileRail || !m_layoutProfiles) { return; }
@@ -3179,34 +3457,7 @@ void MainWindow::wireProfileRail()
     // bei einem anderen Profil ist dessen zuletzt gesicherter Zustand
     // schon das Richtige, da nie aktiv seit dem letzten Umbau.
     connect(m_profileRail, &ProfileRail::exportRequested, this,
-            [this](const QString& name) {
-        if (!m_layoutProfiles) { return; }
-        if (m_layoutProfiles->current() == name) {
-            m_layoutProfiles->captureIntoCurrent();
-        }
-        const QByteArray json = m_layoutProfiles->exportToJson(name);
-        if (json.isEmpty()) { return; }
-
-        const QString suggested =
-            QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)
-            + QStringLiteral("/Longpath-Layout-%1-%2.json")
-                .arg(name,
-                     QDateTime::currentDateTime()
-                         .toString(QStringLiteral("yyyy-MM-dd_HHmm")));
-        const QString path = QFileDialog::getSaveFileName(
-            this, tr("Save layout profile to the Desktop"),
-            suggested, QStringLiteral("JSON (*.json)"));
-        if (path.isEmpty()) { return; }
-
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            QMessageBox::warning(
-                this, tr("Profile"),
-                tr("“%1” could not be written.").arg(path));
-            return;
-        }
-        f.write(json);
-    });
+            &MainWindow::exportiereLayoutprofil);
 
     // Betreiber 2026-08-30: "DIE gespeicherten profile sollte man auch
     // mit rechter moustaste importiren können" -- das Gegenstueck zum
@@ -4076,6 +4327,27 @@ void MainWindow::wireImdOverlayForPan(SpectrumWidget* sw)
                 sw, &SpectrumWidget::setTestingIMD,
                 Qt::UniqueConnection);
     }
+    // ── Dasselbe Tor fuer den Flex (2026-11-01) ─────────────────────
+    //
+    // Am Flex kommt beides aus der MASCHINE, nicht aus WDSP: sie hat
+    // ihren eigenen Zweiton (`transmit set tune_mode=two_tone`, am
+    // Geraet gemessen) und meldet ihren Sendezustand selbst.
+    // `TwoToneController` und `MoxController` fahren dort beide leer
+    // mit — ohne diese zwei Verbindungen blieb das Tor also zu, und
+    // die Messung am Flex konnte gar nicht stattfinden. Die Rechnung
+    // dahinter ist dieselbe: das Flex-Bild laeuft ueber
+    // `updateKiwiSpectrumDbm` in `updateSpectrumLinear`, und dort
+    // rechnet `analyseImd()`.
+    connect(m_radioModel, &RadioModel::flexZweitonGeaendert,
+            sw, &SpectrumWidget::setTestingIMD, Qt::UniqueConnection);
+    connect(m_radioModel, &RadioModel::flexSendetGeaendert,
+            sw, &SpectrumWidget::setMoxOverlay, Qt::UniqueConnection);
+    // Den STAND mitnehmen, nicht nur kuenftige Aenderungen — dieselbe
+    // Lehre wie beim Messhaken eine Zeile tiefer (2026-10-21).
+    if (m_radioModel->istFlexVerbunden() && m_radioModel->flexZweitonAktiv()) {
+        sw->setTestingIMD(true);
+    }
+
     if (PureSignal* ps = m_radioModel->pureSignal()) {
         connect(ps, &PureSignal::show2ToneMeasurementsChanged,
                 sw, &SpectrumWidget::setShowIMDMeasurements,
@@ -4241,48 +4513,9 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
                           << "Scheibe" << (s ? s->sliceIndex() : -1)
                           << "gesperrt" << (s && s->locked());
         if (!s) { return; }
-
-        // ── Eine Sperre muss sich melden ────────────────────────────
-        //
-        // SliceModel::setFrequency() beginnt mit "if (m_locked)
-        // return;" — wortlos. Der Betreiber am 2026-08-22: "balken
-        // spring nicht dort hin." Im Quelltext und im echten Fenster
-        // stimmt der Klick nachweislich ab (gemessen: 7,100 ->
-        // 7,128 MHz), live tut er es nicht — und eine gesperrte
-        // Scheibe ist der einzige Weg, auf dem das schweigend
-        // passieren kann.
-        //
-        // Ob es diesmal die Ursache war, weiss ich nicht. Aber ein
-        // Bedienelement, das ohne ein Wort nichts tut, hat uns heute
-        // schon Stunden gekostet — und wenn es nicht die Ursache ist,
-        // erscheint der Hinweis nie und wir haben sie ausgeschlossen.
-        if (s->locked()) {
-            showToast(tr("This slice's frequency is locked — the padlock in the VFO bar "
-                          "releases it."),
-                      ToastSeverity::Info, 5000);
-            return;
-        }
-        s->setFrequency(hz);
-
-        // ── Und das Begleitgeraet mit (2026-10-28) ───────────────────
-        //
-        // Der Klick geht in BEIDE Richtungen: Longpaths eigene Scheibe
-        // und, wenn eingeschaltet, das fremde Funkgeraet. Das ist der
-        // Nutzen des Panadapters an einer ZF-Station -- der Betreiber
-        // sieht das Signal hier und hoert es dort.
-        //
-        // Nur hier, nicht bei jeder Frequenzaenderung der Scheibe. Ein
-        // Band- oder Speicherwechsel, ein Drehknopf, ein Spot: das
-        // alles bewegt die Scheibe ebenfalls, und wuerde man das
-        // weiterschicken, liefen Programm und Geraet gegeneinander,
-        // sobald das Geraet auch zurueckmeldet. Ein Klick ist eine
-        // Ansage des Bedieners, kein Zustand.
-        //
-        // Die Zahl geht unverwandelt hinueber: hz ist eine Frequenz auf
-        // DIESER Achse, also die ZF, und genau die will das Geraet.
-        if (m_radioModel && m_radioModel->companionRig()) {
-            m_radioModel->companionRig()->stimmeAbZf(std::llround(hz));
-        }
+        // Sperre, Abstimmen und Begleitgeraet: seit 2026-11-10 in
+        // stimmeVomBediener(), weil die Pfeiltasten denselben Weg nehmen.
+        stimmeVomBediener(s, hz);
     });
 
     // Drag a filter edge on this pan.
@@ -5788,6 +6021,12 @@ void MainWindow::buildUI()
         // nicht alle" -- das Frequenz-Widget ist seither die EINZIGE
         // Stelle dafuer.
         if (m_frequencyApplet)  { m_frequencyApplet->onReading(bindingId, value); }
+        // Die Anzeigezeile im Panadapter: dieselbe Verteilung, dieselbe Zahl.
+        if (m_panStack) {
+            for (PanadapterApplet* pan : m_panStack->allApplets()) {
+                if (pan) { pan->onReading(bindingId, value); }
+            }
+        }
     });
 
     // Task 3.1: expose MeterPoller via RadioModel so MultimeterPage can
@@ -6331,6 +6570,20 @@ void MainWindow::buildUI()
             [this]() {
         if (!m_radioModel->isConnected() && activeSpectrumWidget()) {
             activeSpectrumWidget()->clearWaterfallHistory();
+        }
+    });
+
+    // Ein Geraet hinter CAT hat keinen KiwiSDR neben sich. Stand der
+    // Panadapter noch aus einer anderen Sitzung auf KIWI, verwarf er jeden
+    // Rahmen des Geraets, und das Bild blieb leer (gemessen 2026-11-07).
+    connect(m_radioModel, &RadioModel::connectionStateChanged, this, [this]() {
+        const RadioConnection* verbindung = m_radioModel->connection();
+        if (!m_panStack || !m_radioModel->isConnected() || !verbindung
+            || verbindung->radioInfo().protocol != ProtocolVersion::CatRig) {
+            return;
+        }
+        for (PanadapterApplet* applet : m_panStack->allApplets()) {
+            if (applet) { applet->zeigeDasGeraet(); }
         }
     });
 
@@ -7056,13 +7309,9 @@ void MainWindow::buildUI()
         // laesst einen die Bandkante noch finden. Untergrenze
         // 2 kHz (darunter sieht man nur noch die eigene Bandbreite),
         // Obergrenze die Abtastrate (mehr liefert der Empfaenger nicht).
-        auto zoomBy = [this](double factor) {
-            SpectrumWidget* sw = activeSpectrumWidget();
-            if (!sw) { return; }
-            const double maxBw = sw->sampleRate() > 0.0 ? sw->sampleRate() : 384000.0;
-            const double bw = qBound(2000.0, sw->bandwidth() * factor, maxBw);
-            sw->setFrequencyRange(sw->centerFrequency(), bw);
-        };
+        // Die Rechnung steht seit 2026-11-10 in panoramaZoomen(): die
+        // Tasten = und - zoomen auf demselben Weg.
+        auto zoomBy = [this](double factor) { panoramaZoomen(factor); };
         connect(m_overlayPanel, &SpectrumOverlayPanel::zoomIn,  this,
                 [zoomBy]() { zoomBy(1.0 / 1.5); });
         connect(m_overlayPanel, &SpectrumOverlayPanel::zoomOut, this,
@@ -7849,31 +8098,13 @@ void MainWindow::populateDefaultMeter()
     {
         m_kombiApplet = new KombiApplet(m_radioModel, nullptr);
         panel->addApplet(m_kombiApplet);
-        connect(m_kombiApplet, &KombiApplet::listeGewuenscht, this,
-                [this](const QPoint& wo) {
-            zeigeKombiListe(m_kombiApplet, wo);
-        });
-        // ── Herausgezogen heiszt: dort stehen (2026-11-01) ───────────
-        //
-        // Betreiber: „frequenz lässt sich reinziehen, soll sich aber
-        // wieder rausziehen lassen!" Das Feld gibt den Reiter frei
-        // (die Spalte faengt ihn auf, siehe addApplet), und hier
-        // bekommt er sofort ein eigenes Fenster an der Stelle, an der
-        // losgelassen wurde -- nicht irgendwo. Ein Fenster, das an
-        // fremder Stelle aufgeht, sieht aus wie ein neues
-        // (Betreiber, 2026-08-20).
-        connect(m_kombiApplet, &KombiApplet::herausgezogen, this,
-                [this](QWidget* w, const QPoint& wo) {
-            if (m_shuttingDown || !w) { return; }
-            const QRect dort(wo.x() - 40, wo.y() - 10, 360, 320);
-            if (auto* a = qobject_cast<AppletWidget*>(w)) {
-                detachApplet(a, -1, dort, QString());
-                return;
-            }
-            // Kein Applet (Rotor/Logbuch): es bekommt sein eigenes
-            // Werkzeugfenster zurueck, dort, wo losgelassen wurde.
-            gibFremdesPanelZurueck(w, dort);
-        });
+        verdrahteKombiFeld(m_kombiApplet);
+        // Das zweite Feld (2026-11-06). Betreiber: "ich will auch ein
+        // 2tes combined fenster oeffnen!!" Dasselbe Bauteil mit eigener
+        // Kennung, eigener Liste, eigenem Eintrag im Profil.
+        m_kombiApplet2 = new KombiApplet(m_radioModel, nullptr, QStringLiteral("Kombi2"));
+        panel->addApplet(m_kombiApplet2);
+        verdrahteKombiFeld(m_kombiApplet2);
         // Das Zurueckgeben verdrahtet die Spalte selbst
         // (AppletPanelWidget::addApplet) -- sie verwaltet ihre Felder,
         // nicht dieses Fenster.
@@ -9074,6 +9305,7 @@ void MainWindow::populateDefaultMeter()
     });
 
     m_appletsById[QStringLiteral("Kombi")]      = m_kombiApplet;
+    m_appletsById[QStringLiteral("Kombi2")]     = m_kombiApplet2;
     m_appletsById[QStringLiteral("Rx")]         = m_rxApplet;
     m_appletsById[QStringLiteral("Tx")]         = m_txApplet;
     m_appletsById[QStringLiteral("PhoneCw")]    = m_phoneCwApplet;
@@ -9139,6 +9371,8 @@ void MainWindow::populateDefaultMeter()
     // will, holt es ueber das + unten rechts.
     m_appletVis->registerApplet(QStringLiteral("Kombi"),
                                 QStringLiteral("Combined"),     false);
+    m_appletVis->registerApplet(QStringLiteral("Kombi2"),
+                                QStringLiteral("Combined 2"),   false);
     m_appletVis->registerApplet(QStringLiteral("Rx"),
                                 QStringLiteral("RX"),           true);
     m_appletVis->registerApplet(QStringLiteral("Tx"),
@@ -9389,6 +9623,13 @@ void MainWindow::populateDefaultMeter()
         tr("Combined"),
         {QStringLiteral("kombi"), QStringLiteral("combined"),
          QStringLiteral("rx"), QStringLiteral("tx"),
+         QStringLiteral("zusammen"), QStringLiteral("reiter"),
+         QStringLiteral("tabs"), QStringLiteral("platz"),
+         QStringLiteral("space")});
+    m_appletVis->describeApplet(QStringLiteral("Kombi2"),
+        tr("Combined 2"),
+        {QStringLiteral("kombi"), QStringLiteral("combined"),
+         QStringLiteral("zwei"), QStringLiteral("second"),
          QStringLiteral("zusammen"), QStringLiteral("reiter"),
          QStringLiteral("tabs"), QStringLiteral("platz"),
          QStringLiteral("space")});
@@ -9895,16 +10136,35 @@ void MainWindow::populateDefaultMeter()
                 // im Profil. Damit war er nach einem Profilwechsel
                 // falsch und nach einem Neustart gar nicht da. Jetzt
                 // liegt er dort, wo die uebrige Anordnung liegt.
-                if (m_kombiApplet) {
-                    QStringList drin;
-                    for (QWidget* w : m_kombiApplet->seiten()) {
-                        if (auto* a = qobject_cast<AppletWidget*>(w)) {
-                            drin << panelIdFor(a);
-                        } else if (w && !w->objectName().isEmpty()) {
-                            drin << w->objectName();
+                {
+                    const auto inhaltVon = [this](KombiApplet* feld) {
+                        QStringList drin;
+                        for (QWidget* w : feld->seiten()) {
+                            if (auto* a = qobject_cast<AppletWidget*>(w)) {
+                                drin << panelIdFor(a);
+                                continue;
+                            }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+                            // Ein Contest-Panel: mit Vorsatz, damit "chat"
+                            // nicht wie ein Applet aussieht (2026-11-05).
+                            if (const QString contestId = ContestFenster::panelIdVon(w);
+                                !contestId.isEmpty()) {
+                                drin << QStringLiteral("Contest:") + contestId;
+                                continue;
+                            }
+#endif
+                            if (w && !w->objectName().isEmpty()) {
+                                drin << w->objectName();
+                            }
                         }
+                        return drin;
+                    };
+                    if (m_kombiApplet) {
+                        s.insert(QStringLiteral("kombiInhalt"), inhaltVon(m_kombiApplet));
                     }
-                    s.insert(QStringLiteral("kombiInhalt"), drin);
+                    if (m_kombiApplet2) {
+                        s.insert(QStringLiteral("kombiInhalt2"), inhaltVon(m_kombiApplet2));
+                    }
                 }
 
                 // Die freistehenden Meter-Container, nach derselben
@@ -9933,6 +10193,45 @@ void MainWindow::populateDefaultMeter()
                     s.insert(QStringLiteral("rotorDockVisible"),
                              m_rotorDock->isVisible());
                 }
+
+                // ── Die Anzeigezeile im Panadapter (2026-11-06) ─────
+                //
+                // Je Panadapter und je Profil: "C" kann sie zeigen und
+                // "N" nicht.
+                if (m_panStack) {
+                    QVariantMap zeilen;
+                    for (PanadapterApplet* pan : m_panStack->allApplets()) {
+                        if (!pan) { continue; }
+                        zeilen.insert(pan->panId(),
+                                      QVariantMap{{QStringLiteral("frequency"), pan->frequencyReadoutShown()},
+                                                  {QStringLiteral("swr"), pan->swrReadoutShown()}});
+                    }
+                    s.insert(QStringLiteral("panReadouts"), zeilen);
+                }
+
+                // ── Contest-Panels und Logbuch (2026-11-05) ─────────
+                //
+                // Betreiber nach einem Neustart: "so war mein letzter
+                // zustand nicht!!!!" -- seine Anordnung der Contest-
+                // Panels stand in keinem Profil (sein Desktop-Export
+                // CONTEST.json hatte nur den Panadapter). Jetzt: welche
+                // Panels Fenster sind und wo, und ob das Logbuch-Fenster
+                // zu sehen ist. Ohne geladenes Logbuch bleibt das zuletzt
+                // Gelesene stehen, sonst verloere ein Start ohne Contest
+                // die Anordnung.
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+                if (m_contestFenster && m_contestFenster->istOffen()) {
+                    s.insert(QStringLiteral("contestPanels"),
+                             m_contestFenster->anordnungDerPanels());
+                    s.insert(QStringLiteral("contestLogbook"),
+                             m_contestFenster->logbuchSichtbar());
+                } else if (!m_contestAnordnungGemerkt.isEmpty()) {
+                    s.insert(QStringLiteral("contestPanels"),
+                             m_contestAnordnungGemerkt.value(QStringLiteral("contestPanels")));
+                    s.insert(QStringLiteral("contestLogbook"),
+                             m_contestAnordnungGemerkt.value(QStringLiteral("contestLogbook")));
+                }
+#endif
 
                 // ── Panadapter-Schwebefenster ───────────────────────
                 //
@@ -10110,11 +10409,24 @@ void MainWindow::populateDefaultMeter()
                 // Also hier, VOR allem anderen: zurueck in die Spalte,
                 // damit Schritt 3 sie behandeln kann wie jedes andere
                 // Panel. Gefuellt wird am Ende.
-                if (m_kombiApplet && m_appletPanel) {
-                    for (QWidget* w : m_kombiApplet->gibAlleFrei()) {
+                for (KombiApplet* feld : kombiFelder()) {
+                    if (!m_appletPanel) { break; }
+                    for (QWidget* w : feld->gibAlleFrei()) {
                         if (auto* a = qobject_cast<AppletWidget*>(w)) {
                             m_appletPanel->addApplet(a);
+                            continue;
                         }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+                        // Ein Contest-Panel zurueck in die Flaeche des
+                        // Logbuchs; was das neue Profil davon will, sagt
+                        // es gleich selbst (kombiInhalt, contestPanels).
+                        if (m_contestFenster) {
+                            const QString contestId = ContestFenster::panelIdVon(w);
+                            if (!contestId.isEmpty()) {
+                                m_contestFenster->nimmPanelZurueck(contestId, QRect());
+                            }
+                        }
+#endif
                     }
                 }
 
@@ -10715,16 +11027,43 @@ void MainWindow::populateDefaultMeter()
                 // die Panels wieder herausnehmen.
                 if (m_kombiApplet) {
                     holeKombiInhaltZurueck(
-                        s.value(QStringLiteral("kombiInhalt")).toStringList());
+                        m_kombiApplet, s.value(QStringLiteral("kombiInhalt")).toStringList());
+                }
+                if (m_kombiApplet2) {
+                    holeKombiInhaltZurueck(
+                        m_kombiApplet2, s.value(QStringLiteral("kombiInhalt2")).toStringList());
+                }
+
+                // Die Contest-Panels zuletzt, und erst im naechsten
+                // Durchlauf der Schleife: beim Start steht das Hauptfenster
+                // noch nicht, und das Logbuch holt sich beim Laden CAT
+                // und Wasserfall (wie "Open contest logbook at launch").
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+                QTimer::singleShot(0, this, [this, s]() {
+                    if (!m_shuttingDown) { stelleContestAnordnungHer(s); }
+                });
+#endif
+
+                // Die Anzeigezeile: was das Profil nicht nennt, ist aus.
+                if (m_panStack) {
+                    const QVariantMap zeilen = s.value(QStringLiteral("panReadouts")).toMap();
+                    for (PanadapterApplet* pan : m_panStack->allApplets()) {
+                        if (!pan) { continue; }
+                        const QVariantMap z = zeilen.value(pan->panId()).toMap();
+                        pan->setFrequencyReadoutShown(z.value(QStringLiteral("frequency")).toBool());
+                        pan->setSwrReadoutShown(z.value(QStringLiteral("swr")).toBool());
+                    }
                 }
 
                 qWarning() << "[ProfileApply:Step] 6/6 fertig";
             });
 
         m_layoutProfiles->load();
-        // Immer Profil 1, nicht das zuletzt aktive (Betreiber 2026-09-27,
-        // siehe LayoutProfiles::startWithFirst()).
-        m_layoutProfiles->startWithFirst();
+        // Das zuletzt aktive Profil (Betreiber 2026-11-06, "Zuletzt
+        // aktives": sein Contest-Profil ist "C", und Longpath kam jeden
+        // Morgen mit "N" herauf). Vom 2026-09-27 bis heute galt "immer
+        // Profil 1" (startWithFirst); siehe LayoutProfiles.h.
+        m_layoutProfiles->startWithLastActive();
         // Betreiber 2026-09-01: "letzter Zustand nie beim Öffnen
         // sichtbar" -- zeigt, was TATSAECHLICH von der Platte kam,
         // bevor applyCurrent() irgendetwas damit tut. Vergleich mit
@@ -11162,6 +11501,22 @@ void MainWindow::buildMenuBar()
         backupsAction->setMenuRole(QAction::NoRole);
         backupsAction->setToolTip(QStringLiteral(
             "Back up, restore and prune copies of the settings file"));
+    }
+
+    // Die AKTIVE Anordnung als Datei (2026-11-05). Auf der Schiene gilt
+    // der Buchstabe, auf den man klickt -- und der Betreiber klickte "C",
+    // bekam das gespeicherte Profil C und nicht, was er sah. Hier gibt
+    // es keine Wahl: was gerade zu sehen ist, so wie es ist.
+    {
+        QAction* layoutAction = fileMenu->addAction(
+            QStringLiteral("Save Current &Layout to the Desktop..."), this, [this]() {
+                if (m_layoutProfiles) { exportiereLayoutprofil(m_layoutProfiles->current()); }
+            });
+        layoutAction->setObjectName(QStringLiteral("actSaveCurrentLayout"));
+        layoutAction->setMenuRole(QAction::NoRole);
+        layoutAction->setToolTip(QStringLiteral(
+            "Write the layout you see right now (the active profile, captured live) "
+            "to a JSON file -- same file as the profile rail's Export"));
     }
 
     {
@@ -12801,8 +13156,17 @@ void MainWindow::buildMenuBar()
         });
         if (beimStart->isChecked() && AppSettings::darfVonSelbstVerbinden()) {
             // Erst wenn das Hauptfenster steht -- das Contestprogramm holt
-            // sich beim Aufgehen gleich CAT und Wasserfall.
-            QTimer::singleShot(0, this, &MainWindow::openContestFenster);
+            // sich beim Aufgehen gleich CAT und Wasserfall. Sagt das
+            // Profil selbst etwas zum Contest (2026-11-05), gilt das:
+            // es weiss auch, ob das Logbuch-Fenster zu bleiben soll.
+            QTimer::singleShot(0, this, [this]() {
+                if (m_layoutProfiles
+                    && m_layoutProfiles->snapshot(m_layoutProfiles->current())
+                           .contains(QStringLiteral("contestPanels"))) {
+                    return;
+                }
+                openContestFenster();
+            });
         }
 
         // Jedes Panel des Contestprogramms einzeln (2026-11-04). Betreiber:
@@ -12953,7 +13317,11 @@ void MainWindow::buildMenuBar()
     {
         QAction* fdvAction = toolsMenu->addAction(QStringLiteral("&FreeDV Reporter..."));
         fdvAction->setObjectName(QStringLiteral("actFreeDVReporter"));
-        fdvAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+R")));
+        // Kein Kuerzel mehr (2026-11-10): Strg+Umschalt+R hat seit dem
+        // 2026-08-22 auch View > Remove active slice, das Gegenstueck zu
+        // Strg+R. Zwei Aktionen auf einer Taste loest Qt gar nicht aus
+        // („ambiguous shortcut"); das Schliessen der Scheibe ist das
+        // Kuerzel, das der Betreiber verlangt hat.
         fdvAction->setToolTip(QStringLiteral(
             "Open the FreeDV Reporter dialog (live stations on qso.freedv.org)."));
         connect(fdvAction, &QAction::triggered, this, &MainWindow::openFreeDVReporter);
@@ -13149,13 +13517,19 @@ void MainWindow::buildMenuBar()
         dlg.exec();
     });
 
-    // Phase 3J-2 H1: Ctrl+Shift+K clears all rows in SpotModel. Mirrors the
+    // Phase 3J-2 H1: Ctrl+Shift+X clears all rows in SpotModel. Mirrors the
     // "Clear All Spots" button on SpotHubDialog's Display tab so the user
     // can wipe stale spots without opening the dialog. Application-scoped
     // QShortcut so it fires regardless of which child widget has focus.
+    //
+    // Hier stand bis 2026-11-10 Strg+Umschalt+K -- dieselbe Taste wie
+    // Radio > Disconnect. Qt nennt das „ambiguous shortcut" und loest
+    // KEINE von beiden aus. Gefunden beim Einbau der Tastenkuerzel;
+    // Upstream NereusSDR hat denselben Fall am 2026-09-23 genauso geloest
+    // (R-R3-21: „clearing spots moves to Ctrl+Shift+X").
     {
         auto* clearSpotsShortcut = new QShortcut(
-            QKeySequence(QStringLiteral("Ctrl+Shift+K")), this);
+            QKeySequence(QStringLiteral("Ctrl+Shift+X")), this);
         clearSpotsShortcut->setContext(Qt::ApplicationShortcut);
         connect(clearSpotsShortcut, &QShortcut::activated, this, [this]() {
             if (m_radioModel && m_radioModel->spotModel()) {
@@ -16303,7 +16677,10 @@ QRect MainWindow::lageAusProfil(const QVariantMap& quelle) const
     const int h = quelle.value(QStringLiteral("h")).toInt();
     if (quelle.contains(QStringLiteral("dx"))
         && quelle.contains(QStringLiteral("dy"))) {
-        const QPoint ecke = frameGeometry().topLeft();
+        const QScreen* schirm = screen();
+        const QPoint ecke = bezugspunktFuerProfil(
+            windowState(), frameGeometry(),
+            schirm ? schirm->availableGeometry() : QRect());
         return QRect(ecke.x() + quelle.value(QStringLiteral("dx")).toInt(),
                      ecke.y() + quelle.value(QStringLiteral("dy")).toInt(),
                      w, h);
@@ -16827,6 +17204,13 @@ int MainWindow::schwebendeMitziehen()
 int MainWindow::schwebendeAusDemSchutzrahmenHolen()
 {
     if (m_shuttingDown) { return 0; }
+    // Das Hauptfenster ist noch unterwegs: seine Leisten liegen zu tief.
+    // Die Bewegung meldet sich selbst, moveEvent() ruft hier noch einmal.
+    if (const QScreen* schirm = screen();
+        schirm && !hauptrahmenSteht(windowState(), frameGeometry(),
+                                    schirm->availableGeometry())) {
+        return 0;
+    }
     const QList<QRect> sperren = schutzrahmen();
     if (sperren.isEmpty()) { return 0; }
 
@@ -17294,6 +17678,25 @@ void MainWindow::versteckeSchwebendeFenster(QList<QPointer<QWidget>>& liste)
         m_sideArea->hide();
         liste.append(m_sideArea.data());
     }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    // Die Contest-Panels und das Logbuch-Fenster (2026-11-05): der
+    // sechste Mechanismus -- und prompt vergessen wie die vier davor.
+    // Betreiber, mit Bild von Log und Chat hinter der Maske: "ich will
+    // bei dieser connect maske nichts im hintergrund haben".
+    if (m_contestFenster && m_contestFenster->istOffen()) {
+        for (const ContestFenster::PanelEintrag& e : ContestFenster::panels()) {
+            QWidget* p = m_contestFenster->panelFenster(e.id);
+            if (p && p->isWindow() && p->isVisible()) {
+                p->hide();
+                liste.append(p);
+            }
+        }
+        if (QWidget* log = m_contestFenster->fenster(); log && log->isVisible()) {
+            log->hide();
+            liste.append(log);
+        }
+    }
+#endif
 
     // Und es dem Dialog sagen. Die Regel „alles hinter die Maske" ist
     // richtig; dass sie darueber schwieg, war der Fehler — der
@@ -19247,6 +19650,16 @@ void MainWindow::bereiteContestFensterVor()
 #ifdef LONGPATH_HAVE_CONTESTPROGRAMM
     if (!m_contestFenster) {
         m_contestFenster = new ContestFenster(this);
+        // Jede Aenderung der Anordnung ins Profil -- gedaempft, denn beim
+        // Ziehen kommt sie mit jedem Bildpunkt.
+        m_contestAnordnungTimer = new QTimer(this);
+        m_contestAnordnungTimer->setSingleShot(true);
+        m_contestAnordnungTimer->setInterval(500);
+        connect(m_contestAnordnungTimer, &QTimer::timeout, this, [this]() {
+            if (m_layoutProfiles && !m_shuttingDown) { m_layoutProfiles->captureIntoCurrent(); }
+        });
+        connect(m_contestFenster, &ContestFenster::anordnungGeaendert,
+                m_contestAnordnungTimer, qOverload<>(&QTimer::start));
     }
 
     // Das Contestprogramm liest die Frequenz ueber rigctld (4532). Laeuft
@@ -19317,6 +19730,59 @@ void MainWindow::fuelleContestPanelMenu(QMenu* menu)
     });
 #else
     Q_UNUSED(menu);
+#endif
+}
+
+void MainWindow::stelleContestAnordnungHer(const QVariantMap& s)
+{
+#ifndef LONGPATH_HAVE_CONTESTPROGRAMM
+    Q_UNUSED(s);
+#else
+    const QVariantMap panels = s.value(QStringLiteral("contestPanels")).toMap();
+    const bool logbuch = s.value(QStringLiteral("contestLogbook")).toBool();
+    // Was das Profil sagt, bleibt gemerkt -- AUCH "kein Contest, Logbuch
+    // zu". Bis 2026-11-06 ging das verloren: ohne geladenes Logbuch
+    // schrieb die Erfassung beim Beenden keine Contest-Eintraege mehr,
+    // das Profil verlor die Aussage, und "Open contest logbook at
+    // launch" fand beim naechsten Start keinen Widerspruch -- das
+    // Logbuch ging auf, obwohl das Profil es zu haben wollte
+    // (Betreiber 2026-11-06, 05:49: "so nicht abgespeichert"). Und ein
+    // Profil OHNE jeden Contest-Eintrag (von vor dem 2026-11-05, wie sein
+    // "C") bekommt mit der naechsten Erfassung "kein Contest, Logbuch zu"
+    // -- was auf dem Schirm ist, ist die Wahrheit, und "at launch" hat
+    // dann nirgends mehr ein Loch, in das es hineinoeffnen koennte
+    // ("das Contestprogrammfenster, welches ich nie dort hatte").
+    m_contestAnordnungGemerkt.clear();
+    m_contestAnordnungGemerkt.insert(QStringLiteral("contestPanels"), panels);
+    m_contestAnordnungGemerkt.insert(QStringLiteral("contestLogbook"), logbuch);
+    if (panels.isEmpty() && !logbuch) {
+        // Ein Profil ohne Contest -- oder eines von vor dem 2026-11-05.
+        // Nur, was schon laeuft, wird weggeraeumt; geladen wird nichts.
+        if (m_contestFenster && m_contestFenster->istOffen()
+            && s.contains(QStringLiteral("contestPanels"))) {
+            m_contestFenster->raeumeAnordnung();
+        }
+        return;
+    }
+    bereiteContestFensterVor();
+    QString grund;
+    if (!m_contestFenster->stelleAnordnungHer(panels, logbuch, &grund, this)) {
+        qWarning() << "Contest panels from the profile could not be restored:" << grund;
+        m_contestAnordnungGemerkt.insert(QStringLiteral("contestPanels"), panels);
+        m_contestAnordnungGemerkt.insert(QStringLiteral("contestLogbook"), logbuch);
+        return;
+    }
+    qInfo() << "Contest panels from the profile:" << panels.keys() << "logbook window" << logbuch;
+    // Steht gerade die Verbindungsmaske, gehoeren auch diese Fenster
+    // dahinter -- und kommen mit den anderen wieder hervor.
+    if (m_connectionPanel && m_connectionPanel->isVisible()) {
+        hideFloatingWindowsBehindConnectMask();
+        return;
+    }
+    // Das Hauptfenster bleibt das aktive: nur es hat die Menueleiste.
+    // Live 2026-11-05: nach dem Start war ein Panel aktiv, und der Mac
+    // zeigte "Apple · Longpath" und sonst nichts.
+    if (!m_shuttingDown && isVisible()) { activateWindow(); }
 #endif
 }
 
@@ -20615,15 +21081,15 @@ void MainWindow::onConnectionStateChanged()
 //
 // Hier, einmal nach dem Aufbau: die gemerkten Kennungen der Reihe
 // nach hineinlegen. Was es nicht mehr gibt, wird uebergangen.
-void MainWindow::holeKombiInhaltZurueck(const QStringList& vorgabe)
+void MainWindow::holeKombiInhaltZurueck(KombiApplet* feld, const QStringList& vorgabe)
 {
-    if (m_shuttingDown || !m_kombiApplet) { return; }
+    if (m_shuttingDown || !feld) { return; }
     // Aus dem Profil, wenn eines etwas sagt; sonst aus der gemerkten
     // Liste des Feldes selbst (erster Start nach dem Umbau).
     QStringList ids = vorgabe;
     if (ids.isEmpty()) {
         const QString liste =
-            AppSettings::instance().value(QStringLiteral("Kombi/Inhalt"),
+            AppSettings::instance().value(feld->appletId() + QStringLiteral("/Inhalt"),
                                           QString()).toString();
         ids = liste.split(QLatin1Char(','), Qt::SkipEmptyParts);
     }
@@ -20642,13 +21108,20 @@ void MainWindow::holeKombiInhaltZurueck(const QStringList& vorgabe)
             if (!inhalt) { continue; }
             inhalt->setWindowTitle(QStringLiteral("Rotor / Log"));
             inhalt->setObjectName(QStringLiteral("RotorLog"));
-            m_kombiApplet->nimmAuf(inhalt);
+            feld->nimmAuf(inhalt);
             ++geholt;
             continue;
         }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+        if (id.startsWith(QStringLiteral("Contest:"))) {
+            holeContestInsKombiFeld(feld, id.mid(8));
+            ++geholt;
+            continue;
+        }
+#endif
         AppletWidget* a = m_appletsById.value(id, nullptr);
-        if (!a || a == m_kombiApplet) { continue; }
-        holeInsKombiFeld(m_kombiApplet, a, id);
+        if (!a || qobject_cast<KombiApplet*>(a)) { continue; }
+        holeInsKombiFeld(feld, a, id);
         ++geholt;
     }
     qCInfo(lcConnection) << "Kombi: " << geholt << "von" << ids.size()
@@ -21074,6 +21547,16 @@ void MainWindow::closeEvent(QCloseEvent* event)
         w->deleteLater();
     }
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+    // Das Logbuch JETZT zumachen und nicht erst im Destruktor: bei Cmd+Q
+    // und quit() laeuft ~ContestFenster nie (exit() kommt noch in diesem
+    // closeEvent, gemessen 2026-11-07). Die letzte Log-Sicherung haengt
+    // am Abbau des Controllers und fiele sonst aus. Die Stelle steht
+    // bewusst hier hinten: so ist alles andere im selben Zustand wie beim
+    // roten Punkt, nur der Zeitpunkt ist frueher.
+    if (m_contestFenster) { m_contestFenster->schliesse(); }
+#endif
 
     event->accept();
 
