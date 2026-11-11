@@ -147,6 +147,69 @@ private slots:
                  "in CWU verfuegbar");
     }
 
+    // ── Der Entzerrer ─────────────────────────────────────────────
+
+    /// Das Zahnrad ist da. Ohne es wäre `SetMsk144RxEqual`
+    /// unerreichbar — der Entzerrer träfe trainieren und würde nie
+    /// angewendet.
+    void dasZahnradIstDa()
+    {
+        MainWindow mw;
+        Msk144Applet* a = mw.msk144AppletForTest();
+        QVERIFY(a != nullptr);
+        QVERIFY2(a->hasExtendedSettings(),
+                 "kein Zahnrad -- dann ist der Entzerrer unerreichbar");
+    }
+
+    /// Die vier Stufen kommen beim Dekoder an. 0 aus, 1 s, 2 d,
+    /// 3 beide — MSHVs eigene Einteilung.
+    void dieVierStufenKommenBeimDekoderAn()
+    {
+        MainWindow mw;
+        Msk144Applet* a = mw.msk144AppletForTest();
+        QVERIFY(a != nullptr);
+        Msk144Decoder* d = a->decoderForTest();
+        QVERIFY(d != nullptr);
+
+        struct Fall { int stufe; bool s; bool dd; };
+        const Fall faelle[4] = {{0,false,false},{1,true,false},
+                                {2,false,true},{3,true,true}};
+        for (const Fall& f : faelle) {
+            QMetaObject::invokeMethod(a, "setzeEntzerrer",
+                                      Qt::DirectConnection,
+                                      Q_ARG(int, f.stufe));
+            QVERIFY2(d->entzerrerAnS() == f.s && d->entzerrerAnD() == f.dd,
+                     qPrintable(QStringLiteral("Stufe %1: s=%2 d=%3")
+                                    .arg(f.stufe)
+                                    .arg(d->entzerrerAnS())
+                                    .arg(d->entzerrerAnD())));
+        }
+    }
+
+    /// Und sie wird gemerkt. Ein Entzerrer, der beim nächsten Start
+    /// wieder aus ist, ist keiner.
+    void dieStufeWirdGemerkt()
+    {
+        {
+            MainWindow mw;
+            Msk144Applet* a = mw.msk144AppletForTest();
+            QVERIFY(a != nullptr);
+            QMetaObject::invokeMethod(a, "setzeEntzerrer",
+                                      Qt::DirectConnection, Q_ARG(int, 3));
+        }
+        MainWindow mw2;
+        Msk144Applet* a2 = mw2.msk144AppletForTest();
+        QVERIFY(a2 != nullptr);
+        Msk144Decoder* d2 = a2->decoderForTest();
+        QVERIFY(d2 != nullptr);
+        QVERIFY2(d2->entzerrerAnS() && d2->entzerrerAnD(),
+                 "die Stufe ist beim Neustart verloren gegangen");
+
+        // Wieder auf aus, damit der naechste Fall sauber anfaengt.
+        QMetaObject::invokeMethod(a2, "setzeEntzerrer",
+                                  Qt::DirectConnection, Q_ARG(int, 0));
+    }
+
     // ── Die Tabelle sammelt, statt zu räumen ──────────────────────
 
     /// Drei Zeilen aus **einer** Periode stehen alle drei da. Bei

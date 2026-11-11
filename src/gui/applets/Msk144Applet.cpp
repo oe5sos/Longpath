@@ -13,6 +13,7 @@
 
 #include "Msk144Applet.h"
 
+#include "core/AppSettings.h"
 #include "core/AudioEngine.h"
 #include "core/Msk144Pack77.h"
 #include "core/audio/AudioTapRing.h"
@@ -22,6 +23,7 @@
 
 #include "msk144_ldpc.h"
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -178,6 +180,14 @@ Msk144Applet::Msk144Applet(RadioModel* model, QWidget* parent)
 
     buildUI();
 
+    // Die gemerkte Entzerrerstufe anwenden — sonst stünde sie im
+    // Zahnrad richtig und wäre im Dekoder trotzdem aus.
+    setzeEntzerrer(AppSettings::instance()
+                       .value(QStringLiteral("Msk144/Entzerrer"),
+                              QStringLiteral("0"))
+                       .toString()
+                       .toInt());
+
     m_tapRing = std::make_unique<AudioTapRing>(kTapRingFloats);
 
     m_pumpTimer = new QTimer(this);
@@ -313,6 +323,70 @@ void Msk144Applet::updateAudioTap()
     } else {
         m_model->audioEngine()->setMsk144Tap(nullptr, -1);
     }
+}
+
+bool Msk144Applet::hasExtendedSettings() const { return true; }
+
+void Msk144Applet::openExtendedSettings()
+{
+    // Dasselbe Muster wie beim CW-Applet: ein frisches Blatt bei
+    // jedem Öffnen, `Qt::Popup` schließt beim Klick daneben.
+    auto* popup = new QWidget(this, Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setStyleSheet(QStringLiteral(
+        "QWidget { background: %1; border: 1px solid %2; }")
+        .arg(Style::kPanelBg, Style::kBorder));
+    auto* vbox = new QVBoxLayout(popup);
+    vbox->setContentsMargins(10, 10, 10, 10);
+    vbox->setSpacing(6);
+    vbox->addWidget(receiverChoiceWidget(popup));
+
+    // ── Der Entzerrer ──────────────────────────────────────────────
+    //
+    // Er trainiert von selbst, sobald eine starke Zeile von der
+    // gearbeiteten Station kommt (über 5 dB, wenige Bitfehler, ein
+    // Rahmen Abstand). ANGEWENDET wird er aber nur, was hier
+    // eingeschaltet ist — ohne diesen Schalter wäre
+    // `SetMsk144RxEqual` unerreichbar, und das Training liefe für
+    // nichts.
+    //
+    // Die vier Stufen sind MSHVs eigene (`msk144_decode.cpp:2227`):
+    // `s` ist die Stärke, `d` die Verzerrung über der Frequenz.
+    auto* titel = new QLabel(tr("Equaliser"), popup);
+    titel->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 10px;"
+                                        " border: 0; }")
+                             .arg(Style::kTextSecondary));
+    vbox->addWidget(titel);
+
+    auto* wahl = new QComboBox(popup);
+    wahl->addItem(tr("off"), 0);
+    wahl->addItem(tr("amplitude (s)"), 1);
+    wahl->addItem(tr("phase (d)"), 2);
+    wahl->addItem(tr("both"), 3);
+    wahl->setCurrentIndex(m_entzerrer);
+    connect(wahl, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int i) { setzeEntzerrer(i); });
+    vbox->addWidget(wahl);
+
+    auto* hinweis = new QLabel(
+        tr("Trains on the worked station, not on CQ."), popup);
+    hinweis->setStyleSheet(QStringLiteral("QLabel { color: %1;"
+                                          " font-size: 9px; border: 0; }")
+                               .arg(Style::kTextTertiary));
+    hinweis->setWordWrap(true);
+    vbox->addWidget(hinweis);
+
+    popup->adjustSize();
+    popup->move(mapToGlobal(QPoint(width() - popup->width() - 8, 24)));
+    popup->show();
+}
+
+void Msk144Applet::setzeEntzerrer(int stufe)
+{
+    m_entzerrer = qBound(0, stufe, 3);
+    if (m_decoder) { m_decoder->SetMsk144RxEqual(m_entzerrer); }
+    AppSettings::instance().setValue(QStringLiteral("Msk144/Entzerrer"),
+                                     QString::number(m_entzerrer));
 }
 
 void Msk144Applet::syncFromModel()

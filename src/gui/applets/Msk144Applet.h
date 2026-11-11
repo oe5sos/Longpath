@@ -72,6 +72,10 @@ public:
     QString appletTitle() const override { return QStringLiteral("MSK144"); }
     void    syncFromModel() override;
 
+    /// Das Zahnrad rechts oben: Empfängerwahl und der Entzerrer.
+    bool hasExtendedSettings() const override;
+    void openExtendedSettings() override;
+
     /// Wie beim CW- und RTTY-Applet: von MainWindow bei jedem
     /// Wechsel des aktiven Empfängers neu gebunden.
     void setSlice(SliceModel* slice);
@@ -84,6 +88,11 @@ public:
     QLabel*        statusForTest()  const { return m_status; }
     QPushButton*   clearForTest()   const { return m_leerenBtn; }
     int            zeilenImFenster() const;
+
+public slots:
+    /// Den Entzerrer stellen und merken. 0 = aus, 1 = s, 2 = d,
+    /// 3 = beide — die Stufen von `Msk144Decoder::SetMsk144RxEqual`.
+    void setzeEntzerrer(int stufe);
 
 private slots:
     void onZeile(const Longpath::Msk144Decode& zeile,
@@ -131,6 +140,7 @@ private:
     QPushButton*   m_leerenBtn{nullptr};
 
     int m_periodenOhneFund{0};
+    int m_entzerrer{0};
 };
 
 } // namespace Longpath
