@@ -435,6 +435,15 @@ public:
 
     /// Die Tastenkuerzel (2026-11-10): der Verteiler, fuer Pruefstaende.
     class HotKeyDispatcher* hotKeyDispatcher() const { return m_hotKeyDispatcher.get(); }
+
+    /// Bandstapel (2026-11-11, Entwurf D1): die Marken aller
+    /// Panadapter neu setzen -- nach jeder Aenderung am Stapel, einem
+    /// Wechsel der Scheibe oder dem Schalter im Zahnrad des Applets.
+    void bandstapelMarkenNachziehen();
+    /// Dasselbe fuer einen Panadapter: die Eintraege mit der Stelle der
+    /// Scheibe, die er zeigt (sliceForPan). Leer, wenn der Schalter aus
+    /// ist oder kein Geraet verbunden.
+    void bandstapelMarkenFuer(class SpectrumWidget* sw, const QString& panId);
     /// Das an Band/Modus/Digimodus gebundene Layoutprofil aktivieren,
     /// falls eines passt. Siehe `LayoutProfiles::profileFor`.
     void profilNachstellen(
@@ -2581,6 +2590,8 @@ private:
     /// MeterPoller::readingUpdated, also am selben Umlauf wie die
     /// Meter-Items.
     class FrequencyApplet*  m_frequencyApplet{nullptr};
+    // Bandstapel (2026-11-11, Entwurf A): das Applet unter der Frequenz.
+    class BandStackApplet*  m_bandStackApplet{nullptr};
     class InstrumentApplet* m_swrInstrument{nullptr};
     class InstrumentApplet* m_signalInstrument{nullptr};
     // Betreiber 2026-09-03: "leider funktioniert die Frequenzanzeige
