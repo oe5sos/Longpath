@@ -68,6 +68,10 @@
 #include "gui/PanadapterApplet.h"
 #include "gui/WindowPlacement.h"
 
+#include <QElapsedTimer>
+#include <QFile>
+#include <QProcess>
+
 using namespace Longpath;
 
 namespace {
@@ -1289,6 +1293,98 @@ private slots:
 
     // Nur von Hand, am echten Geraet und ohne Konverter: der 590 steht auf der
     // ZF, Longpath rechnet auf 2 m. Es wird nichts gesendet.
+    // Dauerlauf am echten Geraet (2026-11-13): haelt die Abfrage einen
+    // Contest durch? Nur lesen -- die Abfrageliste kann nicht senden (siehe
+    // dieBefehlslisteKannNichtSenden), hier wird nichts gestellt. Jede
+    // Minute eine Zeile: laengste Luecke ohne frische Frequenz, Antworten,
+    // Trennungen, Meldungen, Speicher des Prozesses.
+    //   LONGPATH_CAT_DAUER_PORT=<rigctld>  LONGPATH_CAT_DAUER_MIN=<Minuten>
+    //   LONGPATH_CAT_DAUER_LOG=<Datei>
+    void dauerlauf_am_echten_geraet()
+    {
+        const int port = qEnvironmentVariableIntValue("LONGPATH_CAT_DAUER_PORT");
+        if (port <= 0) { QSKIP("Nur von Hand: LONGPATH_CAT_DAUER_PORT=<rigctld>"); }
+        const int minuten = qMax(1, qEnvironmentVariableIntValue("LONGPATH_CAT_DAUER_MIN"));
+        QFile log(qEnvironmentVariable("LONGPATH_CAT_DAUER_LOG",
+                                       QStringLiteral("/tmp/590-dauerlauf.txt")));
+        QVERIFY(log.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append));
+        const auto schreibe = [&log](const QString& zeile) {
+            log.write((QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss "))
+                       + zeile + QLatin1Char('\n')).toUtf8());
+            log.flush();
+        };
+        const auto rssKb = []() {
+            QProcess ps;
+            ps.start(QStringLiteral("ps"), {QStringLiteral("-o"), QStringLiteral("rss="),
+                                            QStringLiteral("-p"),
+                                            QString::number(QCoreApplication::applicationPid())});
+            ps.waitForFinished(3000);
+            return ps.readAllStandardOutput().trimmed().toLongLong();
+        };
+
+        zielAuf(static_cast<quint16>(port));
+        CompanionRigController rig;
+        int antworten = 0, trennungen = 0, meldungen = 0, zustaende = 0;
+        bool warVerbunden = false;   // nur der Wechsel verbunden -> getrennt zaehlt
+        connect(&rig, &CompanionRigController::verbindungGeaendert, this, [&](bool an) {
+            if (warVerbunden && !an) { ++trennungen; schreibe(QStringLiteral("GETRENNT")); }
+            if (an && warVerbunden == false) { schreibe(QStringLiteral("VERBUNDEN")); }
+            warVerbunden = an;
+        });
+        connect(&rig, &CompanionRigController::problem, this, [&](const QString& t) {
+            ++meldungen;
+            schreibe(QStringLiteral("MELDUNG ") + t);
+        });
+        connect(&rig, &CompanionRigController::catZustandGeaendert, this, [&]() { ++zustaende; });
+        rig.setCatBetrieb(true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.verbunden(), 10000);
+        connect(rig.client(), &RigctldClient::rohAntwort, this, [&](const QByteArray&) { ++antworten; });
+        QTRY_VERIFY_WITH_TIMEOUT(rig.client()->hasFreshFrequency(), 10000);
+
+        const qint64 rssAnfang = rssKb();
+        schreibe(QStringLiteral("START %1 min, RSS %2 kB, Frequenz %3, Modus %4")
+                     .arg(minuten).arg(rssAnfang).arg(rig.zfFrequenzHz()).arg(rig.modus()));
+
+        QElapsedTimer gesamt, luecke;
+        gesamt.start();
+        luecke.start();
+        qint64 laengsteGesamt = 0, laengsteMinute = 0;
+        int minute = 0;
+        QElapsedTimer minutenUhr;
+        minutenUhr.start();
+        while (gesamt.elapsed() < qint64(minuten) * 60000) {
+            QTest::qWait(100);
+            if (rig.client() && rig.client()->hasFreshFrequency()) {
+                luecke.restart();
+            } else {
+                laengsteMinute = qMax(laengsteMinute, luecke.elapsed());
+            }
+            if (minutenUhr.elapsed() >= 60000) {
+                ++minute;
+                laengsteGesamt = qMax(laengsteGesamt, laengsteMinute);
+                schreibe(QStringLiteral("min %1: Antworten %2, Zustaende %3, Luecke %4 ms, "
+                                        "Trennungen %5, Meldungen %6, RSS %7 kB")
+                             .arg(minute).arg(antworten).arg(zustaende).arg(laengsteMinute)
+                             .arg(trennungen).arg(meldungen).arg(rssKb()));
+                antworten = 0;
+                zustaende = 0;
+                laengsteMinute = 0;
+                minutenUhr.restart();
+            }
+        }
+        const qint64 rssEnde = rssKb();
+        schreibe(QStringLiteral("ENDE: laengste Luecke %1 ms, Trennungen %2, Meldungen %3, "
+                                "RSS %4 -> %5 kB")
+                     .arg(laengsteGesamt).arg(trennungen).arg(meldungen)
+                     .arg(rssAnfang).arg(rssEnde));
+        // Das eigene Trennen am Ende ist kein Ausfall (Lauf 13./14.11.:
+        // 0 Trennungen in 360 Minuten, und doch rot wegen dieser Zeile).
+        const int trennungenImLauf = trennungen;
+        rig.trenne();
+        QVERIFY2(laengsteGesamt < 5000, "die Frequenz war laenger als 5 s nicht frisch");
+        QCOMPARE(trennungenImLauf, 0);
+    }
+
     void trockenlauf_mit_transverter()
     {
         const int port = qEnvironmentVariableIntValue("LONGPATH_CAT_TROCKEN");
