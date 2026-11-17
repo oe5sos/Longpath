@@ -458,6 +458,19 @@ public:
         std::optional<Longpath::DigiFrequenzen::Digimodus> digi
             = std::nullopt);
 
+    /// Der Weg zurueck: die Betriebsart stellen, an die das AKTIVE
+    /// Profil gebunden ist (2026-11-15).
+    ///
+    /// Betreiber: „weiters muss auch im ft8 profil - F - immer
+    /// automatisch DIGI mode sein ... derzeit muss ich immer im profil
+    /// auf FT8 zb klicken."
+    ///
+    /// Nur bei einer EINDEUTIGEN Bindung, und nur, wenn eine Scheibe da
+    /// ist. Ohne Bindung bleibt die Betriebsart, wo sie ist -- „Neu",
+    /// „LOGBUCH" und „CONTEST" fassen sie also nie an. Siehe
+    /// `LayoutProfiles::eindeutigeBetriebsart`.
+    void profilBetriebsartStellen();
+
     /// Welcher Digimodus zuletzt gemeint war. Der DIGU/DIGL-Knopf in
     /// der Leiste traegt keinen -- er richtet mit diesem her.
     Longpath::DigiFrequenzen::Digimodus m_letzterDigiModus{
@@ -550,6 +563,28 @@ public:
     // Liste legen und danach fragen, ob es schon zurueck ist.
     int schwebendeMitziehenForTest() { return schwebendeMitziehen(); }
     void vergissMitziehBasisForTest() { m_mitziehBasis.clear(); }   // wie ein frischer Start
+    // Die Grundlage, mit der das Mitziehen gerechnet HAT -- als Text fuer
+    // eine Fehlermeldung. Ohne sie bleibt ein roter Pruefstand ein Raten:
+    // eine wiederverwendete Grundlage aus dem Fall davor und eine frisch
+    // gemessene fuehren zu verschiedenen Groessen, und beides sieht im
+    // Protokoll gleich aus (CI-Lauf 43619257941, Shard Linux 2/4).
+    // Der Rahmen, GEGEN den das naechste Mitziehen rechnet. Er wandert
+    // bei jedem Schritt des Hauptfensters mit -- auch dann, wenn der
+    // Durchlauf danach nichts umrechnet. Passt er nicht zu den Groessen
+    // der schwebenden Fenster, rechnet die naechste frische Messung
+    // gegen einen Rahmen, den sie nie gesehen haben.
+    QRect hauptrahmenBasisForTest() const { return m_hauptrahmenBasis; }
+
+    QString mitziehBasisAlsTextForTest(const QWidget* w) const
+    {
+        const auto bi = m_mitziehBasis.constFind(w);
+        if (bi == m_mitziehBasis.constEnd()) { return QStringLiteral("none"); }
+        return QStringLiteral("ratios x=%1 y=%2 w=%3 h=%4, set %5,%6 %7x%8")
+            .arg(bi->x, 0, 'f', 4).arg(bi->y, 0, 'f', 4)
+            .arg(bi->w, 0, 'f', 4).arg(bi->h, 0, 'f', 4)
+            .arg(bi->gesetzt.x()).arg(bi->gesetzt.y())
+            .arg(bi->gesetzt.width()).arg(bi->gesetzt.height());
+    }
     void setProfilRahmenForTest(const QRect& r) { m_profilRahmen = r; m_profilRahmenOffen = r.isValid(); }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
@@ -1500,6 +1535,23 @@ private:
     /// Absichten; dass daraus ein Fenster wird statt einer Huelle in
     /// der Spalte, entscheidet sich hier und nur hier.
     void applyWindowVisibility(const QString& id, bool on);
+
+    /// Ein Fenster, das gerade aufgegangen ist, dorthin holen, wo
+    /// gearbeitet wird -- und davor.
+    ///
+    /// Betreiber 2026-11-15, mit drei Schirmen: „wenn ich das logbuch
+    /// aufmache mit dem plus sehe ich es nur am macbook, nicht aber auf
+    /// den beiden bildschirmen! es muss immer das neu hinzugefuegte im
+    /// vordergrund sein!!!!"
+    ///
+    /// Zwei Dinge, eine Stelle: `aufDenArbeitsschirm()` holt es auf den
+    /// Schirm des Hauptfensters, falls es auf einem anderen lag (und
+    /// laesst es stehen, wenn es schon dort liegt), danach raise() und
+    /// activateWindow(). Gedacht fuer die Fenster, die auf Zuruf
+    /// aufgehen -- Logbuch, Kanalzug, Antenne, Spot-Zentrale, Rotor/Log
+    /// --, NICHT fuer die schwebenden Applets: deren Schirm steht im
+    /// Profil, und den darf diese Regel nicht uebergehen.
+    void holeAufDenArbeitsschirm(QWidget* fenster);
 
     /// Der Betreiber hat ein solches Fenster selbst geschlossen (roter
     /// Knopf): der Haken in der Auswahl geht aus und das Profil merkt es,
