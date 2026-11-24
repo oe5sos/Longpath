@@ -2556,6 +2556,10 @@ longpath_add_test(tst_radio_model_pa_cal_routing)
 longpath_add_test(tst_pa_cal_swr_foldback)
 target_compile_definitions(tst_pa_cal_swr_foldback PRIVATE LONGPATH_BUILD_TESTS)
 
+# Harte Obergrenze fuer den Sendepegel (2026-11-23, Anvelina-Befund).
+longpath_add_test(tst_tx_drive_ceiling)
+target_compile_definitions(tst_tx_drive_ceiling PRIVATE LONGPATH_BUILD_TESTS)
+
 # ── Phase 3P-G commit 2: CalibrationTab UI smoke tests ───────────────────────
 # Verifies construction doesn't crash, 5 group boxes present
 # (Freq Cal / Level Cal / HPSDR Freq Cal Diagnostic / TX Display Cal /

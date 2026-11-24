@@ -260,6 +260,7 @@ mw0lge@grange-lane.co.uk
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 #include "P1RadioConnection.h"
+#include "safety/TxDriveCeiling.h"
 #include "CalibrationController.h"
 #include "SendeFehler.h"
 #include "LogCategories.h"
@@ -1297,7 +1298,14 @@ void P1RadioConnection::setPreamp(bool enabled)
 // ---------------------------------------------------------------------------
 void P1RadioConnection::setTxDrive(int level)
 {
-    const int clamped = qBound(0, level, 255);
+    // Longpath-original (2026-11-23): harte Obergrenze, gilt fuer jeden
+    // Sendeweg. Siehe core/safety/TxDriveCeiling.h.
+    const int clamped = safety::begrenzeSendeantrieb(level);
+    if (clamped != qBound(0, level, 255)) {
+        qCWarning(lcConnection) << "Sendepegel" << level
+                                << "auf die Sicherheitsgrenze" << clamped
+                                << "zurueckgeschnitten";
+    }
     if (m_txDrive == clamped) {
         return;  // idempotent — wire emit already in flight via round-robin
     }

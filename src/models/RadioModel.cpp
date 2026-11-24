@@ -258,6 +258,7 @@ warren@wpratt.com
 */
 
 #include "RadioModel.h"
+#include "core/safety/TxDriveCeiling.h"
 #include "bandstack/BandStackController.h"
 #include "MemoryList.h"
 #include "MemoryRecord.h"
@@ -594,6 +595,8 @@ RadioModel::RadioModel(QObject* parent)
     , m_audioEngine(new AudioEngine(this))
     , m_wdspEngine(new WdspEngine(this))
 {
+    aktualisiereSendeantriebDecke();
+
     // Der Sendeton-Kanalzug steht ab dem ersten Augenblick. Siehe
     // ensureStripChain() -- und RadioModel.h, warum er nicht mehr an
     // der Verbindung haengt.
@@ -16902,10 +16905,36 @@ void RadioModel::applyClaritySmoothDefaults()
 // HL2 / G2 / Saturn / RedPitaya unaffected because their codecs ignore
 // the model parameter (P1CodecHl2.cpp:530, P2CodecOrionMkII.cpp:436,
 // P1CodecRedPitaya.cpp:77).
+void RadioModel::aktualisiereSendeantriebDecke()
+{
+    bool ok = false;
+    int prozent = AppSettings::instance()
+        .value(QStringLiteral("Safety/TxDriveCeilingPercent"),
+               QString::number(safety::kSendeantriebDeckeProzentVorgabe))
+        .toString().toInt(&ok);
+    if (!ok) { prozent = safety::kSendeantriebDeckeProzentVorgabe; }
+
+    // Orion MkII ist die Platine von vier Geraeten (7000DLE, 8000DLE,
+    // Anvelina PRO III, Red Pitaya); das allgemeine Modell nimmt in der
+    // PA-Tabelle die Hermes-Zeile mit dem Platzhalter 100 ("ungeeicht,
+    // linear"). Dort ist die Rechnung von Watt auf Pegel nicht belastbar.
+    constexpr int kUngeeichtProzent = 5;
+    if (m_hardwareProfile.model == HPSDRModel::ORIONMKII
+        && prozent > kUngeeichtProzent) {
+        qCWarning(lcConnection)
+            << "Modell Orion MkII: die PA ist ungeeicht (Anvelina PRO III "
+               "waehlen, wenn es eine ist). Sendepegel hoechstens"
+            << kUngeeichtProzent << "Prozent.";
+        prozent = kUngeeichtProzent;
+    }
+    safety::setzeSendeantriebDeckeProzent(prozent);
+}
+
 void RadioModel::applyHpsdrModel(HPSDRModel m)
 {
     m_hardwareProfile = ::Longpath::profileForModel(m);
     m_transmitModel.setHpsdrModel(m_hardwareProfile.model);
+    aktualisiereSendeantriebDecke();
     if (m_receiverManager) {
         m_receiverManager->setHpsdrModel(m_hardwareProfile.model);
 

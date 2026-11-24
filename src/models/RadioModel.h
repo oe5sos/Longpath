@@ -3414,6 +3414,13 @@ private:
     // sync.
     void applyHpsdrModel(HPSDRModel m);
 
+    /// Longpath-original (2026-11-24): rechnet die harte Obergrenze fuer den
+    /// Sendepegel neu. Basis ist der Eintrag Safety/TxDriveCeilingPercent
+    /// (Vorgabe 15 %). Steht das Modell auf dem allgemeinen Orion MkII,
+    /// dessen PA-Tabelle ungeeicht ist (Platzhalter 100), gilt hoechstens
+    /// 5 %. Siehe core/safety/TxDriveCeiling.h.
+    void aktualisiereSendeantriebDecke();
+
     // Welches Modell fuer dieses Geraet gilt, und welche Kenndaten. Aus
     // connectToRadio herausgeloest, weil die SunSDR hier eine Ausnahme
     // braucht (sie steht in keiner HPSDRModel-Liste) und die Entscheidung

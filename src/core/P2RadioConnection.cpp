@@ -170,6 +170,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 #include "P2RadioConnection.h"
+#include "safety/TxDriveCeiling.h"
 #include "LogCategories.h"
 #include "SendeFehler.h"
 #include "OcMatrix.h"
@@ -1202,7 +1203,15 @@ void P2RadioConnection::setRx1Preamp(bool enabled)
 void P2RadioConnection::setTxDrive(int level)
 {
     // From Thetis: prn->tx[0].drive_level
-    m_tx[0].driveLevel = qBound(0, level, 255);
+    // Longpath-original (2026-11-23): harte Obergrenze, gilt fuer jeden
+    // Sendeweg. Siehe core/safety/TxDriveCeiling.h.
+    const int begrenzt = safety::begrenzeSendeantrieb(level);
+    if (begrenzt != qBound(0, level, 255)) {
+        qCWarning(lcConnection) << "Sendepegel" << level
+                                << "auf die Sicherheitsgrenze" << begrenzt
+                                << "zurueckgeschnitten";
+    }
+    m_tx[0].driveLevel = begrenzt;
     if (m_running) {
         sendCmdHighPriority();
     }
