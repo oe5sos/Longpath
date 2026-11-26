@@ -121,6 +121,9 @@ QString CommandBar::pillStyle()
 CommandBar::CommandBar(QWidget* parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_StyledBackground, true);
+    // Die Leiste wächst nicht in die Höhe: sonst verteilt das Layout den
+    // Platz auf die Zeilen, und der Abstand zwischen ihnen wird groß.
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     // Leichtes Rendering (2026-09-26): dieselbe Platte wie die Panels
     // (Verlauf) und oben die Lichtkante aus HAUSSTIL.md "Weiche
     // Uebergaenge" -- vorher flach kPanelBg.
@@ -136,7 +139,8 @@ CommandBar::CommandBar(QWidget* parent) : QWidget(parent)
     // Breite, nach dem festen Umbruch vor „Filter" (siehe ordneZeilen).
     auto* zeilen = new QVBoxLayout(this);
     zeilen->setContentsMargins(13, 6, 13, 6);
-    zeilen->setSpacing(4);
+    // Zwischen den Zeilen 5 px (2026-11-26, Betreiber: „da reichen 5 px", bei allen Pillen).
+    zeilen->setSpacing(5);
     // Kein automatischer Mindestwert des Layouts: der wäre immer die
     // Einzelzeile und ließe die Leiste nie in zwei Zeilen fallen. Die
     // Mindestgröße setzt ordneZeilen() je nach Aufteilung selbst.

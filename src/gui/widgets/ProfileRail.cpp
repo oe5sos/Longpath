@@ -44,9 +44,9 @@ static_assert(ProfileRail::kLeistenSeite == CommandBar::kPillHeight + 2,
 // (kPillsProZeile dort). Ein Profil mehr als vier füllt die zweite Zeile.
 namespace {
 constexpr int kAbzeichenProZeile = 4;
-// Abstand von Zeile zu Zeile. Am Bildschirm gemessen (2026-11-26): die
-// Bandpillen liegen 50 px auseinander bei 25 px Hoehe, also 25 px dazwischen.
-constexpr int kZeilenAbstand = 25;
+// Abstand von Zeile zu Zeile: 5 px, wie zwischen den Zeilen der Befehlsleiste
+// (Betreiber 2026-11-26).
+constexpr int kZeilenAbstand = 5;
 } // namespace
 
 QString badgeStyle(bool active)
