@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QBoxLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
@@ -119,16 +120,21 @@ ProfileRail::ProfileRail(LayoutProfiles* profiles,
                  QString::fromLatin1(Style::kBorderSubtle)));
         m_column = new QVBoxLayout(this);
         m_column->setContentsMargins(7, 9, 7, 9);
+        m_column->setSpacing(7);
+        m_rail = m_column;
     } else {
         // In der Leiste: keine eigene Flaeche und keine Trennlinie. Die
         // Abzeichen sollen wie die Pillen daneben auf dem Leistengrund
         // sitzen, sonst liegt ein Kasten im Kasten.
-        setFixedHeight(kLeistenSeite);
         setStyleSheet(QStringLiteral("ProfileRail { background: transparent; }"));
-        m_column = new QHBoxLayout(this);
-        m_column->setContentsMargins(0, 0, 0, 0);
+        // Zwei Zeilen statt einer: die Höhe ergibt sich aus den Zeilen,
+        // nicht mehr aus kLeistenSeite (das bleibt die Höhe EINER Pille).
+        m_grid = new QGridLayout(this);
+        m_grid->setContentsMargins(0, 0, 0, 0);
+        m_grid->setHorizontalSpacing(5);
+        m_grid->setVerticalSpacing(5);
+        m_rail = m_grid;
     }
-    m_column->setSpacing(m_richtung == Qt::Vertical ? 7 : 5);
 
     m_plus = new QPushButton(QStringLiteral("+"), this);
     setzeMasse(m_plus);
@@ -224,30 +230,52 @@ void ProfileRail::setzeMasse(QPushButton* b) const
     b->setMinimumWidth(b->fontMetrics().horizontalAdvance(b->text()) + 20);
 }
 
+// Abzeichen je Zeile in der Leiste: zwei Zeilen zu vier, wie die Bandgruppe
+// (kPillsProZeile dort). Ein Profil mehr als vier füllt die zweite Zeile.
+namespace {
+constexpr int kAbzeichenProZeile = 4;
+} // namespace
+
+void ProfileRail::platziere(QWidget* w, int index)
+{
+    if (m_grid) {
+        m_grid->addWidget(w, index / kAbzeichenProZeile,
+                          index % kAbzeichenProZeile,
+                          Qt::AlignLeft | Qt::AlignVCenter);
+        return;
+    }
+    m_column->addWidget(w, 0, mittig());
+}
+
 void ProfileRail::rebuild()
 {
     // Abzeichen einsammeln und wegwerfen, das Plus bleibt. Es unten neu
     // anzulegen wäre einfacher und würde bei jedem Profilwechsel den
     // Knopf unter dem Mauszeiger austauschen.
     for (QPushButton* b : m_badges) {
-        m_column->removeWidget(b);
+        m_rail->removeWidget(b);
         b->deleteLater();
     }
     m_badges.clear();
     m_closers.clear();   // Kinder der Abzeichen, sterben mit ihnen
     m_order.clear();
-    m_column->removeWidget(m_plus);
-    while (QLayoutItem* it = m_column->takeAt(0)) { delete it; }
+    m_rail->removeWidget(m_plus);
+    while (QLayoutItem* it = m_rail->takeAt(0)) { delete it; }
 
     if (!m_profiles) {
-        m_column->addWidget(m_plus, 0, mittig());
-        m_column->addStretch(1);
+        platziere(m_plus, 0);
+        if (m_column) { m_column->addStretch(1); }
         return;
     }
 
     const QString current = m_profiles->current();
     for (const QString& name : m_profiles->names()) {
-        auto* b = new QPushButton(initialFor(name), this);
+        // Waagrecht zeigt die Pille das Kürzel (höchstens drei Zeichen),
+        // sonst den ersten Buchstaben. Senkrecht bleibt die Scheibe bei
+        // einem Zeichen -- drei passen dort nicht hinein.
+        const QString kz = m_richtung == Qt::Horizontal
+                               ? m_profiles->kuerzel(name) : QString();
+        auto* b = new QPushButton(kz.isEmpty() ? initialFor(name) : kz, this);
         setzeMasse(b);
         b->setCursor(Qt::PointingHandCursor);
         b->setToolTip(name);
@@ -321,16 +349,16 @@ void ProfileRail::rebuild()
             });
         }
 
-        m_column->addWidget(b, 0, mittig());
+        platziere(b, m_order.size());
         m_badges.insert(name, b);
         m_order << name;
     }
 
-    m_column->addWidget(m_plus, 0, mittig());
+    platziere(m_plus, m_order.size());
     // Senkrecht schiebt die Dehnung die Abzeichen nach oben. Waagrecht
     // darf sie NICHT dazu: die Leiste setzt die Breite, und eine Dehnung
     // darin wuerde die Abzeichen auseinanderziehen.
-    if (m_richtung == Qt::Vertical) { m_column->addStretch(1); }
+    if (m_column) { m_column->addStretch(1); }
 }
 
 // ── Wer hat umgeschaltet? (2026-11-07) ──────────────────────────────
@@ -455,6 +483,10 @@ ProfileRail::Menueteile ProfileRail::baueMenue(const QString& name,
 
     menu.addSeparator();
     t.ren = menu.addAction(tr("Rename…"));
+    if (m_richtung == Qt::Horizontal) {
+        t.kuerzel = menu.addAction(tr("Short name…"));
+        t.kuerzel->setToolTip(tr("Up to three characters on the button."));
+    }
     t.dup = menu.addAction(tr("Duplicate…"));
     menu.addSeparator();
     t.del = menu.addAction(tr("Delete"));
@@ -504,6 +536,7 @@ bool ProfileRail::werteMenueAus(QAction* chosen, const Menueteile& t,
     if (chosen == t.exportToDesktop) { emit exportRequested(name); return true; }
     if (chosen == t.importFromDesktop) { emit importRequested(name); return true; }
     if (chosen == t.ren) { emit renameRequested(name); return true; }
+    if (t.kuerzel && chosen == t.kuerzel) { emit kuerzelRequested(name); return true; }
     if (chosen == t.dup) { emit duplicateRequested(name); return true; }
     if (chosen == t.del) { emit removeRequested(name); return true; }
     if (chosen == t.verschieben) {
