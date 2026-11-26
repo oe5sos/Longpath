@@ -70,6 +70,7 @@ QLabel* captionLabel(const QString& text, QWidget* parent)
 bool CommandBar::grossAktiv() { return s_gross; }
 int CommandBar::pillHoehe() { return s_gross ? kPillHeightGross : kPillHeight; }
 int CommandBar::pillSchrift() { return s_gross ? kPillFontGross : kPillFontPx; }
+int CommandBar::pillBreite() { return kPillBreite; }
 int CommandBar::pillPolster() { return s_gross ? kPillPadGross : kPillPadX; }
 
 QString CommandBar::pillStyle()
@@ -574,27 +575,12 @@ namespace {
 // antwortet der Hinweis noch ohne Stylesheet.
 void setzeMindestbreite(QPushButton* b, const QString& label)
 {
+    // Jede Pille gleich breit, egal wie lang ihre Beschriftung ist
+    // (Betreiber 2026-11-26: „jede pille gleiche groesse, egal wie breit der text ist").
+    // Die Breite steht fest; ein zu langer Text wird abgeschnitten, nicht die Pille breiter.
+    Q_UNUSED(label);
     if (!b) { return; }
-    b->ensurePolished();
-
-    // Mit DER Schrift rechnen, die das Stylesheet setzt, nicht mit der
-    // des Widgets: pillStyle() sagt font-size: pillSchrift() und font-weight:
-    // 600. b->fontMetrics() antwortet dagegen fuer die geerbte Schrift
-    // und kommt zu klein heraus — der zweite Grund, warum die Pillen
-    // zu schmal blieben.
-    QFont schrift = b->font();
-    schrift.setPixelSize(CommandBar::pillSchrift());
-    schrift.setWeight(QFont::DemiBold);
-
-    // Und mit DEM Beiwerk, das dasselbe Stylesheet verlangt:
-    // padding 0 pillPolster() auf beiden Seiten, dazu 1px Rand. Macht 24 statt
-    // der alten 20. Zwei Punkte Luft obendrauf, damit Kantenglaettung
-    // und Sperrung nicht an der Kante kratzen.
-    const int ausDerSchrift =
-        QFontMetrics(schrift).horizontalAdvance(label)
-        + 2 * CommandBar::pillPolster() + 2 + 2;
-    const int ausDemStil = b->minimumSizeHint().width();
-    b->setMinimumWidth(qMax(ausDerSchrift, ausDemStil));
+    b->setFixedWidth(CommandBar::pillBreite());
 }
 
 } // namespace

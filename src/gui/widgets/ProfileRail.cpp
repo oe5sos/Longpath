@@ -186,19 +186,18 @@ ProfileRail::ProfileRail(LayoutProfiles* profiles,
             : QStringLiteral(
                   "QPushButton { background: transparent; color: %1;"
                   "  border: 1px dashed %2; border-radius: %3px;"
-                  // 13, nicht 14: die Schriftleiter kennt
-                  // [7, 9, 11, 13, 16, 22, 38, 48], und eine Stufe
-                  // daneben waere eine namenlose Groesse mehr
-                  // (verify-style-drift). 11 waere die der Pillen --
-                  // fuer ein Zeichen statt eines Wortes zu klein.
-                  "  font-size: 13px; padding: 0 11px;"
+                  // Dieselbe Stufe wie die Pillen daneben (Schrift, Innenabstand,
+                  // Hoehe): sonst ist das Plus kleiner als jede Pille.
+                  "  font-size: %6px; padding: 0 %7px;"
                   "  min-height: %5px; max-height: %5px; }"
                   "QPushButton:hover { color: %4; border: 1px dashed %4; }")
                   .arg(QString::fromLatin1(Style::kTextScale),
                        QString::fromLatin1(Style::kBorder))
                   .arg(CommandBar::kPillRadius)
                   .arg(QString::fromLatin1(Style::kBlueBorder))
-                  .arg(CommandBar::kPillHeight));
+                  .arg(CommandBar::pillHoehe())
+                  .arg(CommandBar::pillSchrift())
+                  .arg(CommandBar::pillPolster()));
     connect(m_plus, &QPushButton::clicked,
             this, &ProfileRail::newProfileRequested);
 
@@ -240,7 +239,8 @@ void ProfileRail::setzeMasse(QPushButton* b) const
     // max-height), nicht von hier. Sie hier zu setzen hiesse, dieselbe
     // Zahl ein zweites Mal zu pflegen -- und beim naechsten Stilblatt
     // stuenden die Abzeichen zwei Pixel daneben, ohne dass es auffiele.
-    b->setMinimumWidth(b->fontMetrics().horizontalAdvance(b->text()) + 20);
+    // Gleiche Breite wie jede andere Pille in der Leiste (2026-11-26).
+    b->setFixedWidth(CommandBar::pillBreite());
 }
 
 
