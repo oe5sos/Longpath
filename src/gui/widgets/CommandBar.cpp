@@ -939,6 +939,7 @@ template <typename Entry, typename Apply>
 void CommandBar::addOverflow(Group& g, const QVector<Entry>& all, Apply apply)
 {
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("Show all %1").arg(all.size()));
@@ -1036,6 +1037,7 @@ void CommandBar::buildFilterGroup(QHBoxLayout* row)
     }
 
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("All widths for this mode -- and one of "
@@ -1318,6 +1320,7 @@ void CommandBar::buildNrGroup(QHBoxLayout* row)
     // Fassung ändert sie zur Laufzeit (setNrFlexModus). Sonst gleicher
     // Aufbau wie addOverflow().
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("Show all %1").arg(m_allNr.size()));
