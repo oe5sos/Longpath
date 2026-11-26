@@ -40,6 +40,15 @@ namespace {
 static_assert(ProfileRail::kLeistenSeite == CommandBar::kPillHeight + 2,
               "Die Schiene muss so hoch sein wie eine Pille mit ihren Raendern.");
 
+// Abzeichen je Zeile in der Leiste: zwei Zeilen zu vier, wie die Bandgruppe
+// (kPillsProZeile dort). Ein Profil mehr als vier füllt die zweite Zeile.
+namespace {
+constexpr int kAbzeichenProZeile = 4;
+// Abstand von Zeile zu Zeile. Am Bildschirm gemessen (2026-11-26): die
+// Bandpillen liegen 50 px auseinander bei 25 px Hoehe, also 25 px dazwischen.
+constexpr int kZeilenAbstand = 25;
+} // namespace
+
 QString badgeStyle(bool active)
 {
     // Das aktive Abzeichen ist gefüllt, die anderen sind Umrisse. Ein
@@ -132,7 +141,11 @@ ProfileRail::ProfileRail(LayoutProfiles* profiles,
         m_grid = new QGridLayout(this);
         m_grid->setContentsMargins(0, 0, 0, 0);
         m_grid->setHorizontalSpacing(5);
-        m_grid->setVerticalSpacing(5);
+        m_grid->setVerticalSpacing(kZeilenAbstand);
+        // Die Hoehe bleibt die der Zeilen. Ohne feste Hoehe streckt die
+        // Befehlsleiste die Schiene, und das Gitter verteilt den Platz
+        // auf die Zeilen -- dann liegt der Abstand nicht mehr fest.
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         m_rail = m_grid;
     }
 
@@ -230,11 +243,6 @@ void ProfileRail::setzeMasse(QPushButton* b) const
     b->setMinimumWidth(b->fontMetrics().horizontalAdvance(b->text()) + 20);
 }
 
-// Abzeichen je Zeile in der Leiste: zwei Zeilen zu vier, wie die Bandgruppe
-// (kPillsProZeile dort). Ein Profil mehr als vier füllt die zweite Zeile.
-namespace {
-constexpr int kAbzeichenProZeile = 4;
-} // namespace
 
 void ProfileRail::platziere(QWidget* w, int index)
 {
