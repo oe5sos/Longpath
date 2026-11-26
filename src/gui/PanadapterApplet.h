@@ -38,6 +38,7 @@
 
 #include <QWidget>
 #include <QString>
+#include <QStringList>
 #include <QByteArrayList>
 #include <QChar>
 #include <QSet>
@@ -205,8 +206,26 @@ public:
     /// Eintraege ueber ihren Text ausloesen koennen, ohne eine
     /// verschachtelte Ereignisschleife zu starten.
     QMenu* buildDisplayMenuForTesting() { return buildDisplayMenu(this); }
+    // Pruefstand Kopfzeile (2026-11-22): der Pillen-Streifen und die beiden
+    // Kopfknoepfe, deren Platz er freihalten muss.
+    SpectrumStatusOverlay* statusOverlayForTest() const { return m_statusOverlay; }
+    QPushButton* optionsButtonForTest() const { return m_btnOptions; }
+    QPushButton* renderModeButtonForTest() const { return m_btn3d; }
+
+    // ── Spots je Quelle im Zahnrad (2026-11-18) ──────────────────────
+    //
+    // Derselbe Schluessel wie der Haken im Spot Hub (Reiter Display):
+    // SpotSourceVisible/<Quelle>, "True"/"False". Schreibt, sichert,
+    // laedt die Maske des eigenen Spektrums nach und meldet
+    // spotSourcesChanged(), damit MainWindow den Spot Hub nachzieht.
+    void setSpotSourcesVisible(const QStringList& sources, bool visible);
 
 signals:
+    /// Ein Haken unter „Spots" im Zahnrad hat SpotSourceVisible/<Quelle>
+    /// geaendert. MainWindow laedt die Spot-Anzeige nach und laesst den
+    /// Spot Hub (Haken + Spot-Liste) denselben Stand lesen.
+    void spotSourcesChanged();
+
     void activated(const QString& panId);  // emitted on any click within applet
     void closeRequested(const QString& panId);
     void activeSliceChanged(const QString& panId, int sliceIndex);
@@ -280,6 +299,8 @@ private:
     /// deleteLater()s it, buildContextMenuForTesting() hands it to a test
     /// untouched. Mirrors AmpApplet::buildContextMenu().
     QMenu* buildContextMenu(QObject* parent);
+    /// Haken "Display from the KiwiSDR" -- Rechtsklick- UND Zahnrad-Menue.
+    bool addKiwiSourceAction(QMenu* menu);
     // Wo der Rechtsklick im Spektrum lag (Koordinaten des SpectrumWidget),
     // fuer "Calibrate frequency on this carrier"; (-1,-1) = nicht im Bild.
     QPoint m_menuSpektrumPos{-1, -1};
@@ -287,6 +308,8 @@ private:
     /// Das Menue hinter dem Zahnrad in der Kopfleiste: Hintergrundbild,
     /// Deckkraft, Grundfarbe, und der Weg in den Setup-Dialog.
     QMenu* buildDisplayMenu(QObject* parent);
+    /// Das Untermenue „Spots": ein Haken je Quelle, Show all / Hide all.
+    void addSpotSourceMenu(QMenu* menu);
 
     void aktualisiereAnzeigeZeile();
     void zeigeAnzeigeFrequenz(double hz);
@@ -323,6 +346,8 @@ private:
     /// Schnellumschalter 2D/3D in der Kopfleiste; zeigt den Zustand,
     /// nicht das Ziel (siehe PanadapterApplet.cpp).
     QPushButton*            m_btn3d {nullptr};
+    /// Schnellschalter für die Passband-Lupe (±10 kHz), neben 2D/3D.
+    QPushButton*            m_btnLupe {nullptr};
     /// Sichtbarkeit der FUELLFARBE in Prozent (100 = nur Fuellfarbe,
     /// 0 = nur Bild) — dieselbe Zaehlweise wie SpectrumWidget und der
     /// Regler unter Setup -> Display. Nur fuer den Haken im Menue; der

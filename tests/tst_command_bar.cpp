@@ -20,15 +20,18 @@
 //     Wackelkontakt aussieht.
 
 #include <QtTest>
+#include <QScreen>
 
 #include <cmath>
 
 #include "MenueFaenger.h"
 
 #include "gui/widgets/CommandBar.h"
+#include "gui/StyleConstants.h"
 #include "core/AppSettings.h"
 #include "models/FilterPresetStore.h"
 #include "models/SliceModel.h"
+#include "models/RadioModel.h"
 #include "gui/widgets/DspParamPopup.h"
 #include "gui/widgets/DspQuickPopups.h"
 
@@ -78,7 +81,9 @@ private slots:
         QVector<QRect> kaesten;
         for (int i = 0; i < row->count(); ++i) {
             QLayoutItem* it = row->itemAt(i);
-            if (it && it->layout() && it->layout()->geometry().isValid()) {
+            // Ausgeblendete leere Gruppen zählen nicht (2026-11-26).
+            if (it && it->layout() && it->layout()->geometry().isValid()
+                && it->layout()->geometry().width() > 0) {
                 kaesten.append(it->layout()->geometry());
             }
         }
@@ -102,8 +107,9 @@ private slots:
         int luecken = 0;
         for (int i = 0; i + 1 < kaesten.size(); ++i) {
             // Nur die Luecke absuchen, nicht die Gruppen selbst.
-            const int von  = zuBild(kaesten.at(i).right() + 2);
-            const int bis  = zuBild(kaesten.at(i + 1).left() - 2);
+            // Gleiche Abstände (Betreiber 2026-11-26): die Luecke ist 5 px breit.
+            const int von  = zuBild(kaesten.at(i).right() + 1);
+            const int bis  = zuBild(kaesten.at(i + 1).left() - 1);
             if (von > bis) { continue; }        // kein Platz, kein Strich
             ++luecken;
             const int mitteY = zuBild(kaesten.at(i).center().y());
@@ -118,12 +124,65 @@ private slots:
         QCOMPARE(striche, luecken);
     }
 
+    /// A2 — keine alten Striche (2026-11-21). Betreiber: „wieder sind
+    /// die trennlinien oben falsch - schaue oben bei ft8 und bei 192".
+    /// Auf seinem Bild standen neben den richtigen, kurzen Strichen
+    /// lange Striche an alten Stellen, halb hinter den Pillen (links an
+    /// FT8, mitten durch 2.9k, um 192 kHz). Das sind REST-Bildpunkte:
+    /// ruecken die Gruppen (andere Pillen-Texte nach dem Wechsel Flex ->
+    /// Anvelina), zeichnet Qt nur die verschobenen Pillen neu, nicht die
+    /// Leiste -- die alten Striche bleiben stehen.
+    ///
+    /// Gemessen wird darum am WIRKLICHEN Fensterbild (grabWindow, der
+    /// Bildspeicher), nicht an grab(): grab() malt frisch und zeigt nie
+    /// einen Rest. Nach einer Verschiebung muss beides gleich sein.
+    void nachEinerVerschiebungBleibtKeinAlterStrichStehen()
+    {
+        CommandBar bar;
+        bar.resize(1400, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        // Eine Pille weiter vorn verschwinden lassen: alles dahinter
+        // rueckt, die Leiste selbst aendert ihre Groesse nicht.
+        QPushButton* weg = nullptr;
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->isVisible() && b->text() == QStringLiteral("FT4")) { weg = b; }
+        }
+        QVERIFY2(weg, "keine sichtbare FT4-Pille in der Leiste");
+        weg->hide();
+        for (int i = 0; i < 6; ++i) {
+            QCoreApplication::processEvents();
+            QTest::qWait(10);
+        }
+
+        QScreen* schirm = bar.screen();
+        QVERIFY(schirm);
+        const QImage aufDemSchirm =
+            schirm->grabWindow(bar.winId()).toImage().convertToFormat(QImage::Format_RGB32);
+        const QImage frisch = bar.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(aufDemSchirm.size(), frisch.size());
+        int anders = 0;
+        for (int y = 0; y < frisch.height(); ++y) {
+            for (int x = 0; x < frisch.width(); ++x) {
+                if (aufDemSchirm.pixel(x, y) != frisch.pixel(x, y)) { ++anders; }
+            }
+        }
+        QVERIFY2(anders == 0,
+                 qPrintable(QStringLiteral("%1 Bildpunkte weichen von einer frischen "
+                                           "Zeichnung ab -- alte Striche").arg(anders)));
+    }
+
     /// B — hinter jeder Gruppe steht eine Dehnung, solange noch etwas
     /// dahinter haengt. Nur so verteilt Qt den Platz gleichmaessig,
     /// statt alles links zusammenzuschieben und rechts 168 Pixel tot
     /// stehen zu lassen.
-    void dieGruppenVerteilenSichUeberDieBreite()
+    void dieGruppenStehenOhneDehnung()
     {
+        // Betreiber 2026-11-26: alle Abstände gleich. Zwischen den Gruppen steht
+        // keine Dehnung, die den Restplatz auf die Lücken verteilt; nur vor dem
+        // angehängten Plus darf eine stehen, damit es an den rechten Rand kommt.
         CommandBar bar;
         auto* plus = new QPushButton(QStringLiteral("+"), &bar);
         bar.addTrailing(plus);
@@ -131,25 +190,14 @@ private slots:
         QVERIFY(row);
 
         int kaesten = 0, dehnungen = 0;
-        bool letzterKastenHatDehnung = false;
         for (int i = 0; i < row->count(); ++i) {
             QLayoutItem* it = row->itemAt(i);
             if (!it) { continue; }
-            if (it->layout()) {
-                ++kaesten;
-                QLayoutItem* next = (i + 1 < row->count()) ? row->itemAt(i + 1) : nullptr;
-                letzterKastenHatDehnung = next && next->spacerItem();
-                QVERIFY2(letzterKastenHatDehnung,
-                         "hinter jeder Gruppe muss eine Dehnung stehen");
-            } else if (it->spacerItem()) { ++dehnungen; }
+            if (it->layout()) { ++kaesten; }
+            else if (it->spacerItem()) { ++dehnungen; }
         }
         QVERIFY2(kaesten >= 6, "zu wenige Gruppen gefunden");
-        // Eine je Gruppe -- auch hinter der letzten, denn dahinter
-        // haengt das Plus und soll an den rechten Rand.
-        QCOMPARE(dehnungen, kaesten);
-        QVERIFY2(letzterKastenHatDehnung,
-                 "auch hinter der letzten Gruppe muss eine stehen, sonst "
-                 "klebt das Plus an der Rate statt am rechten Rand");
+        QVERIFY2(dehnungen <= 1, "zwischen den Gruppen darf keine Dehnung stehen");
     }
 
     /// D — ohne Funkgeraet traegt eine leere Gruppe den leisen Stil,
@@ -236,14 +284,17 @@ private slots:
         // je Gruppe genau drei Pillen, und FT8/FT4 sind ohnehin keine
         // Betriebsarten des Geraets, sondern eine Anrufstelle samt
         // Dekoder ueber DIGU.
-        QCOMPARE(g.size(), 7);
+        // 2026-11-24: Digi steht als zweite Zeile UNTER Mode (keine eigene
+        // Spalte mehr); an der freien Stelle sitzt die Antennengruppe.
+        QCOMPARE(g.size(), 8);
         QCOMPARE(g.at(0), QStringLiteral("Band"));
         QCOMPARE(g.at(1), QStringLiteral("Mode"));
         QCOMPARE(g.at(2), QStringLiteral("Digi"));
-        QCOMPARE(g.at(3), QStringLiteral("Filter"));
-        QCOMPARE(g.at(4), QStringLiteral("Step"));
-        QCOMPARE(g.at(5), QStringLiteral("NR"));
-        QCOMPARE(g.at(6), QStringLiteral("Rate"));
+        QCOMPARE(g.at(3), QStringLiteral("Ant"));
+        QCOMPARE(g.at(4), QStringLiteral("Filter"));
+        QCOMPARE(g.at(5), QStringLiteral("Step"));
+        QCOMPARE(g.at(6), QStringLiteral("NR"));
+        QCOMPARE(g.at(7), QStringLiteral("Rate"));
     }
 
     // ── DIGI leuchtet nur, wenn es wirklich laeuft ───────────────────
@@ -762,6 +813,78 @@ private slots:
         QVERIFY(all.contains(QStringLiteral("NR4")));
     }
 
+    /// An der FlexRadio zeigt die Rauschminderungs-Leiste nur, was die
+    /// Maschine fuehrt oder am Flex-Ton wirkt -- und die Maschine nennt
+    /// es bei ihrem Namen (2026-11-20, Betreiber: „bei flexnutzung sollte
+    /// natuerlich auch nur das angezeigt werden, was wir koennen").
+    ///
+    /// Die Attrappe ist setNrFlexModus(true); die Regeln sind die echten
+    /// Funktionen aus RadioModel. Ohne Flex (Anvelina, kein Funkgeraet)
+    /// muss alles genau so stehen wie vor der Aenderung.
+    void anDerFlexNurDieErlaubtenPillenMitFlexNamen()
+    {
+        SliceModel slice;
+        CommandBar bar;
+        bar.setNrFlexRegeln(
+            [](NrSlot s) { return RadioModel::flexNrAngeboten(s); },
+            [](NrSlot s) { return RadioModel::flexNrAnzeige(s); });
+        bar.attach(&slice);
+
+        // Ohne Flex: wie bisher, mit Longpath-Namen.
+        const QStringList ohneFlex = bar.allNrLabels();
+        QCOMPARE(bar.pillsIn(QStringLiteral("NR")),
+                 (QStringList{QStringLiteral("NR1"), QStringLiteral("NR2"),
+                              QStringLiteral("NR3")}));
+        QVERIFY(ohneFlex.contains(QStringLiteral("NNR")));
+        QVERIFY(ohneFlex.contains(QStringLiteral("NR4")));
+
+        bar.setNrFlexModus(true);
+
+        // Vorne die drei Pillen der Maschine, dahinter das „…": NRL, NR,
+        // NR3 vorne; NRS (NR4) und MNR (nur mit HAVE_MNR, also auf dem Mac)
+        // im „…". DFNR, BNR, NNR fehlen ganz.
+        QCOMPARE(bar.pillsIn(QStringLiteral("NR")),
+                 (QStringList{QStringLiteral("NRL"), QStringLiteral("NR"),
+                              QStringLiteral("NR3")}));
+        QStringList erwartet{QStringLiteral("NRL"), QStringLiteral("NR"),
+                             QStringLiteral("NR3"), QStringLiteral("NRS")};
+        if (ohneFlex.contains(QStringLiteral("MNR"))) {
+            erwartet << QStringLiteral("MNR");
+        }
+        QCOMPARE(bar.allNrLabels(), erwartet);
+        for (const char* weg : {"NR1", "NR2", "NR4", "DFNR", "BNR", "NNR"}) {
+            QVERIFY2(!bar.allNrLabels().contains(QString::fromLatin1(weg)),
+                     weg);
+        }
+
+        // Die Namen sind nur Namen: der Knopf „NRL" schaltet NR1 (lms_nr),
+        // der Knopf „NR" schaltet NR2 (nr), und die Leuchte folgt dem Modell.
+        QVERIFY(bar.clickPill(QStringLiteral("NR"), QStringLiteral("NRL")));
+        QCOMPARE(slice.activeNr(), NrSlot::NR1);
+        QCOMPARE(bar.activePill(QStringLiteral("NR")),
+                 QStringLiteral("NRL"));
+        QVERIFY(bar.clickPill(QStringLiteral("NR"), QStringLiteral("NRL")));
+
+        slice.setActiveNr(NrSlot::NR2);
+        QCOMPARE(bar.activePill(QStringLiteral("NR")),
+                 QStringLiteral("NR"));
+
+        // Die Zuordnung der Namen zu den Verfahren, ohne Oberflaeche:
+        QCOMPARE(RadioModel::flexNrAnzeige(NrSlot::NR1), QStringLiteral("NRL"));
+        QCOMPARE(RadioModel::flexNrAnzeige(NrSlot::NR2), QStringLiteral("NR"));
+        QCOMPARE(RadioModel::flexNrAnzeige(NrSlot::NR4), QStringLiteral("NRS"));
+        // NR3 und MNR laufen bei uns: ihr Name bleibt.
+        QVERIFY(RadioModel::flexNrAnzeige(NrSlot::NR3).isEmpty());
+        QVERIFY(RadioModel::flexNrAnzeige(NrSlot::MNR).isEmpty());
+
+        // Zurueck zu Anvelina: alles wie vorher.
+        bar.setNrFlexModus(false);
+        QCOMPARE(bar.allNrLabels(), ohneFlex);
+        QCOMPARE(bar.pillsIn(QStringLiteral("NR")),
+                 (QStringList{QStringLiteral("NR1"), QStringLiteral("NR2"),
+                              QStringLiteral("NR3")}));
+    }
+
     /// Rechtsklick auf eine NR-Pille oeffnet ihre Schnellregler.
     ///
     /// Umgezogen aus tst_rx_applet_inherited am 2026-08-21, zusammen
@@ -887,6 +1010,140 @@ private slots:
         }
         QCOMPARE(opened, 5);   // Modus, Band, Filter, Schritt, NR
     }
+
+    // ════════════════════════════════════════════════════════════════
+    // Pillen niedriger, Gelb des Plus, zwei Zeilen bei schmaler Breite
+    // (2026-11-21, Betreiber: Höhe 21, Schrift 9-10, Innenabstand 6-7;
+    // aktive Pille in der Farbe des Plus; schmal umbrechen vor „Filter").
+    // ════════════════════════════════════════════════════════════════
+
+    /// Jede Pille ist kPillHeight hoch -- am Bild gemessen, nicht an der
+    /// Stilblatt-Zeile. Ein Knopf, der um zwei Pixel abweicht, sitzt in der
+    /// Leiste wie ein Fremdkörper.
+    void pillenSindKPillHeightHoch()
+    {
+        CommandBar bar;
+        bar.resize(1400, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        int gezaehlt = 0;
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->text().isEmpty()) { continue; }
+            ++gezaehlt;
+            // kPillHeight ist die INHALTSHOEHE; der 1 px starke Rand kommt
+            // oben und unten dazu (wie bei der Profilschiene, kLeistenSeite).
+            QCOMPARE(b->height(), CommandBar::kPillHeight + 2);
+        }
+        QVERIFY2(gezaehlt >= 10, "zu wenige Pillen gefunden");
+    }
+
+    /// Die aktive Pille trägt die Farben des Plus oben rechts (kPlusTop,
+    /// kPlusBottom, kPlusBorder) -- und nicht mehr die Mulde der Auswahl.
+    void aktivePilleIstGelbWieDasPlus()
+    {
+        const QString stil = CommandBar::pillStyle();
+        const int a = stil.indexOf(QStringLiteral("QPushButton:checked"));
+        QVERIFY2(a >= 0, "kein Stil für die aktive Pille");
+        const QString aktiv = stil.mid(a);
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusTop)));
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusBottom)));
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusBorder)));
+        QVERIFY2(!aktiv.contains(QLatin1String(Style::kGlassSelTop)),
+                 "die aktive Pille hat noch die alte Auswahl-Mulde");
+    }
+
+    /// Schmal stehen Band · Mode · Ant oben und Filter · Step · NR · Rate
+    /// unten -- der Umbruch sitzt fest vor „Filter", nicht bei jeder
+    /// Breite woanders.
+    void schmalBrichtFestVorFilterUm()
+    {
+        CommandBar bar;
+        bar.resize(900, 120);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        QVERIFY2(bar.zweiZeilenAktiv(), "bei 900 Punkten muss die Leiste zweizeilig sein");
+        const QVector<QStringList> z = bar.zeilenGruppen();
+        QCOMPARE(z.size(), 2);
+        QCOMPARE(z.at(0), (QStringList{QStringLiteral("Band"), QStringLiteral("Mode"),
+                                       QStringLiteral("Ant")}));
+        QCOMPARE(z.at(1), (QStringList{QStringLiteral("Filter"), QStringLiteral("Step"),
+                                       QStringLiteral("NR"), QStringLiteral("Rate")}));
+    }
+
+    /// Breit bleibt es bei einer Zeile, wie bisher: die untere ist leer.
+    void breitBleibtEineZeile()
+    {
+        CommandBar bar;
+        bar.resize(1760, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        QVERIFY2(!bar.zweiZeilenAktiv(), "bei 1760 Punkten darf es nur eine Zeile geben");
+        const QVector<QStringList> z = bar.zeilenGruppen();
+        QCOMPARE(z.at(0).size(), 7);
+        QVERIFY(z.at(1).isEmpty());
+    }
+
+    /// Die Umschaltung sitzt an der Schwelle: darunter zwei Zeilen,
+    /// darüber eine. Gilt bei jeder Schrift, weil nur die Breite zählt.
+    void umschaltungSitztAnDerSchwelle()
+    {
+        CommandBar bar;
+        bar.resize(1600, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        bar.resize(CommandBar::kEinzeiligUnterBreite + 40, 70);
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+        QVERIFY(!bar.zweiZeilenAktiv());
+
+        bar.resize(CommandBar::kEinzeiligUnterBreite - 200, 70);
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+        QVERIFY(bar.zweiZeilenAktiv());
+    }
+
+
+
+    /// Ab 1700 Punkten wachsen die Pillen, und die Gruppen bekommen ihre
+    /// Beschriftung zurueck; darunter bleibt es kompakt ohne Beschriftung
+    /// (Betreiber 2026-11-21). Am Ende wieder kompakt, damit andere Pruefungen
+    /// nicht in der grossen Stufe laufen.
+    void grosseStufeMitBeschriftung()
+    {
+        CommandBar bar;
+        bar.resize(1800, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        QVERIFY2(CommandBar::grossAktiv(), "bei 1800 Punkten muss die grosse Stufe gelten");
+        int beschriftungen = 0;
+        for (QLabel* l : bar.findChildren<QLabel*>(QStringLiteral("groupCaption"))) {
+            if (l->isVisible()) { ++beschriftungen; }
+        }
+        // Betreiber 2026-11-26: keine Gruppenüberschriften in der Leiste, alle
+        // Pillen beginnen auf derselben Linie.
+        QVERIFY2(beschriftungen == 0, "in der Leiste darf es keine Gruppenüberschriften geben");
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->text().isEmpty()) { continue; }
+            QCOMPARE(b->height(), CommandBar::kPillHeightGross + 2);
+        }
+
+        bar.resize(1400, 70);
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+        QVERIFY2(!CommandBar::grossAktiv(), "bei 1400 Punkten bleibt es kompakt");
+        for (QLabel* l : bar.findChildren<QLabel*>(QStringLiteral("groupCaption"))) {
+            QVERIFY2(!l->isVisible(), "kompakt ohne Beschriftung");
+        }
+    }
+
+
 };
 
 QTEST_MAIN(TestCommandBar)

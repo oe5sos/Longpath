@@ -33,10 +33,16 @@
 #include "core/DxccWorkedStatus.h"
 #include "gui/widgets/Ft8Wasserfall.h"
 #include "gui/widgets/Ft8DannListe.h"
+#include "gui/widgets/Ft8PartnerZeile.h"
+#include "gui/widgets/FlowLayout.h"
+#include "core/CtyDatParser.h"
+#include "core/Grauzone.h"
+#include "core/Maidenhead.h"
 #include "core/MoxController.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/audio/AudioTapRing.h"
 #include "gui/StyleConstants.h"
+#include "gui/ComboStyle.h"
 #include "models/RadioModel.h"
 #include "core/DxSpot.h"
 #include "models/RxDecodeModel.h"
@@ -45,9 +51,13 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QSignalBlocker>
 #include <QMenu>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QSplitter>
 #include <QSpinBox>
 #include <QColor>
@@ -56,13 +66,16 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextEdit>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <vector>
@@ -133,9 +146,92 @@ constexpr qint64 kDekoderFristMs = 250;
 /// 0,68 s neben der Norm.
 constexpr qint64 kZielVersatzMs = 500;
 
+// ── FT2 hat eigene Zahlen (2026-11-17) ───────────────────────
+//
+// Die beiden Werte oben gelten fuer FT8 und FT4. FT2 dekodiert vor
+// der Grenze und beginnt 150 ms danach; Herleitung in
+// `Ft8Tx::zielVersatzMs` und `Ft8Tx::dekoderFristMs`.
+qint64 dekoderFrist(Ft8Decoder::Protocol p)
+{
+    return p == Ft8Decoder::Protocol::Ft2 ? Ft8Tx::dekoderFristMs(p)
+                                          : kDekoderFristMs;
+}
+qint64 zielVersatz(Ft8Decoder::Protocol p)
+{
+    return p == Ft8Decoder::Protocol::Ft2 ? Ft8Tx::zielVersatzMs(p)
+                                          : kZielVersatzMs;
+}
+
 /// Nachlauf, damit der letzte Ton wirklich draussen ist, bevor der
 /// Sender abschaltet.
 constexpr qint64 kSenderNachlaufMs = 300;
+
+/// Was die Spalten der anderen Baender zeigen: "WieHauptband" (Vorgabe,
+/// folgt den Sicht-Pillen), "Alles" oder eine Liste aus NeuesLand,
+/// NeuesBand, NeuesGrid, NurCq. Neuer Schluessel seit 2026-11-20: die
+/// fruehere Wahl (Ft8/LauschbandZeigt) war nie bewusst gesetzt und
+/// gilt nicht weiter.
+constexpr char kLauschbandZeigtSchluessel[] = "Ft8/NebenbandFilter";
+
+// ── Welche Sicht gewaehlt ist (2026-11-19) ──────────────────────────
+//
+// Betreiber, 2026-11-17: „weiters sieht man immer noch nicht, ob man
+// auf die pille geklickt hat oder nicht". Die gewaehlte Pille war nur
+// eine Mulde -- eine Spur dunkler als die anderen, auf dem Schirm kaum
+// zu unterscheiden. Vier Entwurfsblaetter (A Messingstrich, B heller
+// Rahmen, C helle Pille, D Messingpunkt); gewaehlt am 2026-11-19: A.
+//
+// Die Mulde bleibt, dazu ein schmaler Strich in Messing unter dem Wort.
+// Ein eigenes Kind statt einer Stilblattregel: das Blatt der Pille
+// kommt aus blueToggle() und wird an anderen Stellen weiterverwendet;
+// ein `border-bottom` haette dort den Rahmen veraendert, nicht einen
+// Strich hineingesetzt. Fuer die Maus durchlaessig, damit der Klick
+// weiter die Pille trifft.
+class MessingStrich : public QWidget {
+public:
+    explicit MessingStrich(QAbstractButton* pille)
+        : QWidget(pille), m_pille(pille)
+    {
+        setObjectName(QStringLiteral("ft8SichtMessingStrich"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        pille->installEventFilter(this);
+        QObject::connect(pille, &QAbstractButton::toggled, this,
+                         [this](bool an) { setVisible(an); });
+        folge();
+        setVisible(pille->isChecked());
+    }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (o == m_pille && e->type() == QEvent::Resize) { folge(); }
+        return false;
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(QString::fromLatin1(Style::kTxKeyBorder)));
+        p.drawRoundedRect(QRectF(rect()), 1.0, 1.0);
+    }
+
+private:
+    // Wie im Blatt: 6 Punkte vom Rand, 2 hoch, 2 ueber der Unterkante.
+    void folge()
+    {
+        constexpr int kEinzug = 6;
+        constexpr int kHoehe = 2;
+        constexpr int kAbstand = 2;
+        const int b = std::max(0, m_pille->width() - 2 * kEinzug);
+        setGeometry(kEinzug, m_pille->height() - kAbstand - kHoehe,
+                    b, kHoehe);
+    }
+
+    QAbstractButton* m_pille;
+};
 
 } // namespace
 
@@ -146,6 +242,21 @@ Ft8Applet::Ft8Applet(RadioModel* model, QWidget* parent)
 
     m_stream = new Ft8Stream(this);
     connect(m_stream, &Ft8Stream::decoded, this, &Ft8Applet::onDecoded);
+
+    // ── Der zweite Dekoder, fuer das Lauschband (2026-11-19) ───────
+    //
+    // Immer FT8: das Lauschband steht auf der FT8-Anrufstelle seines
+    // Bandes (DigiFrequenzen), auch wenn auf dem Hauptband FT4 laeuft.
+    // Kein Vorwissen (AP): mit dem eigenen Rufzeichen rechnet dort
+    // niemand, und mit einem Partner schon gar nicht.
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        m_lausch[k].stream = new Ft8Stream(this);
+        m_lausch[k].stream->setProtocol(Ft8Decoder::Protocol::Ft8);
+        connect(m_lausch[k].stream, &Ft8Stream::decoded, this,
+                [this, k](const QVector<Ft8Decode>& funde, const QDateTime& start) {
+            onLauschDecoded(k, funde, start);
+        });
+    }
 
     // ── Was vor dem Hinhoeren schon feststeht (2026-11-13) ─────────
     //
@@ -197,6 +308,23 @@ Ft8Applet::Ft8Applet(RadioModel* model, QWidget* parent)
     }
 
     m_tapRing = std::make_unique<AudioTapRing>(kTapRingFloats);
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        m_lausch[k].ring = std::make_unique<AudioTapRing>(kTapRingFloats);
+    }
+
+    if (m_model) {
+        connect(m_model, &RadioModel::lauschbandAbgelehnt, this,
+                [this](int platz, const QString& grund) {
+            if (platz < 0 || platz >= kLauschPlaetze) { return; }
+            qCInfo(lcFt8Senden).noquote() << "Lauschband verweigert:" << grund;
+            const QString band = m_lausch[platz].band;
+            setLauschfrequenzHz(platz, 0.0);
+            if (m_status) {
+                m_status->setText(tr("second band %1 refused by the radio")
+                                      .arg(band));
+            }
+        });
+    }
 
     m_pumpTimer = new QTimer(this);
     m_pumpTimer->setInterval(kPumpIntervalMs);
@@ -219,6 +347,17 @@ Ft8Applet::Ft8Applet(RadioModel* model, QWidget* parent)
             // sieht aus wie ein abgestuerzter Dekoder.
             m_stream->poll();
         }
+        // Das Lauschband aus seinem eigenen Ring -- nie aus dem der
+        // Hauptscheibe, sonst hoerte jeder Dekoder beide Baender.
+        for (LauschPlatz& l : m_lausch) {
+            if (!l.ring || !l.stream || l.hz <= 0.0) { continue; }
+            const int gotL = l.ring->read(scratch.data(), want);
+            if (gotL >= 2) {
+                l.stream->feedAudio(scratch.data(), gotL / 2);
+            } else {
+                l.stream->poll();
+            }
+        }
         updateStatus();
     });
     m_pumpTimer->start();
@@ -233,7 +372,56 @@ Ft8Applet::~Ft8Applet()
     if (m_pumpTimer) { m_pumpTimer->stop(); }
     if (m_model && m_model->audioEngine()) {
         m_model->audioEngine()->setFt8Tap(nullptr, -1);
+        for (int k = 0; k < kLauschPlaetze; ++k) {
+            m_model->audioEngine()->setFt8LauschTap(k, nullptr);
+        }
     }
+    // Ohne FT8-Fenster hoert niemand mehr zu: die Scheiben am Geraet
+    // wieder freigeben.
+    if (m_model) {
+        for (int k = 0; k < kLauschPlaetze; ++k) {
+            if (m_lausch[k].hz > 0.0) { m_model->setLauschfrequenzHz(k, 0.0); }
+        }
+    }
+}
+
+// ── Die Fundliste gibt zuerst nach (2026-11-18) ─────────────────────
+//
+// Die drei Reihen brechen um; damit haengt die Hoehe des Fensters an
+// seiner Breite. Der Rollbereich des schwebenden Fensters
+// (`AppletFloatingWindow`) fragt dafuer `heightForWidth()` und macht das
+// Applet nie niedriger -- und Qt antwortet mit der Summe der
+// WUNSCHhoehen. Die Fundliste wuenscht sich 192 Punkt und kommt mit 120
+// aus: gemessen bei 260 Punkt Breite 703 gegen 631. In diesen 72 Punkt
+// rollte das Fenster senkrecht, und unten, unter dem Rand, lag die
+// Sendereihe mit `Stop`.
+//
+// Im Rollbereich darum die MINDESThoehe: gerollt wird erst, wenn die
+// Liste nichts mehr abgeben kann. Angedockt in der Spalte bleibt es bei
+// Qts Antwort -- dort rollt die ganze Spalte, und die Liste soll ihre
+// Wunschhoehe behalten.
+//
+// Der zweite Griff ist derselbe wie im Slots-Fenster: der senkrechte
+// Rollbalken nimmt dem Inhalt zehn Punkt Breite, die Reihen brechen
+// frueher um, das Fenster wird hoeher -- und braucht den Balken erst
+// recht. Passt alles, WENN der Balken weg waere, wird fuer diese Breite
+// geantwortet; der Rollbereich nimmt ihn darauf selbst weg.
+int Ft8Applet::heightForWidth(int breite) const
+{
+    QLayout* anordnung = layout();
+    QWidget* sicht = parentWidget();
+    auto* roll = sicht ? qobject_cast<QScrollArea*>(sicht->parentWidget())
+                       : nullptr;
+    if (!anordnung || !roll || roll->viewport() != sicht) {
+        return AppletWidget::heightForWidth(breite);
+    }
+    const QSize frei = roll->maximumViewportSize();
+    if (breite < frei.width()) {
+        const int ohneBalken =
+            anordnung->totalMinimumHeightForWidth(frei.width());
+        if (ohneBalken <= frei.height()) { return ohneBalken; }
+    }
+    return anordnung->totalMinimumHeightForWidth(breite);
 }
 
 void Ft8Applet::buildUI()
@@ -271,7 +459,7 @@ void Ft8Applet::buildUI()
         // schlicht nicht gezeichnet.
         zahnrad->setFixedSize(26, 15);
         zahnrad->setCursor(Qt::PointingHandCursor);
-        zahnrad->setToolTip(tr("Callsign and grid square"));
+        zahnrad->setToolTip(tr("Options: callsign, grid square, second band"));
         zahnrad->setStyleSheet(QStringLiteral(
             // Ruhend in der Schrift der Kopfzeile, nicht in der des
             // Griffs: mit kTextScale (#7e7e85) auf diesem Grund war der
@@ -289,7 +477,40 @@ void Ft8Applet::buildUI()
     root->addWidget(leiste);
 
     // ── Kopfzeile: Verfahren + Zustand ──────────────────────────────
-    auto* head = new QHBoxLayout();
+    //
+    // ── Die drei Reihen brechen um (2026-11-18) ──────────────────────
+    //
+    // Betreiber, mit Bildern seines Fensters bei 460 bis 840 Punkt
+    // Breite: „hier finde ich nun keinen button mehr für CQ" --
+    // „versteckt sich ganz rechts, somit ist es nicht sichtbar" -- „man
+    // sollte hier zu sehen auch dieses fenster kleiner ziehen können,
+    // alle pillen usw. müssen natürlich dann auch verschoben werden".
+    //
+    // Kopfreihe, Sicht-Pillen und Sendereihe waren je ein QHBoxLayout:
+    // EINE Zeile, deren Mindestbreite die Summe ihrer Teile ist
+    // (gemessen: 653 Punkt). Schmaler ging das Fenster zwar, aber dann
+    // rollte der Rollbereich darunter waagrecht, und was rechts stand,
+    // war weg -- ausgerechnet CQ, Send und Stop.
+    //
+    // Jetzt sind es drei FlowLayouts: dieselben Elemente in derselben
+    // Reihenfolge, die in die naechste Zeile rutschen, wenn der Platz
+    // ausgeht. Ist Platz, steht alles, wie es stand. Die Namen `head`,
+    // `sichtReihe` und `sendRow` und ihre Aufrufe (addWidget,
+    // addSpacing, addStretch, insertWidget) sind geblieben: wer eine
+    // weitere Pille anhaengt, schreibt dieselbe Zeile wie bisher.
+    auto* head = new FlowLayout(nullptr, 6, 6);
+    // Beschriftung und Feld gehoeren zusammen: als EIN Stueck in der
+    // Reihe, damit der Umbruch nie zwischen „TX Hz" und seine Zahl
+    // faellt.
+    const auto paar = [this](QWidget* schild, QWidget* feld) {
+        auto* stueck = new QWidget(this);
+        auto* h = new QHBoxLayout(stueck);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(6);
+        h->addWidget(schild);
+        h->addWidget(feld);
+        return stueck;
+    };
 
     m_ft8Btn = blueToggle(QStringLiteral("FT8"), 48);
     m_ft8Btn->setCheckable(true);
@@ -309,6 +530,22 @@ void Ft8Applet::buildUI()
         setProtocol(Ft8Decoder::Protocol::Ft4);
     });
     head->addWidget(m_ft4Btn);
+
+    // ── FT2 (2026-11-17) ─────────────────────────────────────
+    //
+    // Betreiber: „es gibt 2 open source FT2 Programme, bitte baue
+    // diese in longpath ein" -- WSJT-X Improved 3.1 und Decodium 4.0.
+    // Ein dritter Knopf derselben Art, kein eigenes Fenster: FT2 ist
+    // FT4 im doppelten Tempo und teilt mit den beiden alles bis auf
+    // die Uhr.
+    m_ft2Btn = blueToggle(QStringLiteral("FT2"), 48);
+    m_ft2Btn->setCheckable(true);
+    m_ft2Btn->setToolTip(tr("3.75 second periods (FT2)"));
+    connect(m_ft2Btn, &QPushButton::clicked, this, [this]() {
+        emit digiGewuenscht(DigiFrequenzen::Digimodus::Ft2);
+        setProtocol(Ft8Decoder::Protocol::Ft2);
+    });
+    head->addWidget(m_ft2Btn);
 
     // ── Hound: eine DX-Expedition rufen (2026-10-30) ──────────
     //
@@ -453,13 +690,43 @@ void Ft8Applet::buildUI()
     head->addWidget(m_wasserfallBtn);
     // Der Knopf zeigt, was gilt — die Wahl steht in AppSettings.
 
+    // ── Ein zweites Band mithoeren (2026-11-19) ─────────────────────
+    //
+    // Betreiber-Wahl 1A: ein Feld hinter „Waterfall", Off oder ein
+    // Band -- mehr nicht. Jedes Band auf seiner FT8-Anrufstelle; das
+    // naheliegende (15 m <-> 10 m) steht gleich unter „Off".
+    head->addSpacing(8);
+    auto* lauschBez = new QLabel(tr("Also"), this);
+    lauschBez->setFont(Style::monoFont(font(), Style::kFontSmall));
+    lauschBez->setStyleSheet(QStringLiteral("color: %1;")
+                                 .arg(Style::kTextSecondary));
+    head->addWidget(lauschBez);
+    // Ein Feld je Platz, den das Geraet hergibt (FLEX-8400: eines,
+    // FLEX-8600: drei). Wie viele sichtbar sind, entscheidet
+    // fuelleLauschFelder().
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        auto* feld = new QComboBox(this);
+        applyComboStyle(feld);
+        feld->setFont(Style::monoFont(font(), Style::kFontSmall));
+        feld->setToolTip(tr(
+            "Decode FT8 on another band at the same time. What appears "
+            "from there is set in the options (...). Double-click a "
+            "station to go there. You transmit on this band only."));
+        connect(feld, &QComboBox::activated, this, [this, k, feld](int i) {
+            setLauschfrequenzHz(k, feld->itemData(i).toDouble());
+            fuelleLauschFelder();   // zeigt, was wirklich gilt
+        });
+        head->addWidget(feld);
+        m_lausch[k].feld = feld;
+    }
+    fuelleLauschFelder();
+
     head->addSpacing(8);
 
     // ── Die Sendestelle ─────────────────────────────────────────────
     auto* tonBez = new QLabel(tr("TX Hz"), this);
     tonBez->setFont(Style::monoFont(font(), Style::kFontSmall));
     tonBez->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
-    head->addWidget(tonBez);
 
     m_sendeTonHz = AppSettings::instance()
                        .value(QLatin1String(kSendeTonSchluessel),
@@ -481,7 +748,7 @@ void Ft8Applet::buildUI()
         AppSettings::instance().setValue(QLatin1String(kSendeTonSchluessel), hz);
         if (m_wasserfall) { m_wasserfall->setzeSendeTon(hz); }
     });
-    head->addWidget(m_tonFeld);
+    head->addWidget(paar(tonBez, m_tonFeld));
 
     head->addSpacing(8);
 
@@ -501,7 +768,6 @@ void Ft8Applet::buildUI()
     rundenBez->setFont(Style::monoFont(font(), Style::kFontSmall));
     rundenBez->setStyleSheet(QStringLiteral("color: %1;")
                                  .arg(Style::kTextSecondary));
-    head->addWidget(rundenBez);
 
     m_rundenFeld = new QSpinBox(this);
     m_rundenFeld->setRange(1, 3);
@@ -521,15 +787,24 @@ void Ft8Applet::buildUI()
         AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"),
                                          QString::number(n));
     });
-    head->addWidget(m_rundenFeld);
+    head->addWidget(paar(rundenBez, m_rundenFeld));
 
     head->addSpacing(8);
 
     m_status = new QLabel(QStringLiteral("—"), this);
     m_status->setFont(Style::monoFont(font(), Style::kFontSmall));
     m_status->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
+    // Der Zustand nimmt, was in seiner Zeile uebrig ist, und zaehlt
+    // beim Umbruch mit einer festen Breite -- NICHT mit seinem Text.
+    // Der wechselt alle paar Sekunden („listening", „tone 1500 → 2000
+    // Hz (Hounds below …)"), und mit ihm waere die Reihe umgebrochen
+    // und wieder zurueck: die Fundliste darunter spraenge auf und ab.
+    // Vorher machte ein langer Text die ganze Reihe breiter. Darum auch
+    // kein addStretch() mehr dahinter: der Zustand IST der Rest.
+    m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_status->setMinimumWidth(
+        m_status->fontMetrics().horizontalAdvance(QString(14, QLatin1Char('0'))));
     head->addWidget(m_status);
-    head->addStretch(1);
     root->addLayout(head);
 
     // Der Fuellstand des laufenden Fensters. Ohne ihn sieht ein
@@ -646,12 +921,17 @@ void Ft8Applet::buildUI()
     // mich gerichtet), nur als Sicht statt als zweites Fenster.
     //
     // Betreiber am 2026-10-30, nach drei Entwurfsblaettern: „c bitte".
-    auto* sichtReihe = new QHBoxLayout();
-    sichtReihe->setSpacing(3);
+    // Bricht um wie die Kopfreihe (2026-11-18); 3 Punkt zwischen den
+    // Pillen wie bisher.
+    auto* sichtReihe = new FlowLayout(nullptr, 3, 4);
+    // Zaehler und `Clear` bleiben am rechten Rand, auch wenn sie in
+    // die zweite Zeile rutschen.
+    sichtReihe->setStretchFollowsNext(true);
     const auto sichtKnopf = [this, sichtReihe](const QString& text,
                                                Sicht welche, int breite) {
         QPushButton* b = blueToggle(text, breite);
         b->setCheckable(true);
+        new MessingStrich(b);   // gehoert der Pille
         connect(b, &QPushButton::clicked, this, [this, welche]() {
             m_sicht = welche;
             zeichneListe();
@@ -716,11 +996,18 @@ void Ft8Applet::buildUI()
                                "tone, plus anything addressed to you — "
                                "what the second column used to show."));
     sichtReihe->addStretch(1);
+    // Zaehler, Uhrwarnung und `Clear` als EIN Stueck: sie brechen
+    // zusammen um und stehen zusammen rechts (2026-11-18).
+    auto* rechts = new QWidget(this);
+    auto* rechtsReihe = new QHBoxLayout(rechts);
+    rechtsReihe->setContentsMargins(0, 0, 0, 0);
+    rechtsReihe->setSpacing(3);
+    sichtReihe->addWidget(rechts);
     m_fundZahl = new QLabel(QString(), this);
     m_fundZahl->setFont(Style::monoFont(font(), Style::kFontMicro));
     m_fundZahl->setStyleSheet(QStringLiteral("QLabel { color: %1; }")
                                   .arg(Style::kTextInactive));
-    sichtReihe->addWidget(m_fundZahl);
+    rechtsReihe->addWidget(m_fundZahl);
 
     // ── Die Uhr, wenn sie falsch geht (2026-11-13) ──────────────
     //
@@ -733,7 +1020,7 @@ void Ft8Applet::buildUI()
     m_uhrWarnung->setStyleSheet(QStringLiteral("QLabel { color: %1; }")
                                     .arg(Style::kAmberWarn));
     m_uhrWarnung->setVisible(false);
-    sichtReihe->addWidget(m_uhrWarnung);
+    rechtsReihe->addWidget(m_uhrWarnung);
 
     m_clearBtn = styledButton(tr("Clear"), 54);
     m_clearBtn->setCheckable(false);   // leert die Liste, rastet nicht ein
@@ -743,7 +1030,7 @@ void Ft8Applet::buildUI()
         m_zeilen.clear();
         zeichneListe();
     });
-    sichtReihe->addWidget(m_clearBtn);
+    rechtsReihe->addWidget(m_clearBtn);
     root->addLayout(sichtReihe);
 
     // ── Die Spaltenkoepfe (2026-10-30) ──────────────────────────
@@ -758,16 +1045,101 @@ void Ft8Applet::buildUI()
     m_spaltenkopf->setStyleSheet(
         QStringLiteral("QLabel { color: %1; padding: 0 0 2px 6px; }")
             .arg(QString::fromLatin1(Style::kTextInactive)));
-    root->addWidget(m_spaltenkopf);
-
-    root->addWidget(m_list, 1);
+    // Die Ueberschrift ist so breit wie alle Spalten zusammen. Als
+    // gewoehnliche Beschriftung verlangte sie diese Breite auch vom
+    // Fenster; sie darf rechts enden wie die Liste unter ihr
+    // (2026-11-18).
+    m_spaltenkopf->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    // ── Eine Spalte je Band (2026-11-19) ─────────────────────────────
+    //
+    // Betreiber: „man könnte ja auch das derzeitige fenster 2teilen" --
+    // gewaehlt D, „vielleicht sollte man sie im fenster auch verschieben
+    // können, so das eines kleiner und das andere größer ist. wichtig
+    // ist, dass bei 8600 flex es 4 fenster werden können". Links das
+    // Hauptband wie immer, rechts je mitgehoertem Band eine Spalte; die
+    // Trennlinien lassen sich ziehen und werden gemerkt. Ohne
+    // mitgehoertes Band ist die Hauptspalte allein da -- wie vorher.
+    m_listenTeiler = new QSplitter(Qt::Horizontal, this);
+    m_listenTeiler->setChildrenCollapsible(false);
+    m_listenTeiler->setHandleWidth(7);
+    {
+        auto* haupt = new QWidget(m_listenTeiler);
+        auto* hv = new QVBoxLayout(haupt);
+        hv->setContentsMargins(0, 0, 0, 0);
+        hv->setSpacing(0);
+        m_hauptTitel = new QLabel(haupt);
+        m_hauptTitel->setFont(spaltenTitelSchrift());
+        m_hauptTitel->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 0 0 2px 4px; }")
+                                        .arg(QString::fromLatin1(Style::kTextScale)));
+        m_hauptTitel->hide();
+        hv->addWidget(m_hauptTitel);
+        hv->addWidget(m_spaltenkopf);
+        hv->addWidget(m_list, 1);
+        m_listenTeiler->addWidget(haupt);
+    }
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        LauschPlatz& l = m_lausch[k];
+        l.spalte = new QWidget(m_listenTeiler);
+        auto* v = new QVBoxLayout(l.spalte);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(0);
+        l.titel = new QLabel(l.spalte);
+        l.titel->setFont(spaltenTitelSchrift());
+        l.titel->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 0 0 2px 4px; }")
+                                   .arg(QString::fromLatin1(Style::kTextScale)));
+        auto* kopf = new QLabel(spaltenkopf(), l.spalte);
+        kopf->setFont(Style::monoFont(font(), Style::kFontSmall));
+        kopf->setStyleSheet(QStringLiteral("QLabel { color: %1; padding: 0 0 2px 6px; }")
+                                .arg(QString::fromLatin1(Style::kTextInactive)));
+        kopf->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        l.liste = new QPlainTextEdit(l.spalte);
+        l.liste->setReadOnly(true);
+        l.liste->setFont(Style::monoFont(font(), Style::kFontSmall));
+        l.liste->setLineWrapMode(QPlainTextEdit::NoWrap);
+        l.liste->setMinimumWidth(120);
+        // Schmale Spalten schneiden rechts ab, statt einen hellen
+        // Rollbalken zu zeigen und die Uhrzeit aus dem Bild zu schieben
+        // (gesehen im Blatt mit vier Baendern). Wer mehr sehen will,
+        // zieht die Trennlinie.
+        l.liste->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        l.liste->setToolTip(tr("Double-click a station to go to this band. "
+                               "Nothing is sent."));
+        l.liste->setStyleSheet(QStringLiteral(
+            "QPlainTextEdit { background: %1; color: %2; border: 1px solid %3; }")
+            .arg(Style::kInsetBg, Style::kTextPrimary, Style::kInsetBorder));
+        l.liste->viewport()->installEventFilter(this);
+        v->addWidget(l.titel);
+        v->addWidget(kopf);
+        v->addWidget(l.liste, 1);
+        m_listenTeiler->addWidget(l.spalte);
+        l.spalte->hide();
+    }
+    for (int k = 0; k <= kLauschPlaetze; ++k) {
+        m_listenTeiler->setStretchFactor(k, k == 0 ? 3 : 2);
+    }
+    {
+        const QByteArray stand = QByteArray::fromBase64(
+            AppSettings::instance().value(QStringLiteral("Ft8/ListenTeiler"))
+                .toString().toLatin1());
+        if (!stand.isEmpty()) { m_listenTeiler->restoreState(stand); }
+    }
+    connect(m_listenTeiler, &QSplitter::splitterMoved, this, [this]() {
+        AppSettings::instance().setValue(
+            QStringLiteral("Ft8/ListenTeiler"),
+            QString::fromLatin1(m_listenTeiler->saveState().toBase64()));
+    });
+    root->addWidget(m_listenTeiler, 1);
 
     // ── Fusszeile ───────────────────────────────────────────────────
     // ── Senden ──────────────────────────────────────────────────────
     //
     // Eine Zeile: was gesendet wird, und zwei Knoepfe. Kein
     // Folgeschalter, keine Automatik — siehe Ft8Applet.h.
-    auto* sendRow = new QHBoxLayout();
+    //
+    // Bricht um wie die beiden Reihen oben (2026-11-18). Das Textfeld
+    // dehnt sich in seiner Zeile; `CQ`, `Send` und `Stop` rutschen in
+    // die naechste, statt rechts aus dem Fenster zu fallen.
+    auto* sendRow = new FlowLayout(nullptr, 6, 6);
     m_textFeld = new QLineEdit(this);
     m_textFeld->setFont(Style::monoFont(font(), Style::kFontSmall));
     m_textFeld->setPlaceholderText(tr("CQ <call> <grid>"));
@@ -775,7 +1147,7 @@ void Ft8Applet::buildUI()
         "QLineEdit { background: %1; color: %2; border: 1px solid %3;"
         " padding: 2px 4px; }")
         .arg(Style::kInsetBg, Style::kTextPrimary, Style::kInsetBorder));
-    sendRow->addWidget(m_textFeld, 1);
+    sendRow->addWidget(m_textFeld);
     // (der „Manual"-Knopf kommt weiter unten dazu)
 
     // ── CQ rufen ────────────────────────────────────────────────────
@@ -833,12 +1205,24 @@ void Ft8Applet::buildUI()
                              Style::kFontSmall);
     kopfReihe->addWidget(m_arbeitZustand);
     kopfReihe->addWidget(m_arbeitPartner);
-    kopfReihe->addWidget(m_arbeitLand);
-    kopfReihe->addStretch(1);
+    // Das Land nimmt den Rest der Zeile und gibt ihn zuerst her, wenn
+    // es eng wird (2026-11-18) -- vorher stand dahinter ein Dehnraum,
+    // und das Land verlangte seine volle Breite vom Fenster.
+    m_arbeitLand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    kopfReihe->addWidget(m_arbeitLand, 1);
     m_arbeitUhr = schild(QString(), Style::kTextInactive, Style::kFontSmall);
     m_arbeitUhr->setFont(Style::monoFont(font(), Style::kFontSmall));
     kopfReihe->addWidget(m_arbeitUhr);
     arbeit->addLayout(kopfReihe, 0, 0, 1, 2);
+
+    // ── Wer er ist und wie es bei ihm aussieht (2026-11-18) ─────────
+    //
+    // Vorbild: die Rufzeichenkarte neben Zeus' FT8-Feld. Von drei
+    // Entwurfsblaettern (Zeile, kleines Foto, Spalte wie Zeus) die
+    // Zeile -- das grosse Foto steht schon in der Rotor/Log-Karte, die
+    // dem Partner folgt. Siehe Ft8PartnerZeile.h.
+    m_arbeitWer = new Ft8PartnerZeile(m_arbeit);
+    arbeit->addWidget(m_arbeitWer, 1, 0, 1, 2);
 
     // Der naechste Zug im Klartext — dieselbe Schrift wie die Funde,
     // damit man ihn als FT8-Satz liest und nicht als Beschriftung.
@@ -848,17 +1232,17 @@ void Ft8Applet::buildUI()
         "QLabel { background: %1; color: %2; border: 1px solid %3;"
         " padding: 3px 6px; border-radius: 2px; }")
         .arg(Style::kInsetBg, Style::kTxKeyBorder, Style::kInsetBorder));
-    arbeit->addWidget(m_arbeitZug, 1, 0);
+    arbeit->addWidget(m_arbeitZug, 2, 0);
 
     m_arbeitDanach = schild(QString(), Style::kTextSecondary,
                             Style::kFontCaption);
     m_arbeitDanach->setMinimumWidth(118);
     m_arbeitDanach->setWordWrap(true);
-    arbeit->addWidget(m_arbeitDanach, 1, 1, 2, 1, Qt::AlignTop);
+    arbeit->addWidget(m_arbeitDanach, 2, 1, 2, 1, Qt::AlignTop);
 
     m_arbeitBalken = new Ft8Fensterbalken(m_arbeit);
     m_arbeitBalken->setFixedHeight(10);
-    arbeit->addWidget(m_arbeitBalken, 2, 0);
+    arbeit->addWidget(m_arbeitBalken, 3, 0);
     arbeit->setColumnStretch(0, 1);
 
     // ── „THEN": wer nach diesem QSO drankommt (2026-11-15) ─────────
@@ -869,7 +1253,7 @@ void Ft8Applet::buildUI()
     // Entscheidungen (umreihen, streichen, vorziehen) trifft
     // `Ft8Warteschlange`; hier wird nur verbunden.
     m_dann = new Ft8DannListe(m_arbeit);
-    arbeit->addWidget(m_dann, 3, 0, 1, 2);
+    arbeit->addWidget(m_dann, 4, 0, 1, 2);
     connect(m_dann, &Ft8DannListe::hoch, this, [this](const QString& wer) {
         if (m_schlange.ruecke(wer, -1, QDateTime::currentMSecsSinceEpoch())) {
             meldeStand();
@@ -893,6 +1277,11 @@ void Ft8Applet::buildUI()
     m_dannUhr->setInterval(1000);
     connect(m_dannUhr, &QTimer::timeout, this, [this] { zeigeDann(); });
 
+    // Die Arbeitsleiste nimmt die Breite, die das Fenster hat, und
+    // verlangt keine (2026-11-18): was in ihr steht -- der naechste
+    // Zug, die Schlange -- wechselt mit jedem QSO, und daran darf nicht
+    // haengen, ob `Stop` noch im Fenster liegt.
+    m_arbeit->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     root->addWidget(m_arbeit);
 
     // ── Tx1..Tx6 hinter einem Knopf ─────────────────────
@@ -986,8 +1375,13 @@ void Ft8Applet::buildUI()
     m_cqVersucheSpin->setPrefix(tr("x"));
     m_cqVersucheSpin->setMinimumWidth(m_cqVersucheSpin->sizeHint().width());
     m_cqVersucheSpin->setToolTip(tr(
-        "How many periods a CQ call repeats by itself.\nIt stops "
-        "earlier when somebody answers, or on Stop."));
+        "How many periods a CQ call — or a call to one station — "
+        "repeats by itself.\nIt stops earlier when somebody answers, "
+        "or on Stop."));
+    // Die Zahl gilt seit dem 2026-11-17 auch fuer den Anruf an EINE
+    // Station (siehe `Ft8Ablauf::setzeAnrufWiederholungen`).
+    m_ablauf.setzeAnrufWiederholungen(m_cqVersucheSpin->value());
+    m_mehrfach.setzeAnrufWiederholungen(m_cqVersucheSpin->value());
 
     // ── Multi Answering: wie viele gleichzeitig (2026-10-30) ─────
     //
@@ -1038,9 +1432,11 @@ void Ft8Applet::buildUI()
         }
     });
     connect(m_cqVersucheSpin, QOverload<int>::of(&QSpinBox::valueChanged),
-            this, [](int v) {
+            this, [this](int v) {
         AppSettings::instance().setValue(QStringLiteral("Ft8/CqVersuche"),
                                          QString::number(v));
+        m_ablauf.setzeAnrufWiederholungen(v);
+        m_mehrfach.setzeAnrufWiederholungen(v);
     });
     sendRow->addWidget(m_cqVersucheSpin);
     sendRow->addWidget(m_plaetzeSpin);
@@ -1110,12 +1506,15 @@ void Ft8Applet::setProtocol(Ft8Decoder::Protocol p)
     const bool wechsel = m_stream && m_stream->protocol() != p;
 
     if (m_stream) { m_stream->setProtocol(p); }
-    const bool ft4 = (p == Ft8Decoder::Protocol::Ft4);
-    if (m_ft8Btn) { m_ft8Btn->setChecked(!ft4); }
-    if (m_ft4Btn) { m_ft4Btn->setChecked(ft4); }
+    m_mehrfach.setAbstandHz(Ft8TxSource::platzAbstandHz(p));
+    if (m_ft8Btn) { m_ft8Btn->setChecked(p == Ft8Decoder::Protocol::Ft8); }
+    if (m_ft4Btn) { m_ft4Btn->setChecked(p == Ft8Decoder::Protocol::Ft4); }
+    if (m_ft2Btn) { m_ft2Btn->setChecked(p == Ft8Decoder::Protocol::Ft2); }
     m_lastPeriodCount = -1;
     if (wechsel) {
-        leereFuerNeuenOrt(ft4 ? QStringLiteral("FT4") : QStringLiteral("FT8"));
+        leereFuerNeuenOrt(p == Ft8Decoder::Protocol::Ft4 ? QStringLiteral("FT4")
+                          : p == Ft8Decoder::Protocol::Ft2 ? QStringLiteral("FT2")
+                                                           : QStringLiteral("FT8"));
     }
     updateStatus();
 }
@@ -1135,8 +1534,8 @@ void Ft8Applet::setProtocol(Ft8Decoder::Protocol p)
 // gerufen. Und ihre Karenz -- wer auf 15 m eben gearbeitet wurde, ist
 // auf 17 m ein neues QSO und darf gleich wieder.
 //
-// Ein laufender Ablauf wird hier nicht angefasst; das ist die Sache
-// von Stop, nicht eines Skalendrehs.
+// Den laufenden Ablauf haelt beim BANDwechsel `skalaBewegt` an (seit
+// dem 2026-11-18, siehe dort); diese Funktion leert nur.
 void Ft8Applet::leereFuerNeuenOrt(const QString& grund)
 {
     qCInfo(lcFt8Senden).noquote()
@@ -1158,10 +1557,109 @@ void Ft8Applet::skalaBewegt(double skalaHz)
     const QString band = bandFuerLog(skalaHz);
     if (!band.isEmpty() && band != m_listenBand) {
         const bool erstesBand = m_listenBand.isEmpty();
+        // ── Das Hauptband geht dorthin, wo gelauscht wird (2026-11-19) ──
+        //
+        // Dann tauschen die beiden: das bisherige Hauptband wird
+        // Lauschband, auf seiner FT8-Anrufstelle. Zwei Scheiben auf
+        // demselben Band hoerten dasselbe zweimal (Betreiber-Wahl 3A;
+        // gilt fuer den Doppelklick wie fuer den Dreh am VFO).
+        for (int k = 0; !erstesBand && k < kLauschPlaetze; ++k) {
+            if (m_lausch[k].hz > 0.0 && band == m_lausch[k].band) {
+                const qint64 alt = DigiFrequenzen::anruffrequenz(
+                    bandFromFrequency(m_letzteSkalaHz),
+                    DigiFrequenzen::Digimodus::Ft8);
+                setLauschfrequenzHz(k, alt > 0 ? double(alt) : 0.0);
+            }
+        }
         m_listenBand = band;
-        if (!erstesBand) { leereFuerNeuenOrt(band); }
+        if (!erstesBand) {
+            // ── Ein Bandwechsel haelt ALLES an (2026-11-18) ──────────
+            //
+            // Betreiber: „sobald man einen bandwechsel durchführt dann
+            // nicht mehr automatisch weiter gesendet werden!!!!"
+            //
+            // #475 hatte hier ausdruecklich nur die Liste geleert und
+            // den Ablauf laufen lassen („die Sache von Stop, nicht
+            // eines Skalendrehs"). Das war falsch gedacht: am Geraet
+            // wechselte er von 20 m auf 30 m, der Lauf sendete dort
+            // weiter -- an Stationen, die auf 20 m waren, in eine
+            // Antenne mit Stehwelle 2,96. Erst der Riegel hielt ihn auf.
+            //
+            // Wer das Band wechselt, hat das QSO verlassen. Gesendet
+            // wird auf dem neuen Band erst wieder, wenn er es sagt.
+            // Erst anhalten, dann leeren: so geht auch eine Sendung,
+            // die gerade laeuft, sofort vom Sender.
+            if (m_sendet || m_ablauf.laeuft() || m_mehrfach.aktive() > 0
+                || m_cqAutomatik) {
+                haltAllesAn(tr("stopped — band changed to %1").arg(band));
+            }
+            leereFuerNeuenOrt(band);
+        }
     }
+    m_letzteSkalaHz = skalaHz;
+    fuelleLauschFelder();
+    zeigeSpaltenTitel();
     folgeDerSkala(skalaHz);
+}
+
+void Ft8Applet::haltAllesAn(const QString& grund)
+{
+    qCInfo(lcFt8Senden).noquote() << "Angehalten:" << grund;
+    m_cqAutomatik = false;
+    m_mehrfach.abbrechen();
+    m_ablauf.abbrechen();
+    m_cqVersucheOffen = 0;
+    abbrechen();
+    zeigeAblauf();
+    // NACH zeigeAblauf(), das selbst in die Statuszeile schreibt.
+    m_festerHinweis = grund;
+    if (m_status) { m_status->setText(m_festerHinweis); }
+}
+
+// ── Eben gearbeitet, also nicht mehr blau (2026-11-18) ───────────────
+//
+// Betreiber: „die soeben geführten qso … sehe ich im verlauf noch immer
+// blau. diese sollten sofort farblich geändert werden."
+//
+// Zwei Luecken auf einmal:
+//   * Mit Plaetzen (`meldeFertigePlaetze`) wurde das Feld NIE gemerkt
+//     -- nur der einzelne Ablauf rief `m_grids.merke`. Wer mit
+//     „slots 3" arbeitet, behielt jedes gearbeitete Feld blau bis zum
+//     Neustart.
+//   * Und auch dort galt das Merken nur fuer KUENFTIGE Zeilen: was
+//     schon in der Liste stand, trug seine Fahne `neuesGrid` weiter.
+//
+// Ohne Locator im Ablauf (er hat auf einen Rapport geklickt, nicht auf
+// ein CQ) steht das Feld oft trotzdem in der Liste -- in einer Zeile,
+// die der Partner selbst gesendet hat.
+void Ft8Applet::feldGearbeitet(const QString& partner, const QString& locator)
+{
+    QString feld = locator.trimmed().toUpper();
+    if (feld.isEmpty() && !partner.isEmpty()) {
+        for (int i = m_zeilen.size() - 1; i >= 0; --i) {
+            const Fundzeile& z = m_zeilen.at(i);
+            if (z.eigeneSendung) { continue; }
+            if (senderCallsign(z.nachricht).compare(partner,
+                                                    Qt::CaseInsensitive) != 0) {
+                continue;
+            }
+            const QString l = locatorAusNachricht(z.nachricht);
+            if (!l.isEmpty()) { feld = l; break; }
+        }
+    }
+    if (feld.isEmpty()) { return; }
+    m_grids.merke(feld);
+
+    bool geaendert = false;
+    for (Fundzeile& z : m_zeilen) {
+        if (!z.neuesGrid) { continue; }
+        const QString l = locatorAusNachricht(z.nachricht);
+        if (!l.isEmpty() && !m_grids.istNeu(l)) {
+            z.neuesGrid = false;
+            geaendert = true;
+        }
+    }
+    if (geaendert) { zeichneListe(); }
 }
 
 Ft8Decoder::Protocol Ft8Applet::protocol() const
@@ -1210,11 +1708,17 @@ void Ft8Applet::folgeDerSkala(double skalaHz)
         hz, DigiFrequenzen::Digimodus::Ft4);
     const bool ft8 = DigiFrequenzen::stehtSchonDort(
         hz, DigiFrequenzen::Digimodus::Ft8);
-    if (ft4 == ft8) { return; }   // keine Anrufstelle: Wahl bleibt
+    const bool ft2 = DigiFrequenzen::stehtSchonDort(
+        hz, DigiFrequenzen::Digimodus::Ft2);
+    // Genau EINE Anrufstelle muss passen; keine oder zwei (die
+    // Tafel haelt sie 2 kHz auseinander, aber ein weiter Spielraum
+    // koennte zwei treffen) heisst: die Wahl des Betreibers bleibt.
+    if (int(ft4) + int(ft8) + int(ft2) != 1) { return; }
     const Ft8Decoder::Protocol soll = ft4 ? Ft8Decoder::Protocol::Ft4
+                                    : ft2 ? Ft8Decoder::Protocol::Ft2
                                           : Ft8Decoder::Protocol::Ft8;
     if (protocol() == soll) { return; }
-    const QString name = ft4 ? QStringLiteral("FT4") : QStringLiteral("FT8");
+    const QString name = QLatin1String(Ft8Decoder::name(soll));
     qCInfo(lcFt8Senden).noquote()
         << "Skala" << hz << "Hz steht auf der" << name
         << "-Anrufstelle — der Dekoder folgt";
@@ -1444,6 +1948,7 @@ int Ft8Applet::meldeFertigePlaetze()
         // Ablauf (`zeigeAblauf`, 2026-10-30, HB9ZHK). Ohne ihn macht
         // sein naechster Satz an mich ihn wieder zum Anrufer.
         m_schlange.merkeGearbeitet(fertig.partner(), jetzt);
+        feldGearbeitet(fertig.partner(), fertig.partnerLocator());
         qCInfo(lcFt8Senden).noquote()
             << "QSO fertig (Platz):" << fertig.partner();
         ++zahl;
@@ -1611,6 +2116,13 @@ QString Ft8Applet::warumNichtAnstellen(const QString& zeile) const
 {
     const QString meiner = eigenesRufzeichen();
     if (meiner.isEmpty()) { return tr("set your callsign first"); }
+    // Wer auf dem zweiten Band ruft, ist von hier aus nicht zu arbeiten.
+    const QString marke = bandmarkeAusZeile(zeile);
+    for (const LauschPlatz& l : m_lausch) {
+        if (!marke.isEmpty() && !l.band.isEmpty() && marke == l.band) {
+            return tr("on %1 — double-click to go there").arg(marke);
+        }
+    }
     if (antwortAuf(zeile, meiner, eigenerLocator()).isEmpty()) {
         return tr("no callsign to answer in this line");
     }
@@ -1643,7 +2155,7 @@ QString Ft8Applet::stelleZeileAn(const QString& zeile)
     if (!grund.isEmpty()) { return grund; }
 
     const QString nachricht = nachrichtAusZeile(zeile);
-    const QString sauber    = zeile.simplified();
+    const QString sauber    = ohneBandmarke(zeile).simplified();
     const int snr   = sauber.section(QLatin1Char(' '), 1, 1).toInt();
     bool hzOk = false;
     const int tonHz = sauber.section(QLatin1Char(' '), 3, 3).toInt(&hzOk);
@@ -1801,7 +2313,11 @@ bool Ft8Applet::sucheFreieStelle(bool nurWennBelegt)
     if (!m_tonFeld) { return false; }
     const QVector<int> belegt = belegteToene();
     const int von  = tonUntergrenze();
-    const int bis  = kSendeTonMaxHz;
+    // Die SUCHE geht nicht an den oberen Rand (2026-11-18): dort ist
+    // es frei, weil dort kaum jemand hoert. Von Hand darf der
+    // Betreiber weiter bis kSendeTonMaxHz stellen.
+    const int bis  = std::min(kSendeTonMaxHz,
+                              int(Ft8Mehrfach::kPlatzObergrenzeHz));
     const int alt  = m_tonFeld->value();
 
     if (belegt.isEmpty()) {
@@ -1815,7 +2331,7 @@ bool Ft8Applet::sucheFreieStelle(bool nurWennBelegt)
         return false;
     }
 
-    const int abstand = int(Ft8TxSource::kPlatzAbstandHz);
+    const int abstand = int(Ft8TxSource::platzAbstandHz(protocol()));
     if (nurWennBelegt && !stelleBelegt(belegt, alt, abstand)) {
         return false;
     }
@@ -1867,6 +2383,7 @@ QVector<Ft8TxSource::Platz> Ft8Applet::mehrfachPlaetze()
 {
     m_mehrfach.setEigeneDaten(eigenesRufzeichen(), eigenerLocator());
     m_mehrfach.setGrundtonHz(float(m_sendeTonHz));
+    m_mehrfach.setAbstandHz(Ft8TxSource::platzAbstandHz(protocol()));
     QVector<Ft8TxSource::Platz> plaetze = m_mehrfach.naechsteNachrichten();
 
     // ── Der CQ-Ruf ist ein Platz, kein zweiter Ablauf ─────────
@@ -1897,9 +2414,12 @@ QVector<Ft8TxSource::Platz> Ft8Applet::mehrfachPlaetze()
             // ueberein -- und das CQ laege auf derselben Tonlage wie
             // eine laufende Station. Zwei Nachrichten auf einem Ton
             // ueberlagern sich zu Matsch, und beide sind weg.
+            // Dieselbe Leiter wie die Plaetze selbst (seit dem
+            // 2026-11-18 mit Richtung, siehe `Ft8Mehrfach::tonleiter`)
+            // -- sonst laege das CQ ueber dem Grundton, waehrend die
+            // Plaetze darunter stapeln.
             const QVector<float> toene =
-                Ft8TxSource::tonleiter(float(m_sendeTonHz),
-                                       Ft8Mehrfach::kMaxPlaetze);
+                m_mehrfach.tonleiter(Ft8Mehrfach::kMaxPlaetze);
             float frei = 0.0f;
             for (const float t : toene) {
                 bool belegtVonPlatz = false;
@@ -1957,8 +2477,15 @@ LogEntry Ft8Applet::logEintrag(const Ft8Ablauf& ablauf,
     TransverterSetup::logbuchFrequenz(std::llround(hz), &e.freqMHz, &e.band);
 
     // ADIF kennt FT8 und FT4 als eigene Betriebsarten — kein SUBMODE.
-    e.mode = p == Ft8Decoder::Protocol::Ft4
-                 ? QStringLiteral("FT4") : QStringLiteral("FT8");
+    e.mode = QLatin1String(Ft8Decoder::name(p));
+    // FT2 dagegen ist (noch) kein ADIF-Modus: beide Vorbilder schreiben
+    // MODE=MFSK, SUBMODE=FT2 -- WSJT-X Improved `logbook/logbook.cpp:
+    // 125-131`, Decodium `src/bridge/DecodiumAdifSupport.cpp:60-66`.
+    // So landet der Kontakt bei LoTW/QRZ als dasselbe wie bei ihnen.
+    if (p == Ft8Decoder::Protocol::Ft2) {
+        e.mode    = QStringLiteral("MFSK");
+        e.submode = QStringLiteral("FT2");
+    }
 
     // In FT8 ist der Rapport die Signalstaerke in dB, nicht RST. So
     // schreibt WSJT-X ihn auch: „-12", „+03".
@@ -1994,7 +2521,7 @@ void Ft8Applet::meldeFertigesQso()
     // Das Feld ist ab jetzt gearbeitet -- ohne auf das naechste
     // Lesen der Datei zu warten. Sonst bliebe die Station, die eben
     // im Logbuch landete, bis zum Neustart blau.
-    m_grids.merke(m_ablauf.partnerLocator());
+    feldGearbeitet(m_ablauf.partner(), m_ablauf.partnerLocator());
     emit qsoFertig(logEintrag(m_ablauf,
                               m_slice ? m_slice->frequency() : 0.0,
                               m_slice && m_slice->dspMode() == DSPMode::DIGL,
@@ -2117,12 +2644,33 @@ QString Ft8Applet::locatorAusNachricht(const QString& nachricht)
 // Innerhalb einer FT8-Nachricht stehen nie zwei Leerzeichen
 // hintereinander, also trennt das erste Doppelte sauber; ohne
 // Landspalte gibt es keines und die Zeile bleibt, wie sie ist.
-QString Ft8Applet::nachrichtAusZeile(const QString& zeile)
+// Mit einem zweiten Band traegt jede Zeile nach der Uhrzeit ihr Band
+// („20m", „15m", 2026-11-19). Wer Spalten zaehlt (Rapport, Tonlage,
+// Nachricht), zaehlt ohne sie.
+QString Ft8Applet::ohneBandmarke(const QString& zeile)
 {
+    static const QRegularExpression kBandMarke(
+        QStringLiteral("^(\\s*\\S+)\\s+\\d{1,3}c?m(?=\\s)"));
+    QString s = zeile;
+    return s.replace(kBandMarke, QStringLiteral("\\1"));
+}
+
+QString Ft8Applet::bandmarkeAusZeile(const QString& zeile)
+{
+    static const QRegularExpression kBandMarke(
+        QStringLiteral("^\\s*\\S+\\s+(\\d{1,3}c?m)\\s"));
+    const auto m = kBandMarke.match(zeile);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+QString Ft8Applet::nachrichtAusZeile(const QString& zeileMitMarke)
+{
+    const QString zeile = ohneBandmarke(zeileMitMarke);
     int feld = 0;
     int i = 0;
     const int n = zeile.size();
-    while (i < n && feld < 4) {
+    const int felder = 4;
+    while (i < n && feld < felder) {
         while (i < n && zeile.at(i).isSpace())  { ++i; }
         while (i < n && !zeile.at(i).isSpace()) { ++i; }
         ++feld;
@@ -2266,6 +2814,59 @@ void Ft8Applet::zeigeOptionen()
                        "first four in CQ calls."));
     form->addRow(tr("Grid square"), loc);
 
+    // ── Was vom zweiten Band in die Liste kommt (2026-11-19) ──────
+    //
+    // Betreiber: „das sollte man bei den optionen auch einstellen
+    // können" -- „sprich was man noch vom anderen band sehen will! zum
+    // bespiel nur CQ oder nur grids, die man noch nie gearbeitet hat".
+    // Die ersten drei sind Gruende (eine Zeile kommt, wenn einer
+    // zutrifft; keiner angekreuzt = alles), „CQ only" schraenkt ein.
+    // Vorgabe seit den Spalten (2026-11-20): alles. Jedes Band hat
+    // seine eigene Spalte, und eine fast immer leere Spalte sah am
+    // Geraet aus wie „empfaengt nicht" (Betreiber: „wie du meinst").
+    // „grundversion, beide gleich, bzw. wenn ich hauptband ändere, soll
+    // sich auch das nebenband genauso mitändern" -- und „in den optionen
+    // soll man dies dann optional ändern können" (2026-11-20).
+    const QStringList gewaehlt = lauschbandZeigt();
+    auto* lauschSpalte = new QVBoxLayout;
+    lauschSpalte->setSpacing(2);
+    auto* wieHaupt = new QCheckBox(tr("Same as main band"), &blatt);
+    wieHaupt->setChecked(nebenbandWieHauptband());
+    wieHaupt->setToolTip(tr("The other band columns follow the view chosen "
+                            "above the list (All, To me, CQ, ...)."));
+    lauschSpalte->addWidget(wieHaupt);
+    const auto haken = [&](const QString& text, const char* schluessel,
+                           const QString& tipp) {
+        auto* h = new QCheckBox(text, &blatt);
+        h->setProperty("schluessel", QString::fromLatin1(schluessel));
+        h->setChecked(gewaehlt.contains(QString::fromLatin1(schluessel)));
+        h->setToolTip(tipp);
+        lauschSpalte->addWidget(h);
+        return h;
+    };
+    const QList<QCheckBox*> lauschHaken = {
+        haken(tr("New DXCC"), "NeuesLand",
+              tr("A country that is not in your log at all.")),
+        haken(tr("New on this band"), "NeuesBand",
+              tr("The country is in your log, but not on that band.")),
+        haken(tr("New grid"), "NeuesGrid",
+              tr("A grid square you have never worked.")),
+        haken(tr("CQ only"), "NurCq",
+              tr("Of those, only stations calling CQ. With none of the "
+                 "above ticked: every CQ from that band.")),
+    };
+    const auto freigeben = [lauschHaken](bool wieHauptband) {
+        for (QCheckBox* h : lauschHaken) { h->setEnabled(!wieHauptband); }
+    };
+    freigeben(wieHaupt->isChecked());
+    connect(wieHaupt, &QCheckBox::toggled, &blatt, freigeben);
+    auto* lauschKasten = new QWidget(&blatt);
+    lauschKasten->setLayout(lauschSpalte);
+    lauschKasten->setToolTip(tr("What the other band columns show. Own "
+                                "filter, none of the first three ticked: "
+                                "all stations."));
+    form->addRow(tr("Other bands show"), lauschKasten);
+
     auto* knoepfe = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &blatt);
     form->addRow(knoepfe);
@@ -2273,6 +2874,19 @@ void Ft8Applet::zeigeOptionen()
     connect(knoepfe, &QDialogButtonBox::rejected, &blatt, &QDialog::reject);
 
     if (blatt.exec() != QDialog::Accepted) { return; }
+
+    QStringList neueWahl;
+    for (QCheckBox* h : lauschHaken) {
+        if (h->isChecked()) { neueWahl << h->property("schluessel").toString(); }
+    }
+    // Leer heisst „alles": ein eigenes Wort, damit es nicht mit „nie
+    // gesetzt" (= Vorgabe, wie Hauptband) verwechselt wird.
+    s.setValue(QLatin1String(kLauschbandZeigtSchluessel),
+               wieHaupt->isChecked() ? QStringLiteral("WieHauptband")
+               : neueWahl.isEmpty()  ? QStringLiteral("Alles")
+                                     : neueWahl.join(QLatin1Char(',')));
+    for (int k = 0; k < kLauschPlaetze; ++k) { zeichneLauschListe(k); }
+    zeigeSpaltenTitel();
 
     const QString neuerRuf = ruf->text().trimmed().toUpper();
     const QString neuerLoc = loc->text().trimmed().toUpper();
@@ -2360,8 +2974,19 @@ bool Ft8Applet::eventFilter(QObject* obj, QEvent* ev)
         c.select(QTextCursor::LineUnderCursor);
         // Der Doppelklick ist nur der Ausloeser; was er tut, steht in
         // nimmFundAn() -- dort, wo auch der Klick auf der Karte ankommt.
-        nimmFundAn(c.selectedText());
+        nimmZeileAn(c.selectedText());
         return true;
+    }
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        QPlainTextEdit* liste = m_lausch[k].liste;
+        if (liste && obj == liste->viewport()
+            && ev->type() == QEvent::MouseButtonDblClick) {
+            auto* me = static_cast<QMouseEvent*>(ev);
+            QTextCursor c = liste->cursorForPosition(me->pos());
+            c.select(QTextCursor::LineUnderCursor);
+            lauschZeileAngeklickt(k, c.selectedText());
+            return true;
+        }
     }
     return AppletWidget::eventFilter(obj, ev);
 }
@@ -2422,7 +3047,7 @@ QString Ft8Applet::nimmFundAn(const QString& zeile)
         // hinaus.
         {
             const QString nachricht = nachrichtAusZeile(zeile);
-            const QString sauber = zeile.simplified();
+            const QString sauber = ohneBandmarke(zeile).simplified();
             const int snr = sauber.section(QLatin1Char(' '), 1, 1).toInt();
 
             // ── Mit Plaetzen: auf einen Platz (2026-11-17) ───────────
@@ -2654,8 +3279,8 @@ void Ft8Applet::sendeNachricht(const QString& text,
     // und niemand sonst.
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
     const Ft8Tx::Sendeplan plan =
-        Ft8Tx::sendeplan(protocol(), kDekoderFristMs,
-                         kZielVersatzMs, kSenderNachlaufMs);
+        Ft8Tx::sendeplan(protocol(), dekoderFrist(protocol()),
+                         zielVersatz(protocol()), kSenderNachlaufMs);
     const qint64 wartet = Ft8Tx::bisZumNaechsten(jetzt, protocol(),
                                                  m_periode)
                           + plan.tastenNachMs;
@@ -3107,9 +3732,11 @@ void Ft8Applet::updateStatus()
                                    m_sendet);
     }
     if (m_arbeitUhr) {
+        // FT2 dauert 3,75 s -- mit einer Stelle stuende „3.8" da.
+        const int stellen = (m_stream->slotMs() % 100 == 0) ? 1 : 2;
         m_arbeitUhr->setText(QStringLiteral("%1 / %2 s")
                                  .arg(sekunden, 0, 'f', 1)
-                                 .arg(voll, 0, 'f', 1));
+                                 .arg(voll, 0, 'f', stellen));
     }
 }
 
@@ -3186,6 +3813,7 @@ void Ft8Applet::zeigeArbeit()
     if (m_arbeitLand) {
         m_arbeitLand->setText(wer.isEmpty() ? QString() : landFuer(wer));
     }
+    zeigeWer(wer);
     if (m_arbeitDanach) { m_arbeitDanach->setText(danach); }
     if (m_arbeitZug) {
         // Was wirklich hinausgeht: bei laufender Sendung steht es
@@ -3195,6 +3823,85 @@ void Ft8Applet::zeigeArbeit()
         m_arbeitZug->setText(zug.isEmpty() ? tr("—") : zug);
     }
 
+}
+
+// ── Die Zeile unter „QSO with" (2026-11-18) ──────────────────────────
+//
+// Alles ohne Netz wird hier gerechnet: der Locator, den er in DIESEM
+// QSO gesendet hat (sonst der von QRZ), Entfernung und Richtung vom
+// eigenen Feld, und das Licht bei ihm -- mit Grauzone::fuer, derselben
+// Rechnung wie in der Detailkarte des Logbuchs, damit beide dieselbe
+// Grauzone zeigen. Name, Ort und Klasse kommen aus der Auskunft der
+// Rotor/Log-Karte (setPartnerAuskunft).
+void Ft8Applet::zeigeWer(const QString& wer)
+{
+    if (!m_arbeitWer) { return; }
+    Ft8PartnerZeile::Inhalt in;
+    if (wer.isEmpty()) {
+        m_arbeitWer->setzeInhalt(in);
+        return;
+    }
+    in.rufzeichen = wer;
+
+    const bool seine = !m_auskunft.rufzeichen.isEmpty()
+        && Callsigns::normalized(m_auskunft.rufzeichen)
+               == Callsigns::normalized(wer);
+    const bool da = seine
+        && m_auskunft.stand == RufzeichenAuskunft::Stand::Da;
+    if (seine) { in.qrz = m_auskunft.stand; }
+    if (da) {
+        in.name   = m_auskunft.info.displayName();
+        in.ort    = m_auskunft.info.city.trimmed();
+        in.klasse = m_auskunft.info.licenseClass.trimmed();
+    }
+
+    // Was er JETZT sendet, gilt vor dem, was bei QRZ steht: wer
+    // portabel ist, hat bei QRZ noch den Heimatort. Liegt der QRZ-
+    // Locator aber im gesendeten Grossfeld, ist er nur feiner -- dann
+    // gilt er, sonst stuenden hier 672 km und in der Rotor/Log-Karte
+    // daneben 647 km fuer dieselbe Station (im Bild gesehen).
+    QString gesendet = m_ablauf.partnerLocator6();
+    if (!isValidGridSquare(gesendet)) { gesendet = m_ablauf.partnerLocator(); }
+    const QString ausQrz = da ? m_auskunft.info.grid.trimmed().toUpper() : QString();
+    QString loc = gesendet;
+    if (!isValidGridSquare(loc)) {
+        loc = ausQrz;
+    } else if (isValidGridSquare(ausQrz) && ausQrz.size() > loc.size()
+               && ausQrz.startsWith(loc.left(4), Qt::CaseInsensitive)) {
+        loc = ausQrz;
+    }
+    const QString mein = eigenerLocator();
+    if (isValidGridSquare(loc)) {
+        in.locator = loc.toUpper();
+        if (isValidGridSquare(mein)) {
+            in.km   = static_cast<int>(std::lround(calculateDistanceKm(mein, loc)));
+            in.grad = static_cast<int>(std::lround(
+                          calculateBearingInDegrees(mein, loc))) % 360;
+        }
+    }
+
+    // Das Licht bei ihm: aus dem Locator, sonst aus der Landesmitte.
+    LogEntry e;
+    e.call         = wer;
+    e.gridSquare   = in.locator;
+    e.myGridSquare = mein;
+    e.timeOn       = QDateTime::currentDateTimeUtc();
+    const CtyDatParser* cty = (m_model && m_model->dxccColorProvider())
+        ? &m_model->dxccColorProvider()->ctyDat() : nullptr;
+    in.licht = Grauzone::fuer(e, mein, cty).dort.licht;
+
+    m_arbeitWer->setzeInhalt(in);
+}
+
+void Ft8Applet::setPartnerAuskunft(const RufzeichenAuskunft& a)
+{
+    const QString wer = m_ablauf.partner();
+    if (wer.isEmpty() || a.rufzeichen.isEmpty()
+        || Callsigns::normalized(a.rufzeichen) != Callsigns::normalized(wer)) {
+        return;
+    }
+    m_auskunft = a;
+    zeigeWer(wer);
 }
 
 // ── Der Stand fuer das Plaetze-Panel ─────────────────────────────────
@@ -3301,6 +4008,17 @@ void Ft8Applet::meldeStand()
     // Plaetze-Panel bekommt den Stand, die QSO-Karte zeichnet „THEN".
     zeigeDann();
     emit plaetzeGeaendert(baueStand());
+
+    // Der Partner fuer die Rotor/Log-Karte (2026-11-18). Hier und nicht
+    // an den Stellen, an denen er gesetzt wird: das sind fuenf (Doppel-
+    // klick, Karte, Antwort auf mein CQ, Schlange, Hound), und jede
+    // endet ohnehin in diesem Aufruf. Mit Plaetzen fuehrt `m_ablauf`
+    // nur den CQ-Ruf -- dort bleibt es vorerst still.
+    const QString partner = mehrfachAn() ? QString() : m_ablauf.partner();
+    if (partner != m_gemeldeterPartner) {
+        m_gemeldeterPartner = partner;
+        emit partnerGewechselt(partner);
+    }
 }
 
 // Der Absender einer FT8-Nachricht.
@@ -3418,8 +4136,18 @@ void Ft8Applet::onDecoded(const QVector<Longpath::Ft8Decode>& funde,
     // bleibt nur der gemeinsame Anteil stehen, und der ist der
     // eigene. `setzeFt4` zuerst: ein Protokollwechsel leert, was
     // zum alten Fenster gehoerte.
-    m_uhrversatz.setzeFt4(protocol() == Ft8Decoder::Protocol::Ft4);
+    m_uhrversatz.setzeVerfahren(
+        protocol() == Ft8Decoder::Protocol::Ft4 ? Ft8Uhrversatz::Verfahren::Ft4
+        : protocol() == Ft8Decoder::Protocol::Ft2 ? Ft8Uhrversatz::Verfahren::Ft2
+                                                  : Ft8Uhrversatz::Verfahren::Ft8);
     for (const Ft8Decode& d : funde) {
+        // FT2: Decodium sendet asynchron (Ft8Stream.h), seine Sendungen
+        // liegen irgendwo im Fenster -- ueber die eigene Uhr sagen sie
+        // nichts. Nur was im Raster liegt (WSJT-X Improved), zaehlt.
+        if (protocol() == Ft8Decoder::Protocol::Ft2
+            && (d.dtSeconds < -0.3f || d.dtSeconds > 1.0f)) {
+            continue;
+        }
         m_uhrversatz.merke(double(d.dtSeconds));
     }
     m_uhrversatz.periodeFertig();
@@ -3430,8 +4158,7 @@ void Ft8Applet::onDecoded(const QVector<Longpath::Ft8Decode>& funde,
     if (funde.isEmpty()) { return; }
 
     const QString uhrzeit = periodStart.toUTC().toString(QStringLiteral("HHmmss"));
-    const QString modus = protocol() == Ft8Decoder::Protocol::Ft4
-        ? QStringLiteral("FT4") : QStringLiteral("FT8");
+    const QString modus = QLatin1String(Ft8Decoder::name(protocol()));
     // Die Wahlfrequenz der Scheibe liegt in Hz; der Fund steht als
     // Tonlage IM Durchlassbereich. Erst zusammen ergeben sie die
     // Frequenz, unter der das Rufzeichen im Logbuch steht.
@@ -3670,15 +4397,100 @@ QString Ft8Applet::spaltenkopf()
 // Stelle.
 bool Ft8Applet::istNeuesLand(const QString& senderRuf) const
 {
+    return istNeuesLandAuf(senderRuf, m_slice ? m_slice->frequency() : 0.0);
+}
+
+// Dieselbe Frage fuer eine andere Frequenz -- das Lauschband
+// (2026-11-19). „Neu" heisst neu ueberhaupt; die Frequenz braucht der
+// Aufloeser trotzdem, ohne Band antwortet er „unbekannt".
+bool Ft8Applet::nebenbandWieHauptband()
+{
+    const QString v = AppSettings::instance()
+                          .value(QLatin1String(kLauschbandZeigtSchluessel),
+                                 QStringLiteral("WieHauptband")).toString().trimmed();
+    return v.isEmpty() || v == QLatin1String("WieHauptband");
+}
+
+QString Ft8Applet::nebenbandFilterText()
+{
+    if (nebenbandWieHauptband()) { return {}; }
+    const QStringList w = lauschbandZeigt();
+    if (w.isEmpty()) { return {}; }   // eigener Filter „alles": nichts zu sagen
+    QStringList teile;
+    if (w.contains(QLatin1String("NeuesLand"))) { teile << tr("NEW DXCC"); }
+    if (w.contains(QLatin1String("NeuesBand"))) { teile << tr("NEW ON BAND"); }
+    if (w.contains(QLatin1String("NeuesGrid"))) { teile << tr("NEW GRID"); }
+    QString text = teile.join(QStringLiteral(", "));
+    if (w.contains(QLatin1String("NurCq"))) {
+        text = text.isEmpty() ? tr("CQ ONLY") : text + tr(", CQ ONLY");
+    }
+    return text;
+}
+
+bool Ft8Applet::lauschInSicht(const Fundzeile& z) const
+{
+    if (nebenbandWieHauptband()) { return inSicht(z); }
+    if (z.anMich) { return true; }   // wer mich ruft, ist nie gefiltert
+    return lauschZeileGewuenscht(lauschbandZeigt(), z.neuesLand,
+                                 z.neuesLandBand, z.neuesGrid, z.istCq);
+}
+
+QStringList Ft8Applet::lauschbandZeigt()
+{
+    const QString v = AppSettings::instance()
+                          .value(QLatin1String(kLauschbandZeigtSchluessel),
+                                 QStringLiteral("WieHauptband")).toString().trimmed();
+    if (v == QLatin1String("Alles") || v == QLatin1String("WieHauptband")
+        || v.isEmpty()) {
+        return {};
+    }
+    QStringList teile;
+    for (const QString& t : v.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString w = t.trimmed();
+        if (w == QLatin1String("NeuesLand") || w == QLatin1String("NeuesBand")
+            || w == QLatin1String("NeuesGrid") || w == QLatin1String("NurCq")) {
+            teile << w;
+        }
+    }
+    return teile.isEmpty() && !v.isEmpty() ? QStringList{QStringLiteral("NeuesLand")}
+                                           : teile;
+}
+
+bool Ft8Applet::lauschZeileGewuenscht(const QStringList& zeigt, bool neuesLand,
+                                      bool neuesBand, bool neuesGrid, bool cq)
+{
+    if (zeigt.contains(QLatin1String("NurCq")) && !cq) { return false; }
+    const bool landWahl = zeigt.contains(QLatin1String("NeuesLand"));
+    const bool bandWahl = zeigt.contains(QLatin1String("NeuesBand"));
+    const bool gridWahl = zeigt.contains(QLatin1String("NeuesGrid"));
+    if (!landWahl && !bandWahl && !gridWahl) { return true; }   // alles
+    return (landWahl && neuesLand)
+           || (bandWahl && (neuesLand || neuesBand))
+           || (gridWahl && neuesGrid);
+}
+
+// Das Land steht im Logbuch, aber nicht auf DIESEM Band (2026-11-19,
+// fuer die Option „New DXCC and new band").
+bool Ft8Applet::istNeuesBandAuf(const QString& senderRuf, double hz) const
+{
     if (senderRuf.isEmpty() || !m_model || !m_model->dxccColorProvider()) {
         return false;
     }
     auto* dxcc = m_model->dxccColorProvider();
     if (!dxcc->isEnabled()) { return false; }
-    const double mhz = (m_slice ? m_slice->frequency() : 0.0) / 1.0e6;
-    const QString modus = protocol() == Ft8Decoder::Protocol::Ft4
-                              ? QStringLiteral("FT4")
-                              : QStringLiteral("FT8");
+    return dxcc->statusForSpot(senderRuf, hz / 1.0e6, QStringLiteral("FT8"))
+           == DxccStatus::NewBand;
+}
+
+bool Ft8Applet::istNeuesLandAuf(const QString& senderRuf, double hz) const
+{
+    if (senderRuf.isEmpty() || !m_model || !m_model->dxccColorProvider()) {
+        return false;
+    }
+    auto* dxcc = m_model->dxccColorProvider();
+    if (!dxcc->isEnabled()) { return false; }
+    const double mhz = hz / 1.0e6;
+    const QString modus = QLatin1String(Ft8Decoder::name(protocol()));
     return dxcc->statusForSpot(senderRuf, mhz, modus) == DxccStatus::NewDxcc;
 }
 
@@ -3802,7 +4614,12 @@ bool Ft8Applet::inSicht(const Fundzeile& z) const
 
 void Ft8Applet::haengeAn(const Fundzeile& z)
 {
-    if (!m_list) { return; }
+    haengeAn(m_list, z);
+}
+
+void Ft8Applet::haengeAn(QPlainTextEdit* liste, const Fundzeile& z)
+{
+    if (!liste) { return; }
     QTextCharFormat f;
     if (z.eigeneSendung) {
         // Die Farbe ist das Messing der Sendetaste, nicht Rot: „kein
@@ -3866,9 +4683,9 @@ void Ft8Applet::haengeAn(const Fundzeile& z)
             f.setForeground(QColor(QString::fromLatin1(Style::kTextPrimary)));
         }
     }
-    QTextCursor c(m_list->document());
+    QTextCursor c(liste->document());
     c.movePosition(QTextCursor::End);
-    if (!m_list->document()->isEmpty()) { c.insertBlock(); }
+    if (!liste->document()->isEmpty()) { c.insertBlock(); }
     c.insertText(z.text, f);
     // Ans Ende der Zeile zu schreiben schiebt die Ansicht mit -- dann
     // steht die Uhrzeit links ausserhalb des Fensters, und man sieht
@@ -3899,6 +4716,10 @@ void Ft8Applet::zeichneListe()
     m_list->moveCursor(QTextCursor::End);
     m_list->ensureCursorVisible();
     zeigeFundZahl();
+    // „wenn ich hauptband ändere, soll sich auch das nebenband genauso
+    // mitändern" (2026-11-20): die Spalten folgen der Sicht.
+    for (int k = 0; k < kLauschPlaetze; ++k) { zeichneLauschListe(k); }
+    zeigeSpaltenTitel();
 }
 
 // ── Die Uhr, wenn sie falsch geht ────────────────────────────────────
@@ -3941,11 +4762,12 @@ void Ft8Applet::zeigeUhrversatz()
            "does not change it.")
             .arg(m_uhrversatz.periodenGezaehlt())
             .arg(zahl)
-            .arg(m_uhrversatz.istFt4()
+            .arg(m_uhrversatz.verfahren() == Ft8Uhrversatz::Verfahren::Ft4
                      ? QStringLiteral("\u22120.48 \u2026 +0.91")
+                 : m_uhrversatz.verfahren() == Ft8Uhrversatz::Verfahren::Ft2
+                     ? QStringLiteral("\u22120.24 \u2026 +0.94")
                      : QStringLiteral("\u22121.60 \u2026 +3.04"))
-            .arg(m_uhrversatz.istFt4() ? QStringLiteral("FT4")
-                                       : QStringLiteral("FT8")));
+            .arg(QLatin1String(Ft8Decoder::name(protocol()))));
     m_uhrWarnung->setVisible(true);
 }
 
@@ -4007,8 +4829,14 @@ void Ft8Applet::zeigeFundZahl()
     m_fundZahl->setText(text);
 }
 
-void Ft8Applet::zeigeZeile(const QString& zeile, const QString& nachricht,
-                           int tonHz)
+// Eine Zeile, wie sie in JEDER Liste steht -- Hauptband und mitgehoerte
+// Baender (2026-11-20, Betreiber: „ich denke, es soll alles so wie im
+// hauptband aussehen"). `wahlHz` ist die Skala des Bandes, auf dem
+// gehoert wurde; danach richten sich Land- und Feldfarben.
+Ft8Applet::Fundzeile Ft8Applet::baueFundzeile(const QString& zeile,
+                                              const QString& nachricht,
+                                              int tonHz, double wahlHz,
+                                              const QString& modus) const
 {
     Fundzeile z;
     z.text      = zeile;
@@ -4039,12 +4867,10 @@ void Ft8Applet::zeigeZeile(const QString& zeile, const QString& nachricht,
     // dem Zeilenspeicher wuerde sie sonst bei jedem Pillendruck fuer
     // vierhundert Zeilen neu laufen.
     const QString senderRuf = senderCallsign(nachricht);
-    z.neuesLand = istNeuesLand(senderRuf);
-    if (z.neuesLand) {
-        const double mhz = (m_slice ? m_slice->frequency() : 0.0) / 1.0e6;
-        const QString modus = protocol() == Ft8Decoder::Protocol::Ft4
-                                  ? QStringLiteral("FT4")
-                                  : QStringLiteral("FT8");
+    z.neuesLand = istNeuesLandAuf(senderRuf, wahlHz);
+    z.neuesLandBand = !z.neuesLand && istNeuesBandAuf(senderRuf, wahlHz);
+    if (z.neuesLand && m_model && m_model->dxccColorProvider()) {
+        const double mhz = wahlHz / 1.0e6;
         z.landFarbe = m_model->dxccColorProvider()
                           ->colorForSpot(senderRuf, mhz, modus);
     }
@@ -4080,8 +4906,7 @@ void Ft8Applet::zeigeZeile(const QString& zeile, const QString& nachricht,
             // und sie beachtet den Transverter. Mit einer eigenen
             // Rechnung stuende am 2-m-Konverter das ZF-Band da, und das
             // Feld waere gegen die falsche Spalte geprueft.
-            const QString band = bandFuerLog(m_slice ? m_slice->frequency()
-                                                     : 0.0);
+            const QString band = bandFuerLog(wahlHz);
             z.neuesGridBand = !feld.isEmpty() && !band.isEmpty()
                 && m_mosaik.stand(feld, band) == Longpath::FeldStand::Nie;
         }
@@ -4092,7 +4917,329 @@ void Ft8Applet::zeigeZeile(const QString& zeile, const QString& nachricht,
     // -- wer „CQ only" einschaltete, sah das Band unveraendert, bis
     // die naechste Periode durch war, und beim Ausschalten kam das
     // Verworfene nie zurueck.
-    merkeZeile(z);
+    return z;
 }
+
+void Ft8Applet::zeigeZeile(const QString& zeile, const QString& nachricht,
+                           int tonHz)
+{
+    const QString modus = protocol() == Ft8Decoder::Protocol::Ft4
+                              ? QStringLiteral("FT4") : QStringLiteral("FT8");
+    merkeZeile(baueFundzeile(zeile, nachricht, tonHz,
+                             m_slice ? m_slice->frequency() : 0.0, modus));
+}
+
+
+// ── FT8 auf weiteren Baendern (2026-11-19) ───────────────────────────
+//
+// Betreiber: „ich will 2 bänder, mehr macht derzeit mein trx nicht,
+// gleichzeitig empfangen umd ggf. eine dxcc station zu hören" -- und
+// „wichtig ist, dass bei 8600 flex es 4 fenster werden können".
+// Je mitgehoertem Band ein Platz: eigener Dekoder, eigener Abgriff,
+// eigene Spalte rechts neben der Hauptliste (Gestaltung D, Trennlinien
+// verschiebbar). Gesendet wird nur auf dem Hauptband; ein Doppelklick
+// in einer Spalte tauscht die Baender und sendet nichts („aber nicht
+// automatisch senden … erst dann nach tunen").
+
+std::optional<Band> Ft8Applet::naheliegendesLauschband(Band hauptband)
+{
+    switch (hauptband) {
+    case Band::Band15m: return Band::Band10m;
+    case Band::Band10m: return Band::Band15m;
+    default:            return std::nullopt;
+    }
+}
+
+int Ft8Applet::lauschPlaetze() const
+{
+    if (m_lauschPlaetzeForTest >= 0) {
+        return std::min(m_lauschPlaetzeForTest, int(kLauschPlaetze));
+    }
+    if (!m_model || !m_model->kannLauschen()) { return 1; }   // ein Feld, das sagt, warum nicht
+    return std::clamp(m_model->lauschPlaetze(), 0, int(kLauschPlaetze));
+}
+
+QFont Ft8Applet::spaltenTitelSchrift() const
+{
+    QFont f = font();
+    f.setPixelSize(Style::kFontCaption);
+    f.setBold(true);
+    f.setLetterSpacing(QFont::PercentageSpacing, 118);
+    return f;
+}
+
+void Ft8Applet::setLauschfrequenzHz(double hz)
+{
+    setLauschfrequenzHz(0, hz);
+}
+
+void Ft8Applet::setLauschfrequenzHz(int platz, double hz)
+{
+    if (platz < 0 || platz >= kLauschPlaetze) { return; }
+    LauschPlatz& l = m_lausch[platz];
+    const bool an = hz > 0.0;
+    const QString band = an ? bandLabel(bandFromFrequency(hz)) : QString();
+    // Auf dem Hauptband selbst zu lauschen hoerte dasselbe zweimal --
+    // und zwei Plaetze auf demselben Band ebenso.
+    if (an && m_slice
+        && bandFromFrequency(m_slice->frequency()) == bandFromFrequency(hz)) {
+        qCInfo(lcFt8Senden) << "Lauschband" << band
+                            << "nicht gesetzt — das ist das Hauptband";
+        return;
+    }
+    for (int k = 0; an && k < kLauschPlaetze; ++k) {
+        if (k != platz && m_lausch[k].hz > 0.0 && m_lausch[k].band == band) {
+            qCInfo(lcFt8Senden) << "Lauschband" << band
+                                << "nicht gesetzt — laeuft schon auf Platz" << k;
+            return;
+        }
+    }
+    if (an == (l.hz > 0.0) && qFuzzyCompare(hz + 1.0, l.hz + 1.0)) {
+        return;
+    }
+    // Nur ein Geraet mit weiterer Scheibe kann es (heute die Flex).
+    // Sonst stuende eine Spalte da, und niemand hoerte zu.
+    if (an && !m_lauschOhneGeraet
+        && (!m_model || !m_model->kannLauschen() || platz >= lauschPlaetze())) {
+        qCInfo(lcFt8Senden) << "Lauschband" << band
+                            << "— das Geraet hat dafuer keine Scheibe";
+        if (m_status) {
+            m_status->setText(tr("second band: this radio has no receiver "
+                                 "left for it"));
+        }
+        return;
+    }
+
+    AudioEngine* engine = m_model ? m_model->audioEngine() : nullptr;
+    if (an) {
+        if (engine && l.hz <= 0.0) { engine->setFt8LauschTap(platz, l.ring.get()); }
+    } else if (engine) {
+        engine->setFt8LauschTap(platz, nullptr);
+    }
+    const bool bandNeu = band != l.band;
+    l.hz = an ? hz : 0.0;
+    l.band = band;
+    l.zuletzt = 0;
+    l.vorher = 0;
+    if (bandNeu) {
+        // Was in der Spalte stand, gehoert zum alten Band.
+        l.zeilen.clear();
+        if (l.liste) { l.liste->clear(); }
+        // Ein angefangenes Fenster gehoert zum alten Band.
+        if (l.stream) { l.stream->setProtocol(Ft8Decoder::Protocol::Ft8); }
+    }
+    if (m_model) { m_model->setLauschfrequenzHz(platz, l.hz); }
+    qCInfo(lcFt8Senden).noquote()
+        << (an ? QStringLiteral("Lauschband %1 auf %2 MHz (Platz %3)")
+                     .arg(band).arg(hz / 1.0e6, 0, 'f', 3).arg(platz)
+               : QStringLiteral("Lauschband aus (Platz %1)").arg(platz));
+    if (l.spalte) { l.spalte->setVisible(an); }
+    fuelleLauschFelder();
+    zeigeSpaltenTitel();
+}
+
+void Ft8Applet::zeigeSpaltenTitel()
+{
+    bool irgendeins = false;
+    for (LauschPlatz& l : m_lausch) {
+        if (!l.titel) { continue; }
+        if (l.hz > 0.0) {
+            irgendeins = true;
+            QString titel = tr("%1 · %2 HEARD").arg(l.band.toUpper()).arg(l.zuletzt);
+            // Ein eigener Filter steht im Titel -- sonst denkt man bei
+            // einer leeren Spalte, dort passiere nichts (2026-11-20).
+            const QString filter = nebenbandFilterText();
+            if (!filter.isEmpty()) { titel += QStringLiteral(" · ") + filter; }
+            l.titel->setText(titel);
+        }
+    }
+    // Die Hauptspalte bekommt ihren Titel nur, wenn es Nachbarn gibt.
+    if (m_hauptTitel) {
+        m_hauptTitel->setVisible(irgendeins);
+        m_hauptTitel->setText(tr("%1 · MAIN · TX").arg(m_listenBand.toUpper()));
+    }
+}
+
+void Ft8Applet::lauschPeriodeForTest(const QVector<Ft8Decode>& funde)
+{
+    onLauschDecoded(0, funde, QDateTime::currentDateTimeUtc());
+}
+
+void Ft8Applet::lauschPeriodeForTest(int platz, const QVector<Ft8Decode>& funde)
+{
+    onLauschDecoded(platz, funde, QDateTime::currentDateTimeUtc());
+}
+
+void Ft8Applet::onLauschDecoded(int platz, const QVector<Ft8Decode>& funde,
+                                const QDateTime& periodStart)
+{
+    if (platz < 0 || platz >= kLauschPlaetze) { return; }
+    LauschPlatz& l = m_lausch[platz];
+    if (l.hz <= 0.0) { return; }   // abgeschaltet, Fenster lief noch
+    // „HEARD" zaehlt ueber die letzten ZWEI Durchgaenge (2026-11-20). Die
+    // Flex hat eine Empfangseinheit: waehrend der eigenen Sendung hoert
+    // sie auf keinem Band, der Durchgang des zweiten Dekoders ist leer --
+    // und die Zahl sprang nach jeder Sendung auf 0. Am Geraet las sich
+    // das als „es passiert nichts". FT8 sendet und empfaengt im Wechsel;
+    // das Groessere aus zwei Durchgaengen ist der letzte Empfang.
+    l.zuletzt = std::max(int(funde.size()), l.vorher);
+    l.vorher = funde.size();
+    const QString uhrzeit =
+        periodStart.toUTC().toString(QStringLiteral("HHmmss"));
+
+    for (const Ft8Decode& d : funde) {
+        const QString ruf = senderCallsign(d.text);
+        // Dieselbe Zeile wie im Hauptband (Spalten, Land, Farben); ob sie
+        // zu sehen ist, entscheidet lauschInSicht() beim Zeichnen.
+        Fundzeile z = baueFundzeile(
+            zeilentext(uhrzeit, static_cast<int>(std::lround(d.snrDb)),
+                       d.dtSeconds, static_cast<int>(std::lround(d.freqHz)),
+                       d.text, landFuer(ruf)),
+            d.text, static_cast<int>(std::lround(d.freqHz)), l.hz,
+            QStringLiteral("FT8"));
+        z.band   = l.band;
+        z.wahlHz = l.hz;
+        if (z.neuesLand) {
+            qCInfo(lcFt8Senden).noquote()
+                << "Lauschband" << l.band << "neues Land:" << ruf << landFuer(ruf);
+        }
+        l.zeilen.append(z);
+        if (l.zeilen.size() > kMaxZeilen) {
+            l.zeilen.remove(0, l.zeilen.size() - kMaxZeilen);
+            zeichneLauschListe(platz);
+        } else if (lauschInSicht(z)) {
+            haengeAn(l.liste, z);
+            if (l.liste) {
+                l.liste->moveCursor(QTextCursor::End);
+                l.liste->ensureCursorVisible();
+                l.liste->horizontalScrollBar()->setValue(0);
+            }
+        }
+    }
+    zeigeSpaltenTitel();
+}
+
+void Ft8Applet::zeichneLauschListe(int platz)
+{
+    LauschPlatz& l = m_lausch[platz];
+    if (!l.liste) { return; }
+    l.liste->clear();
+    for (const Fundzeile& z : l.zeilen) {
+        if (lauschInSicht(z)) { haengeAn(l.liste, z); }
+    }
+    l.liste->moveCursor(QTextCursor::End);
+    l.liste->ensureCursorVisible();
+    l.liste->horizontalScrollBar()->setValue(0);
+}
+
+QString Ft8Applet::anzeigeText(const Fundzeile& z) const
+{
+    // Seit den Spalten (2026-11-19) steht jedes Band in seiner eigenen
+    // Liste; eine Bandmarke in der Zeile braucht es nicht mehr.
+    return z.text;
+}
+
+QString Ft8Applet::nimmZeileAn(const QString& angezeigteZeile)
+{
+    return nimmFundAn(angezeigteZeile);
+}
+
+QString Ft8Applet::lauschZeileAngeklickt(int platz, const QString& angezeigteZeile)
+{
+    if (platz < 0 || platz >= kLauschPlaetze) { return {}; }
+    const QString gesucht = angezeigteZeile.trimmed();
+    const QVector<Fundzeile>& zeilen = m_lausch[platz].zeilen;
+    for (int i = zeilen.size() - 1; i >= 0; --i) {
+        if (zeilen.at(i).text.trimmed() == gesucht) {
+            return wechsleAufLauschband(zeilen.at(i));
+        }
+    }
+    return {};
+}
+
+QString Ft8Applet::wechsleAufLauschband(const Fundzeile& z)
+{
+    if (!m_slice) { return tr("no receiver"); }
+    // Eine Kopie: der Bandwechsel leert die Spalte, aus der die Zeile kam.
+    const Fundzeile zeile = z;
+    const QString wer = senderCallsign(zeile.nachricht);
+    const QString antwort = antwortAuf(zeile.text, eigenesRufzeichen(),
+                                       eigenerLocator());
+
+    // Erst anhalten -- was immer gerade laeuft, gehoert zum alten Band.
+    if (m_sendet || m_ablauf.laeuft() || m_mehrfach.aktive() > 0
+        || m_cqAutomatik) {
+        haltAllesAn(tr("stopped — moving to %1").arg(zeile.band));
+    }
+    qCInfo(lcFt8Senden).noquote()
+        << "Doppelklick auf" << wer << "vom Lauschband" << zeile.band
+        << "— Hauptband geht dorthin, nichts gesendet";
+
+    // Die Hauptscheibe aufs Lauschband. Der Bandwechsel (skalaBewegt)
+    // leert die Hauptliste und setzt den Platz auf das alte Hauptband.
+    m_slice->setFrequency(zeile.wahlHz);
+
+    // Vorgemerkt, nicht gesendet: die Antwort steht im Feld, der
+    // Betreiber stimmt ab und sendet selbst.
+    if (m_textFeld && !antwort.isEmpty()) { m_textFeld->setText(antwort); }
+    m_festerHinweis = tr("%1 on %2 — nothing sent. Tune, then answer.")
+                          .arg(wer, zeile.band);
+    if (m_status) { m_status->setText(m_festerHinweis); }
+    return m_festerHinweis;
+}
+
+void Ft8Applet::fuelleLauschFelder()
+{
+    const Band haupt = m_slice ? bandFromFrequency(m_slice->frequency())
+                               : Band::GEN;
+    const int plaetze = lauschPlaetze();
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        QComboBox* feld = m_lausch[k].feld;
+        if (!feld) { continue; }
+        feld->setVisible(k < std::max(plaetze, 1));
+        const QSignalBlocker sperre(feld);
+        feld->clear();
+        feld->addItem(tr("Off"), 0.0);
+
+        QVector<Band> reihe = {Band::Band160m, Band::Band80m, Band::Band60m,
+                               Band::Band40m,  Band::Band30m, Band::Band20m,
+                               Band::Band17m,  Band::Band15m, Band::Band12m,
+                               Band::Band10m,  Band::Band6m};
+        if (const auto nahe = naheliegendesLauschband(haupt)) {
+            reihe.removeAll(*nahe);
+            reihe.prepend(*nahe);
+        }
+        for (Band b : reihe) {
+            if (b == haupt) { continue; }   // dasselbe Band zweimal hoeren?
+            bool belegt = false;            // ... oder auf zwei Plaetzen
+            for (int j = 0; j < kLauschPlaetze; ++j) {
+                if (j != k && m_lausch[j].hz > 0.0
+                    && bandFromFrequency(m_lausch[j].hz) == b) {
+                    belegt = true;
+                }
+            }
+            if (belegt) { continue; }
+            const qint64 hz = DigiFrequenzen::anruffrequenz(
+                b, DigiFrequenzen::Digimodus::Ft8);
+            if (hz <= 0) { continue; }
+            feld->addItem(QStringLiteral("%1 · %2")
+                              .arg(bandLabel(b))
+                              .arg(double(hz) / 1.0e6, 0, 'f', 3),
+                          double(hz));
+        }
+        int gewaehlt = 0;
+        if (m_lausch[k].hz > 0.0) {
+            const Band lausch = bandFromFrequency(m_lausch[k].hz);
+            for (int i = 1; i < feld->count(); ++i) {
+                if (bandFromFrequency(feld->itemData(i).toDouble()) == lausch) {
+                    gewaehlt = i;
+                    break;
+                }
+            }
+        }
+        feld->setCurrentIndex(gewaehlt);
+    }
+}
+
 
 } // namespace Longpath

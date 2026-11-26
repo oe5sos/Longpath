@@ -7241,6 +7241,41 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
+        // ── Die Lauschscheibe (2026-11-19) ─────────────────────────
+        //
+        // FT8 auf einem zweiten Band. Sie spricht ueber DENSELBEN
+        // Befehlskanal; was sie tut, steht in core/FlexLauschscheibe.h.
+        m_flexLausch = new FlexLauschscheibe(
+            [this](const QString& befehl, FlexLauschscheibe::Antwort antwort) {
+                if (!m_flexConnection) { return; }
+                if (antwort) {
+                    m_flexConnection->sendCommand(befehl, std::move(antwort));
+                } else {
+                    m_flexConnection->sendCommand(befehl);
+                }
+            },
+            this);
+        connect(m_flexLausch, &FlexLauschscheibe::zustandGeaendert,
+                this, &RadioModel::lauschbandGeaendert);
+        connect(m_flexLausch, &FlexLauschscheibe::frequenzGemeldet,
+                this, [this](int, double) { emit lauschbandGeaendert(); });
+        connect(m_flexLausch, &FlexLauschscheibe::abgelehnt,
+                this, &RadioModel::lauschbandAbgelehnt);
+        // Die Lauschscheibe entsteht in der Mitte des Panadapters, wie
+        // ihn Longpath gerade fuehrt -- auch wenn die Maschine ihn noch
+        // nicht bestaetigt hat (uebernimmFlexPanMitte).
+        m_flexLausch->setPanMitteQuelle([this]() {
+            if (m_flexAusschnittTiefHz > 0.0 && m_flexAusschnittHochHz > 0.0) {
+                return 0.5 * (m_flexAusschnittTiefHz + m_flexAusschnittHochHz);
+            }
+            return 0.0;
+        });
+        // Unsere Client-Kennung: daran erkennt die Lauschscheibe eine,
+        // die die Maschine aus einer frueheren Sitzung wiederhergestellt
+        // hat (core/FlexLauschscheibe.h).
+        connect(m_flexConnection, &FlexRadioConnection::handleAssigned,
+                m_flexLausch, &FlexLauschscheibe::setEigenerHandle);
+
         // Die Kennung, unter der die Maschine unsere Scheiben und
         // Panadapter zurueckbehaelt. Sie identifiziert LONGPATH, nicht
         // das Geraet — deshalb global und nicht per MAC wie die
@@ -7272,6 +7307,16 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::statusReceived,
                 this, [this](const QString& object,
                              const QMap<QString, QString>& kv) {
+            // ── Die Lauschscheibe zuerst (2026-11-19) ───────────
+            //
+            // Alles darunter hielt bisher JEDE Scheibenmeldung fuer
+            // die eine Scheibe des Betreibers: Frequenz, Rauschen,
+            // Tonpegel. Die Meldungen der Lauschscheibe sieht darum
+            // kein anderer Weg. Siehe core/FlexLauschscheibe.h.
+            if (m_flexLausch && m_flexLausch->nimmStatus(object, kv)) {
+                return;
+            }
+
             // ── Die Vorverzerrung der Maschine mitlesen ─────────
             //
             // Zuerst, weil es die billigste Pruefung ist und weil der
@@ -7285,6 +7330,7 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
 
             if (m_flexPanId.isEmpty() && object.startsWith(QLatin1String("display pan "))) {
                 m_flexPanId = object.split(QLatin1Char(' ')).value(2);
+                if (m_flexLausch) { m_flexLausch->setPanadapter(m_flexPanId); }
                 // Nachholen: beim Anmelden gab es die Kennung noch
                 // nicht, der Strom laeuft aber schon.
                 applyFlexPanSetup();
@@ -7531,8 +7577,27 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             }
 
             if (object.startsWith(QLatin1String("slice "))
-                && kv.contains(QStringLiteral("audio_level"))) {
+                && kv.contains(QStringLiteral("audio_level"))
+                // Eine Scheibe, neben der eine ANDERE nachweislich sendet,
+                // ist nicht die des Betreibers (2026-11-19).
+                && !(m_flexLausch && m_flexLausch->istNichtHaupt(
+                         FlexCommandWire::sliceIdFromObject(object)))) {
                 m_flexSliceId       = object.split(QLatin1Char(' ')).value(1);
+                if (m_flexLausch) { m_flexLausch->setHauptscheibe(m_flexSliceId); }
+                // Die Frequenz der Hauptscheibe nachreichen: vor der
+                // Anmeldung durfte nur die Sendescheibe an den VFO.
+                {
+                    bool nummerOk = false;
+                    const int haupt = m_flexSliceId.toInt(&nummerOk);
+                    const double hz = nummerOk
+                        ? m_flexConnection->sliceFrequenciesHz().value(haupt, 0.0)
+                        : 0.0;
+                    if (hz > 0.0 && !qFuzzyCompare(hz, m_flexGeraeteFrequenzHz)) {
+                        m_flexGeraeteFrequenzHz = hz;
+                        if (m_flexLausch) { m_flexLausch->setHauptfrequenzHz(hz); }
+                        emit flexSliceFrequencyChanged(haupt, hz);
+                    }
+                }
                 m_flexAudioLevelWas = kv.value(QStringLiteral("audio_level"));
                 m_flexAudioMuteWas  = kv.value(QStringLiteral("audio_mute"));
                 applyFlexAudioSetup();
@@ -7597,12 +7662,24 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Bild (Entwurf Abschnitt 5). Eine Flex-Scheibe ist eine
             // Scheibe OHNE RxChannel, und die 34 WDSP-Stellen in dieser
             // Datei fragen alle nach einem.
+            // Die Lauschscheibe hat ihre Frequenz schon in
+            // nimmStatus() abgegeben; hier darf sie den VFO des
+            // Betreibers nicht auf ihr Band ziehen (2026-11-19).
+            // Und vor der Anmeldung nur die Sendescheibe: die
+            // wiederhergestellte Lauschscheibe einer frueheren Sitzung
+            // stellte am 2026-11-19 sonst den VFO auf ihr Band.
+            if (m_flexLausch && !m_flexLausch->darfAnDenVfo(sliceId)) {
+                return;
+            }
             m_flexGeraeteFrequenzHz = hz;
+            if (m_flexLausch) { m_flexLausch->setHauptfrequenzHz(hz); }
             emit flexSliceFrequencyChanged(sliceId, hz);
         });
 
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
+            // Der Kanal ist weg: nichts mehr senden, nur vergessen.
+            if (m_flexLausch) { m_flexLausch->vergiss(); }
             // Der gemerkte APD-Zustand gehoert der Maschine, nicht uns.
             m_flexApd.clear();
             emit flexApdGeaendert();
@@ -7626,6 +7703,12 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     qCInfo(lcConnection) << "Flex: verbinde nach" << info.address.toString()
                          << ":" << info.port;
     setConnectionState(ConnectionState::Connecting);
+    // Wie viele Baender mitgehoert werden koennen: alle Scheiben der
+    // Maschine bis auf die des Betreibers (`max_slices` im Erkennungsruf;
+    // FLEX-8400: 2 -> 1, FLEX-8600: 4 -> 3). Unbekannt: einer.
+    if (m_flexLausch) {
+        m_flexLausch->setPlaetze(info.maxReceivers > 1 ? info.maxReceivers - 1 : 1);
+    }
     m_flexConnection->connectToRadio(info.address, info.port);
 }
 
@@ -7932,6 +8015,35 @@ QString RadioModel::flexNrSchluessel(NrSlot steckplatz)
     case NrSlot::NR2: return QStringLiteral("nr");
     case NrSlot::NR3: return QStringLiteral("rnnoise");
     case NrSlot::NR4: return QStringLiteral("speex_nr");
+    default:          return QString();
+    }
+}
+
+bool RadioModel::flexNrAngeboten(NrSlot steckplatz)
+{
+    switch (steckplatz) {
+    case NrSlot::NR1:   // Maschine: lms_nr
+    case NrSlot::NR2:   // Maschine: nr
+    case NrSlot::NR4:   // Maschine: speex_nr
+    case NrSlot::NR3:   // Longpath auf dem Ton (rnnoise)
+    case NrSlot::MNR:   // Longpath auf dem Ton (Apple Accelerate)
+        return true;
+    default:
+        return false;
+    }
+}
+
+QString RadioModel::flexNrAnzeige(NrSlot steckplatz)
+{
+    // NRL / NR / NRS: so heissen die Tasten an der Flex (Flex-Hilfe und
+    // AetherSDR VfoWidget.cpp). Die Zuordnung zur Befehlszeile ist aus
+    // AetherSDR belegt: SliceModel::setNr sendet `nr=`, setNrl `lms_nr=`,
+    // setNrs `speex_nr=` -- dieselben Schluessel wie flexNrSchluessel.
+    // Am Geraet noch nicht gegen die Oberflaeche gesehen.
+    switch (steckplatz) {
+    case NrSlot::NR1: return QStringLiteral("NRL");
+    case NrSlot::NR2: return QStringLiteral("NR");
+    case NrSlot::NR4: return QStringLiteral("NRS");
     default:          return QString();
     }
 }
@@ -8487,6 +8599,54 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
         }
     }
 
+    // ── Die Leistung, wie die Maschine sie fuehrt (2026-11-19) ──────
+    //
+    // Betreiber, mit Bild: Regler 56, gemessen 36,3 W. Aus allen
+    // Protokollen des Novembers gezaehlt (FWDPWR gegen die Zeile
+    // „Leistung vor dem Tasten"): die Flex liefert je Band einen festen
+    // Anteil der Reglerzahl -- 15 m 0,64, 20 m 0,75, 10/17/40 m um 0,9,
+    // gleich bei 5 % wie bei 56 %, unabhaengig vom SWR und von der Zahl
+    // der FT8-Plaetze. Ein fester Anteil je Band ist keine Physik,
+    // sondern sieht nach einem Wert in der Maschine aus.
+    //
+    // Die Flex fuehrt je Band eine eigene Sendeleistung (`transmit
+    // band N band_name=15 rfpower=...`, AetherSDR RadioModel.cpp:10181
+    // [@d58e2b8a]) und dazu `max_power_level` in der Sendeebene. Beides
+    // kam bisher an (`sub tx all`) und wurde nirgends gelesen. Hier
+    // wird es festgehalten und bei jeder Aenderung EINMAL ins
+    // Protokoll geschrieben -- damit die naechste Sitzung zeigt, was
+    // die Maschine je Band wirklich hat, statt dass wir raten.
+    if (object == QLatin1String("transmit")) {
+        static const QStringList kSchluessel = {
+            QStringLiteral("rfpower"), QStringLiteral("max_power_level"),
+            QStringLiteral("tunepower"), QStringLiteral("hwalc_enabled")};
+        QStringList neu;
+        for (const QString& k : kSchluessel) {
+            if (kv.contains(k) && m_flexSendeebene.value(k) != kv.value(k)) {
+                m_flexSendeebene.insert(k, kv.value(k));
+                neu << (k + QLatin1Char('=') + kv.value(k));
+            }
+        }
+        if (!neu.isEmpty()) {
+            qCInfo(lcConnection).noquote()
+                << "Flex-Sendeebene:" << neu.join(QLatin1Char(' '));
+        }
+    } else if (object.startsWith(QLatin1String("transmit band "))) {
+        const QString band = kv.value(QStringLiteral("band_name"),
+                                      object.section(QLatin1Char(' '), 2, 2));
+        if (kv.contains(QStringLiteral("rfpower"))) {
+            bool ok = false;
+            const int wert = kv.value(QStringLiteral("rfpower")).toInt(&ok);
+            if (ok && m_flexBandLeistung.value(band, -1) != wert) {
+                m_flexBandLeistung.insert(band, wert);
+                qCInfo(lcConnection).noquote()
+                    << "Flex-Band" << band << "fuehrt rfpower" << wert
+                    << "tunepower" << kv.value(QStringLiteral("tunepower"), QStringLiteral("?"))
+                    << "hwalc" << kv.value(QStringLiteral("hwalc_enabled"), QStringLiteral("?"));
+            }
+        }
+    }
+
     // ── Die Vorverzerrung ────────────────────────────────────────────
     //
     // `apply` meldet nur, wenn sich wirklich etwas geaendert hat — die
@@ -8853,6 +9013,26 @@ void RadioModel::applyFlexPanSetup()
 
 void RadioModel::meldeFlexSpektrum(quint32 id, const QVector<float>& dbm)
 {
+    // Nur der EIGENE Panadapter (2026-11-19). Nach einem Neustart der
+    // Flex lag ein zweiter auf der Maschine (100 Bins, 2000 Hz/bin), und
+    // weil hier jede Stromkennung durchging, mischten sich seine Rahmen
+    // ins Bild: „sehr strichliert".
+    if (!m_flexPanId.isEmpty()) {
+        QString roh = m_flexPanId;
+        if (roh.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) { roh = roh.mid(2); }
+        bool ok = false;
+        const quint32 eigener = roh.toUInt(&ok, 16);
+        if (ok && id != eigener) {
+            if (!m_flexFremdesBildGemeldet) {
+                m_flexFremdesBildGemeldet = true;
+                qCInfo(lcConnection).nospace().noquote()
+                    << "Flex: FFT-Strom 0x" << QString::number(id, 16)
+                    << " gehoert nicht zum eigenen Panadapter "
+                    << m_flexPanId << " — nicht gezeichnet";
+            }
+            return;
+        }
+    }
     emit flexSpectrumReady(id, dbm);
     // Auch auf den geraeteunabhaengigen Weg (2026-11-03): der
     // TCI-Spektrumstrom hing an der FFTEngine, und die rechnet bei der
@@ -8885,6 +9065,14 @@ void RadioModel::startFlexStreams()
             // eigene Bin-Zahl und ihren eigenen Rand (gemessen 230,6
             // kHz gegen 200 kHz Panadapterbreite). Er wird aus dem
             // `display pan`-Zustand gelesen, siehe dort.
+            // Und nur der eigene Wasserfall (2026-11-19), wie beim Bild.
+            if (!m_flexWasserfallId.isEmpty()) {
+                QString roh = m_flexWasserfallId;
+                if (roh.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) { roh = roh.mid(2); }
+                bool ok = false;
+                const quint32 eigener = roh.toUInt(&ok, 16);
+                if (ok && id != eigener) { return; }
+            }
             emit flexWaterfallRowReady(id, v, lo, hi, ab);
         });
         connect(m_flexStream, &FlexVitaStream::meterSamplesReady, this,
@@ -9098,6 +9286,34 @@ void RadioModel::startFlexStreams()
                 }
             }
 
+            // ── Temperatur der Endstufe (2026-11-18) ────────────────
+            //
+            // Betreiber: „temperaturanzeige von den geräten wäre auch
+            // im bereich des logo longpath oben interessant".
+            //
+            // `PATEMP` lag seit dem ersten Tag im Messwertstrom und
+            // stand nur als Rohwert in der Protokollzeile, weil der
+            // Teiler nicht belegt war. Das ist er jetzt
+            // (`FlexVita::meterScaled`, degC). Der Wert geht denselben
+            // Weg wie bei der Hermes Lite: in `RadioStatus`, und von
+            // dort lesen ihn Kopf, Fussleiste und Diagnoseseite.
+            //
+            // Nur die Maschine selbst: eine angeschlossene Endstufe
+            // meldet unter der Quelle AMP ebenfalls Temperaturen, und
+            // die gehoeren nicht in dieses Feld
+            // (From AetherSDR MeterModel.cpp:163 [@d58e2b8a] —
+            // `def.source != "AMP" && def.name == "PATEMP"`).
+            for (const auto& s : w) {
+                const auto def = m_flexMesswertNamen.value(s.index);
+                if (def.first != QLatin1String("PATEMP")) { continue; }
+                if (m_flexMesswertQuellen.value(s.index)
+                        .startsWith(QLatin1String("AMP"))) { continue; }
+                if (const auto grad = FlexVita::meterScaled(s.raw, def.second)) {
+                    m_radioStatus.setPaTemperature(*grad);
+                }
+                break;
+            }
+
             // Hoechstens alle fuenf Sekunden eine Zeile: die Maschine
             // schiebt rund 30 Pakete je Sekunde.
             if (jetzt - m_flexMesswertZuletztGemeldet < 5000) { return; }
@@ -9125,6 +9341,26 @@ void RadioModel::startFlexStreams()
 
         connect(m_flexStream, &FlexVitaStream::audioSamplesReady,
                 this, [this](quint32 id, const QVector<float>& s) {
+            // Der DAX-Strom der Lauschscheibe geht allein in den
+            // zweiten FT8-Dekoder -- nicht in den Lautsprecher, nicht
+            // in die Abgriffe der Hauptscheibe (2026-11-19).
+            const int lauschPlatz =
+                m_flexLausch ? m_flexLausch->platzFuerStrom(id) : -1;
+            if (lauschPlatz >= 0) {
+                // Bereinigt (core/FlexLauschscheibe::bereinigeTon), bevor
+                // es in Wandler und Dekoder geht.
+                QVector<float> ton = s;
+                m_flexLausch->tonAngekommen(lauschPlatz, ton);
+                if (m_audioEngine && !ton.isEmpty()) {
+                    // Dieselbe Rate wie der Mix-Strom: Klasse 0x03E3,
+                    // 24 kHz (MainWindow_Flex.cpp kFlexAudioRateHz,
+                    // gemessen 24 012,3 Hz).
+                    constexpr int kDaxRateHz = 24000;
+                    m_audioEngine->feedFt8LauschAudio(
+                        lauschPlatz, ton.constData(), ton.size() / 2, kDaxRateHz);
+                }
+                return;
+            }
             emit flexAudioSamplesReady(id, s);
         });
     }
@@ -9388,6 +9624,22 @@ void RadioModel::setFlexSliceMode(DSPMode mode)
     flexAutoSqlNeuMessen("andere Betriebsart");
 }
 
+void RadioModel::setFlexSliceAntenna(const QString& antenna, bool senden)
+{
+    if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
+    if (m_flexSliceId.isEmpty()) { return; }
+    const QString befehl =
+        FlexCommandWire::setSliceAntennaCommand(m_flexSliceId, senden, antenna);
+    if (befehl.isEmpty()) { return; }
+    m_flexConnection->sendCommand(befehl,
+        [befehl](quint32 code, const QString& body) {
+            if (code != 0) {
+                qCWarning(lcConnection) << "Flex: Antenne nicht angenommen:"
+                                        << befehl << "->" << code << body;
+            }
+        });
+}
+
 void RadioModel::setFlexSliceFilter(int lowHz, int highHz)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
@@ -9445,6 +9697,32 @@ void RadioModel::setFlexSliceNoise(bool nr, bool nb, bool anf)
     m_flexConnection->sendCommand(befehl);
 }
 
+bool RadioModel::setLauschfrequenzHz(int platz, double hz)
+{
+    if (!kannLauschen() || platz < 0 || platz >= lauschPlaetze()) { return false; }
+    m_flexLausch->setFrequenzHz(platz, hz);
+    return true;
+}
+
+int RadioModel::lauschPlaetze() const
+{
+    return kannLauschen() ? m_flexLausch->plaetze() : 0;
+}
+
+bool RadioModel::lauschtGerade(int platz) const
+{
+    return m_flexLausch
+           && m_flexLausch->zustand(platz) == FlexLauschscheibe::Zustand::Laeuft;
+}
+
+double RadioModel::lauschfrequenzHz(int platz) const
+{
+    if (!m_flexLausch) { return 0.0; }
+    if (m_flexLausch->gewuenschteFrequenzHz(platz) <= 0.0) { return 0.0; }
+    const double gemeldet = m_flexLausch->gemeldeteFrequenzHz(platz);
+    return gemeldet > 0.0 ? gemeldet : m_flexLausch->gewuenschteFrequenzHz(platz);
+}
+
 void RadioModel::applyFlexAudioSetup()
 {
     if (!m_flexAudioWanted) { return; }
@@ -9500,6 +9778,9 @@ void RadioModel::teardownFlexConnection()
     // die lokale Stummschaltung zurueck. Ohne das bleibt Martins
     // Station stumm, nachdem Longpath sich getrennt hat.
     if (m_flexConnection->isConnected()) {
+        // Die Lauschscheibe zuerst: sonst legt die Maschine sie beim
+        // naechsten Anmelden unter derselben Kennung wieder hin.
+        if (m_flexLausch) { m_flexLausch->abbauen(); }
         if (!m_flexAudioStreamId.isEmpty()) {
             // Die Kennung aus `stream create` ist HEXADEZIMAL ohne
             // Vorsatz („4000008"). Ohne `0x` liest die Maschine sie
@@ -9532,6 +9813,9 @@ void RadioModel::teardownFlexConnection()
     }
     m_flexAudioStreamId.clear();
     m_flexSliceId.clear();
+    // Der Wunsch bleibt stehen: beim naechsten Verbinden wird wieder
+    // gelauscht.
+    if (m_flexLausch) { m_flexLausch->vergiss(); }
     m_flexAudioLevelWas.clear();
     m_flexAudioMuteWas.clear();
     m_flexMuteLocalWas.clear();
@@ -9543,6 +9827,7 @@ void RadioModel::teardownFlexConnection()
     m_flexMasseNachgereicht = 0;
     m_flexZuletztGestellteHz = 0.0;
     m_flexPanId.clear();
+    m_flexFremdesBildGemeldet = false;
 
     if (m_flexStream) {
         m_flexStream->stop();

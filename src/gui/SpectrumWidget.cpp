@@ -539,9 +539,67 @@ static const WfGradientStop* mutedStops(int& count)
     return stops;
 }
 
+// ── Graublau und Nacht (2026-11-21) ─────────────────────────────────
+//
+// Fuer die Farbschemata des Panadapters (PanColourScheme), am echten Bild
+// des Betreibers entworfen (werkzeug/entwuerfe-pan-ft8-look-2026-11-21,
+// Blaetter S4/S5). Beide wie Muted: das Rauschen verschwindet im
+// Schwarz, erst darueber kommt Farbe.
+//
+// Graublau: Schiefer nach hellem Grau -- Signale erkennt man an der
+// Helligkeit, nicht an der Farbe.
+static const WfGradientStop kSlateBlueStops[] = {
+    {0.00f, 0x05, 0x05, 0x07},
+    {0.28f, 0x05, 0x05, 0x07},
+    {0.45f, 0x16, 0x1c, 0x26},
+    {0.62f, 0x34, 0x46, 0x5a},
+    {0.80f, 0x6a, 0x84, 0xa0},
+    {0.93f, 0xa8, 0xbc, 0xd2},
+    {1.00f, 0xdd, 0xe4, 0xec},
+};
+// Nacht: nie heller als dunkles Bernstein -- blendet im dunklen Shack
+// nicht, die Signale bleiben erkennbar.
+static const WfGradientStop kNightStops[] = {
+    {0.00f, 0x03, 0x03, 0x03},
+    {0.30f, 0x03, 0x03, 0x03},
+    {0.50f, 0x1c, 0x12, 0x0a},
+    {0.70f, 0x3c, 0x26, 0x14},
+    {0.88f, 0x62, 0x42, 0x1f},
+    {1.00f, 0x7a, 0x55, 0x30},
+};
+
+// FT8 Bernstein: dieselbe Rampe wie der Streifen im FT8-Fenster
+// (Ft8Wasserfall::rechneSpektrum: r = 255·min(1,1,6v), g = 170·min(1,1,2v),
+// b = 70·v), nur dass hier das Rauschen erst bei einem Viertel der Spanne
+// liegt statt bei null -- darunter bleibt es schwarz.
+static const WfGradientStop kFt8AmberStops[] = {
+    {0.00f, 0x05, 0x05, 0x07},
+    {0.25f, 0x05, 0x05, 0x07},
+    {0.40f, 0x52, 0x29, 0x0e},
+    {0.55f, 0xa3, 0x52, 0x1c},
+    {0.72f, 0xff, 0x8a, 0x2c},
+    {0.85f, 0xff, 0xaa, 0x3a},
+    {1.00f, 0xff, 0xaa, 0x46},
+};
+// Tuerkis-Gruen: Schwarz ueber Petrol nach Mint -- die Farbfamilie des
+// Empfangsdurchlasses, ohne Regenbogen.
+static const WfGradientStop kTealStops[] = {
+    {0.00f, 0x05, 0x05, 0x07},
+    {0.28f, 0x05, 0x05, 0x07},
+    {0.45f, 0x0e, 0x2c, 0x28},
+    {0.62f, 0x21, 0x70, 0x5f},
+    {0.80f, 0x4f, 0xb8, 0x9b},
+    {0.93f, 0x9f, 0xe0, 0xc8},
+    {1.00f, 0xe0, 0xf4, 0xec},
+};
+
 const WfGradientStop* wfSchemeStops(WfColorScheme scheme, int& count)
 {
     switch (scheme) {
+    case WfColorScheme::Ft8Amber:    return pick(kFt8AmberStops, count);
+    case WfColorScheme::Teal:        return pick(kTealStops, count);
+    case WfColorScheme::SlateBlue:   return pick(kSlateBlueStops, count);
+    case WfColorScheme::Night:       return pick(kNightStops, count);
     case WfColorScheme::Muted:       return mutedStops(count);
     case WfColorScheme::Enhanced:    return pick(kEnhancedStops, count);
     case WfColorScheme::Spectran:    return pick(kSpectranStops, count);
@@ -560,7 +618,8 @@ const WfGradientStop* wfSchemeStops(WfColorScheme scheme, int& count)
 SpectrumWidget::SpectrumWidget(QWidget* parent)
     : SpectrumBaseClass(parent)
 {
-    setMinimumSize(400, 200);
+    // Kleiner ziehbar (Betreiber 2026-11-26): vorher 400 x 200 Mindestgröße.
+    setMinimumSize(160, 60);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(false);
 
@@ -1205,6 +1264,26 @@ void SpectrumWidget::loadSettings()
     m_wfNfAgcEnabled = readBool(QStringLiteral("WaterfallNFAGCEnabled"), false);
     m_wfNfAgcOffsetDb = readInt(QStringLiteral("WaterfallAGCOffsetDb"), 0);
     m_wfStopOnTx = readBool(QStringLiteral("WaterfallStopOnTx"), false);
+    // 2026-11-24, Betreiber: „ich moechte beim senden mein signal genau
+    // sehen, derzeit ist alles eingefroren". Ab Werk jetzt AUS, und der
+    // Schluessel heisst neu (V2): der alte Wert „True" stammt aus der
+    // Vorgabe, nicht aus einer Wahl, und haette das Einfrieren auf jeder
+    // Maschine festgehalten, die schon einmal gespeichert hat.
+    m_haltBildBeimSenden = readBool(QStringLiteral("DisplayHoldRxPictureOnTxV2"), false);
+    m_txDurchlassWieRx   = readBool(QStringLiteral("DisplayTxPassbandLikeRx"), true);
+    // Oben und unten getrennt (2026-11-21). Wer vorher EIN Schema hatte
+    // (DisplayColourScheme), bekommt es oben und unten.
+    {
+        const int gemeinsam = readInt(QStringLiteral("DisplayColourScheme"), 0);
+        const auto schema = [&](const QString& key) {
+            return static_cast<PanColourScheme>(qBound(
+                0, readInt(key, gemeinsam),
+                static_cast<int>(PanColourScheme::Count) - 1));
+        };
+        m_spektrumSchema   = schema(QStringLiteral("DisplaySpectrumScheme"));
+        m_wasserfallSchema = schema(QStringLiteral("DisplayWaterfallScheme"));
+        meldeDurchlassSchema();
+    }
     m_wfOpacity          = readInt(QStringLiteral("DisplayWfOpacity"), 100);
     m_wfUpdatePeriodMs   = readInt(QStringLiteral("DisplayWfUpdatePeriodMs"), 30);
 
@@ -1504,6 +1583,12 @@ void SpectrumWidget::saveSettings()
     writeInt(QStringLiteral("WaterfallAGCOffsetDb"), m_wfNfAgcOffsetDb);
     s.setValue(settingsKey(QStringLiteral("WaterfallStopOnTx"), m_panIndex),
               m_wfStopOnTx ? QStringLiteral("True") : QStringLiteral("False"));
+    s.setValue(settingsKey(QStringLiteral("DisplayHoldRxPictureOnTxV2"), m_panIndex),
+              m_haltBildBeimSenden ? QStringLiteral("True") : QStringLiteral("False"));
+    s.setValue(settingsKey(QStringLiteral("DisplayTxPassbandLikeRx"), m_panIndex),
+              m_txDurchlassWieRx ? QStringLiteral("True") : QStringLiteral("False"));
+    writeInt(QStringLiteral("DisplaySpectrumScheme"), static_cast<int>(m_spektrumSchema));
+    writeInt(QStringLiteral("DisplayWaterfallScheme"), static_cast<int>(m_wasserfallSchema));
     writeInt(QStringLiteral("DisplayWfOpacity"), m_wfOpacity);
     writeInt(QStringLiteral("DisplayWfUpdatePeriodMs"), m_wfUpdatePeriodMs);
     s.setValue(settingsKey(QStringLiteral("DisplayWaterfallHistoryMs"), m_panIndex),
@@ -1823,6 +1908,9 @@ void SpectrumWidget::setSpectrumRenderMode(SpectrumRenderMode mode)
     // sees while the mode is off.
     m_dss.clear();
     m_dss3dNeedsUpload = true;
+    // Die Chrome-Schicht neu bauen: ob die Spots (und die Bandbreite)
+    // darin stehen, haengt am Modus -- siehe malSpotsInChrome().
+    markOverlayDirty();
     update();
 }
 
@@ -2444,6 +2532,7 @@ void SpectrumWidget::setPassbandMagnifier(int modus)
     m_overlayDynamicDirty = true;
 #endif
     update();
+    emit passbandMagnifierChanged(m_lupenModus != 0);
 }
 
 void SpectrumWidget::setHeatmapEnabled(bool on)
@@ -2456,14 +2545,30 @@ void SpectrumWidget::setHeatmapEnabled(bool on)
     update();  // Kurvenfarbe: nach Pegel statt flach, beim naechsten Rahmen
 }
 
-void SpectrumWidget::setDbmCalOffset(float db)
+void SpectrumWidget::setDbmCalOffset(float db, bool merken)
 {
     db = qBound(-30.0f, db, 30.0f);
     if (qFuzzyCompare(m_dbmCalOffset, db)) {
         return;
     }
     m_dbmCalOffset = db;
-    scheduleSettingsSave();
+    // ── Der Wert vom Geraet wird nicht gespeichert (2026-11-18) ──────
+    //
+    // Am Geraet gemessen, zehn Minuten FT8 an der Flex: die
+    // Einstellungsdatei (2,9 MB, 13 740 Eintraege) wurde 29-mal ganz neu
+    // geschrieben, 26-mal davon mit genau EINER Aenderung --
+    // `DisplayCalOffset`, je zweimal pro Sendedurchgang (Tasten und
+    // Loesen stellen den Messversatz um, RadioModel meldet ihn, und
+    // dieser Setter bestellte jedes Mal das Speichern). macOS hat die
+    // Sitzung davor selbst gemeldet: 2,1 GB in 75 Minuten ("disk
+    // writes"), und jedes Schreiben haelt den Hauptfaden an.
+    //
+    // Der Versatz vom Geraet ist ein gerechneter Wert: er kommt bei
+    // jedem Start und bei jedem Wechsel neu. Gespeichert wird nur, was
+    // der Bediener selbst einstellt (Setup > Display).
+    if (merken) {
+        scheduleSettingsSave();
+    }
     markOverlayDirty();  // dBm scale strip labels shift
     // 2026-05-22 calibration fix: ensure FFT vertex VBO re-runs so the
     // updated m_dbmCalOffset reaches the rendered trace position, not just
@@ -3031,6 +3136,186 @@ void SpectrumWidget::setWaterfallStopOnTx(bool on)
     scheduleSettingsSave();
 }
 
+// ── Das Empfangsbild beim Senden halten (2026-11-20) ──────────────────
+//
+// Der Betreiber an der FLEX-8400, FT8 mit 40 W: „wenn ich sende ist alles
+// orange und keine peaks ersichtlich", dazu „beim emfang in gruen viel
+// besser". Zwei Dinge machten den Klotz:
+//
+//   * Die Flex liefert beim Senden, was ihr Empfaenger durch das
+//     Sende-Empfangs-Relais mitbekommt -- eine Flaeche ueber den ganzen
+//     TX-Bereich bei rund -58 dBm, ueber seinem Rasterende von -64,7.
+//     Laut FlexRadio selbst kein Bild der Sendung (community.flexradio.com
+//     6394510, 8030424). Andere Stationen sind in dieser Zeit ohnehin
+//     nicht zu hoeren.
+//   * Longpath tauschte beim Senden den Empfangsdurchlass gegen die
+//     orange TX-Flaeche (drawTxFilterOverlay).
+//
+// Gewaehlt wurde Entwurf 1 „wie Empfang" (werkzeug/entwuerfe-pan-beim-
+// senden-2026-11-20): das letzte Empfangsbild bleibt stehen, der
+// Wasserfall wird nicht beschrieben, und ein 3-px-Streifen oben zeigt den
+// Sendebereich. Nach dem Senden werden noch 400 ms verworfen, solange der
+// Empfaenger sich faengt -- dieselbe Zeit, die AetherSDR dafuer nimmt
+// (#2117, kPostTxAgcSettleMs), sonst steht nach jeder Sendung ein heller
+// Streifen im Wasserfall.
+//
+// Nicht waehrend des Zweiton-Tests: dort wird am Sendebild gemessen
+// (analyseImd laeuft im Datenweg), es muss also live bleiben.
+namespace {
+constexpr qint64 kEmpfangsbildNachlaufMs = 400;
+}
+
+void SpectrumWidget::setHoldReceivePictureOnTx(bool on)
+{
+    if (m_haltBildBeimSenden == on) { return; }
+    m_haltBildBeimSenden = on;
+    markOverlayDirty();
+    update();
+    scheduleSettingsSave();
+}
+
+bool SpectrumWidget::haeltEmpfangsbild() const
+{
+    if (!m_haltBildBeimSenden || m_testingIMD) { return false; }
+    if (m_moxOverlay) { return true; }
+    return m_sendeEndeMs > 0
+        && QDateTime::currentMSecsSinceEpoch() - m_sendeEndeMs
+               < kEmpfangsbildNachlaufMs;
+}
+
+// Getrennt vom Halten (Betreiber: „als option die gruene grafik auch in
+// der bandwith"): wer das Bild live will, kann den gruenen Durchlass
+// trotzdem behalten -- und umgekehrt die orange Flaeche ueber dem
+// gehaltenen Bild.
+void SpectrumWidget::setTxPassbandLikeRx(bool on)
+{
+    if (m_txDurchlassWieRx == on) { return; }
+    m_txDurchlassWieRx = on;
+    markOverlayDirty();
+    update();
+    scheduleSettingsSave();
+}
+
+// ── Farbschemata des Panadapters (2026-11-21) ─────────────────────────
+//
+// Betreiber zu den Blaettern werkzeug/entwuerfe-pan-ft8-look-2026-11-21:
+// „s2,s4,s5 - alles als option!", und vorher „vor allem in der
+// bandwidth", dann zu S1/S3 „na dann nehme dazu" -- also alle fuenf.
+// Ein Schema setzt Durchlass und Wasserfall gemeinsam; die
+// Spur bleibt Messwert (Hausstil: warm = gemessen), nur Night dimmt sie.
+// TX-Streifen, Bandkante und SWR-Anzeige gehen ein Schema nichts an.
+namespace {
+// Nacht: die Spur auf gut die Haelfte (Blatt S5).
+constexpr float kNachtSpur = 0.55f;
+}
+
+// Oben und unten getrennt (Betreiber: „es sollte oben und unten getrennt
+// sein"): das Spektrumschema faerbt Durchlass und Spur, das Wasserfall-
+// schema nur den Wasserfall. Keiner der beiden Setter beruehrt den anderen.
+void SpectrumWidget::setSpectrumScheme(PanColourScheme s)
+{
+    if (m_spektrumSchema == s) { return; }
+    m_spektrumSchema = s;
+    meldeDurchlassSchema();
+    scheduleSettingsSave();
+    markOverlayDirty();
+#ifdef LONGPATH_GPU_SPECTRUM
+    // In 3D gehoert die Flaeche zu „oben" (surfacePalette).
+    m_dss3dNeedsUpload = true;
+#endif
+    update();
+}
+
+// Pan 0 meldet sein Spektrumschema an die Bandbreiten-Anzeigen (Fenster
+// BANDWIDTH FILTER, Filter im RX-Teil). Betreiber: „vor allem in der
+// bandwidth" -- und die gehoeren keinem Pan.
+void SpectrumWidget::meldeDurchlassSchema() const
+{
+    if (m_panIndex == 0) {
+        Farbschema::Bote::instance().setDurchlass(m_spektrumSchema);
+    }
+}
+
+// Die Palette, die der Wasserfall-Wahl von `s` entspricht; Standard heisst
+// die eigene Palette aus dem Setup.
+WfColorScheme SpectrumWidget::paletteFuer(PanColourScheme s) const
+{
+    switch (s) {
+    case PanColourScheme::Brass:     return WfColorScheme::Muted;
+    case PanColourScheme::SlateBlue: return WfColorScheme::SlateBlue;
+    case PanColourScheme::Night:     return WfColorScheme::Night;
+    case PanColourScheme::Ft8Amber:  return WfColorScheme::Ft8Amber;
+    case PanColourScheme::Teal:      return WfColorScheme::Teal;
+    case PanColourScheme::Standard:
+    case PanColourScheme::Count:
+        break;
+    }
+    return m_wfColorScheme;
+}
+
+// Die 3D-Flaeche ist das Spektrum, also „oben": sie folgt dem
+// Spektrumschema, nicht dem Wasserfall (Betreiber: „oben und unten
+// getrennt"; am 2026-11-21 stand sein Panadapter in 3D).
+WfColorScheme SpectrumWidget::surfacePalette() const
+{
+    return paletteFuer(m_spektrumSchema);
+}
+
+void SpectrumWidget::setWaterfallScheme(PanColourScheme s)
+{
+    if (m_wasserfallSchema == s) { return; }
+    m_wasserfallSchema = s;
+    scheduleSettingsSave();
+    // Den sichtbaren Wasserfall neu einfaerben, wie setWfColorScheme.
+    rebuildWaterfallViewport();
+#ifdef LONGPATH_GPU_SPECTRUM
+    m_dss3dNeedsUpload = true;
+#endif
+    update();
+}
+
+WfColorScheme SpectrumWidget::effectiveWfColorScheme() const
+{
+    return paletteFuer(m_wasserfallSchema);
+}
+
+QColor SpectrumWidget::traceColourForPaint() const
+{
+    if (m_spektrumSchema != PanColourScheme::Night) { return m_fillColor; }
+    QColor c = m_fillColor;
+    c.setRgbF(c.redF() * kNachtSpur, c.greenF() * kNachtSpur,
+              c.blueF() * kNachtSpur, c.alphaF());
+    return c;
+}
+
+void SpectrumWidget::fuelleDurchlass(QPainter& p, const QRectF& r) const
+{
+    if (r.width() <= 0.0 || r.height() <= 0.0) { return; }
+    if (m_spektrumSchema == PanColourScheme::Standard) {
+        p.fillRect(r, m_rxFilterColor);
+        return;
+    }
+    const Farbschema::Durchlass f = Farbschema::durchlassFuer(m_spektrumSchema);
+    QLinearGradient verlauf(QPointF(0.0, r.top()), QPointF(0.0, r.bottom()));
+    QColor oben(f.flaeche);
+    oben.setAlphaF(f.alphaOben);
+    QColor unten(f.flaeche);
+    unten.setAlphaF(f.alphaUnten);
+    verlauf.setColorAt(0.0, oben);
+    verlauf.setColorAt(1.0, unten);
+    p.fillRect(r, QBrush(verlauf));
+    p.save();
+    p.setPen(QPen(f.kante, 1.0));
+    p.drawLine(QPointF(r.left() + 0.5, r.top()), QPointF(r.left() + 0.5, r.bottom()));
+    p.drawLine(QPointF(r.right() - 0.5, r.top()), QPointF(r.right() - 0.5, r.bottom()));
+    p.restore();
+}
+
+bool SpectrumWidget::zeigtSendestreifen() const
+{
+    return m_txDurchlassWieRx && m_moxOverlay && !m_testingIMD;
+}
+
 // Issue #230 fix: Clarity is a Longpath-only override modeled on
 // Thetis's AGC pattern at display.cs:6584 [v2.10.3.13], where the AGC
 // running-min is a runtime field (_RX1waterfallPreviousMinValue) that
@@ -3586,6 +3871,18 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                           double windowEnb,
                                           double dbmOffset)
 {
+    // Beim Senden bleibt das letzte Empfangsbild stehen (siehe
+    // haeltEmpfangsbild): nichts von dem, was jetzt kommt, ist Empfang.
+    // Vor allem anderen, damit auch Rauschteppich, Lupe und Clarity-Boden
+    // nicht am Sendesignal lernen. Gehalten wird nur bei geschlossenem
+    // Zweiton-Tor -- ein altes Messergebnis gilt dann nicht mehr (sonst
+    // bliebe es stehen, wenn der Zweiton-Test mitten im Senden endet;
+    // tst_zweiton_ausserhalb_malvorgang hat das gefunden).
+    if (haeltEmpfangsbild()) {
+        m_imdAnalysisValid = false;
+        return;
+    }
+
     // Fuer dbmOverRange() gemerkt: die Umrechnung linear -> dBm
     // braucht denselben Versatz, den der Panadapter selbst benutzt.
     m_lastDbmOffset = dbmOffset;
@@ -4648,15 +4945,15 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
         if (m_gradientEnabled) {
             QLinearGradient grad(QPointF(0, specRect.top()),
                                  QPointF(0, specRect.bottom()));
-            QColor topCol = m_fillColor;
+            QColor topCol = traceColourForPaint();
             topCol.setAlphaF(qBound(0.0f, m_fillAlpha, 1.0f));
-            QColor botCol = m_fillColor;
+            QColor botCol = traceColourForPaint();
             botCol.setAlphaF(0.0f);
             grad.setColorAt(0.0, topCol);
             grad.setColorAt(1.0, botCol);
             p.fillPath(fillPath, QBrush(grad));
         } else {
-            QColor fill = m_fillColor;
+            QColor fill = traceColourForPaint();
             fill.setAlphaF(m_fillAlpha * 0.4f);
             p.fillPath(fillPath, fill);
         }
@@ -4683,7 +4980,7 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
     // From Thetis Display.cs:5376 [v2.10.3.13] DrawLine(previousPoint, point, lineBrush, ...)
     // -- a polyline through display-pixel points.  We use m_fillColor for
     // consistency with AetherSDR style.
-    QPen tracePen(m_fillColor, m_lineWidth);
+    QPen tracePen(traceColourForPaint(), m_lineWidth);
     p.setPen(tracePen);
     p.drawPolyline(points.data(), n);
 
@@ -5049,7 +5346,9 @@ void SpectrumWidget::drawWaterfallChrome(QPainter& p, const QRect& wfRect)
     // Plan 4 D9 (Cluster E): TX filter column on waterfall, MOX-gated.
     // m_showTxFilterOnRxWaterfall: user preference (Setup → Display).
     // m_moxOverlay: reused from H.1 (3M-1a); set by MoxController.
-    if (m_showTxFilterOnRxWaterfall && m_moxOverlay) {
+    // Nicht ueber das gehaltene Empfangsbild (2026-11-20): der Wasserfall
+    // steht dann und zeigt Empfang, keine Sendezeit.
+    if (m_showTxFilterOnRxWaterfall && m_moxOverlay && !zeigtSendestreifen()) {
         drawTxFilterWaterfallColumn(p, wfRect);
     }
     // Plan 4 D9c-1: RX zero-line uses m_rxZeroLineColor (was hardcoded red 180).
@@ -5063,7 +5362,8 @@ void SpectrumWidget::drawWaterfallChrome(QPainter& p, const QRect& wfRect)
     }
 
     // Plan 4 D9c-1: TX zero-line on waterfall — MOX-gated.
-    if (m_showTxZeroLineOnWaterfall && m_moxOverlay && m_vfoHz > 0.0) {
+    if (m_showTxZeroLineOnWaterfall && m_moxOverlay && !zeigtSendestreifen()
+        && m_vfoHz > 0.0) {
         const int x = hzToX(m_vfoHz, wfRect);
         if (x >= wfRect.left() && x <= wfRect.right()) {
             QPen txZeroPen(m_txZeroLineColor, 1);
@@ -6485,7 +6785,7 @@ void SpectrumWidget::rebuildWaterfallViewport()
         if (!src) { continue; }
         auto* dst = reinterpret_cast<QRgb*>(m_waterfall.scanLine(y));
         for (int x = 0; x < w; ++x) {
-            dst[x] = waterfallColorForIntensity(src[x], m_wfColorScheme, m_wfLowColor);
+            dst[x] = waterfallColorForIntensity(src[x], effectiveWfColorScheme(), m_wfLowColor);
         }
     }
 
@@ -7057,6 +7357,10 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // der das Bild schreibt.
     if (!stelleWasserfallbildSicher()) { return; }
     if (m_wfStopOnTx && m_activePeakHold.txActive()) { return; }
+    // Gehaltenes Empfangsbild: die Kachel der Flex zeigt jetzt das eigene
+    // Sendesignal, nicht den Empfang.
+    if (haeltEmpfangsbild()) { return; }
+    ++m_wfZeilenGeschrieben;
 
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
     m_fremdeWasserfallquelle    = true;
@@ -7273,7 +7577,7 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
         const float stufe = std::clamp((wert - schwarz) / spanne,
                                        0.0f, 1.0f);
         stufen[x] = static_cast<quint8>(std::lround(stufe * 255.0f));
-        scanline[x] = waterfallColorForIntensityF(stufe, m_wfColorScheme,
+        scanline[x] = waterfallColorForIntensityF(stufe, effectiveWfColorScheme(),
                                                   m_wfLowColor);
     }
 
@@ -7502,6 +7806,12 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
     if (m_wfStopOnTx && m_activePeakHold.txActive()) {
         return;
     }
+    // Gehaltenes Empfangsbild: keine Zeile, auch nicht die zuletzt
+    // empfangene noch einmal -- der Zeitgeber schoebe sonst dieselbe
+    // Zeile 13 s lang weiter.
+    if (haeltEmpfangsbild()) {
+        return;
+    }
 
     // ── Kein Strom, keine Zeilen ────────────────────────────────────
     //
@@ -7538,6 +7848,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
     // is still updated for any observability (paint debug, telemetry).
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     m_wfLastPushMs = now;
+    ++m_wfZeilenGeschrieben;
 
     const int n = wfPixelsDbm.size();
     int h = m_waterfall.height();
@@ -7622,7 +7933,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
                                             m_wfActiveHighThreshold,
                                             m_wfBlackLevel, m_wfColorGain);
         level[x] = static_cast<quint8>(std::lround(f * 255.0f));
-        scanline[x] = waterfallColorForIntensityF(f, m_wfColorScheme, m_wfLowColor);
+        scanline[x] = waterfallColorForIntensityF(f, effectiveWfColorScheme(), m_wfLowColor);
     }
 
     // ── Sub-epic E: mirror the just-written row into the history ring ───
@@ -7656,7 +7967,7 @@ QRgb SpectrumWidget::dbmToRgb(float dbm) const
     // setClarityWaterfallThresholds().  Persistent values stay clean.
     return waterfallColor(dbm, m_wfActiveLowThreshold,
                           m_wfActiveHighThreshold,
-                          m_wfBlackLevel, m_wfColorGain, m_wfColorScheme);
+                          m_wfBlackLevel, m_wfColorGain, effectiveWfColorScheme());
 }
 
 // ── Zwei Hälften statt einer ─────────────────────────────────────────
@@ -7943,11 +8254,15 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // disappears during TX/TUNE.  The TX filter overlay (drawTxFilterOverlay)
     // takes over in that state — gives the user a clear visual swap between
     // the cyan RX shadow and the orange TX band on MOX/TUNE engage.
-    if (!m_moxOverlay) {
+    //
+    // Ausnahme seit 2026-11-20: beim gehaltenen Empfangsbild bleibt der
+    // Empfangsdurchlass stehen -- das Bild soll aussehen wie im Empfang,
+    // den Sendebereich zeigt dann nur der Streifen (drawTxFilterOverlay).
+    if (!m_moxOverlay || zeigtSendestreifen()) {
         // Spectrum passband fill — Plan 4 D9b: user-pickable m_rxFilterColor.
         // Previously hardcoded AetherSDR cyan alpha=35/25; now single user colour.
         if (specHeightClipped > 0 && !overSurface) {
-            p.fillRect(xLo, specRect.top(), fW, specHeightClipped, m_rxFilterColor);
+            fuelleDurchlass(p, QRectF(xLo, specRect.top(), fW, specHeightClipped));
         }
 
         // Waterfall passband fill — hell, siehe oben.
@@ -7964,7 +8279,12 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // Clip the spectrum-side edge to specBottomClipped so the line stops at
     // the bandplan strip's top edge.
     if (!overSurface) {
-        p.setPen(QPen(QColor(kSliceR, kSliceG, kSliceB, 130), 1));
+        // Kanten in der Farbe des Spektrumschemas (2026-11-21), sonst
+        // standen im Messing-Durchlass tuerkise Raender.
+        const Farbschema::Durchlass schema =
+            Farbschema::durchlassFuer(m_spektrumSchema);
+        p.setPen(QPen(schema.gilt ? schema.kante
+                                  : QColor(kSliceR, kSliceG, kSliceB, 130), 1));
         p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
         p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
     }
@@ -8573,7 +8893,7 @@ void SpectrumWidget::paintDurchlassLupe(QPainter& p, const QRect& specRect)
     // Durchlass und VFO wie im Hauptbild (dieselbe Farbe des Betreibers).
     const qreal xa = xVon(m_vfoHz + std::min(m_filterLowHz, m_filterHighHz));
     const qreal xe = xVon(m_vfoHz + std::max(m_filterLowHz, m_filterHighHz));
-    p.fillRect(QRectF(xa, flaeche.top(), xe - xa, flaeche.height()), m_rxFilterColor);
+    fuelleDurchlass(p, QRectF(xa, flaeche.top(), xe - xa, flaeche.height()));
 
     // Kurve: bei mehr Bins als Punkten je Spalte das Maximum.
     QPainterPath kurve;
@@ -8601,10 +8921,10 @@ void SpectrumWidget::paintDurchlassLupe(QPainter& p, const QRect& specRect)
     fuellung.lineTo(kurve.currentPosition().x(), flaeche.bottom());
     fuellung.lineTo(kurve.elementAt(0).x, flaeche.bottom());
     fuellung.closeSubpath();
-    QColor fuell(m_fillColor);
+    QColor fuell(traceColourForPaint());
     fuell.setAlpha(70);
     p.fillPath(fuellung, fuell);
-    QColor linie(m_fillColor);
+    QColor linie(traceColourForPaint());
     linie.setAlpha(230);
     p.setPen(QPen(linie, 1.0));
     p.setBrush(Qt::NoBrush);
@@ -8625,6 +8945,41 @@ void SpectrumWidget::paintDurchlassLupe(QPainter& p, const QRect& specRect)
 // Schicht gemalt, die als letzte ueber die deckende DSS-Flaeche kommt —
 // siehe die Begruendung in drawSliceMarker. Hell statt tuerkis, weil
 // die Flaeche blau ist. Der Wasserfall-Teil bleibt in drawSliceMarker.
+// ── Spots im 3D-Modus: ueber die Flaeche (2026-11-19) ────────────────
+//
+// Betreiber, 2026-11-19, mit Bild: „aber da erscheint nichts." Der
+// Panadapter stand auf 3D, im Protokoll 1162 Spots, im Bild kein
+// einziges Rufzeichen. Dieselbe Ursache wie bei der Bandbreite
+// (drawSliceMarker, 2026-10): drawSpotMarkers malte in die STATISCHE
+// Chrome-Schicht, und die liegt unter der Kurve. Die 3D-Flaeche ist
+// deckend und verdeckte jedes Etikett. Im 3D-Modus gehen die Spots
+// deshalb in die DYNAMISCHE Schicht, die als letzte ueber die Flaeche
+// kommt; im 2D-Modus bleibt alles, wie es war.
+//
+// Genau eine der beiden Stellen malt -- sonst stuende jedes Etikett
+// doppelt und m_spotClickRects (die Klickfelder) gaelte nur fuer die
+// zweite.
+bool SpectrumWidget::spotsUeberDerFlaeche() const
+{
+    return m_renderMode == SpectrumRenderMode::Mode3D;
+}
+
+void SpectrumWidget::malSpotsInChrome(QPainter& p, const QRect& specRect)
+{
+    if (spotsUeberDerFlaeche()) { return; }
+    if (m_showSpots || m_showSignalHistory || m_showSignalHistoryQrm) {
+        drawSpotMarkers(p, specRect);
+    }
+}
+
+void SpectrumWidget::malSpotsUeberFlaeche(QPainter& p, const QRect& specRect)
+{
+    if (!spotsUeberDerFlaeche()) { return; }
+    if (m_showSpots || m_showSignalHistory || m_showSignalHistoryQrm) {
+        drawSpotMarkers(p, specRect);
+    }
+}
+
 void SpectrumWidget::paintPassbandOverSurface(QPainter& p, const QRect& specRect)
 {
     if (m_renderMode != SpectrumRenderMode::Mode3D) { return; }
@@ -8644,10 +8999,19 @@ void SpectrumWidget::paintPassbandOverSurface(QPainter& p, const QRect& specRect
 
         // MOX-Sperre wie im 2D-Zweig: waehrend TX/TUNE zeigt
         // drawTxFilterOverlay das Sendeband, nicht wir den Empfang.
-        if (!m_moxOverlay) {
-            p.fillRect(xLo, specRect.top(), fW, specHeightClipped, kPassbandWash);
+        // Mit einem Spektrumschema auch hier dessen Durchlass (2026-11-21,
+        // Betreiber: „generell, also nicht wie bei ft8" -- in 3D griff das
+        // Schema bis dahin nicht).
+        const Farbschema::Durchlass schema =
+            Farbschema::durchlassFuer(m_spektrumSchema);
+        if (!m_moxOverlay || zeigtSendestreifen()) {
+            if (schema.gilt) {
+                fuelleDurchlass(p, QRectF(xLo, specRect.top(), fW, specHeightClipped));
+            } else {
+                p.fillRect(xLo, specRect.top(), fW, specHeightClipped, kPassbandWash);
+            }
         }
-        p.setPen(QPen(kPassbandEdgeLight, 1));
+        p.setPen(QPen(schema.gilt ? schema.kante : kPassbandEdgeLight, 1));
         p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
         p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
 
@@ -8848,6 +9212,22 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         return;  // idempotent
     }
     m_moxOverlay = isTx;
+    // Nachlauf des gehaltenen Empfangsbilds (siehe haeltEmpfangsbild).
+    m_sendeEndeMs = isTx ? 0 : QDateTime::currentMSecsSinceEpoch();
+
+    // ── Nach dem Senden sofort auf den Boden (2026-11-24) ───────────
+    //
+    // Betreiber: „signal benoetigt sehr lange, bis es wieder am Boden
+    // ist." Die Mittelung rechnet in Leistung: ein Sendepegel 100 dB und
+    // mehr ueber dem Rauschen klingt dort Bild fuer Bild nur um den
+    // Bruchteil ab und braucht Sekunden, bis die Spur wieder unten
+    // liegt. Mit dem Ende der Aussendung gilt der alte Mittelwert nicht
+    // mehr: beide Mittelungen und die Spitzenhaltung von vorn.
+    if (!isTx) {
+        m_spectrumAvenger.clear();
+        m_waterfallAvenger.clear();
+        m_pxPeakHold.clear();
+    }
     markOverlayDirty();
     update();   // ensure QPainter path repaints immediately on MOX flip;
                 // markOverlayDirty alone waits for the next natural QRhi
@@ -9546,6 +9926,8 @@ void SpectrumWidget::loadSpotDisplaySettings()
         QStringLiteral("WSJT-X"),        QStringLiteral("SpotCollector"),
         QStringLiteral("POTA"),          QStringLiteral("FreeDV"),
         QStringLiteral("PSK"),           QStringLiteral("Roundtable"),
+        // Die eigenen Dekoder (FT8, RTTY), 2026-11-19.
+        QStringLiteral("Longpath"),
     };
     for (const QString& source : kSpotSources) {
         const QString key = QStringLiteral("SpotSourceVisible/") + source;
@@ -9941,6 +10323,32 @@ void SpectrumWidget::drawTxFilterOverlay(QPainter& p, const QRect& specRect)
         return;
     }
     const int bandW = right - left;
+
+    // ── Streifen statt Flaeche (2026-11-20) ─────────────────────────
+    //
+    // Beim gehaltenen Empfangsbild nur eine schmale Marke oben ueber dem
+    // Sendebereich, in der TX-Farbe des Betreibers, aber deckend genug,
+    // um auf jedem Untergrund zu stehen; dazu „TX" klein darunter. Keine
+    // Flaeche, keine Kanten: das Bild darunter soll aussehen wie im
+    // Empfang (Entwurf 1). ON AIR, MOX-Knopf und der rote Rand sagen
+    // ohnehin, dass gesendet wird.
+    if (zeigtSendestreifen()) {
+        constexpr int kStreifenPx = 3;
+        QColor streifen(m_txFilterColor);
+        streifen.setAlpha(210);
+        p.fillRect(QRect(left, specRect.top(), bandW, kStreifenPx), streifen);
+        const QColor labelColor(0xff, 0xaa, 0x70);  // kTxFilterOverlayLabel
+        p.save();
+        QFont f = p.font();
+        f.setPixelSize(9);
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(labelColor);
+        p.drawText(left + 4, specRect.top() + kStreifenPx + 10,
+                   QStringLiteral("TX"));
+        p.restore();
+        return;
+    }
 
     // Reserve the bandplan strip at the bottom of specRect (drawBandPlan paints
     // colored segments there but leaves transparent gaps between segments;
@@ -12478,6 +12886,18 @@ void SpectrumWidget::leaveEvent(QEvent* event)
 
 void SpectrumWidget::wheelEvent(QWheelEvent* event)
 {
+    // Diagnose (2026-11-22): welche Radereignisse ein Logitech schickt.
+    // Nur die ersten zwanzig, nur zum Lesen, ohne Wirkung auf die Frequenz.
+    static int diagZaehler = 0;
+    if (diagZaehler++ < 20) {
+        qCInfo(lcSpectrum).nospace()
+            << "Mausrad: winkel=(" << event->angleDelta().x() << "," << event->angleDelta().y()
+            << ") pixel=(" << event->pixelDelta().x() << "," << event->pixelDelta().y()
+            << ") invertiert=" << event->inverted()
+            << " quelle=" << static_cast<int>(event->source())
+            << " phase=" << static_cast<int>(event->phase())
+            << " modifikatoren=" << static_cast<int>(event->modifiers());
+    }
     // MW0LGE before all, handle the notch size change
     //   [original inline comment from console.cs:31140]
     // From Thetis console.cs:31133-31145 [v2.10.3.15] — the wheel resizes
@@ -12614,7 +13034,11 @@ double SpectrumWidget::snapTuneHz(double freqHz, int stepHz, int numSteps)
 int SpectrumWidget::wheelStepsFor(QWheelEvent* ev)
 {
     int steps = 0;
-    if (!ev->pixelDelta().isNull()) {
+    // Nur ein Trackpad hat Phasen. Ein Mausrad (auch Logitech) schickt
+    // zusaetzlich ein kleines pixelDelta (2 px je Raste), das sonst den
+    // Trackpad-Weg mit 15 px je Schritt nahm -- dort kam nie ein Schritt
+    // heraus. Ohne Phase: Raststufen (angleDelta), wie bei jeder Maus.
+    if (!ev->pixelDelta().isNull() && ev->phase() != Qt::NoScrollPhase) {
         if (ev->phase() == Qt::ScrollMomentum) { return 0; }
         if (qAbs(ev->pixelDelta().x()) > qAbs(ev->pixelDelta().y())) { return 0; }
         m_wheelPixelAccum += ev->pixelDelta().y();
@@ -13519,9 +13943,10 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             // sit below the slice marker chrome. Mirrors the CPU paintEvent
             // ordering and AetherSDR SpectrumWidget.cpp:3787 [@0cd4559]
             // (drawSpotMarkers between trace and drawSliceMarkers).
-            if (m_showSpots || m_showSignalHistory || m_showSignalHistoryQrm) {
-                drawSpotMarkers(p, specRect);
-            }
+            //
+            // Im 3D-Modus NICHT hier: diese Schicht liegt unter der
+            // deckenden 3D-Flaeche -- siehe malSpotsUeberFlaeche().
+            malSpotsInChrome(p, specRect);
             drawVfoMarker(p, specRect, wfRect);
             drawOffScreenIndicator(p, specRect, wfRect);
 
@@ -13834,6 +14259,8 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             // Im 3D-Modus die Bandbreite UEBER die Flaeche — siehe
             // drawSliceMarker fuer den Grund.
             paintPassbandOverSurface(pd, specRect);
+            // Dasselbe fuer die Spots (2026-11-19).
+            malSpotsUeberFlaeche(pd, specRect);
 
             // Reuse PerfMonitor's ovly metric for the *dynamic* rebuild
             // cost since that's now the per-frame variable; chrome
@@ -13917,9 +14344,10 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         const float cal = m_dbmCalOffset + normalizeShiftDb();
 
         // Flat-mode colour picked from m_fillColor.
-        const float flatR = m_fillColor.redF();
-        const float flatG = m_fillColor.greenF();
-        const float flatB = m_fillColor.blueF();
+        const QColor spurFarbe = traceColourForPaint();   // Night: gedimmt
+        const float flatR = spurFarbe.redF();
+        const float flatG = spurFarbe.greenF();
+        const float flatB = spurFarbe.blueF();
 
         // ── Trace-line ribbon geometry, 2026-08-26 ──────────────────────
         //
@@ -14097,10 +14525,32 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             fillVerts[fi + 11] = 0.0f;
         }
 
-        batch->updateDynamicBuffer(m_fftLineVbo, 0,
-            static_cast<size_t>(n) * 2 * kFftVertStride * nStrips * sizeof(float), lineVerts.constData());
-        batch->updateDynamicBuffer(m_fftFillVbo, 0,
-            n * 2 * kFftVertStride * sizeof(float), fillVerts.constData());
+        // ── Nur fuellen, was in diesem Bild auch gezeichnet wird ─────
+        //
+        // Betreiber, 2026-11-18: „das beenden dauert immer sehr lange."
+        // Am haengenden Prozess aufgenommen (sample, 64 s): der
+        // Hauptfaden stand in releaseResources() -> ~QMetalBuffer ->
+        // QMetalBuffer::destroy(), Speicher 23 GB, Spitze 42 GB.
+        //
+        // Metal schreibt eine Aenderung an einem dynamischen Puffer erst
+        // dann wirklich, wenn der Puffer in einem Zeichenbefehl gebunden
+        // wird; bis dahin haengt sie mit einer Kopie der Daten in einer
+        // Liste. Im 3D-Modus (bei ihm eingestellt) zeichnet der Durchgang
+        // unten die 2D-Kurve gar nicht -- Kurve, Fuellung und Peak-Hold
+        // wurden trotzdem in JEDEM Bild neu hineingeschoben. Die Listen
+        // wuchsen ueber die ganze Sitzung und wurden erst beim Beenden
+        // abgeraeumt. Dasselbe fuer die Fuellung, wenn sie aus ist.
+        const KurvenPuffer puffer = kurvenPufferFuellen(
+            m_renderMode, m_fftFillPipeline && m_fftLinePipeline, m_panFill,
+            m_peakHoldEnabled && m_pxPeakHold.size() == m_renderedPixels.size());
+        if (puffer.linie) {
+            batch->updateDynamicBuffer(m_fftLineVbo, 0,
+                static_cast<size_t>(n) * 2 * kFftVertStride * nStrips * sizeof(float), lineVerts.constData());
+        }
+        if (puffer.fuellung) {
+            batch->updateDynamicBuffer(m_fftFillVbo, 0,
+                n * 2 * kFftVertStride * sizeof(float), fillVerts.constData());
+        }
 
         // Peak hold VBO lives alongside the line VBO -- generated here,
         // drawn in the render pass after the main line. When peak hold
@@ -14108,8 +14558,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // m_peakHoldHasData.  Per-display-pixel array (m_pxPeakHold) is
         // sized to m_renderedPixels in updateSpectrumLinear.
         m_peakHoldHasData = false;
-        if (m_peakHoldEnabled && m_pxPeakHold.size() == m_renderedPixels.size()
-            && m_fftPeakVbo) {
+        if (puffer.peakHold && m_fftPeakVbo) {
             // Same ribbon treatment as the live trace above, but
             // narrower -- 0.75x the line width, matching the CPU/
             // QPainter fallback's own convention (drawSpectrum():
@@ -14244,7 +14693,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             const float floorDbm = std::round(floorBase * 2.0f) / 2.0f;
             const float rangeDb = m_dynamicRange;
             const quint64 paletteToken =
-                (static_cast<quint64>(m_wfColorScheme) << 32)
+                (static_cast<quint64>(surfacePalette()) << 32)
                 ^ static_cast<quint64>(m_wfLowColor.rgba());
             // Reuses the classic waterfall's own palette (not a second,
             // separately-maintained one) so the 3D surface always matches
@@ -14269,7 +14718,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             auto palette = [this, farbFloorDbm, rangeDb](float dbm) -> QRgb {
                 const float f = rangeDb > 0.0f
                     ? qBound(0.0f, (dbm - farbFloorDbm) / rangeDb, 1.0f) : 0.0f;
-                return waterfallColorForIntensityF(f, m_wfColorScheme, m_wfLowColor);
+                return waterfallColorForIntensityF(f, surfacePalette(), m_wfLowColor);
             };
             // 0.70 -- AetherSDR's fixed default zCurve (m_dssZCurve).
             const QImage& dssImg = m_dss.image(dssPx, 0, floorDbm, rangeDb, 0.70f,

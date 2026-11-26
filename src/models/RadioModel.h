@@ -112,6 +112,7 @@
 #include "core/RadioDiscovery.h"
 #include "core/FlexRadioDiscovery.h"
 #include "core/FlexRadioConnection.h"
+#include "core/FlexLauschscheibe.h"
 #include "core/FlexApdState.h"
 #include "core/FlexVitaStream.h"
 #include "core/RadioConnection.h"
@@ -318,6 +319,28 @@ public:
     std::optional<double> flexPegelDbm() const;
     ReceiverManager*  receiverManager()  { return m_receiverManager; }
     AudioEngine*      audioEngine()      { return m_audioEngine; }
+
+    // ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
+    //
+    // Ein Lauschband: eine zweite Empfangsscheibe am Geraet, deren Ton
+    // allein in AudioEngine-Lauschplatz 0 geht (feedFt8LauschAudio).
+    // Heute nur an der Flex (core/FlexLauschscheibe.h); an jedem
+    // anderen Geraet gibt `setLauschfrequenzHz` false zurueck.
+    /// Auf Platz `platz` auf `hz` lauschen (FT8-Wahlfrequenz, DIGU); 0
+    /// schaltet ab. Plaetze: 0 .. lauschPlaetze()-1.
+    bool setLauschfrequenzHz(int platz, double hz);
+    bool setLauschfrequenzHz(double hz) { return setLauschfrequenzHz(0, hz); }
+    /// Wie viele Baender das Geraet NEBEN dem Hauptband hoeren kann
+    /// (FLEX-8400: 1, FLEX-8600: 3; ohne Lauschscheibe 0).
+    int lauschPlaetze() const;
+    /// Kann das verbundene Geraet ein Lauschband?
+    bool kannLauschen() const { return m_flexLausch != nullptr
+                                       && m_flexConnection != nullptr; }
+    /// Laeuft das Lauschband (Scheibe und Ton stehen)?
+    bool lauschtGerade(int platz = 0) const;
+    /// Die Frequenz, die das Geraet fuer das Lauschband meldet, sonst
+    /// die gewuenschte; 0 = aus.
+    double lauschfrequenzHz(int platz = 0) const;
     WdspEngine*       wdspEngine()       { return m_wdspEngine; }
 
     /// Phase 3F Sub-Epic F Task 5: per-ADC wideband FFT engine accessor.
@@ -594,6 +617,13 @@ public:
     SliceModel* sliceById(int sliceId) const;
 
     SliceModel* activeSlice() const { return m_activeSlice; }
+
+    /// Sendefrequenz der Scheibe in Hz (XIT, FM-Ablage -- dieselbe Ableitung
+    /// wie beim Senden selbst). Fuer Anzeigen, die der Sendefrequenz statt
+    /// der Empfangsfrequenz folgen ("Mein Signal am Kiwi", 2026-11-24).
+    quint64 transmitFrequencyHz(const SliceModel* s) const {
+        return txFrequencyForSlice(s);
+    }
 
     /// Hand the transmitter to the slice with this ID, RF-safely.
     ///
@@ -1068,6 +1098,9 @@ public:
     // Spanne. Oeffentlich und benannt, damit ein Pruefstand genau diesen
     // Weg fahren kann — es war der Weg, auf dem am 2026-11-02 nichts ankam.
     void meldeFlexSpektrum(quint32 streamId, const QVector<float>& dbm);
+    /// Nur fuer Pruefstaende: die Kennung des eigenen Panadapters setzen,
+    /// wie sie sonst aus dem `display pan`-Zustand kommt.
+    void setzeFlexPanIdForTest(const QString& id) { m_flexPanId = id; }
 
     // Pruefstand: den Panadapter-Ausschnitt der Maschine setzen, ohne eine
     // Flex-Statuszeile zu zerlegen.
@@ -3161,6 +3194,12 @@ signals:
     void flexAusschnittGeaendert(double tiefHz, double hochHz,
                                  bool eigenerZug);
 
+    /// Das Lauschband hat sich geaendert (an, aus, neue Frequenz).
+    void lauschbandGeaendert();
+    /// Das Geraet hat das Lauschband verweigert; `grund` fuer Anzeige
+    /// und Protokoll.
+    void lauschbandAbgelehnt(int platz, const QString& grund);
+
     void flexAudioSamplesReady(quint32 streamId,
                                const QVector<float>& interleavedStereo);
 
@@ -3889,6 +3928,10 @@ public:
     /// zwei Wahrheiten.
     void setFlexSliceMode(DSPMode mode);
 
+    /// Antenne der Flex-Scheibe stellen (`slice set <n> rxant=|txant=`).
+    /// Ohne Scheibennummer oder Verbindung passiert nichts.
+    void setFlexSliceAntenna(const QString& antenna, bool senden);
+
     /// Die Filterflanken der Flex-Scheibe stellen (Hertz, bezogen auf
     /// die Traegerfrequenz — genau wie `filter_lo`/`filter_hi` im
     /// Scheibenzustand).
@@ -4015,6 +4058,17 @@ public:
     /// Leer heiszt: diesen gibt es dort nicht (DFNR, BNR, MNR rechnen
     /// wir selbst; NNR hat kein Gegenstueck).
     static QString flexNrSchluessel(NrSlot steckplatz);
+    /// Steht dieses Verfahren an der Flex in der Rauschminderungs-Leiste
+    /// (2026-11-20)? NR1, NR2, NR4 fuehrt die Maschine selbst; NR3 und MNR
+    /// rechnet Longpath auf dem Ton, und das geht an der Flex genauso.
+    /// DFNR, BNR und NNR rechnen auf den I/Q-Daten und sind am Flex-Ton
+    /// nicht hoerbar; NRF hat keinen Steckplatz und bleibt draussen.
+    static bool flexNrAngeboten(NrSlot steckplatz);
+    /// Der Name, unter dem die Flex das Verfahren fuehrt -- NUR, wo die
+    /// Zuordnung belegt ist (flexNrSchluessel + AetherSDR-Befehl je Taste).
+    /// NR3 und MNR bleiben bei ihrem Namen: die Flex-RNN laeuft bei uns
+    /// nicht, rechnen tut Longpath selbst. Leer = bisheriger Name.
+    static QString flexNrAnzeige(NrSlot steckplatz);
     /// Genau EINEN der fuenf einschalten, die anderen aus.
     void sendeFlexNrVerfahren(NrSlot steckplatz);
     /// Die Staerke des gewaehlten Verfahrens (0..100).
@@ -4102,6 +4156,15 @@ public:
     /// das Tor fuer die IMD-Messung am Flex.
     bool flexZweitonAktiv() const { return m_flexTuneAn && m_flexTuneZweiton; }
 
+    /// Was die Flex je Band als Sendeleistung fuehrt (`transmit band N
+    /// ... rfpower=`), nach Bandname ("15", "20", ...). -1, solange die
+    /// Maschine fuer dieses Band nichts gemeldet hat. Siehe
+    /// verarbeiteFlexZustandszeile().
+    int flexBandLeistung(const QString& bandName) const
+    {
+        return m_flexBandLeistung.value(bandName, -1);
+    }
+
 #ifdef LONGPATH_BUILD_TESTS
     /// Eine Statuszeile der Maschine einspeisen, ohne Maschine. Geht
     /// durch DENSELBEN Weg wie der Zustandsschub
@@ -4169,6 +4232,8 @@ private:
     RadioDiscovery*  m_discovery{nullptr};
     FlexRadioDiscovery* m_flexDiscovery{nullptr};  // Flex-Treiber Stufe 1
     FlexRadioConnection* m_flexConnection{nullptr};  // nur bei Flex belegt
+    FlexLauschscheibe*   m_flexLausch{nullptr};      // Kind; nur bei Flex
+    bool                 m_flexFremdesBildGemeldet{false};
     FlexVitaStream*      m_flexStream{nullptr};
     QString              m_flexPanId;        // „40000000"
     QString              m_flexAudioStreamId;
@@ -4233,6 +4298,11 @@ private:
     /// sie meldet. Zusammen ergeben sie `flexZweitonAktiv()`.
     bool m_flexTuneAn{false};
     bool m_flexTuneZweiton{false};
+    // Je Band, was die Maschine als rfpower fuehrt (Bandname -> Wert),
+    // und die zuletzt gemeldeten Werte der Sendeebene -- nur, um
+    // Aenderungen einmal ins Protokoll zu schreiben.
+    QHash<QString, int> m_flexBandLeistung;
+    QHash<QString, QString> m_flexSendeebene;
     /// „Sollte SWR ueber 2,5 sein, bitte nicht senden!" (Betreiber,
     /// 2026-10-30). Zwei Riegel: einer vor dem Tasten in
     /// `flexTasten()`, einer bei jeder Messung — FT8 tastet 13,2 s am

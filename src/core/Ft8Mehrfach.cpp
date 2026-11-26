@@ -112,6 +112,7 @@ bool Ft8Mehrfach::nimm(const QString& partner, int snr,
     const Wartend w{p, snr, seinLocator.trimmed().toUpper(), vonHand};
     if (aktive() < m_plaetze) {
         m_laufend.push_back(beginne(w, m_meinRuf, m_meinLocator));
+        m_laufend.back().setzeAnrufWiederholungen(m_anrufWiederholungen);
         return true;
     }
 
@@ -129,11 +130,34 @@ int Ft8Mehrfach::verarbeite(const QString& nachricht, int snr)
     return vorangekommen;
 }
 
+QVector<float> Ft8Mehrfach::tonleiter(int anzahl) const
+{
+    // Passt der volle Stapel unter die Grenze, bleibt es bei MSHV.
+    // Der Abstand kommt vom Verfahren (FT2: 250 Hz), siehe `setAbstandHz`.
+    const float oberster = m_grundtonHz
+        + m_abstandHz * static_cast<float>(m_plaetze - 1);
+    if (m_plaetze <= 1 || oberster <= kPlatzObergrenzeHz) {
+        return Ft8TxSource::tonleiter(m_grundtonHz, anzahl, m_abstandHz);
+    }
+
+    // Sonst nach unten, mit derselben Schrittweite und derselben
+    // unteren Klammer wie die MSHV-Leiter.
+    QVector<float> aus;
+    if (anzahl <= 0) { return aus; }
+    aus.reserve(anzahl);
+    for (int i = 0; i < anzahl; ++i) {
+        float f0 = m_grundtonHz - m_abstandHz * static_cast<float>(i);
+        if (f0 < Ft8TxSource::kMinTonHz) { f0 = Ft8TxSource::kMinTonHz; }
+        if (f0 > Ft8TxSource::kMaxTonHz) { f0 = Ft8TxSource::kMaxTonHz; }
+        aus.append(f0);
+    }
+    return aus;
+}
+
 QVector<Ft8TxSource::Platz> Ft8Mehrfach::naechsteNachrichten() const
 {
     QVector<Ft8TxSource::Platz> raus;
-    const QVector<float> toene =
-        Ft8TxSource::tonleiter(m_grundtonHz, m_laufend.size());
+    const QVector<float> toene = tonleiter(m_laufend.size());
 
     for (int i = 0; i < m_laufend.size(); ++i) {
         if (!m_laufend[i].laeuft()) { continue; }
@@ -182,6 +206,7 @@ void Ft8Mehrfach::rueckeNach()
     while (!m_warteschlange.isEmpty() && aktive() < m_plaetze) {
         const Wartend w = m_warteschlange.takeFirst();
         m_laufend.push_back(beginne(w, m_meinRuf, m_meinLocator));
+        m_laufend.back().setzeAnrufWiederholungen(m_anrufWiederholungen);
     }
 }
 
@@ -195,8 +220,7 @@ QVector<Ft8Ablauf> Ft8Mehrfach::nimmFertige()
 QVector<Ft8Mehrfach::Belegung> Ft8Mehrfach::belegung() const
 {
     QVector<Belegung> raus;
-    const QVector<float> toene =
-        Ft8TxSource::tonleiter(m_grundtonHz, m_laufend.size());
+    const QVector<float> toene = tonleiter(m_laufend.size());
     for (int i = 0; i < m_laufend.size(); ++i) {
         Belegung b;
         b.partner = m_laufend[i].partner();

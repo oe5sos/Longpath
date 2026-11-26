@@ -19,6 +19,7 @@
 // =================================================================
 
 #include "gui/PanadapterApplet.h"
+#include <QActionGroup>
 #include <QFileDialog>
 #include <QImage>
 #include <QMessageBox>
@@ -187,6 +188,17 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     m_btn3d->setObjectName(QStringLiteral("panHeader3dToggle"));
     headLay->addWidget(m_btn3d);
 
+    // Lupe ein/aus (Betreiber 2026-11-24: „der Magnifier soll optional im
+    // Panadapter zum Ein- und Ausblenden sein"). Derselbe Schalter wie
+    // „Passband magnifier" im Optionsmenue; der Knopf zeigt den Zustand.
+    m_btnLupe = new QPushButton(QStringLiteral("MAG"), head);
+    m_btnLupe->setCheckable(true);
+    m_btnLupe->setFixedSize(38, 24);
+    m_btnLupe->setCursor(Qt::PointingHandCursor);
+    m_btnLupe->setToolTip(tr("Show or hide the magnifier (±10 kHz around the VFO)"));
+    m_btnLupe->setObjectName(QStringLiteral("panHeaderMagnifierToggle"));
+    headLay->addWidget(m_btnLupe);
+
     m_btnOptions = new QPushButton(QStringLiteral("\u2699"), head);
     // \u2500\u2500 Das Zahnrad war ein Punkt (2026-10-30) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
     //
@@ -214,6 +226,23 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
              QLatin1String(Style::kAccent));
     m_btnOptions->setStyleSheet(kKopfKnopf.arg(17));
     m_btn3d->setStyleSheet(kKopfKnopf.arg(12));
+    m_btnLupe->setStyleSheet(kKopfKnopf.arg(11)
+        + QStringLiteral("QPushButton:checked { color: %1; border-color: %2; }")
+              .arg(QLatin1String(Style::kTextPrimary),
+                   QLatin1String(Style::kAccent)));
+    if (m_spectrum) {
+        m_btnLupe->setChecked(m_spectrum->passbandMagnifier() != 0);
+        connect(m_btnLupe, &QPushButton::clicked, this, [this](bool an) {
+            if (m_spectrum) { m_spectrum->setPassbandMagnifier(an ? 1 : 0); }
+        });
+        connect(m_spectrum, &SpectrumWidget::passbandMagnifierChanged, this,
+                [this](bool an) {
+            if (m_btnLupe && m_btnLupe->isChecked() != an) {
+                QSignalBlocker sperre(m_btnLupe);
+                m_btnLupe->setChecked(an);
+            }
+        });
+    }
     headLay->addWidget(m_btnOptions);
     connect(m_btnOptions, &QPushButton::clicked, this, [this]() {
         QMenu* m = buildDisplayMenu(window());   // am Fenster, siehe contextMenuEvent()
@@ -432,6 +461,9 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     // applet area underneath. Parented to `this`, not m_spectrum, so it sits
     // above the SpectrumWidget's QRhi surface without becoming a child of it.
     m_statusOverlay = new SpectrumStatusOverlay(this);
+    // Kopfknoepfe beobachten, damit der Streifen ihnen ausweicht.
+    if (m_btn3d)      { m_btn3d->installEventFilter(this); }
+    if (m_btnOptions) { m_btnOptions->installEventFilter(this); }
     m_statusOverlay->raise();
     // Initial state for the KIWI pill (see its own header comment) --
     // m_spectrum may already have been switched to the KiwiSDR source by
@@ -538,6 +570,14 @@ void PanadapterApplet::setBandwidthMhz(double bw) { m_bandwidthMhz = bw; }
 // so the spectrum keeps its own click handling (tune, drag, zoom).
 bool PanadapterApplet::eventFilter(QObject* obj, QEvent* ev)
 {
+    // Wandert ein Kopfknopf (neue Anordnung, erstes Zeigen), muss der
+    // Pillen-Streifen ihm Platz machen. Siehe repositionStatusOverlay().
+    if ((obj == m_btn3d || obj == m_btnOptions)
+        && (ev->type() == QEvent::Move || ev->type() == QEvent::Resize
+            || ev->type() == QEvent::Show)) {
+        repositionStatusOverlay();
+        return QWidget::eventFilter(obj, ev);
+    }
     if (ev->type() == QEvent::MouseButtonPress) {
         emit activated(m_panId);
     }
@@ -795,8 +835,23 @@ void PanadapterApplet::repositionStatusOverlay()
     // Also wird auch deren Platz freigehalten. Der linke Rand des
     // ersten Knopfes ist die Grenze; was rechts davon liegt, gehoert
     // der Kopfleiste.
-    if (m_btn3d && m_btn3d->isVisible()) {
-        const int links = m_btn3d->mapTo(this, QPoint(0, 0)).x();
+    //
+    // 2026-11-22, Betreiber: „das TX - die pille ueber den optionen". Hier
+    // stand `m_btn3d->isVisible()`. Beim ersten Zeigen schickt Qt das
+    // Resize aber, BEVOR die Kinder sichtbar sind -- die Abfrage war dann
+    // falsch, nichts wurde freigehalten, und der Streifen lag ueber 3D und
+    // Zahnrad, bis zufaellig eine Pille wechselte (tst_pan_options_button:
+    // bei 1400, 1160 und 900 Punkt). Jetzt zaehlt „nicht ausdruecklich
+    // versteckt", und es gilt der linke Rand ALLER Kopfknoepfe; dazu ordnet
+    // der Ereignisfilter neu an, sobald einer davon wandert oder erscheint.
+    int links = width();
+    for (QWidget* knopf : {static_cast<QWidget*>(m_btn3d),
+                           static_cast<QWidget*>(m_btnOptions)}) {
+        if (knopf && !knopf->isHidden()) {
+            links = std::min(links, knopf->mapTo(this, QPoint(0, 0)).x());
+        }
+    }
+    if (links < width()) {
         reserved = std::max(reserved, std::max(0, width() - links + 6));
     }
 
@@ -866,6 +921,36 @@ void PanadapterApplet::contextMenuEvent(QContextMenuEvent* event)
     }
 }
 
+// ── Anzeigequelle Kiwi: ein Schalter, zwei Menues (2026-11-25) ──────
+//
+// Betreiber: „kiwi sollte auch in den optionen im panadapter verfuegbar
+// sein". Der Haken stand nur im Rechtsklickmenue; im Zahnrad-Menue, wo
+// man Optionen sucht, fehlte er. Beide Menues rufen jetzt dieselbe
+// Funktion — ein Schalter, eine Wirkung, keine zweite Fassung.
+// Gibt false zurueck, wenn es keinen Spektrumsteil gibt (dann auch kein
+// Trenner noetig).
+bool PanadapterApplet::addKiwiSourceAction(QMenu* menu)
+{
+    SpectrumWidget* sw = spectrumWidget();
+    if (!sw) { return false; }
+    QAction* kiwiAct = menu->addAction(tr("Display from the KiwiSDR"));
+    kiwiAct->setCheckable(true);
+    kiwiAct->setChecked(sw->kiwiDisplaySource());
+    kiwiAct->setToolTip(
+        tr("Shows the waterfall of the KiwiSDR assigned to this slice "
+           "instead of the radio's."));
+    connect(kiwiAct, &QAction::triggered, this, [this](bool on) {
+        if (SpectrumWidget* w = spectrumWidget()) {
+            // Kein Speichern hier: das erledigt SpectrumWidget selbst
+            // ueber seinen Schluessel (tst_settings_are_remembered,
+            // 2026-08-23).
+            w->setKiwiDisplaySource(on);
+            if (m_statusOverlay) { m_statusOverlay->setKiwiActive(on); }
+        }
+    });
+    return true;
+}
+
 // Task B5 (bottom-banner + pan-menu epic, design doc s8.5): "Add slice on
 // this pan" / "Float this pan" used to live on the +PAN button's dropdown
 // (Phase 3F Sub-Epic D Task 10, retired in Task B4) and resolved through
@@ -924,27 +1009,7 @@ QMenu* PanadapterApplet::buildContextMenu(QObject* parent)
     // wer ihn umlegt und ein leeres Bild bekommt, hat eine Antwort
     // ("da kommt nichts"); wer einen ausgegrauten Punkt sieht, hat
     // keine.
-    if (SpectrumWidget* sw = spectrumWidget()) {
-        QAction* kiwiAct = menu->addAction(tr("Display from the KiwiSDR"));
-        kiwiAct->setCheckable(true);
-        kiwiAct->setChecked(sw->kiwiDisplaySource());
-        kiwiAct->setToolTip(
-            tr("Shows the waterfall of the KiwiSDR assigned to this slice "
-                "instead of the radio's."));
-        connect(kiwiAct, &QAction::triggered, this, [this](bool on) {
-            if (SpectrumWidget* w = spectrumWidget()) {
-                // Kein Speichern hier: das erledigt SpectrumWidget
-                // selbst ueber seinen Schluessel. Stuende es an diesem
-                // Bedienweg, vergaesse es die KIWI-Kachel im
-                // Frequenz-Widget — der Fehler, den
-                // tst_settings_are_remembered am 2026-08-23 gefunden
-                // hat.
-                w->setKiwiDisplaySource(on);
-                if (m_statusOverlay) { m_statusOverlay->setKiwiActive(on); }
-            }
-        });
-        menu->addSeparator();
-    }
+    if (addKiwiSourceAction(menu)) { menu->addSeparator(); }
 
     QAction* extAct = menu->addAction(tr("Extended view (wideband wings)"));
     extAct->setCheckable(true);
@@ -980,6 +1045,8 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
             [this](bool an) { setSMeterReadoutShown(an); });
     menu->addSeparator();
 
+    if (addKiwiSourceAction(menu)) { menu->addSeparator(); }
+
     // Durchlass und Bandbreite (2026-11-08): die vier Entwuerfe, die der
     // Betreiber gewaehlt hat. Alle an ab Werk; hier je einzeln aus.
     if (m_spectrum) {
@@ -1014,7 +1081,126 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
         connect(lupe, &QAction::toggled, m_spectrum,
                 [this](bool an) { m_spectrum->setPassbandMagnifier(an ? 1 : 0); });
         menu->addSeparator();
+
+        // Beim Senden (2026-11-20, Entwurf 1 „wie Empfang"): beide ab
+        // Werk an, je einzeln abwaehlbar.
+        QAction* halten = menu->addAction(tr("Hold receive picture while transmitting"));
+        halten->setCheckable(true);
+        halten->setChecked(m_spectrum->holdReceivePictureOnTx());
+        halten->setToolTip(tr("While you transmit the receiver hears only your own "
+                              "signal. The last receive picture stays instead, and "
+                              "the waterfall pauses."));
+        connect(halten, &QAction::toggled, m_spectrum,
+                &SpectrumWidget::setHoldReceivePictureOnTx);
+        QAction* gruen = menu->addAction(tr("TX passband in RX colour"));
+        gruen->setCheckable(true);
+        gruen->setChecked(m_spectrum->txPassbandLikeRx());
+        gruen->setToolTip(tr("On: the passband keeps its receive colour and a thin "
+                             "strip on top marks the TX range. Off: orange TX area."));
+        connect(gruen, &QAction::toggled, m_spectrum,
+                &SpectrumWidget::setTxPassbandLikeRx);
+
+        // Farbschemata (2026-11-21, Betreiber: „s2,s4,s5 - alles als
+        // option!", „na dann nehme dazu" fuer S1/S3, dann „es sollte oben
+        // und unten getrennt sein"): zwei Wahlen, oben Durchlass und Spur,
+        // unten der Wasserfall. Vorgabe je Standard. Hier in der
+        // Reihenfolge der Blaetter, nicht in der des gespeicherten Werts.
+        const auto schemaMenue = [&](const QString& titel,
+                                     PanColourScheme aktuell,
+                                     void (SpectrumWidget::*setzen)(PanColourScheme),
+                                     bool oben) {
+            QMenu* schemata = menu->addMenu(titel);
+            auto* gruppe = new QActionGroup(schemata);
+            gruppe->setExclusive(true);
+            const struct { PanColourScheme s; const char* name;
+                           const char* tippOben; const char* tippUnten; } liste[] = {
+                {PanColourScheme::Standard,  QT_TR_NOOP("Standard"),
+                 QT_TR_NOOP("Passband as set in Setup."),
+                 QT_TR_NOOP("Waterfall palette as set in Setup.")},
+                {PanColourScheme::Ft8Amber,  QT_TR_NOOP("FT8 amber"),
+                 QT_TR_NOOP("Amber-orange passband."),
+                 QT_TR_NOOP("Waterfall like the FT8 window: black, amber, orange.")},
+                {PanColourScheme::Brass,     QT_TR_NOOP("Brass (muted)"),
+                 QT_TR_NOOP("Quiet brass passband."),
+                 QT_TR_NOOP("Waterfall from black over grey into brass.")},
+                {PanColourScheme::Teal,      QT_TR_NOOP("Teal green"),
+                 QT_TR_NOOP("Teal-green passband."),
+                 QT_TR_NOOP("Waterfall from black over petrol to mint.")},
+                {PanColourScheme::SlateBlue, QT_TR_NOOP("Slate blue"),
+                 QT_TR_NOOP("Quiet slate-blue passband."),
+                 QT_TR_NOOP("Waterfall from black over slate to light grey.")},
+                {PanColourScheme::Night,     QT_TR_NOOP("Night"),
+                 QT_TR_NOOP("For the evening: faint passband, trace dimmed."),
+                 QT_TR_NOOP("For the evening: never brighter than dark amber.")},
+            };
+            for (const auto& e : liste) {
+                QAction* act = schemata->addAction(tr(e.name));
+                act->setToolTip(tr(oben ? e.tippOben : e.tippUnten));
+                act->setCheckable(true);
+                act->setChecked(aktuell == e.s);
+                gruppe->addAction(act);
+                const PanColourScheme s = e.s;
+                connect(act, &QAction::triggered, m_spectrum,
+                        [this, setzen, s]() { (m_spectrum->*setzen)(s); });
+            }
+        };
+        schemaMenue(tr("Spectrum scheme"), m_spectrum->spectrumScheme(),
+                    &SpectrumWidget::setSpectrumScheme, /*oben=*/true);
+        schemaMenue(tr("Waterfall scheme"), m_spectrum->waterfallScheme(),
+                    &SpectrumWidget::setWaterfallScheme, /*oben=*/false);
+
+        // Tempo des Wasserfalls (2026-11-22). Betreiber wollte ihn
+        // langsamer und hat das Tempo HIER gesucht -- es stand nur im
+        // Rechtsklick-Menue (SPEED) und im Setup (Update Period).
+        // Optionen gehoeren ins Zahnrad rechts oben. Derselbe Wert wie
+        // dort (SpectrumWidget::wfUpdatePeriodMs, ms je Zeile); beide
+        // lesen ihn beim Oeffnen nach, zeigen also dasselbe.
+        QMenu* tempo = menu->addMenu(tr("Waterfall speed"));
+        auto* tempoGruppe = new QActionGroup(tempo);
+        tempoGruppe->setExclusive(true);
+        const int jetzt = m_spectrum->wfUpdatePeriodMs();
+        const struct { int ms; const char* name; } stufen[] = {
+            {30,  QT_TR_NOOP("Fast (30 ms)")},
+            {60,  QT_TR_NOOP("Normal (60 ms)")},
+            {120, QT_TR_NOOP("Slow (120 ms)")},
+            {250, QT_TR_NOOP("Very slow (250 ms)")},
+        };
+        bool getroffen = false;
+        for (const auto& st : stufen) {
+            QAction* act = tempo->addAction(tr(st.name));
+            act->setCheckable(true);
+            act->setChecked(jetzt == st.ms);
+            getroffen = getroffen || (jetzt == st.ms);
+            tempoGruppe->addAction(act);
+            const int ms = st.ms;
+            connect(act, &QAction::triggered, m_spectrum,
+                    [this, ms]() { m_spectrum->setWfUpdatePeriodMs(ms); });
+        }
+        if (!getroffen) {
+            // Ein eigener Wert aus Rechtsklick oder Setup: zeigen, nicht
+            // wegwerfen. Waehlbar ist er hier nicht, nur sichtbar.
+            tempo->addSeparator();
+            QAction* eigen = tempo->addAction(
+                tr("Custom · %1 ms").arg(jetzt));
+            eigen->setCheckable(true);
+            eigen->setChecked(true);
+            eigen->setEnabled(false);
+            tempoGruppe->addAction(eigen);
+        }
+        menu->addSeparator();
     }
+
+    // ── Spots je Quelle (2026-11-18) ─────────────────────────────────
+    //
+    // Betreiber: „rufzeichen aus dem cluster sollte man als option auch
+    // ein und ausblenden können". Den Schalter gab es — aber nur im
+    // Spot Hub, Reiter Display. Hier derselbe Schluessel
+    // (SpotSourceVisible/<Quelle>) und derselbe Weg: schreiben, die
+    // Maske aus den Einstellungen nachladen, und spotSourcesChanged()
+    // sagt MainWindow, dass der Spot Hub (Haken + Spot-Liste) nachzieht.
+    // Kein zweiter Speicher, keine zweite Maske.
+    addSpotSourceMenu(menu);
+    menu->addSeparator();
 
     menu->addAction(tr("Choose background image…"), this, [this]() {
         // ── Der Dialog gehoert dem FENSTER, nicht dem Applet ─────
@@ -1111,6 +1297,72 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
         emit displaySetupRequested();
     });
     return menu;
+}
+
+// Die Quellen in der Reihenfolge und mit den Namen des Spot Hub
+// (SpotHubDialog::buildDisplayTab). tst_pan_spot_sources vergleicht
+// beide Listen, damit eine neue Quelle nicht nur an einer Stelle steht.
+namespace {
+struct SpotQuelle { const char* quelle; const char* name; };
+constexpr SpotQuelle kSpotQuellen[] = {
+    {"Cluster",       "DX Cluster"},
+    {"RBN",           "RBN"},
+    {"WSJT-X",        "WSJT-X"},
+    {"SpotCollector", "SpotCollector"},
+    {"POTA",          "POTA"},
+    {"FreeDV",        "FreeDV"},
+    {"PSK",           "PSK Reporter"},
+    {"Roundtable",    "Roundtable"},
+    // Die eigenen Dekoder (Ft8Applet, RttyDecoderApplet) stempeln
+    // "Longpath". Ohne diesen Haken blieben die FT8-Rufzeichen im Bild,
+    // was immer man sonst abschaltet (2026-11-19).
+    {"Longpath",      "Own decoder (FT8, RTTY)"},
+};
+QString spotQuellenSchluessel(const char* quelle)
+{
+    return QStringLiteral("SpotSourceVisible/") + QLatin1String(quelle);
+}
+} // namespace
+
+void PanadapterApplet::setSpotSourcesVisible(const QStringList& quellen, bool an)
+{
+    // Wie `save` im Spot Hub: setzen, sichern — dann EIN Nachladen.
+    auto& s = AppSettings::instance();
+    for (const QString& q : quellen) {
+        s.setValue(QStringLiteral("SpotSourceVisible/") + q,
+                   an ? QStringLiteral("True") : QStringLiteral("False"));
+    }
+    s.save();
+    if (m_spectrum) { m_spectrum->loadSpotDisplaySettings(); }
+    emit spotSourcesChanged();
+}
+
+void PanadapterApplet::addSpotSourceMenu(QMenu* menu)
+{
+    auto* spots = menu->addMenu(tr("Spots"));
+    spots->setObjectName(QStringLiteral("panSpotSourcesMenu"));
+    const auto& s = AppSettings::instance();
+    QStringList alle;
+    for (const SpotQuelle& q : kSpotQuellen) {
+        const QString quelle = QLatin1String(q.quelle);
+        alle << quelle;
+        QAction* a = spots->addAction(QLatin1String(q.name));
+        a->setObjectName(QStringLiteral("panSpotSource_") + quelle);
+        a->setCheckable(true);
+        a->setChecked(s.value(spotQuellenSchluessel(q.quelle),
+                              QStringLiteral("True")).toString()
+                      == QStringLiteral("True"));
+        connect(a, &QAction::toggled, this, [this, quelle](bool an) {
+            setSpotSourcesVisible({quelle}, an);
+        });
+    }
+    spots->addSeparator();
+    spots->addAction(tr("Show all"), this, [this, alle]() {
+        setSpotSourcesVisible(alle, true);
+    });
+    spots->addAction(tr("Hide all"), this, [this, alle]() {
+        setSpotSourcesVisible(alle, false);
+    });
 }
 
 // ↗ heisst „ablösen", ↙ heisst „zurueck in die Anordnung".

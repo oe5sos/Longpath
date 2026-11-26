@@ -45,7 +45,6 @@
 #pragma once
 
 #include "AppletWidget.h"
-#include "core/DigiFrequenzen.h"
 
 #include "core/DigiFrequenzen.h"
 #include "core/Ft8Decoder.h"
@@ -59,6 +58,7 @@
 #include "core/Ft8Tx.h"
 #include "core/Ft8Uhrversatz.h"
 #include "core/LocatorJagd.h"
+#include "core/RufzeichenAuskunft.h"
 #include "core/WdspTypes.h"
 
 #include <QDateTime>
@@ -68,16 +68,19 @@
 #include <QVector>
 
 #include <memory>
+#include <optional>
 
 class QAction;
 class QLabel;
 class QPlainTextEdit;
 class QSplitter;
 class QSpinBox;
+class QComboBox;
 
 namespace Longpath { class Ft8Wasserfall; }
 namespace Longpath { class Ft8Fensterbalken; }
 namespace Longpath { class Ft8DannListe; }
+namespace Longpath { class Ft8PartnerZeile; }
 class QProgressBar;
 class QLineEdit;
 class QPushButton;
@@ -106,6 +109,14 @@ public:
     QString appletTitle() const override { return QStringLiteral("FT8 Decoder"); }
     void    syncFromModel() override;
 
+    /// Wie hoch das Fenster bei dieser Breite mindestens sein muss
+    /// (2026-11-18). Seit die drei Reihen umbrechen, haengt die Hoehe
+    /// an der Breite -- und der Rollbereich des schwebenden Fensters
+    /// fragt danach. Qt antwortet von sich aus mit der WUNSCHhoehe; die
+    /// Fundliste gaebe dann nie Platz ab, und `Stop` rutschte unter den
+    /// Fensterrand, obwohl ueber ihm noch Luft ist. Siehe die .cpp.
+    int heightForWidth(int breite) const override;
+
     /// Wie beim CW- und RTTY-Dekoder: eine Flaeche, die der jeweils
     /// aktiven Scheibe folgt.
     void setSlice(SliceModel* slice);
@@ -121,6 +132,12 @@ public:
     void leereFuerNeuenOrt(const QString& grund);
 
     void setProtocol(Ft8Decoder::Protocol p);
+
+    /// Was die Rotor/Log-Karte ueber ein Rufzeichen weiss (2026-11-18).
+    /// Genommen wird nur, was zum laufenden Partner gehoert -- die
+    /// Karte meldet auch, was der Betreiber selbst eintippt. Das FT8-
+    /// Feld fragt QRZ nie selbst: siehe RufzeichenAuskunft.h.
+    void setPartnerAuskunft(const Longpath::RufzeichenAuskunft& a);
     Ft8Decoder::Protocol protocol() const;
 
     // ── Senden (2026-10-15) ─────────────────────────────────────────
@@ -167,6 +184,10 @@ public:
     /// Leerzeichen hintereinander, also trennt das erste Doppelte
     /// sauber. Ohne Landspalte bleibt die Zeile unveraendert.
     static QString nachrichtAusZeile(const QString& zeile);
+    /// Die Zeile ohne die Bandspalte nach der Uhrzeit (2026-11-19).
+    static QString ohneBandmarke(const QString& zeile);
+    /// Die Bandspalte einer angezeigten Zeile („15m"), leer ohne.
+    static QString bandmarkeAusZeile(const QString& zeile);
 
     /// Der Locator der Gegenstation, oder leer. Geprueft wird die Form
     /// eines Maidenhead-Feldes (zwei Buchstaben, zwei Ziffern) —
@@ -229,6 +250,8 @@ public:
     /// aufloesbar" und nicht „kein Land" -- dann bleibt die Spalte
     /// frei, statt etwas zu behaupten.
     QString landFuer(const QString& rufzeichen) const;
+    bool istNeuesLandAuf(const QString& senderRuf, double hz) const;
+    bool istNeuesBandAuf(const QString& senderRuf, double hz) const;
 
     /// Das eigene Rufzeichen aus den Einstellungen. `User/Callsign`
     /// ist der kanonische Schluessel (SpotHubDialog schreibt ihn);
@@ -342,6 +365,77 @@ public:
     /// Periode mit einem einzigen Fund, und solche zaehlt der
     /// Uhrversatz bewusst nicht mit.
     void periodeForTest(const QVector<Longpath::Ft8Decode>& funde);
+
+    // ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
+    //
+    // Betreiber: „ich will 2 bänder … gleichzeitig empfangen umd ggf.
+    // eine dxcc station zu hören." Ein zweiter Dekoder an einem
+    // eigenen Abgriff (AudioEngine-Lauschplatz 0), gespeist von einer
+    // zweiten Scheibe am Geraet (RadioModel::setLauschfrequenzHz).
+    // Gesendet wird nur auf dem Hauptband.
+    //
+    // In die Liste kommt vom Lauschband nur, was ein NEUES DXCC-Land
+    // ist, vorn mit grauer Bandmarke (Betreiber-Wahl 2B). Ein
+    // Doppelklick darauf tauscht die Baender (3A): die Hauptscheibe
+    // geht dorthin, das bisherige Hauptband wird Lauschband. Gesendet
+    // wird danach NICHTS von selbst -- „aber nicht automatisch
+    // senden … erst dann nach tunen."
+    /// Das naheliegende zweite Band zu einem Hauptband. Belegt sind nur
+    /// die beiden, die der Betreiber genannt hat („10 und 15 meter als
+    /// beispiel"): 15 m -> 10 m und 10 m -> 15 m. Sonst keine Vorgabe.
+    static std::optional<Band> naheliegendesLauschband(Band hauptband);
+    /// Was vom zweiten Band in die Liste kommt (Optionen, „Second band
+    /// shows"): Gruende "NeuesLand", "NeuesBand", "NeuesGrid",
+    /// Einschraenkung "NurCq". Leer = alles (Vorgabe seit 2026-11-20).
+    static QStringList lauschbandZeigt();
+    /// Folgen die Spalten der anderen Baender der Sicht des Hauptbands?
+    /// (Vorgabe seit 2026-11-20: ja.)
+    static bool nebenbandWieHauptband();
+    /// Der eigene Filter der Spalten als Text fuer den Titel; leer, wenn
+    /// keiner gilt.
+    static QString nebenbandFilterText();
+    /// Die Regel dazu, rein: kommt diese Zeile vom zweiten Band hinein?
+    static bool lauschZeileGewuenscht(const QStringList& zeigt, bool neuesLand,
+                                      bool neuesBand, bool neuesGrid, bool cq);
+    /// Auf `hz` lauschen (Wahlfrequenz, DIGU); 0 schaltet ab.
+    void setLauschfrequenzHz(double hz);
+    /// Platz `platz` (0 .. lauschPlaetze()-1) auf `hz`; 0 schaltet ab.
+    void setLauschfrequenzHz(int platz, double hz);
+    double lauschfrequenzHz(int platz = 0) const
+    { return (platz >= 0 && platz < kLauschPlaetze) ? m_lausch[platz].hz : 0.0; }
+    /// Wie viele Baender neben dem Hauptband das Geraet hoeren kann
+    /// (FLEX-8400: 1, FLEX-8600: 3).
+    int lauschPlaetze() const;
+    static constexpr int kLauschPlaetze = 3;
+    /// „10m", leer wenn aus.
+    QString lauschband(int platz = 0) const
+    { return (platz >= 0 && platz < kLauschPlaetze) ? m_lausch[platz].band : QString(); }
+    /// Wie viele Funde das Lauschband in der letzten Periode hatte.
+    int lauschFundeZuletzt(int platz = 0) const
+    { return (platz >= 0 && platz < kLauschPlaetze) ? m_lausch[platz].zuletzt : 0; }
+    /// Eine Periode des Lauschbandes einspeisen, als waere sie dort
+    /// dekodiert worden.
+    void lauschPeriodeForTest(const QVector<Longpath::Ft8Decode>& funde);
+    void lauschPeriodeForTest(int platz, const QVector<Longpath::Ft8Decode>& funde);
+    Ft8Stream* lauschStreamForTest(int platz = 0) const { return m_lausch[platz].stream; }
+    QComboBox* lauschFeldForTest(int platz = 0) const { return m_lausch[platz].feld; }
+    QPlainTextEdit* lauschListeForTest(int platz = 0) const { return m_lausch[platz].liste; }
+    QWidget* lauschSpalteForTest(int platz = 0) const { return m_lausch[platz].spalte; }
+    QLabel* lauschTitelForTest(int platz = 0) const { return m_lausch[platz].titel; }
+    QSplitter* listenTeilerForTest() const { return m_listenTeiler; }
+    /// Wie viele Plaetze gelten sollen, ohne Geraet (-1: vom Geraet).
+    void setLauschPlaetzeForTest(int n) { m_lauschPlaetzeForTest = n; fuelleLauschFelder(); }
+    /// Der Doppelklick in einer Spalte, wie ihn die Liste weiterreicht.
+    QString lauschDoppelklickForTest(int platz, const QString& zeile)
+    { return lauschZeileAngeklickt(platz, zeile); }
+    /// Das Optionsblatt oeffnen (modal) -- fuer Bild-Pruefstaende.
+    void zeigeOptionenForTest() { zeigeOptionen(); }
+    /// Ohne Geraet mit zweiter Scheibe lauschen -- nur der Pruefstand
+    /// speist die Funde selbst ein.
+    void setLauschOhneGeraetForTest(bool an) { m_lauschOhneGeraet = an; }
+    /// Der Doppelklick auf eine Zeile, wie ihn die Liste weiterreicht.
+    QString doppelklickForTest(const QString& angezeigteZeile)
+    { return nimmZeileAn(angezeigteZeile); }
     QLabel* uhrWarnungForTest() const { return m_uhrWarnung; }
     const Ft8Uhrversatz& uhrversatzForTest() const { return m_uhrversatz; }
     /// Ein gesendetes Fenster ist um. Im Betrieb kommt das von einem
@@ -372,6 +466,8 @@ public:
     /// „THEN" in der QSO-Karte und die Kapsel „+ Queue" in der
     /// Fundliste (2026-11-15).
     Longpath::Ft8DannListe* dannForTest() const { return m_dann; }
+    /// Die Zeile unter „QSO with" (2026-11-18).
+    Longpath::Ft8PartnerZeile* partnerZeileForTest() const { return m_arbeitWer; }
     QPushButton* queuePilleForTest() const { return m_queuePille; }
     /// Eine Zeile der Fundliste anstellen, wie ein Klick auf „+ Queue".
     /// Leer heisst angestellt; sonst steht da, warum nicht.
@@ -433,6 +529,7 @@ public:
     int             sendeTonHzForTest() const { return m_sendeTonHz; }
     QPushButton*    ft8ButtonForTest() const { return m_ft8Btn; }
     QPushButton*    ft4ButtonForTest() const { return m_ft4Btn; }
+    QPushButton*    ft2ButtonForTest() const { return m_ft2Btn; }
     int             lastPeriodCountForTest() const { return m_lastPeriodCount; }
 
     /// Der Rufzeichen-Absender aus einer FT8-Nachricht, oder leer.
@@ -466,6 +563,17 @@ signals:
     /// abliefern.
     void fundAngenommen(const QString& zeile, const QString& partner);
 
+    /// Der QSO-Partner des Ablaufs hat gewechselt (2026-11-18) -- auf
+    /// JEDEM Weg, nicht nur per Doppelklick oder Karte wie
+    /// `fundAngenommen`: ein Antworter auf mein CQ, der naechste aus der
+    /// Schlange, ein Doppelklick. Leer heiszt: keiner mehr (ein neues
+    /// CQ). Gemeldet aus `meldeStand()` und nur bei echtem Wechsel.
+    /// Die Rotor/Log-Karte haengt daran (MainWindow), damit Name, Ort
+    /// und Foto des Partners neben dem FT8-Feld stehen, wie bei Zeus.
+    /// Mehrfach-Betrieb meldet hier nichts: dort fuehrt `m_ablauf` nur
+    /// den CQ-Ruf.
+    void partnerGewechselt(const QString& partner);
+
     /// Jede gehoerte Station mit Rufzeichen, je Fund (2026-11-11). Die
     /// QSO-Karte haengt daran (ueber Ft8KartenBruecke).
     void gehoert(const Longpath::Ft8Gehoert& g);
@@ -498,6 +606,20 @@ private:
     QPointer<SliceModel> m_slice;
     Ft8Stream* m_stream{nullptr};
     std::unique_ptr<AudioTapRing> m_tapRing;
+    // Das Lauschband (2026-11-19): eigener Dekoder, eigener Ring.
+    /// Die Skala vor dem letzten Bandwechsel: wohin das Lauschband
+    /// geht, wenn das Hauptband auf seines wechselt.
+    double  m_letzteSkalaHz{0.0};
+    bool    m_lauschOhneGeraet{false};
+    /// Das Feld „Also" neu fuellen: ohne das Hauptband, das
+    /// naheliegende Band zuerst, die Wahl wie sie gilt.
+    void fuelleLauschFelder();
+    /// Die Titel der Spalten („40M · 16 HEARD", „20M · MAIN · TX").
+    void zeigeSpaltenTitel();
+    QFont spaltenTitelSchrift() const;
+    QSplitter* m_listenTeiler{nullptr};
+    QLabel*    m_hauptTitel{nullptr};
+    int        m_lauschPlaetzeForTest{-1};
     QTimer* m_pumpTimer{nullptr};
     int     m_lastPeriodCount{-1};
     int     m_lineCount{0};
@@ -530,8 +652,45 @@ private:
         bool    neuesGridBand{false};
         QColor  landFarbe;
         bool    eigeneSendung{false};
+        /// Vom Lauschband: dessen Bezeichnung („10m") und Wahlfrequenz.
+        /// Leer bzw. 0 fuer das Hauptband.
+        QString band;
+        double  wahlHz{0.0};
+        /// Das Land steht im Log, aber nicht auf diesem Band.
+        bool    neuesLandBand{false};
     };
     QVector<Fundzeile> m_zeilen;
+    /// Die Zeile, wie sie in der Liste steht: mit Bandmarke (Lauschband)
+    /// oder, solange ein Lauschband laeuft, mit gleich breiter Luecke.
+    QString anzeigeText(const Fundzeile& z) const;
+    /// Der Doppelklick in der Fundliste: Lauschband-Zeile -> tauschen,
+    /// sonst wie bisher nimmFundAn().
+    QString nimmZeileAn(const QString& angezeigteZeile);
+    /// Tauschen (3A). Sendet nichts.
+    QString wechsleAufLauschband(const Fundzeile& z);
+    Fundzeile baueFundzeile(const QString& zeile, const QString& nachricht,
+                            int tonHz, double wahlHz, const QString& modus) const;
+    bool lauschInSicht(const Fundzeile& z) const;
+    /// Doppelklick in der Spalte von Platz `platz`.
+    QString lauschZeileAngeklickt(int platz, const QString& angezeigteZeile);
+    void onLauschDecoded(int platz, const QVector<Longpath::Ft8Decode>& funde,
+                         const QDateTime& periodStart);
+    void zeichneLauschListe(int platz);
+    // Ein Platz je mitgehoertem Band (2026-11-19).
+    struct LauschPlatz {
+        Ft8Stream* stream{nullptr};
+        std::unique_ptr<AudioTapRing> ring;
+        double  hz{0.0};
+        QString band;
+        int     zuletzt{0};   ///< angezeigt: Groesstes aus den letzten zwei Durchgaengen
+        int     vorher{0};    ///< Funde des vorigen Durchgangs
+        QComboBox*      feld{nullptr};
+        QWidget*        spalte{nullptr};
+        QLabel*         titel{nullptr};
+        QPlainTextEdit* liste{nullptr};
+        QVector<Fundzeile> zeilen;
+    };
+    LauschPlatz m_lausch[kLauschPlaetze];
     static constexpr int kMaxZeilen = 400;
 
     /// Welche Zeilen zu sehen sind. Eine Pille, nicht vier Haken:
@@ -549,6 +708,7 @@ private:
     void merkeZeile(const Fundzeile& z);
     /// Eine Zeile unten an die Textflaeche haengen, richtig gefaerbt.
     void haengeAn(const Fundzeile& z);
+    void haengeAn(QPlainTextEdit* liste, const Fundzeile& z);
     /// „10 Funde" bzw. „3 von 10" rechts neben den Pillen.
     void zeigeFundZahl();
     /// Die Uhr als Fehlerquelle sichtbar machen.
@@ -561,6 +721,8 @@ private:
     void zeigeUhrversatz();
     /// Die Arbeitsleiste nachziehen: mit wem, welcher Zug, was danach.
     void zeigeArbeit();
+    /// Die Zeile unter „QSO with": Name, Ort, Klasse, Weg, Licht.
+    void zeigeWer(const QString& wer);
 
     QPlainTextEdit* m_list{nullptr};
     // Zweite Spalte wie in WSJT-X: links alles („Band Activity"),
@@ -631,6 +793,12 @@ private:
     QLabel*  m_arbeitDanach{nullptr};
     QLabel*  m_arbeitUhr{nullptr};
     Longpath::Ft8Fensterbalken* m_arbeitBalken{nullptr};
+    /// Wer der Partner ist und wie es bei ihm aussieht -- die Zeile
+    /// unter „QSO with" (2026-11-18, Entwurf A von drei).
+    Longpath::Ft8PartnerZeile* m_arbeitWer{nullptr};
+    /// Die letzte Auskunft der Rotor/Log-Karte. Gilt nur, solange sie
+    /// zum Partner passt (verglichen wird bei jedem Zeichnen).
+    Longpath::RufzeichenAuskunft m_auskunft;
 
     // ── „THEN": die Schlange in der QSO-Karte (2026-11-15) ──────────
     //
@@ -651,6 +819,15 @@ private:
     QString      m_pilleZeile;
     int          m_pilleBlock{-1};
     void zeigeDann();
+    /// Ein QSO mit `partner` ist fertig: sein Feld gilt ab jetzt als
+    /// gearbeitet, und was davon schon BLAU in der Liste steht, wird
+    /// sofort umgefaerbt. `locator` darf leer sein -- dann sucht die
+    /// Funktion das Feld in den Zeilen, die der Partner selbst gesendet
+    /// hat. Betreiber am 2026-11-18.
+    void feldGearbeitet(const QString& partner, const QString& locator);
+    /// Alles anhalten wie der Stop-Knopf (Ablauf, Plaetze, CQ-Automatik,
+    /// laufende Sendung). `grund` bleibt in der Statuszeile stehen.
+    void haltAllesAn(const QString& grund);
     void zeigePilleBei(const QPoint& posImViewport);
     void versteckePille();
     /// Leer heisst: diese Zeile laesst sich anstellen.
@@ -812,6 +989,7 @@ private:
 
     QPushButton*    m_ft8Btn{nullptr};
     QPushButton*    m_ft4Btn{nullptr};
+    QPushButton*    m_ft2Btn{nullptr};
     QPushButton*    m_clearBtn{nullptr};
 
     // Senden
@@ -850,6 +1028,9 @@ private:
     /// jedem Schritt, und der Zustand bleibt auf Fertig stehen — ohne
     /// diese Wache stuende dasselbe QSO mehrfach im Logbuch.
     bool         m_qsoGemeldet{false};
+    /// Der zuletzt mit `partnerGewechselt` gemeldete Partner. Ohne ihn
+    /// ginge das Signal bei jedem Zug hinaus, nicht nur beim Wechsel.
+    QString      m_gemeldeterPartner;
     /// Laeuft der Ruf vom CQ-Knopf? Dann geht es nach einem fertigen
     /// QSO von selbst weiter. Ein Doppelklick in die Fundliste ist
     /// eine Einzelentscheidung und setzt das zurueck, „Stop“ ebenso.

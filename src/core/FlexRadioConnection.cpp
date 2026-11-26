@@ -228,6 +228,15 @@ QString setSliceModeCommand(const QString& sliceId, const QString& mode)
     return QStringLiteral("slice set %1 mode=%2").arg(sliceId, gross);
 }
 
+QString setSliceAntennaCommand(const QString& sliceId, bool senden,
+                               const QString& antenna)
+{
+    if (sliceId.isEmpty() || antenna.trimmed().isEmpty()) { return QString(); }
+    return QStringLiteral("slice set %1 %2=%3")
+        .arg(sliceId, senden ? QStringLiteral("txant") : QStringLiteral("rxant"),
+             antenna.trimmed());
+}
+
 QString setSliceFilterCommand(const QString& sliceId, int lowHz, int highHz)
 {
     if (sliceId.isEmpty() || highHz <= lowHz) { return QString(); }
@@ -1064,6 +1073,18 @@ void FlexRadioConnection::queryAndRecoverSlices()
         if (!m_mayCreateSlice) {
             qCInfo(lcFlexCmd) << "keine Scheibe da, und Anlegen ist aus "
                                  "— es gibt nichts zu lesen";
+            return;
+        }
+        // Die Liste kann leer sein, obwohl die Maschine schon Scheiben
+        // GEMELDET hat: am 2026-11-19 nach ihrem Neustart kamen slice 0
+        // und slice 1 im Zustandsschub, und `slice list` antwortete
+        // leer. Der Rueckfall legte daraufhin einen zweiten Panadapter
+        // an (x=100) -- der blieb auf der Maschine, belegte den zweiten
+        // Platz und mischte seine 100 Bins ins Bild. Wer gemeldet ist,
+        // ist da.
+        if (!m_sliceFreqHz.isEmpty()) {
+            qCInfo(lcFlexCmd) << "Liste leer, aber" << m_sliceFreqHz.size()
+                              << "Scheibe(n) schon gemeldet — nichts angelegt";
             return;
         }
         createDefaultSlice();

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Longpath VERSION 0.10.0 LANGUAGES C CXX)
+project(Longpath VERSION 0.11.0 LANGUAGES C CXX)
 
 # ── ccache compiler launcher (2026-07-25) ──────────────────────────────
 # CI has always configured ccache explicitly; local dev machines never
@@ -531,6 +531,7 @@ set(CORE_SOURCES
     src/core/CrashReportDigest.cpp
     src/core/LogDatei.cpp
     src/core/audio/BusMitFrist.cpp
+    src/core/audio/MikrofonWaechter.cpp
     src/core/audio/AudioRateMatcher.cpp
     src/core/audio/RxRatenAngleich.cpp
     src/core/LogbookDatei.cpp
@@ -635,6 +636,8 @@ set(CORE_SOURCES
     src/core/KiwiSdrRedirectPolicy.cpp
     src/core/KiwiSdrCredentialStore.cpp
     src/core/KiwiSdrManager.cpp
+    src/core/KiwiOwnSignal.cpp
+    src/core/KiwiRecording.cpp
     src/core/ReceivePresentationSync.cpp
     src/core/WdspEngine.cpp
     src/core/RxChannel.cpp
@@ -773,6 +776,9 @@ set(CORE_SOURCES
     # Befehlskanal (TCP 4992, Saetze C/R/S/M). Keine Stroeme.
     src/core/FlexRadioDiscovery.cpp
     src/core/FlexRadioConnection.cpp
+    # FT8 auf einem zweiten Band: die Lauschscheibe mit eigenem
+    # DAX-Strom (2026-11-19)
+    src/core/FlexLauschscheibe.cpp
     src/core/FlexApdState.cpp
     # Stufe 2: der VITA-49-Leser. Nur Bytes und Rahmen, kein Sockel —
     # gegen den Mitschnitt vom 2026-10-18 pruefbar
@@ -907,6 +913,7 @@ set(GUI_SOURCES
     src/gui/PsaIndicatorWidget.h
     src/gui/PsForm.cpp
     src/gui/TitleBar.cpp
+    src/gui/DeviceTemperatureFeed.cpp
     src/gui/RelayBar.cpp
     src/gui/WaterfallHistoryBuffer.cpp
     src/gui/WaterfallHistoryBuffer.h
@@ -921,6 +928,7 @@ set(GUI_SOURCES
     src/gui/spectrum/PeakBlobDetector.cpp
     src/gui/spectrum/SpectrumDetector.cpp
     src/gui/spectrum/Durchlass.cpp
+    src/gui/spectrum/Farbschema.cpp
     src/core/SMeterSkala.cpp
     src/core/FrequenzEichung.cpp
     src/core/RundumLauf.cpp
@@ -959,6 +967,8 @@ set(GUI_SOURCES
     src/gui/widgets/Ft8Fensterbalken.cpp
     # „THEN" in der QSO-Karte: wer nach diesem QSO drankommt (2026-11-15)
     src/gui/widgets/Ft8DannListe.cpp
+    # Wer der FT8-Partner ist und wie es bei ihm aussieht (2026-11-18)
+    src/gui/widgets/Ft8PartnerZeile.cpp
     src/gui/widgets/DspParamPopup.cpp
     src/gui/widgets/RasterOverlay.cpp
     src/gui/widgets/RasterOverlay.h
@@ -1006,6 +1016,7 @@ set(GUI_SOURCES
     src/gui/widgets/MetricLabel.cpp
     src/gui/widgets/MetricLabel.h
     src/gui/widgets/SystemTile.cpp
+    src/gui/widgets/DeviceTemperatureStrip.cpp
     src/gui/chrome/ChromeFoldPlan.cpp
     src/gui/chrome/ChromeBarController.cpp
     src/gui/chrome/ChromeBarItems.cpp
@@ -1050,6 +1061,7 @@ set(GUI_SOURCES
     src/gui/applets/KiwiSdrApplet.cpp
     src/gui/KiwiWaterfallStripWidget.cpp
     src/gui/KiwiWaterfallPanel.cpp
+    src/gui/KiwiOwnSignalStrip.cpp
     src/gui/applets/AsrApplet.cpp
     src/gui/widgets/VfoTileRow.cpp
     src/gui/widgets/SliceFlag.cpp
@@ -1058,6 +1070,7 @@ set(GUI_SOURCES
     src/asr/RemoteAsrBackend.cpp
     src/asr/WhisperServerLauncher.cpp
     src/gui/MainWindow_KiwiSdr.cpp
+    src/gui/MainWindow_KiwiOwnSignal.cpp
     # Flex-Treiber Stufe 2: Ton und Bild einer FlexRadio-Maschine
     src/gui/MainWindow_Flex.cpp
     src/gui/MainWindow_Asr.cpp
@@ -1523,6 +1536,7 @@ add_custom_command(TARGET Longpath POST_BUILD
             "${CMAKE_SOURCE_DIR}/resources/themes/flach.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/tief.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/moos.json"
+            "${CMAKE_SOURCE_DIR}/resources/themes/blau-gold.json"
             "${_longpath_theme_dest}/"
     COMMENT "Paletten mitliefern")
 if(LONGPATH_LTO_AVAILABLE)

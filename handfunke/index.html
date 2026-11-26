@@ -94,7 +94,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 
 <header>
   <span class="dot off" id="led"></span>
-  <span class="name" id="station">NICHT VERBUNDEN</span>
+  <span class="name" id="station" style="cursor:pointer">NICHT VERBUNDEN</span>
   <span class="spacer"></span>
   <!-- Der Weg ins Logbuch. Sitzt in der Kopfzeile, weil dort der Daumen
        hinkommt und weil er dort nichts zudeckt: der Wasserfall bleibt frei,
@@ -140,7 +140,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   </div>
 </div>
 
+<!-- Drei Instrumente in einer Zeile: S-Meter | SWR | Rotor-Kompass (2026-11-22,
+     Martins Wahl C). SWR zeigt nur beim Senden einen Wert (tx_sensors), sonst „—".
+     Der Kompass erscheint erst, wenn Longpath einen Rotor meldet; Antippen
+     oeffnet die volle Rotorsteuerung. -->
+<div id="instrumente">
 <div class="meter schicht">
+  <div class="kopf"><span class="caps">S-Meter</span><span class="chipw" id="sval">—</span></div>
+  <svg class="ring" id="gaugeSvg" aria-label="S-Meter"></svg>
+  <div class="sdb" id="sdb" hidden></div>
   <div class="row">
     <span class="caps">Signal</span>
     <span class="val" id="smeter">—</span>
@@ -149,6 +157,19 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <div class="ticks">
     <span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>+20</span><span>+40</span>
   </div>
+</div>
+<div class="schicht instr" id="swrBox">
+  <div class="kopf"><span class="caps">SWR</span><span class="chipw aus" id="swrWert">—</span></div>
+  <svg class="ring" id="swrSvg" aria-label="SWR"></svg>
+</div>
+<div class="schicht instr" id="kompassBox" aria-label="Rotor, antippen oeffnet die Steuerung" hidden>
+  <div class="kopf"><span class="caps">Rotor</span><span class="chipw aus" id="rotorGradK">—</span></div>
+  <svg class="ring" id="rotorKlein" viewBox="-115 -115 230 230" aria-hidden="true">
+    <g id="rotorBlattK"></g>
+    <line class="nd" id="rotorNadelK" x1="0" y1="0" x2="0" y2="-82"/>
+    <circle class="nb" cx="0" cy="0" r="6"/>
+  </svg>
+</div>
 </div>
 
 <!-- Betriebsart und Band gehoeren zusammen (was hoere ich, und wo) — darum
@@ -190,7 +211,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
      dieselbe Entscheidung wie bei der Sendetaste: ein Tipp, der sofort
      einen Mast dreht, ist in einer Hosentasche eine schlechte Idee. -->
 <div class="feld schicht rotor" id="rotorFeld" hidden>
-  <div class="caps">Rotor</div>
+  <div class="caps rotorKopf" id="rotorKopf"><span>Rotor</span><b id="rotorKopfGrad"></b><span class="chev" id="rotorChev">▸</span></div>
   <div class="rotorreihe">
     <svg id="rotorScheibe" class="scheibe" viewBox="-110 -110 220 220"
          aria-label="Rotorscheibe, antippen waehlt eine Richtung">
@@ -213,6 +234,9 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 </div>
 
 <div class="txrow">
+  <!-- Entsicherung. Bleibt verborgen, solange SENDEN_FREIGABE in app.js auf
+       false steht — dann ist die Seite so tot wie bisher. -->
+  <button class="txsicher" id="txsicher" type="button" hidden>ENTSICHERN</button>
   <div class="tx locked" id="tx">SENDEN <small>NUR IN DER APP</small></div>
   <div class="tune locked" id="tune">TUNE <small>NUR IN DER APP</small></div>
 </div>
@@ -236,6 +260,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <span id="fussStatus">—</span>
   <span id="fussBild"></span>
   <span id="fussTon"></span>
+  <span id="onAir">● on air</span>
 </footer>
 
 <div id="qsy">
@@ -269,6 +294,14 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
           background:transparent;border:1px solid var(--line);
           color:var(--text2)">Dieses Telefon koppeln</button>
   <div class="fehler" id="koppelmeldung" style="color:var(--text3)"></div>
+  <!-- Wenn die Seite vom Vermittler kommt, erreicht sie die Koppelstelle des
+       Mac nicht. Dann wird der Schluessel dieses Telefons gezeigt und von
+       Hand an die Station gegeben (fuehren.py --koppeln). -->
+  <button id="schluesselknopf" style="display:none;margin-top:10px;
+          background:transparent;border:1px solid var(--line);
+          color:var(--text2)">Schlüssel dieses Telefons zeigen</button>
+  <textarea id="schluesseltext" readonly rows="4" style="display:none;width:100%;
+          border-radius:11px;padding:10px;font-size:var(--f-small);word-break:break-all"></textarea>
 </div>
 
 <!-- ton-kern.js zuerst: app.js braucht TonKern fuer den Rueckfall auf

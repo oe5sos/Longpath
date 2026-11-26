@@ -511,6 +511,22 @@ constexpr auto kInstrumentLimit   = "#a86b6d";  // wo es zu viel wird
 // Theme-Datei die Kurve getrennt vom übrigen Bernstein setzen kann —
 // nur ihr Ausgangston ist jetzt der Messwert-Ton.
 constexpr auto kSpectrumTrace     = "#c2924f";  // Kurve und Füllung
+
+// ── Durchlass in den Farbschemata des Panadapters (2026-11-21) ──────────
+//
+// PanColourScheme in SpectrumWidget: je Schema eine Flaechenfarbe (als
+// Verlauf gemalt, unten kraeftiger) und eine Kantenfarbe. Am echten Bild
+// des Betreibers entworfen, werkzeug/entwuerfe-pan-ft8-look-2026-11-21.
+constexpr auto kPassbandFt8Amber   = "#e8862e";
+constexpr auto kPassbandFt8Edge    = "#f0a050";
+constexpr auto kPassbandBrass      = "#a88a5c";
+constexpr auto kPassbandBrassEdge  = "#c2924f";   // = kSpectrumTrace
+constexpr auto kPassbandTeal       = "#2fa58a";
+constexpr auto kPassbandTealEdge   = "#5fc8ac";
+constexpr auto kPassbandSlate      = "#6a88a8";
+constexpr auto kPassbandSlateEdge  = "#8aa4c0";
+constexpr auto kPassbandNight      = "#8a6a3a";
+constexpr auto kPassbandNightEdge  = "#7a5e36";
 constexpr auto kSpectrumGrid      = "#8a8f96";  // Gitterlinien (Alpha im Code)
 constexpr auto kSpectrumGridText  = "#9aa0a8";  // Frequenz- und dBm-Skala
 
@@ -1196,6 +1212,19 @@ inline QString titleBarStyle()
     // (kTitleGrad*) — hier ist nur der Schluss dunkler geworden.
     // Glas & Tiefe (2026-09-17): dazu eine Lichtkante am oberen Rand,
     // damit der Kopf eine Oberflaeche hat und nicht nur einen Verlauf.
+    //
+    // Blau-Gold (2026-11-24): eine Palette, die die Rolle „titlebar-glow“
+    // setzt, legt einen hellen Schimmer oben rechts an, der in den tiefen
+    // Grund ausläuft. Ohne die Rolle bleibt der Text unverändert.
+    const QString glow = Style::role("titlebar-glow", "");
+    if (!glow.isEmpty()) {
+        return QStringLiteral(
+            "background: qradialgradient(cx:0.92, cy:0, radius:1.0,"
+            " fx:0.92, fy:0, stop:0 %1, stop:1 %2);"
+            " border-bottom: 1px solid %3; border-top: 1px solid %4;"
+        ).arg(glow, QLatin1String(kTitleGradBot), QLatin1String(kTitleBorder),
+              QLatin1String(kGlassLight));
+    }
     return QStringLiteral(
         "background: qlineargradient(x1:0,y1:0,x2:0,y2:1,"
         " stop:0 %1, stop:0.5 %2, stop:1 %3);"

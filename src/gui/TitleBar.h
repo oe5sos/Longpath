@@ -83,6 +83,7 @@ class QPushButton;
 
 namespace Longpath {
 
+class DeviceTemperatureStrip;
 class MasterOutputWidget;
 
 // ConnectionSegment — always-visible connection-state indicator living
@@ -257,6 +258,21 @@ public:
     // the menu bar's size policy negotiation happens on an empty widget.
     void setMenuBar(QMenuBar* mb);
 
+    /// Die „»"-Taste der Menueleiste in das Orange des Plus setzen.
+    ///
+    /// Betreiber, 2026-11-17: „die beiden kleinen pfeile oben in der
+    /// taskleiste neben containers bitte in farbe machen. die sieht
+    /// keiner." Die zwei Pfeile sind Qts eigene Taste fuer die Menues,
+    /// die in der Leiste keinen Platz mehr haben (bei ihm alles hinter
+    /// „Containers": Tools, Help …) -- ein graues Zeichen auf dunklem
+    /// Grund, das wie ein Trenner aussieht und doch der einzige Weg zu
+    /// diesen Menues ist.
+    ///
+    /// Eigene, oeffentliche Funktion, damit ein Pruefstand sie an einer
+    /// blossen QMenuBar fahren kann. Findet sie keine solche Taste,
+    /// geschieht nichts.
+    static void faerbeMenueErweiterung(QMenuBar* mb);
+
     // Non-owning accessor so MainWindow can wire the device-picker
     // signal into AudioEngine::setSpeakersConfig.
     MasterOutputWidget* masterOutput() const { return m_master; }
@@ -264,6 +280,13 @@ public:
     // Non-owning accessor so MainWindow can wire connection-state signals
     // and the activity LED. Phase 3Q-6.
     ConnectionSegment* connectionSegment() const { return m_connectionSegment; }
+
+    /// Die Temperaturen der angeschlossenen Geraete, rechts neben
+    /// Namenszug und Fassung (Betreiber, 2026-11-18). Leer und
+    /// unsichtbar, solange kein Geraet eine meldet. Sie nimmt nur
+    /// freien Platz; allein ihr erster Eintrag bleibt immer. Gefuettert
+    /// wird sie von gui/DeviceTemperatureFeed, nicht von hier.
+    DeviceTemperatureStrip* deviceTemperatures() const { return m_deviceTemps; }
 
     /// Single-row UTC, "23:59:59 UTC". Time lives where every OS puts it,
     /// which also frees the banner's bottom-right corner for alarms alone.
@@ -274,7 +297,16 @@ signals:
     // connects this to its showFeatureRequestDialog slot.
     void featureRequestClicked();
 
+protected:
+    bool event(QEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+
 private:
+    /// Rechnet aus, wie viel Platz der Kopf fuer die Temperaturleiste
+    /// frei hat, und gibt ihr diese Grenze. Warum nicht das Layout
+    /// allein, steht an der Stelle, an der die Leiste gebaut wird.
+    void platziereTemperaturen();
+
     QHBoxLayout*        m_hbox{nullptr};
     QMenuBar*           m_menuBar{nullptr};
     ConnectionSegment*  m_connectionSegment{nullptr};
@@ -282,6 +314,7 @@ private:
     QPushButton*        m_featureBtn{nullptr};
     // Der Stand der Aktualisierung, neben der Version.
     QLabel*             m_updateState{nullptr};
+    DeviceTemperatureStrip* m_deviceTemps{nullptr};
     QLabel*             m_utcLabel{nullptr};
     QTimer*             m_utcTimer{nullptr};
 };

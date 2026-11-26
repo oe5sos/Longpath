@@ -352,6 +352,20 @@ longpath_add_test(tst_per_band_nf_priming)
 # ── Task 2.11: Clarity + NF-aware grid coexistence (Longpath-original) ────
 longpath_add_test(tst_clarity_nf_grid_coexistence)
 
+# ── Der Messversatz vom Geraet bestellt kein Speichern (2026-11-18) ───────
+# Zehn Minuten FT8: 26 von 29 Neuschreibungen der 2,9-MB-Einstellungsdatei
+# kamen von DisplayCalOffset, zweimal je Sendedurchgang.
+longpath_add_test(tst_kurvenpuffer_nur_wenn_gezeichnet)
+if(TEST tst_kurvenpuffer_nur_wenn_gezeichnet)
+    set_tests_properties(tst_kurvenpuffer_nur_wenn_gezeichnet PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+longpath_add_test(tst_cal_offset_bestellt_kein_speichern)
+if(TEST tst_cal_offset_bestellt_kein_speichern)
+    set_tests_properties(tst_cal_offset_bestellt_kein_speichern PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+
 # ── Phase 3I radio-connector tests ────────────────────────────────────────
 longpath_add_test(tst_hpsdr_enums)
 longpath_add_test(tst_board_capabilities)
@@ -2323,6 +2337,11 @@ longpath_add_test(tst_tci_logbuch_lesen)
 #   einen Lebendzaehler belegt, nicht behauptet).
 longpath_add_test(tst_bus_mit_frist)
 
+# tst_mikrofon_waechter: das PC-Mikrofon faellt aus (2026-11-20, USB-Mikrofon
+#   ausgesteckt, Rueckrufe stehen). Spielt Ausfall, Jitter, sporadische
+#   Rueckrufe und Erholung mit einer kuenstlichen Uhr durch.
+longpath_add_test(tst_mikrofon_waechter)
+
 # ── Ein gescheiterter Versand muss den Grund NENNEN (2026-10-04) ────────────
 # tst_sendefehler_deutung: haelt auseinander, was auseinandergehalten werden
 #   muss — "das Betriebssystem laesst uns nicht ins lokale Netz" (EHOSTUNREACH,
@@ -2854,8 +2873,16 @@ if(TEST tst_kombi_feld)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+longpath_add_test(tst_kombi_blaetter_rx_phone)
+longpath_add_test(tst_kombi_ausrichtung_rx_phone)
+if(TEST tst_kombi_ausrichtung_rx_phone)
+    set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+
 longpath_add_test(tst_flex_socketmeldung)
 
+longpath_add_test(tst_flex_leistung_je_band)
 longpath_add_test(tst_flex_zweiton_tor)
 if(TEST tst_flex_zweiton_tor)
     set_tests_properties(tst_flex_zweiton_tor PROPERTIES
@@ -5219,6 +5246,16 @@ longpath_add_test(tst_metric_label)
 # CPU survives PA updates, clearing both hides row one, PA label override.
 longpath_add_test(tst_system_tile)
 
+# ── Temperaturen der Geraete im Kopf (2026-11-18) ─────────────────────────
+# DeviceTemperatureStrip + DeviceTemperatureFeed + ihr Platz in TitleBar:
+# ohne Messwert steht nichts da, mit Messwert erscheint der Eintrag, ohne
+# verschwindet er, mehrere Geraete stehen in fester Reihenfolge
+# nebeneinander, eine Warnstufe nur auf Meldung des Geraets (SPE). Dazu
+# ein Zeichenwerkzeug (`blaetter`), das den Kopf mit Beispielwerten als
+# PNG ablegt; es braucht LONGPATH_GRAB_DIR UND LONGPATH_ENTWURF=1 (die CI
+# setzt den ersten global) und ueberspringt sich sonst.
+longpath_add_test(tst_device_temperature_strip)
+
 # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
 # 5 tests: default/setRadioName/empty-name appearance switching, click +
 # right-click signal emission gated on appearance.
@@ -5624,6 +5661,35 @@ longpath_add_test(tst_tx_fenster_bleibt_im_ft8_profil)
 target_compile_definitions(tst_tx_fenster_bleibt_im_ft8_profil PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_tx_fenster_bleibt_im_ft8_profil)
+# 2026-11-17, am selben Abend: „schon wieder erscheint hier der rotor
+# mitten im bild". #473 schloss den einen Weg (detachRotorPanel); dieser
+# Stand haelt die Nachbarstellen fest -- RotorPanelBelow im Startblock,
+# die Sichtbarkeits-Schleife nach dem Profil, das leere Dock bei „Rotor
+# zeigen". Drei Laeufe ueber DIESELBE Binaerdatei: sein echter Profilsatz
+# und derselbe mit je EINEM Widerspruch in „Neu" (Kopf der Quelldatei).
+# Sie schreiben dieselben Schluessel mit verschiedenen Werten in die
+# gemeinsame Pruef-Einstellungsdatei -- darum nacheinander.
+longpath_add_test(tst_rotor_bleibt_im_kombi_feld)
+target_compile_definitions(tst_rotor_bleibt_im_kombi_feld PRIVATE
+    LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+list(APPEND _longpath_grosser_schirm tst_rotor_bleibt_im_kombi_feld)
+if(TEST tst_rotor_bleibt_im_kombi_feld)
+    get_test_property(tst_rotor_bleibt_im_kombi_feld LABELS _rotor_feld_labels)
+    set(_rotor_feld_laeufe tst_rotor_bleibt_im_kombi_feld)
+    foreach(_variante IN ITEMS unten tx-an)
+        string(REPLACE "-" "_" _variante_name "${_variante}")
+        set(_lauf tst_rotor_bleibt_im_kombi_feld_${_variante_name})
+        add_test(NAME ${_lauf} COMMAND tst_rotor_bleibt_im_kombi_feld)
+        set_tests_properties(${_lauf} PROPERTIES
+            LABELS "${_rotor_feld_labels}"
+            TIMEOUT ${LONGPATH_TEST_TIMEOUT}
+            ENVIRONMENT "LONGPATH_PRUEF_VARIANTE=${_variante}")
+        list(APPEND _longpath_grosser_schirm ${_lauf})
+        list(APPEND _rotor_feld_laeufe ${_lauf})
+    endforeach()
+    set_tests_properties(${_rotor_feld_laeufe}
+        PROPERTIES RESOURCE_LOCK longpath_rotor_im_kombi_feld_settings)
+endif()
 # Beide Plus-Knoepfe bieten dasselbe an (2026-11-12, Martin: „beim plus
 # oben oder unten muss alles natürlich erreichbar sein").
 longpath_add_test(tst_beide_plus_gleich)
@@ -5679,6 +5745,9 @@ if(TEST tst_roundtable_key)
 endif()
 longpath_add_test(tst_asr_sprache_menue)
 longpath_add_test(tst_pan_options_button)
+# -- Spots je Quelle im Panadapter-Zahnrad (2026-11-18): derselbe Schluessel
+#    SpotSourceVisible/<Quelle> wie der Haken im Spot Hub. --
+longpath_add_test(tst_pan_spot_sources)
 longpath_add_test(tst_window_widgets)
 # -- Roter Knopf = zu, auch beim naechsten Start (2026-09-27): Kanalzug,
 #    Logbuch und Spot-Zentrale gingen trotz Schliessen immer wieder auf. --
@@ -5828,6 +5897,10 @@ longpath_add_test(tst_cw_pitch_follows)
 # 2026-09-21, KiwiSDR Stufe 3b: der Kiwi folgt der zugeordneten Scheibe
 # (Frequenz, Betriebsart, Filter) -- vorher nur einmal bei der Zuordnung.
 longpath_add_test(tst_kiwi_tracking_follows_the_slice)
+# 2026-11-24, "Mein Signal am Kiwi" (Entwurf C): Vorauswahl, "hoert er
+# mich"-Messung, Tonhalt, Aufnahme, Streifenbild -- ohne Hauptfenster.
+longpath_add_test(tst_kiwi_own_signal)
+longpath_add_test(tst_kiwi_own_signal_window)
 # 2026-09-21: Nebenfenster (Channel Strip, Logbuch, Setup, Meldungen) auf
 # die Ebene der schwebenden Paletten -- welche Fenster der Filter anfasst.
 longpath_add_test(tst_auxiliary_window_leveler)
@@ -5835,6 +5908,9 @@ longpath_add_test(tst_auxiliary_window_leveler)
 # Plus (Betreiber: „Das klicken auf Buttons sollte besser farblich
 # markiert sein") -- eine Stelle fuer alle Knoepfe.
 longpath_add_test(tst_klickmarke)
+# 2026-11-17: die „»"-Taste der Menueleiste im Orange des Plus
+# (Betreiber: „die beiden kleinen pfeile … die sieht keiner").
+longpath_add_test(tst_menue_pfeile)
 # 2026-11-15: ein Fenster, das aufgeht, kommt auf den Schirm, an dem
 # gearbeitet wird -- und bleibt stehen, wenn es schon dort liegt
 # (Betreiber: „wenn ich das logbuch aufmache mit dem plus sehe ich es nur
@@ -5864,6 +5940,10 @@ longpath_add_test(tst_dxcluster_wiederanlauf)
 # toter Schalter, die echte Auswahl lag acht Klicks tief, und die Wahl
 # wirkt erst beim Start. Dieser Lauf haelt beides nach.
 longpath_add_test(tst_palette_im_menue)
+# 2026-11-24: Blau-Gold steht auch auf der Seite Setup > Colors & Theme.
+longpath_add_test(tst_palette_im_setup)
+target_compile_definitions(tst_palette_im_setup PRIVATE
+    LONGPATH_SRC_DIR="${CMAKE_SOURCE_DIR}")
 # 2026-10-15: „zwischen windows ... ein minimaler automatischer
 # Abstand ... dann sieht es besser aus und gleich." Dieser Lauf misst
 # die Luecken am echten Hauptfenster.
@@ -5890,6 +5970,9 @@ longpath_add_test(tst_skala_enden_lesbar)
 # 2026-10-15: ein Eintrag fuer das Feldbetrieb-Bild — und der Nachweis,
 # dass er in ein EIGENES Profil schreibt.
 longpath_add_test(tst_feldbetrieb)
+# 2026-11-24: Containers → „RX + TX in einem Fenster“: RX und TX aufgeklappt in
+# Combined 2, und das Feld ist wirklich zu sehen (ensureVisible statt setVisible).
+longpath_add_test(tst_rx_tx_ein_fenster)
 # 2026-11-12: beim Start IMMER Profil 1 („bei mir N muss immer das
 # Startprofil sein") -- im echten MainWindow, zwei Starts hintereinander.
 longpath_add_test(tst_startprofil)
@@ -5930,6 +6013,9 @@ longpath_add_test(tst_scheibenflagge)
 # 2026-10-15: FT8/FT4 nativ — Nachricht hin, Nachricht zurueck, ohne
 # Tondatei und ohne Funkgeraet.
 longpath_add_test(tst_ft8_dekodiert)
+# 2026-11-17: FT2 -- FT4 im doppelten Tempo. Gegen MSHVs eigene
+# Tonfolgen und dessen GFSK-Rechnung, dazu Takt, Sendeplan, Anrufstellen.
+longpath_add_test(tst_ft2)
 # ── 2026-10-31: die dB-Spalte war der Sync-Score ────────────────────
 # Gegen Signale mit BEKANNTEM Stoerabstand gefahren (0 bis −19 dB),
 # damit eine neue Rechnung nicht wieder bloss plausibel aussieht.
@@ -5992,6 +6078,15 @@ longpath_add_test(tst_ft8_warteschlange)
 longpath_add_test(tst_grids_gearbeitet)
 longpath_add_test(tst_applet_fenstermasse)
 longpath_add_test(tst_ft8_plaetze_panel)
+# tst_ft8_plaetze_anordnung (2026-11-18): „FT8 Slots" ordnet sich nach
+#   der Groesse des Fensters -- nebeneinander, Raster, untereinander.
+#   Am echten AppletFloatingWindow und am Abgriff gemessen, nicht an der
+#   Rechnung: Rollbereich, Mindestmasze und Rollbalken reden mit.
+longpath_add_test(tst_ft8_plaetze_anordnung)
+# tst_ft8_fenster_schmal (2026-11-18): das Fenster „FT8 DECODER" laesst
+#   sich schmal ziehen -- die drei Reihen brechen um, kein Bedienelement
+#   faellt rechts hinaus, CQ/Send/Stop bleiben bei jeder Breite da.
+longpath_add_test(tst_ft8_fenster_schmal)
 longpath_add_test(tst_panel_automatik)
 longpath_add_test(tst_ft8_dxpedition)
 # 2026-11-04: Typ 5, der EU-VHF-Contest. Dieselbe Klasse wie
@@ -6009,8 +6104,15 @@ longpath_add_test(tst_ft8_flaeche)
 # 2026-11-15: „THEN" in der QSO-Karte und „+ Queue" in der Fundliste --
 # die Bedienung der Warteschlange mit echten Maus-Ereignissen.
 longpath_add_test(tst_ft8_anruferliste)
+# 2026-11-18: die Rotor/Log-Karte folgt dem laufenden FT8-Partner -- das
+# Signal auf jedem Weg, die Uebernahme ohne Fokus und nie ueber Getipptes.
+longpath_add_test(tst_ft8_rufzeichenkarte)
 # Die zweite Spalte „Rx Frequency" neben „Band Activity" (2026-10-21).
 longpath_add_test(tst_ft8_sicht_meine_frequenz)
+# 2026-11-19: FT8 auf zwei Baendern -- die Lauschscheibe der Flex am
+# Draht (Befehle, kein Senden, kein Uebersprechen in die Hauptscheibe),
+# getrennte Abgriffe, und im Fenster nur neue Laender vom zweiten Band.
+longpath_add_test(tst_ft8_mehrband)
 longpath_add_test(tst_ft8_wasserfall)
 # 2026-10-15: und wie lange ein ganzes Fenster rechnet — die Zahl
 # entscheidet, ob das im Faden der Oberflaeche laufen darf.
@@ -6065,6 +6167,9 @@ longpath_add_test(tst_asr_against_live_server)
 longpath_add_test(tst_filter_follows_the_panadapter)
 longpath_add_test(tst_filter_pane_sheet)
 longpath_add_test(tst_tx_entwurf_sheet)
+# Zeichenwerkzeug, kein Prueflauf: ueberspringt sich ohne
+# LONGPATH_GRAB_DIR UND LONGPATH_ENTWURF=1.
+longpath_add_test(tst_mikro_ausfall_entwurf)
 longpath_add_test(tst_band_flyout_highlight_entwurf)
 # Zeichenwerkzeug, kein Prueflauf: ueberspringt sich ohne
 # LONGPATH_GRAB_DIR UND LONGPATH_ENTWURF=1.
@@ -6471,6 +6576,15 @@ longpath_add_test(tst_widget_picker)
 #    herrenlos, die Bindung raet --
 longpath_add_test(tst_layout_profiles)
 longpath_add_test(tst_profilschiene_bindung)
+
+# -- Werksvorgabe der Layoutprofile (2026-11-18): eine frische Sandkiste
+#    bekommt Martins Profile N und F, wer schon welche hat, nie; nichts
+#    Privates in der Ressource, kein Fenster ausserhalb von 1440x900 --
+longpath_add_test(tst_werksprofile)
+if(TEST tst_werksprofile)
+    set_tests_properties(tst_werksprofile PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
 
 # -- Der Rundgang durch ein ECHTES MainWindow, nicht durch ein blosses
 #    QVariantMap an Haken (das deckt tst_layout_profiles.cpp bereits ab,
@@ -8665,6 +8779,18 @@ longpath_add_test(tst_freq_scale_labels)
 #   und (mit QT_SCALE_FACTOR=2, auch offscreen) eine Wasserfallspalte je
 #   Geraete-Pixel. Gegenprobe gegen die alte Fassung gefahren.
 longpath_add_test(tst_panadapter_schaerfe)
+
+# tst_panadapter_beim_senden (2026-11-20): Betreiber „wenn ich sende ist
+#   alles orange und keine peaks ersichtlich" -- Entwurf 1 „wie Empfang".
+#   Beim Senden (und 400 ms danach) bleibt das letzte Empfangsbild stehen,
+#   der Wasserfall schreibt nichts, statt der TX-Flaeche ein Streifen oben;
+#   Zweiton-Test und Abwahl bleiben live. Gegenprobe gefahren.
+longpath_add_test(tst_panadapter_beim_senden)
+
+# tst_panadapter_farbschema (2026-11-21): Betreiber „s2,s4,s5 - alles als
+#   option!" -- Farbschemata Messing/Graublau/Nacht im Zahnrad, Durchlass
+#   und Wasserfall gemeinsam, Spur nur bei Nacht gedimmt. Gegenprobe gefahren.
+longpath_add_test(tst_panadapter_farbschema)
 
 # ── Weiche Kante und Hof: die Zusage "beide aus = wie vorher" (2026-10-08) ──
 # tst_kurven_streifen: `Kurve::baue` entscheidet, aus wie vielen Baendern die

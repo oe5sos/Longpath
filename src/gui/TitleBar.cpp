@@ -55,6 +55,10 @@
 //   2026-09-21 — Longpath: die Version steht immer neben dem Namen
 //                 (Betreiber: "die Version sollte man auch sehen!"),
 //                 der Bau-Tag nur bei Entwicklungsbauten dahinter.
+//   2026-11-18 — Longpath: die Temperaturen der angeschlossenen Geraete
+//                 stehen rechts neben Namenszug und Fassung
+//                 (DeviceTemperatureStrip), unsichtbar ohne Messwert.
+//                 Martin Fischer (OE5SOS), mit Claude (Anthropic).
 // =================================================================
 
 #include "TitleBar.h"
@@ -63,9 +67,11 @@
 #include "core/BuildIdentity.h"
 
 #include "StyleConstants.h"
+#include "widgets/DeviceTemperatureStrip.h"
 #include "widgets/MasterOutputWidget.h"
 
 #include <QDateTime>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -76,9 +82,11 @@
 #include <QPixmap>
 #include <QPolygonF>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSize>
 #include <QSizePolicy>
 #include <QTimer>
+#include <QToolButton>
 
 namespace Longpath {
 
@@ -607,6 +615,31 @@ TitleBar::TitleBar(AudioEngine* audio, QWidget* parent)
     m_hbox->addSpacing(6);
     m_hbox->addWidget(m_updateState);
 
+    // ── Temperaturen der Geraete (2026-11-18) ────────────────────────
+    //
+    // Betreiber: „temperaturanzeige von den geräten wäre auch im
+    // bereich des logo longpath oben interessant".
+    //
+    // Die Leiste steht im Layout, aber wie BREIT sie sein darf,
+    // bestimmt platziereTemperaturen() — nicht das Layout. Der Grund
+    // ist eine Messung am echten Kopf (2026-11-18, offscreen, mit den
+    // neun Menues): er braucht 1389 Punkte. Auf dem Notebook des
+    // Betreibers (1470 breit) bleiben 81; im Entwicklungsbau mit Zweig
+    // und Commit hinter der Fassung gar keine, dort stehen schon Menues
+    // hinter dem „»". Liesse man das Layout machen, drueckten fuenf
+    // Endstufen das Menue auf zwei Eintraege zusammen.
+    //
+    // Also: die Leiste nimmt, was FREI ist. Was nicht passt, faellt von
+    // rechts weg. Nur der erste Eintrag (das Funkgeraet, sonst die
+    // erste Endstufe) bleibt immer — er kostet bei vollem Kopf ein
+    // Menue mehr hinter dem „»", und ohne ihn saehe man die Anzeige
+    // genau dort nie, wo sie gewuenscht wurde.
+    m_deviceTemps = new DeviceTemperatureStrip(this);
+    m_deviceTemps->setObjectName(QStringLiteral("titleBarDeviceTemps"));
+    connect(m_deviceTemps, &DeviceTemperatureStrip::contentsChanged,
+            this, &TitleBar::platziereTemperaturen);
+    m_hbox->addWidget(m_deviceTemps);
+
     // ── Right stretch ──────────────────────────────────────────────────────
     m_hbox->addStretch(1);
 
@@ -762,9 +795,120 @@ void TitleBar::setMenuBar(QMenuBar* mb)
              QLatin1String(Style::kBlueBg))
         .arg(QLatin1String(Style::kBlueText)));
     mb->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+    // Longpath: die „»"-Taste sichtbar machen (2026-11-17, siehe Kopf).
+    faerbeMenueErweiterung(mb);
     m_menuBar = mb;
     // Insert at position 0 (before the first stretch).
     m_hbox->insertWidget(0, mb);
+}
+
+// ── Die „»"-Taste der Menueleiste (Longpath, 2026-11-17) ────────────
+//
+// Herleitung: TitleBar.h. Qt baut die Taste selbst (QMenuBarExtension,
+// objectName „qt_menubar_ext_button") und gibt ihr das Symbol des
+// Systemstils; faerben laesst sich ein solches Symbol nicht. Darum ein
+// eigenes: zwei Winkel in der dunklen Schrift der Sendetaste, auf einer
+// Flaeche im Orange des Plus -- dieselbe Taste wie das Plus, nur kleiner.
+namespace {
+
+QIcon doppelpfeil()
+{
+    // Qt gibt der Taste nur etwa zwoelf Punkte Breite (der Stil legt das
+    // fest, ein Stilblatt aendert es nicht). Das Zeichen fuellt sie
+    // darum fast ganz: 10 x 14, zwei Winkel ueber die volle Breite.
+    constexpr int kBreite = 10;
+    constexpr int kHoehe = 14;
+    constexpr qreal kDichte = 3.0;   // scharf auch auf Retina
+    QPixmap bild(QSize(kBreite, kHoehe) * kDichte);
+    bild.setDevicePixelRatio(kDichte);
+    bild.fill(Qt::transparent);
+    QPainter g(&bild);
+    g.setRenderHint(QPainter::Antialiasing, true);
+    QPen stift(QColor(QString::fromLatin1(Style::kTxKeyText)), 1.8);
+    stift.setCapStyle(Qt::RoundCap);
+    stift.setJoinStyle(Qt::RoundJoin);
+    g.setPen(stift);
+    for (const qreal x : {1.5, 5.5}) {
+        g.drawPolyline(QPolygonF{QPointF(x, 3.0), QPointF(x + 3.0, 7.0),
+                                 QPointF(x, 11.0)});
+    }
+    return QIcon(bild);
+}
+
+// Qt setzt der Taste bei einem Stilwechsel wieder das Systemsymbol.
+// Dieser kleine Waechter setzt unseres zurueck.
+class PfeilWaechter : public QObject {
+public:
+    using QObject::QObject;
+protected:
+    bool eventFilter(QObject* ziel, QEvent* ereignis) override
+    {
+        if (ereignis->type() == QEvent::StyleChange) {
+            if (auto* taste = qobject_cast<QToolButton*>(ziel)) {
+                taste->setIcon(doppelpfeil());
+            }
+        }
+        return QObject::eventFilter(ziel, ereignis);
+    }
+};
+
+} // namespace
+
+void TitleBar::faerbeMenueErweiterung(QMenuBar* mb)
+{
+    if (!mb) { return; }
+    auto* taste = mb->findChild<QToolButton*>(QStringLiteral("qt_menubar_ext_button"));
+    if (!taste) { return; }
+    taste->setIcon(doppelpfeil());
+    taste->setIconSize(QSize(10, 14));
+    taste->setToolTip(tr("More menus"));
+    // Schon orange: keine zweite Marke darueber (widgets/KlickMarke.h).
+    taste->setProperty("klickmarke", false);
+    taste->setStyleSheet(QStringLiteral(
+        "QToolButton#qt_menubar_ext_button {"
+        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %1, stop:1 %2);"
+        " border: 1px solid %3; border-radius: 4px; padding: 0px; }"
+        "QToolButton#qt_menubar_ext_button::menu-indicator { image: none; }")
+        .arg(QLatin1String(Style::kPlusTop), QLatin1String(Style::kPlusBottom),
+             QLatin1String(Style::kPlusBorder)));
+    // Genau ein Waechter je Taste, auch wenn diese Funktion zweimal
+    // laeuft (eine Eigenschaft statt findChild: der Waechter traegt kein
+    // Q_OBJECT und braucht keines).
+    if (!taste->property("pfeilWaechter").toBool()) {
+        taste->installEventFilter(new PfeilWaechter(taste));
+        taste->setProperty("pfeilWaechter", true);
+    }
+}
+
+void TitleBar::platziereTemperaturen()
+{
+    if (!m_deviceTemps || !m_hbox) { return; }
+    // Was der Kopf OHNE die Leiste braucht. Ihr eigener Anteil wird
+    // herausgerechnet, sonst haengt die Grenze an sich selbst.
+    const int abstand = m_hbox->spacing();
+    int ohne = m_hbox->sizeHint().width();
+    if (!m_deviceTemps->isHidden()) {
+        ohne -= m_deviceTemps->sizeHint().width() + abstand;
+    }
+    const int frei = width() - ohne - abstand;
+    m_deviceTemps->setWidthLimit(
+        qMax(0, qMax(frei, m_deviceTemps->firstEntryWidth())));
+}
+
+bool TitleBar::event(QEvent* e)
+{
+    // Aendert irgendetwas im Kopf seine Breite (der Stand der
+    // Aktualisierung bekommt einen laengeren Text, ein Menue kommt
+    // dazu), aendert sich auch, was fuer die Leiste frei ist.
+    const bool erledigt = QWidget::event(e);
+    if (e->type() == QEvent::LayoutRequest) { platziereTemperaturen(); }
+    return erledigt;
+}
+
+void TitleBar::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    platziereTemperaturen();
 }
 
 QString TitleBar::utcText() const

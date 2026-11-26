@@ -260,6 +260,16 @@ public:
     { addKiwiSdrReceiver(name, endpoint); }
     class KiwiSdrManager* kiwiSdrManagerForTest() const
     { return m_kiwiSdrManager; }
+    // Mein Signal am Kiwi: ohne Dialog, mit einem schon bekannten Profil.
+    void setKiwiOwnSignalProfileForTest(const QString& profileId, double km = -1.0)
+    { setKiwiOwnSignalProfile(profileId, km); }
+    void setKiwiOwnSignalForTest(bool on) { setKiwiOwnSignal(on); }
+    bool kiwiOwnSignalOnForTest() const { return m_kiwiOwnSignalOn; }
+    class KiwiOwnSignalStrip* kiwiOwnStripForTest() const { return m_kiwiStrip; }
+    class KiwiSdrApplet* kiwiSdrAppletForTest() const { return m_kiwiSdrApplet; }
+    void startKiwiRecordingForTest() { startKiwiRecording(); }
+    void stopKiwiRecordingForTest() { stopKiwiRecording(); }
+    class KiwiRecording* kiwiRecordingForTest() const { return m_kiwiRecording; }
     RadioModel* radioModelForTest() const { return m_radioModel; }
     class InstrumentApplet* signalInstrumentForTest() const;
     class ContestFenster* contestFensterForTest() const { return m_contestFenster; }
@@ -624,6 +634,9 @@ public:
     class AppletWidget* appletForKeyForTest(const QString& key) const
     { return appletForKey(key); }
     class ToolWindow* rotorWindowForTest() const { return m_rotorWindow; }
+    // Der Weg hinter „Turn rotor to …", dem Spot-Doppelklick und dem
+    // Menueeintrag: Rotor/Log zeigen, wo es liegt (2026-11-17).
+    void raiseRotorPanelForTest() { raiseRotorPanel(); }
     QString sideAreaIdForWindowForTest(QWidget* w) const
     { return sideAreaIdForWindow(w); }
     QString sideAreaKeyForForTest(const QString& id) const
@@ -989,6 +1002,8 @@ private slots:
     void onPanBackgroundColour();
     void onPanBackgroundColourReset();
     void onPanDisplaySetup();
+    /// Ein Haken unter „Spots" im Zahnrad: Anzeige und Spot Hub nachziehen.
+    void onPanSpotSourcesChanged();
 
     /// Windrose im Spektrum ein-/ausblenden und ihr Bild nachfuehren.
     /// Gemalt wird sie vom Rotorzeiger selbst — EIN Zifferblatt im
@@ -1170,6 +1185,11 @@ private:
     // Schnittstelle, und ein Test soll den ECHTEN Weg gehen duerfen,
     // ohne dass die Klasse dafuer aufgemacht wird.
     Q_INVOKABLE void detachRotorPanel();
+    /// Der Bediener verlangt Rotor/Log als Fenster, es liegt aber in
+    /// einem Kombi-Feld: das Feld gibt es frei, es bekommt sein Fenster.
+    /// Wahr, wenn genau das geschehen ist. Nur fuer die Wege, die ein
+    /// Mensch geht (Plus, Containers-Menue) -- nie fuer Start und Profil.
+    bool holeRotorAusDemKombiFeld();
     Q_INVOKABLE void dockRotorPanel();
 
     // Applet-Leiste neben (false) oder unter (true) den Panadapter legen.
@@ -1337,11 +1357,6 @@ private:
     void setzeProfilschiene(Qt::Orientation richtung);
     /// Was in den Einstellungen steht; Vorgabe ist die Leiste.
     Qt::Orientation profilschienenRichtungAusEinstellung() const;
-
-    /// Das schwebende „+" unten rechts an seinen Platz setzen. Es hat
-    /// keine Anordnung, die es mitzieht, also von Hand bei jeder
-    /// Groessenaenderung.
-    void positionAddWidgetButton();
 
     // ── Fensterteile, die keine Applets sind ─────────────────────────
     //
@@ -1647,7 +1662,20 @@ private:
     void wireKiwiSdr();
     void refreshKiwiSdrAppletReceivers();
     void addKiwiSdrReceiver(const QString& name, const QString& endpoint);
+    class SliceModel* assignKiwiProfileToSlice(const QString& id);
     void syncKiwiSdrTransmitMute();
+    // Mein Signal am Kiwi (Entwurf C) -- MainWindow_KiwiOwnSignal.cpp.
+    void wireKiwiOwnSignal();
+    void setKiwiOwnSignal(bool on);
+    void setKiwiOwnSignalProfile(const QString& profileId, double km);
+    void chooseOtherKiwi();
+    void syncKiwiOwnSignal();
+    bool sendKiwiOwnSignalTracking();
+    void kiwiOwnSignalTxEdge(bool sending);
+    void startKiwiRecording();
+    void stopKiwiRecording();
+    class SliceModel* kiwiOwnTxSlice() const;
+    qint64 kiwiOwnNowMs() const;
     // Stufe 3b (2026-09-21): der Kiwi folgt der zugeordneten Scheibe --
     // Frequenz, Betriebsart, Filter, Panadapter. Verdrahtet je Zuordnung
     // (nicht je Scheibe wie bei Aether, wo jede Scheibe einen Kiwi haben
@@ -2103,6 +2131,11 @@ private:
     QPointer<class StatusToast> m_txInhibitToast;
     StatusBadge* m_paStatusBadge{nullptr};
     StatusBadge* m_txStatusBadge{nullptr};
+    // Platz "MIC" (2026-11-20, Entwurf B): matt, solange das PC-Mikrofon
+    // liefert oder gar nicht gewaehlt ist; "NO MIC" in Bernstein, wenn es
+    // ausfaellt. Gegenstueck zur Fusszeile im TX-Feld.
+    StatusBadge* m_micStatusBadge{nullptr};
+    void aktualisiereMikroPlatz();
     // Reserved safety slot group. Registered at rung 0 (never folds).
     QWidget* m_safetyGroup{nullptr};
     // Inactive slots dim rather than collapse, so geometry never moves
@@ -2141,6 +2174,11 @@ private:
     // gehen ueber kombiFelder() -- eine Kopie der Liste vergaesse eines.
     class KombiApplet* m_kombiApplet2{nullptr};
     QList<class KombiApplet*> kombiFelder() const;
+    /// Das Kombi-Feld, in dem dieses Panel als Seite liegt -- sonst
+    /// nullptr. Die eine Frage „liegt es schon in einem Feld?" fuer
+    /// jede Stelle, die ein Panel von sich aus irgendwohin legen will
+    /// (2026-11-17: ein Panel liegt an EINEM Ort).
+    class KombiApplet* kombiFeldMit(const QWidget* panel) const;
     void verdrahteKombiFeld(class KombiApplet* feld);
     class RxApplet* m_rxApplet{nullptr};
     // Phase 3M-3a-ii Batch 6: cached so SetupDialog instances can route
@@ -2236,6 +2274,18 @@ private:
     class KiwiSdrManager* m_kiwiSdrManager{nullptr};
     // Je zugeordneter Scheibe die vier Nachfuehr-Verbindungen (Stufe 3b).
     QHash<int, QVector<QMetaObject::Connection>> m_kiwiSdrTrackingConnections;
+
+    // ── Mein Signal am Kiwi (2026-11-24, Entwurf C) ──────────────────
+    // Siehe MainWindow_KiwiOwnSignal.cpp.
+    class KiwiOwnSignalStrip* m_kiwiStrip{nullptr};
+    class KiwiRecording* m_kiwiRecording{nullptr};
+    std::shared_ptr<class KiwiHearMeMeter> m_kiwiHearMe;
+    bool m_kiwiOwnSignalOn{false};
+    QString m_kiwiOwnProfileId;
+    double m_kiwiOwnKm{-1.0};
+    QVector<QMetaObject::Connection> m_kiwiOwnConnections;
+    QPointer<class SpectrumWidget> m_kiwiOwnPan;
+    QTimer* m_kiwiRecordTimer{nullptr};
     QPointer<class UpdateDialog> m_updateDialog;
 
     // ── SunSDR (TCI-Client, 2026-08-24) ──────────────────────────────
@@ -2295,6 +2345,8 @@ private:
     double  m_flexSpurLetzteHz{0.0};
     /// Dasselbe fuer Betriebsart und Filterflanken.
     QMetaObject::Connection m_flexArtBand;
+    QMetaObject::Connection m_flexAntRx;
+    QMetaObject::Connection m_flexAntTx;
     QMetaObject::Connection m_flexFilterBand;
     /// Rauschminderung, Störaustaster, Kerbfilter → Maschine
     /// (2026-10-28). Drei Bänder, ein Befehl: siehe
@@ -2711,7 +2763,6 @@ private:
     /// der ganze Rest der Datei bekam dann "incomplete type".
     QHBoxLayout* m_profileRailRow{nullptr};
     QWidget*     m_profileRailHome{nullptr};
-    class AddWidgetButton* m_addWidgetBtn{nullptr};
     void richtePlusEin(class AddWidgetButton* plus);
 
     /// Welche Applets als freie Kachel auf der Flaeche liegen:

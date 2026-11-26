@@ -88,12 +88,49 @@ public:
     /// Regler, der stillschweigend nichts tut, ist schlimmer als einer,
     /// der an seiner Grenze stehen bleibt.
     void setPlaetze(int n);
+
+    /// Wie oft ein Platz eine Station ruft, die nicht antwortet. Gilt
+    /// fuer Plaetze, die danach belegt werden (siehe
+    /// `Ft8Ablauf::setzeAnrufWiederholungen`).
+    void setzeAnrufWiederholungen(int n) { m_anrufWiederholungen = n; }
     int  plaetze() const { return m_plaetze; }
 
     /// Die Grundfrequenz des ersten Platzes. Die uebrigen liegen je
     /// `Ft8TxSource::kPlatzAbstandHz` hoeher (MSHV `gen_ft8.cpp:262`).
     void setGrundtonHz(float hz);
     float grundtonHz() const { return m_grundtonHz; }
+
+    /// Abstand der Plaetze (2026-11-17): 60 Hz bei FT8/FT4, 250 bei FT2
+    /// -- `Ft8TxSource::platzAbstandHz`.
+    void setAbstandHz(float hz) { m_abstandHz = hz; }
+    float abstandHz() const { return m_abstandHz; }
+
+    /// Ueber dieser Tonlage soll kein Platz liegen, wenn es sich
+    /// vermeiden laesst.
+    ///
+    /// ── Warum (2026-11-18) ──────────────────────────────────────────
+    ///
+    /// Am Geraet, 20 m: Grundton 2710 Hz, drei Plaetze -- also 2710,
+    /// 2770 und 2830 Hz. 49 Sendungen, zwei QSOs. Betreiber: „leider
+    /// bekomme ich fast keine qsos zusammen auf ft8". PSK Reporter
+    /// derselben zwei Stunden: 68 Empfangsmeldungen bei 2700 Hz, drei
+    /// bei 2800. Wer mit einem SSB-Filter von 300 bis 2700 Hz hoert --
+    /// und das tun viele --, bekommt einen Platz bei 2770 oder 2830 Hz
+    /// gar nicht mit. Der dritte lag sogar ueber der Grenze, die das
+    /// Fenster fuer die Sendetonlage selbst setzt (2800 Hz).
+    ///
+    /// Die MSHV-Leiter (`Ft8TxSource::tonleiter`) stapelt immer nach
+    /// OBEN. Passt der Stapel der eingestellten Platzzahl nicht unter
+    /// diese Grenze, stapeln wir nach UNTEN: der Grundton bleibt, wo
+    /// der Betreiber ihn hingestellt hat, die weiteren Plaetze liegen
+    /// darunter statt darueber.
+    static constexpr float kPlatzObergrenzeHz = 2500.0f;
+
+    /// Die Tonlagen der ersten `anzahl` Plaetze. Die RICHTUNG haengt an
+    /// der eingestellten Platzzahl (`plaetze()`), nicht an `anzahl` und
+    /// nicht daran, wie viele gerade laufen -- sonst spraenge ein
+    /// laufender Platz um, sobald ein anderer dazukommt.
+    QVector<float> tonleiter(int anzahl) const;
 
     /// Jemand hat mich gerufen. Ist ein Platz frei, geht er sofort
     /// darauf; sonst in die Warteschlange. Ein Rufzeichen, das schon
@@ -172,7 +209,9 @@ private:
     QString            m_meinRuf;
     QString            m_meinLocator;
     int                m_plaetze{kVorgabePlaetze};
+    int                m_anrufWiederholungen{Ft8Ablauf::kMaxWiederholungen};
     float              m_grundtonHz{1500.0f};
+    float              m_abstandHz{60.0f};
     QVector<Ft8Ablauf> m_laufend;
     QVector<Ft8Ablauf> m_fertig;
     QVector<Wartend>   m_warteschlange;

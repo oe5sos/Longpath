@@ -442,6 +442,7 @@ warren@wpratt.com
 #include "SetupDialog.h"
 #include "setup/DspSetupPages.h"   // NrAnfSetupPage::selectSubtab
 #include "TitleBar.h"
+#include "DeviceTemperatureFeed.h"
 #include "VaxFirstRunDialog.h"
 #if defined(Q_OS_LINUX)
 #  include "VaxLinuxFirstRunDialog.h"
@@ -449,6 +450,7 @@ warren@wpratt.com
 #include "widgets/MasterOutputWidget.h"
 #include "widgets/StationBlock.h"
 #include "widgets/StatusBadge.h"
+#include "MikroAusfallText.h"
 #include "widgets/AdcOverloadBadge.h"
 #include "widgets/OverflowChip.h"
 #include "widgets/SystemTile.h"
@@ -1040,6 +1042,14 @@ MainWindow::MainWindow(QWidget* parent)
     m_titleBar = new TitleBar(m_radioModel->audioEngine(), this);
     m_titleBar->setMenuBar(menuBar());
     setMenuWidget(m_titleBar);
+
+    // Temperaturen der Geraete im Kopf (Betreiber, 2026-11-18). Die
+    // Verdrahtung wohnt in einer eigenen Klasse und haengt sich nur an
+    // Signale, die es schon gibt -- kein Abfragen, kein Zeitgeber. Sie
+    // gehoert der LEISTE, nicht dem Fenster: so kann beim Abbau kein
+    // spaetes Signal eines Geraets mehr in eine Leiste greifen, die
+    // schon weg ist (die Klasse von Absturz, die es hier schon gab).
+    new DeviceTemperatureFeed(m_radioModel, m_titleBar->deviceTemperatures());
 
     // Wire the MasterOutputWidget device picker → AudioEngine so picking
     // an output device rebuilds the speakers bus. Task 10b exposes only
@@ -2443,6 +2453,17 @@ QList<KombiApplet*> MainWindow::kombiFelder() const
     return felder;
 }
 
+KombiApplet* MainWindow::kombiFeldMit(const QWidget* panel) const
+{
+    if (!panel) { return nullptr; }
+    for (KombiApplet* feld : kombiFelder()) {
+        if (feld && feld->seiten().contains(const_cast<QWidget*>(panel))) {
+            return feld;
+        }
+    }
+    return nullptr;
+}
+
 void MainWindow::verdrahteKombiFeld(KombiApplet* feld)
 {
     connect(feld, &KombiApplet::listeGewuenscht, this,
@@ -2938,7 +2959,13 @@ bool MainWindow::klickHoltNachVorne(QWidget* ziel)
     if (!ziel || m_shuttingDown) { return false; }
     QWidget* fenster = ziel->window();
     if (fenster != this) {
-        if (fenster->windowType() == Qt::Tool) { fenster->raise(); }
+        // Der Kanalzug ist ein Dialog, kein Qt::Tool -- liegt aber auf
+        // derselben Ebene wie die Paletten (AuxiliaryWindowLeveler) und
+        // blieb nach einem Profilwechsel hinter ihnen, auch beim Klick.
+        if (fenster->windowType() == Qt::Tool
+            || fenster == static_cast<QWidget*>(m_stripWindow.data())) {
+            fenster->raise();
+        }
         return false;
     }
     if (!m_appletPanel || !m_appletPanel->isAncestorOf(ziel)) { return false; }
@@ -3450,20 +3477,6 @@ void MainWindow::applyChromeVisibility(const QString& id, bool visible)
     }
 }
 
-// Das Plus sitzt schwebend in der unteren rechten Ecke der
-// Arbeitsfläche — wie in der Vorlage. Es hat keinen Platz in einer
-// Anordnung, deshalb wird es von Hand gesetzt und muss bei jeder
-// Größenänderung mit.
-void MainWindow::positionAddWidgetButton()
-{
-    if (!m_addWidgetBtn || !centralWidget()) { return; }
-    const QSize s = m_addWidgetBtn->sizeHint();
-    m_addWidgetBtn->resize(s);
-    m_addWidgetBtn->move(centralWidget()->width()  - s.width()  - 18,
-                         centralWidget()->height() - s.height() - 18);
-    m_addWidgetBtn->raise();
-}
-
 Qt::Orientation MainWindow::profilschienenRichtungAusEinstellung() const
 {
     const QString wahl = AppSettings::instance()
@@ -3690,6 +3703,19 @@ void MainWindow::wireProfileRail()
         if (name.isNull() || name == old) { return; }
         if (!m_layoutProfiles->rename(old, name)) { complain(name); return; }
         m_layoutProfiles->save();
+    });
+
+    // Kürzel der Pille: höchstens drei Zeichen, leer = erster Buchstabe.
+    connect(m_profileRail, &ProfileRail::kuerzelRequested, this,
+            [this](const QString& name) {
+        QInputDialog dlg(this);
+        dlg.setWindowTitle(tr("Short name"));
+        dlg.setLabelText(tr("Up to three characters, shown on the profile "
+                            "button (empty = first letter of the name):"));
+        dlg.setTextValue(m_layoutProfiles->kuerzel(name));
+        if (QLineEdit* le = dlg.findChild<QLineEdit*>()) { le->setMaxLength(3); }
+        if (dlg.exec() != QDialog::Accepted) { return; }
+        m_layoutProfiles->setKuerzel(name, dlg.textValue());
     });
 
     connect(m_profileRail, &ProfileRail::duplicateRequested, this,
@@ -5112,6 +5138,9 @@ void MainWindow::wirePanBadgeHandlers()
         connect(applet, &PanadapterApplet::displaySetupRequested,
                 this, &MainWindow::onPanDisplaySetup,
                 Qt::UniqueConnection);
+        connect(applet, &PanadapterApplet::spotSourcesChanged,
+                this, &MainWindow::onPanSpotSourcesChanged,
+                Qt::UniqueConnection);
         // Phase 3F: clicking a pan makes it the active pan. Straight to the
         // stack's setter, exactly as AetherSDR MainWindow.cpp:12964 [@6a142807]
         // does it:
@@ -5254,6 +5283,21 @@ void MainWindow::onPanDisplaySetup()
     wireSetupDialog(dialog);
     dialog->selectPage(QStringLiteral("Colors & Theme"));
     dialog->show();
+}
+
+void MainWindow::onPanSpotSourcesChanged()
+{
+    // Derselbe Nachlauf wie bei settingsChanged aus dem Spot Hub: die
+    // Maske der aktiven Flaeche aus den Einstellungen laden. Steht der
+    // Spot Hub schon, lesen seine Haken den neuen Stand; ueber ihren
+    // toggled-Weg folgt auch die Spot-Liste. Ein spaeter gebauter Spot
+    // Hub liest die Schluessel ohnehin beim Aufbau.
+    if (activeSpectrumWidget()) {
+        activeSpectrumWidget()->loadSpotDisplaySettings();
+    }
+    if (m_spotHubDialog) {
+        m_spotHubDialog->reloadSourceVisibility();
+    }
 }
 
 void MainWindow::onPanDockRequested(const QString& panId)
@@ -5921,6 +5965,20 @@ void MainWindow::buildUI()
     // und die eigenen Vorgaben aus Setup › Filter Presets (2026-09-28).
     m_commandBar->setFilterPresetStore(m_radioModel->filterPresetStore());
 
+    // ── Rauschminderung an der Flex (2026-11-20) ─────────────────────
+    //
+    // Mit einer FlexRadio zeigt die Leiste nur, was die Maschine fuehrt
+    // oder was am Flex-Ton wirkt, unter den Namen der Flex. Anvelina
+    // und kein Funkgeraet bleiben wie bisher (setNrFlexModus(false)).
+    m_commandBar->setNrFlexRegeln(
+        [](Longpath::NrSlot s) { return RadioModel::flexNrAngeboten(s); },
+        [](Longpath::NrSlot s) { return RadioModel::flexNrAnzeige(s); });
+    connect(m_radioModel, &RadioModel::connectionStateChanged, this,
+            [this](Longpath::ConnectionState) {
+        if (!m_commandBar || !m_radioModel) { return; }
+        m_commandBar->setNrFlexModus(m_radioModel->istFlexVerbunden());
+    });
+
     // ── RATE: einmal je Sekunde, was der Empfangskanal faehrt ─────────
     //
     // Kanalrate aus dem WDSP-Kanal selbst, nicht aus einer Einstellung,
@@ -6406,8 +6464,39 @@ void MainWindow::buildUI()
     // das: diese globalen Schluessel stammen aus der Zeit davor und
     // wuerden es sonst wieder herausreissen (Profil laeuft VOR diesem
     // Block, siehe populateDefaultMeter oben).
+    //
+    // ── Dasselbe fuer das Kombi-Feld (2026-11-17) ────────────────────
+    //
+    // Betreiber, zweimal am selben Abend, zuletzt mit Bild vom frisch
+    // gestarteten Programm: „schon wieder erscheint hier der rotor
+    // mitten im bild." Rotor/Log stand als eigenes Fenster ueber dem
+    // Panadapter UND als Pille im Feld „Combined".
+    //
+    // Sein Startprofil fuehrt Rotor/Log im Kombi-Feld, und das Profil
+    // legt es oben auch hinein. Der Weg dorthin fuehrt ueber
+    // detachRotorPanel() (das Panel wird fuer einen Augenblick zum
+    // Fenster), und das schreibt RotorFloating=True. DIESER Block las
+    // den Schluessel gleich danach und riss das Panel wieder heraus --
+    // an den Platz aus ToolWindowGeometry_RotorLog, den jede solche
+    // Uebergabe neu schreibt (in seiner Datei 655,401 auf dem 1470
+    // breiten Schirm: die Bildmitte).
+    //
+    // #473 hat den einen Weg geschlossen: detachRotorPanel() laesst
+    // liegen, was in einem Feld liegt. Der Zweig darueber
+    // (RotorPanelBelow) geht aber an detachRotorPanel() vorbei --
+    // setRotorPanelBelow(true) haengt das Panel genauso um. Darum
+    // steht die Regel hier, wo die Frage gestellt wird, und fuer beide
+    // Zweige: was das Profil eben gelegt hat, gilt; die globalen
+    // Schluessel stammen aus der Zeit davor. Wie beim Seitenbereich.
+    const KombiApplet* rotorImFeld = kombiFeldMit(m_rotorPanel);
     if (sideAreaHas(QStringLiteral("WinRotorLog"))) {
         // nichts -- der Seitenbereich haelt es
+    } else if (rotorImFeld) {
+        // nichts -- das Kombi-Feld haelt es
+        qCInfo(lcConnection).noquote()
+            << "Rotor/Log liegt im Feld" << rotorImFeld->appletId()
+            << "— die gemerkte Fensterform (RotorFloating/RotorPanelBelow) "
+               "gilt beim Start nicht";
     } else if (AppSettings::instance().value(QStringLiteral("RotorPanelBelow"),
                                       QStringLiteral("False")).toString()
             == QStringLiteral("True")) {
@@ -8249,7 +8338,9 @@ void MainWindow::populateDefaultMeter()
     if (activeSpectrumWidget() && m_radioModel) {
         auto pushSpectrumCal = [this](double db) {
             if (activeSpectrumWidget()) {
-                activeSpectrumWidget()->setDbmCalOffset(static_cast<float>(db));
+                // Vom Geraet gerechnet: nicht in die Einstellungsdatei.
+                activeSpectrumWidget()->setDbmCalOffset(static_cast<float>(db),
+                                                        /*merken=*/false);
             }
         };
         connect(m_radioModel, &RadioModel::rxMeterOffsetChanged,
@@ -8698,6 +8789,17 @@ void MainWindow::populateDefaultMeter()
         if (RotorLogbookPanel* p = ensureRotorPanel()) {
             p->logExternalQso(e);
         }
+    });
+    // Die Rotor/Log-Karte folgt dem laufenden FT8-Partner (2026-11-18):
+    // Name, Ort, Foto neben dem FT8-Feld, wie Zeus' Rufzeichenkarte.
+    // Ohne Fokus und ohne zu drehen; was der Betreiber getippt hat,
+    // bleibt -- siehe RotorLogbookPanel::folgeFt8Partner. Nur an ein
+    // Feld, das schon da ist: ensureRotorPanel() wuerde es erst anlegen,
+    // und ein Partnerwechsel soll kein neues Fenster aufmachen.
+    connect(m_ft8Applet, &Ft8Applet::partnerGewechselt, this,
+            [this](const QString& partner) {
+        if (partner.isEmpty() || !m_rotorPanel) { return; }
+        m_rotorPanel->folgeFt8Partner(partner);
     });
 
     // Ft8PlaetzeApplet (2026-10-30) -- was auf den Plaetzen laeuft.
@@ -10211,32 +10313,19 @@ void MainWindow::populateDefaultMeter()
         m_appletVis->describeApplet(id, tr(w.category), kw);
     }
 
-    // ── DAS PLUS ─────────────────────────────────────────────────────
+    // ── Das Plus unten rechts gibt es nicht mehr (2026-11-18) ────────
     //
-    // Auf Ansage des Betreibers (2026-08-20): „danach soll ich mit plus
-    // jedes windows adden können und verschieben" — wie in der Vorlage.
+    // Hier entstand seit dem 2026-08-20 ein zweites Plus, schwebend in
+    // der unteren rechten Ecke der Arbeitsflaeche („wie in der
+    // Vorlage"). Seit dem 2026-11-12 ist das Plus oben in der
+    // Befehlsleiste eine orange-gelbe Taste und nicht mehr zu
+    // uebersehen -- damit stand dieselbe Taste zweimal im Bild.
     //
-    // AddWidgetButton und der Auswähler dahinter (WidgetPicker, 433
-    // Zeilen mit Kategorien, Suchfeld und Karten, gebaut am 2026-08-15
-    // nach genau dieser Vorlage) waren FERTIG und wurden nirgends
-    // erzeugt. MainWindow.cpp hatte den include und sonst nichts. Der
-    // sechste Fall von „gebaut, an keiner Fläche" innerhalb von zwei
-    // Tagen — und der Grund, warum der Betreiber dreimal sagen musste,
-    // dass etwas nicht geht, das es längst gab.
+    // Betreiber, 2026-11-18: „Das gelbe Plus rechts unten bitte komplett
+    // löschen, rechts oben alleine reicht!"
     //
-    // Schwebend unten rechts über der Arbeitsfläche, wie in der
-    // Vorlage. Nicht in eine Leiste gesteckt: dort wäre es eines von
-    // zwanzig Zeichen, und genau so war es bisher unsichtbar.
-    m_addWidgetBtn = new AddWidgetButton(m_appletVis, centralWidget());
-    connect(m_addWidgetBtn, &AddWidgetButton::toggled, this,
-            [this](const QString& id, bool visible) {
-        if (visible) { bringAppletToFront(id); }
-    });
-    m_addWidgetBtn->setToolTip(tr("Add or remove windows"));
-    richtePlusEin(m_addWidgetBtn);
-    m_addWidgetBtn->raise();
-    m_addWidgetBtn->show();
-    positionAddWidgetButton();
+    // Es bleibt genau eines: `m_addWidget` in der Befehlsleiste (weiter
+    // unten, addTrailing). Was dieses kann, richtet richtePlusEin() ein.
 
     // Capability gates: applets that depend on an external feature flag
     // get their availability set here. When availability is false, the
@@ -11561,11 +11650,32 @@ void MainWindow::populateDefaultMeter()
                        << snap.value(QStringLiteral("floatingPans")).toMap().size()
                        << "rotor=" << snap.value(QStringLiteral("rotor")).toMap();
         }
+        // ── Werksvorgabe bei einer frischen Installation (2026-11-18) ──
+        //
+        // Betreiber: „ich finde, dass mein standard profil auch als
+        // ausgangsbasis herangezogen werden soll". Wer noch GAR KEINE
+        // Profile hat, bekommt seine Profile N und FT8 („nur N und F") aus
+        // der Ressource -- bereinigt und auf einen 1440x900-Schirm
+        // umgerechnet von tools/werksprofile_ziehen.py; der Profilrahmen
+        // zieht sie auf groesseren Schirmen hoch. Wer schon Profile hat,
+        // bekommt sie nie: ladeWerksvorgabe() prueft das selbst.
+        bool werksvorgabe = false;
+        if (m_layoutProfiles->names().isEmpty()) {
+            QFile vorgabe(LayoutProfiles::werksvorgabePfad());
+            if (vorgabe.open(QIODevice::ReadOnly)) {
+                werksvorgabe = m_layoutProfiles->ladeWerksvorgabe(vorgabe.readAll());
+            }
+            qWarning() << "[ProfileFactoryDefault]"
+                       << (werksvorgabe ? "uebernommen:" : "nicht uebernommen")
+                       << m_layoutProfiles->names();
+        }
         if (m_layoutProfiles->names().isEmpty()) {
             // Beim allerersten Start gibt es genau ein Profil, und es
             // hält, was gerade zu sehen ist. Ohne das stünde die
             // Schiene leer da und das Plus hieße „leg dir erst mal
             // etwas an" — dabei hat der Betreiber schon ein Fenster.
+            // Seit 2026-11-18 nur noch der Rueckfall, wenn die
+            // Werksvorgabe nicht zu lesen war.
             m_layoutProfiles->create(QStringLiteral("Standard"));
         } else if (!m_layoutProfiles->current().isEmpty()) {
             // NICHT activate(current()): dessen Namensgleich-Wache
@@ -11728,10 +11838,16 @@ void MainWindow::populateDefaultMeter()
                     // Verbindung IMMER wieder erscheinen -- das Flag gilt
                     // nur noch fuer den m_rotorDock-Zweig, wo es tatsaechlich
                     // die richtige Frage beantwortet.
+                    //
+                    // 2026-11-17: ein LEERES Dock wird nie gezeigt. Liegt
+                    // das Panel in einem Kombi-Feld, ist das Dock nur noch
+                    // die Huelle -- sie aufzumachen waere ein zweites
+                    // „Rotor / Log" ohne Inhalt.
                     if (m_rotorWindow) {
                         m_showRotorAfterConnectMask = true;
                     } else if (m_rotorDock) {
-                        m_rotorDock->setVisible(m_rotorDockWantedVisible);
+                        m_rotorDock->setVisible(m_rotorDockWantedVisible
+                                                && m_rotorDock->widget() != nullptr);
                     }
 
                     // Dieselbe Freigabe fuer die schwebenden Meter/Applet-
@@ -11759,6 +11875,7 @@ void MainWindow::populateDefaultMeter()
         m_addWidget = new AddWidgetButton(m_appletVis, m_commandBar);
         connect(m_addWidget, &AddWidgetButton::toggled, this,
                 [this](const QString& id, bool visible) {
+            if (id == QLatin1String("WinRotorLog")) { holeRotorAusDemKombiFeld(); }
             if (visible) { bringAppletToFront(id); }
         });
         m_commandBar->addTrailing(m_addWidget);
@@ -11797,8 +11914,19 @@ void MainWindow::populateDefaultMeter()
     // Kanalzug) und bleibt weiterhin ausgenommen: SWR-Sweep ist ohne
     // Funkgeraet sicherheitsrelevant bedeutungslos ("no radio" steht
     // selbst im Fenster), nicht nur uninformativ wie ein Applet.
+    //
+    // 2026-11-17, dieselbe Regel fuer das Kombi-Feld: ein Applet, das
+    // das Profil eben in ein Feld gelegt hat, liegt dort -- und wird
+    // hier nicht noch einmal eingebaut. applyAppletVisibility() haengt
+    // ein eingeschaltetes Applet, das nicht in der Spalte steht, in die
+    // Spalte ("Einschalten heisst notfalls EINBAUEN"); fuer eines im
+    // Feld waere das der zweite Ort. In seinem Profil sind TX und RX im
+    // Feld ausgeschaltet gefuehrt, darum traf es bisher nur den Rotor
+    // (siehe den Rotor/Log-Block im Konstruktor) -- die Luecke ist aber
+    // dieselbe.
     for (const QString& id : m_appletVis->registeredIds()) {
         if (id == QLatin1String("WinRotorLog")) { continue; }
+        if (kombiFeldMit(m_appletsById.value(id, nullptr))) { continue; }
         if ((!m_radioModel
              || m_radioModel->connectionState() != ConnectionState::Connected)
             && id == QLatin1String("WinAntenna")) {
@@ -13426,6 +13554,55 @@ void MainWindow::buildMenuBar()
         });
     }
 
+    // ── RX + TX in einem Fenster (2026-11-24) ─────────────────────────
+    //
+    // Betreiber: „ein Window, wo RX und TX zusammen sind." Ein Griff
+    // statt Ziehen und Doppelklicken: RX und TX wandern in Combined 2,
+    // das Feld klappt auf (dort stehen dann nur RX und TX untereinander)
+    // und wird eingeblendet. Was schon in einem Combined liegt, kommt von
+    // dort herüber -- ein Panel hat nur einen Platz.
+    if (m_kombiApplet2 && m_rxApplet && m_txApplet) {
+        QAction* rxtx = containersMenu->addAction(tr("RX + TX in one window"));
+        rxtx->setObjectName(QStringLiteral("actRxTxOneWindow"));
+        rxtx->setToolTip(tr(
+            "Puts RX and TX one above the other in Combined 2."));
+        connect(rxtx, &QAction::triggered, this, [this]() {
+            if (m_shuttingDown || !m_kombiApplet2) { return; }
+            KombiApplet* ziel = m_kombiApplet2;
+            const std::pair<AppletWidget*, QString> beide[] = {
+                {m_rxApplet, QStringLiteral("Rx")},
+                {m_txApplet, QStringLiteral("Tx")}};
+            for (const auto& [applet, id] : beide) {
+                if (!applet || ziel->seiten().contains(applet)) { continue; }
+                KombiApplet* quelle = nullptr;
+                for (KombiApplet* f : kombiFelder()) {
+                    if (f && f != ziel && f->seiten().contains(applet)) {
+                        quelle = f;
+                        break;
+                    }
+                }
+                if (quelle) {
+                    quelle->gibFrei(applet);
+                    uebergibKombiPanel(ziel, applet);
+                } else {
+                    holeInsKombiFeld(ziel, applet, id);
+                }
+            }
+            ziel->setAufgeklappt(true);
+            // ensureVisible(), nicht setVisible(): jenes tut nichts, wenn
+            // der Stand schon „sichtbar" lautet, und der Empfänger
+            // (applyAppletVisibility) ist die einzige Stelle, die das
+            // Fenster wirklich einblendet. Beim ersten Versuch am
+            // laufenden Programm blieb Combined 2 deshalb unsichtbar,
+            // während RX und TX schon darin lagen.
+            if (m_appletVis) {
+                m_appletVis->ensureVisible(QStringLiteral("Kombi2"));
+            }
+            ziel->show();
+            ziel->raise();
+        });
+    }
+
     // ── Feldbetrieb (2026-10-15) ─────────────────────────────────────
     //
     // Betreiber, 2026-10-14: „wenn man wenig platz hat und sota macht
@@ -13509,6 +13686,7 @@ void MainWindow::buildMenuBar()
                         checked ? QStringLiteral("True")
                                 : QStringLiteral("False"));
                 }
+                if (id == QLatin1String("WinRotorLog")) { holeRotorAusDemKombiFeld(); }
                 if (checked) { bringAppletToFront(id); }
                 // Betreiber 2026-08-30, ueber einen Regressionstest
                 // gefunden: dieser Weg fehlte im Gegensatz zum
@@ -14099,6 +14277,27 @@ void MainWindow::buildMenuBar()
 // same badge through the same opacity-only state change -- a plain
 // setVisible() no longer represents "inactive" once a badge lives in a
 // permanently allocated slot.
+
+void MainWindow::aktualisiereMikroPlatz()
+{
+    if (m_micStatusBadge == nullptr) {
+        return;
+    }
+    const AudioEngine* ae = m_radioModel->audioEngine();
+    const bool pc = m_radioModel->transmitModel().micSource() == MicSource::Pc;
+    const bool ausgefallen = pc && ae != nullptr && ae->pcMikrofonAusgefallen();
+    m_micStatusBadge->setLabel(ausgefallen ? QStringLiteral("NO MIC")
+                                           : QStringLiteral("MIC"));
+    m_micStatusBadge->setVariant(ausgefallen ? StatusBadge::Variant::Warn
+                                             : StatusBadge::Variant::Off);
+    m_micStatusBadge->setToolTip(ausgefallen
+        ? MikroAusfall::tooltip(ae->pcMikrofonName(), ae->pcMikrofonAusgefallenUm())
+              + QStringLiteral("\n\nClick: Setup \u2192 Audio \u2192 TX Input.")
+        : (pc ? tr("PC microphone \u2014 delivering audio.\n"
+                   "Lights up if it stops (e.g. unplugged).")
+              : tr("Mic source is not the PC microphone \u2014 nothing to watch here.")));
+    dimSafetyBadge(m_micStatusBadge, ausgefallen);
+}
 
 void MainWindow::dimSafetyBadge(QWidget* w, bool active)
 {
@@ -15055,6 +15254,34 @@ void MainWindow::buildStatusBar()
     m_txStatusBadge->setVariant(StatusBadge::Variant::Off);
     m_txStatusBadge->setToolTip(tr("Receive (MOX off)"));
 
+    // ── Platz "MIC": das PC-Mikrofon liefert nicht mehr (2026-11-20) ────
+    //
+    // Am 20.11. verschwand das USB-Mikrofon vom Mac; Longpath merkte es
+    // nicht, und eine Sendung waere stumm hinausgegangen. Der Betreiber
+    // hat Entwurf A + B gewaehlt: dieser Platz ist B. Er steht immer in
+    // der Leiste, auch wenn das TX-Feld nicht im Blick ist, und ist matt
+    // wie OVL, solange nichts ist -- reserviert, damit sich beim Alarm
+    // nichts verschiebt. Bernstein (Variant::Warn), kein Rot: Rot bleibt
+    // fuer Senden und die SWR-Grenze.
+    m_micStatusBadge = new StatusBadge(barWidget);
+    m_micStatusBadge->setObjectName(QStringLiteral("micStatusBadge"));
+    m_micStatusBadge->setSvgIcon(QStringLiteral(":/icons/badge-dot.svg"));
+    m_micStatusBadge->setCursor(Qt::PointingHandCursor);
+    connect(m_micStatusBadge, &StatusBadge::clicked, this, [this]() {
+        auto* dialog = new SetupDialog(m_radioModel, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        wireSetupDialog(dialog);
+        dialog->selectPage(QStringLiteral("TX Input"));
+        dialog->show();
+    });
+    aktualisiereMikroPlatz();
+    if (AudioEngine* ae = m_radioModel->audioEngine()) {
+        connect(ae, &AudioEngine::pcMikrofonAusfallGeaendert,
+                this, [this](bool) { aktualisiereMikroPlatz(); });
+    }
+    connect(&m_radioModel->transmitModel(), &TransmitModel::micSourceChanged,
+            this, [this](MicSource) { aktualisiereMikroPlatz(); });
+
     // ── Reserved safety slots (design §4.5) ──────────────────────────────
     // Every slot is permanently allocated. Only the badge inside changes.
     // The old code inserted the overload badge BETWEEN the PA and TX badges
@@ -15084,6 +15311,7 @@ void MainWindow::buildStatusBar()
     // The alarm gets a slot sized to its own content, not to its
     // neighbours. PA and TX stay narrow and learnable by position.
     addSlot(m_adcOvlBadge, kOverloadSlotWidthPx);
+    addSlot(m_micStatusBadge, kMicSlotWidthPx);
     addSlot(m_txStatusBadge, kTxSlotWidthPx);
     hbox->addWidget(m_safetyGroup);
 
@@ -17429,10 +17657,13 @@ void MainWindow::bandstapelMarkenFuer(SpectrumWidget* sw, const QString& panId)
     sw->setBandStackMarks(marken);
 }
 
-// ── Beide Plus-Knoepfe gleich einrichten (2026-11-12) ────────────────
+// ── Das Plus einrichten (2026-11-12, seit 2026-11-18 nur noch eines) ─
 //
-// Es gibt zwei: unten rechts ueber der Arbeitsflaeche (m_addWidgetBtn)
-// und oben in der Befehlsleiste (m_addWidget). Martin oeffnete den
+// Bis zum 2026-11-18 gab es zwei: unten rechts ueber der Arbeitsflaeche
+// und oben in der Befehlsleiste (m_addWidget). Das untere ist auf
+// Ansage des Betreibers entfernt („rechts oben alleine reicht!"); die
+// Funktion bleibt als die EINE Stelle, an der steht, was das Plus kann.
+// Ihre Herkunft: Martin oeffnete den
 // Auswaehler oben, und dort fehlte der FT8-Einschalter, den ich nur
 // unten eingerichtet hatte -- und die Contest-Panels fehlten oben schon
 // seit dem 2026-11-04. Dieselbe Lehre wie [Erreichbar heisst: in ALLEN
@@ -17500,9 +17731,7 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
     // lcContainer, weil MainWindow in dieser Datei ohnehin darueber
     // meldet; eine eigene Kategorie fuer drei Zeilen waere eine mehr,
     // die man beim Suchen kennen muesste.
-    const QString wasName = (modus == DigiFrequenzen::Digimodus::Ft4)
-                                ? QStringLiteral("FT4")
-                                : QStringLiteral("FT8");
+    const QString wasName = QLatin1String(DigiFrequenzen::name(modus));
 
     // ── Und MERKEN, was gemeint war (2026-10-31) ────────────────────
     //
@@ -17669,9 +17898,13 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
     //    Fenster auf einem Band, das im 7,5-s-Takt sendet. Das Fenster
     //    haette geschwiegen, und niemand haette gewusst, warum.
     if (m_ft8Applet) {
-        m_ft8Applet->setProtocol(modus == DigiFrequenzen::Digimodus::Ft4
-                                     ? Ft8Decoder::Protocol::Ft4
-                                     : Ft8Decoder::Protocol::Ft8);
+        Ft8Decoder::Protocol p = Ft8Decoder::Protocol::Ft8;
+        if (modus == DigiFrequenzen::Digimodus::Ft4) {
+            p = Ft8Decoder::Protocol::Ft4;
+        } else if (modus == DigiFrequenzen::Digimodus::Ft2) {
+            p = Ft8Decoder::Protocol::Ft2;
+        }
+        m_ft8Applet->setProtocol(p);
     }
 
     // Und die Lampe in der Leiste sagt, was der Dekoder tut
@@ -17823,8 +18056,7 @@ void MainWindow::profilBetriebsartStellen()
         }
         qCInfo(lcContainer).noquote()
             << "Profil" << name << "ist an"
-            << (*digi == DigiFrequenzen::Digimodus::Ft4
-                    ? QStringLiteral("FT4") : QStringLiteral("FT8"))
+            << QLatin1String(DigiFrequenzen::name(*digi))
             << "gebunden — Betriebsart wird gestellt.";
         aufDigiStellen(*digi);
         return;
@@ -18216,9 +18448,6 @@ void MainWindow::resizeEvent(QResizeEvent* event)
         // Pixel Fenster schiebt.
         schutzrahmenNachziehen();
     }
-
-    // Das schwebende Plus hat keine Anordnung, die es mitzieht.
-    positionAddWidgetButton();
 
     // Update axis-lock positions for overlay-docked containers
     if (m_mainSplitter && m_containerManager) {
@@ -19474,6 +19703,13 @@ RotorLogbookPanel* MainWindow::ensureRotorPanel()
         ensureSatellites();
         panel->setSatellites(m_satellites);
         m_rotorPanel = panel;
+        // Name, Ort und Klasse des FT8-Partners kommen von hier, nicht
+        // aus einer zweiten QRZ-Abfrage (2026-11-18, RufzeichenAuskunft.h).
+        // Das FT8-Feld nimmt nur, was zu seinem Partner gehoert.
+        connect(panel, &RotorLogbookPanel::auskunft, this,
+                [this](const RufzeichenAuskunft& a) {
+            if (m_ft8Applet) { m_ft8Applet->setPartnerAuskunft(a); }
+        });
         connect(panel, &RotorLogbookPanel::logbookClosed, this, [this]() {
             noteWindowClosedByOperator(QStringLiteral("WinLogbook"));
         });
@@ -19490,6 +19726,19 @@ RotorLogbookPanel* MainWindow::ensureRotorPanel()
 void MainWindow::raiseRotorPanel()
 {
     ensureRotorPanel();
+    // Liegt Rotor/Log in einem Kombi-Feld, ist DAS sein Ort
+    // (2026-11-17): die Seite zeigen und, wenn das Feld als eigenes
+    // Fenster schwebt, dieses nach vorn. Ohne diesen Zweig ging unten
+    // das Dock auf -- leer, denn das Panel liegt im Feld: ein zweites
+    // „Rotor / Log" am rechten Rand, ohne Inhalt.
+    if (KombiApplet* feld = kombiFeldMit(m_rotorPanel)) {
+        feld->zeigeSeite(static_cast<int>(feld->seiten().indexOf(m_rotorPanel.data())));
+        if (QWidget* gehaeuse = feld->window();
+            gehaeuse && gehaeuse != this && gehaeuse->isVisible()) {
+            gehaeuse->raise();
+        }
+        return;
+    }
     // m_rotorWindow zuerst: RotorFloating ist der Standardfall, und ein
     // sichtbares m_rotorWindow laesst ein daneben existierendes, aber
     // leeres m_rotorDock ohnehin unbeachtet (derselbe Vorrang wie in der
@@ -19645,6 +19894,58 @@ void MainWindow::detachRotorPanel()
     if (m_appletVis) {
         m_appletVis->setVisible(QStringLiteral("WinRotorLog"), true);
     }
+}
+
+// ── Der Bediener verlangt Rotor/Log als Fenster (2026-11-18) ────────
+//
+// Betreiber: „ich kann im ft8 profil keinen rotor hinzufügen als
+// window."
+//
+// Sein FT8-Profil fuehrt Rotor/Log im Feld „Combined" (kombiInhalt:
+// RotorLog, Rx), und das Feld ist dort nicht zu sehen. Die Karte hinter
+// dem Plus stand dabei auf „an" (WinRotorLog ist im Profil wahr): der
+// erste Klick schaltete sie nur AUS, der zweite lief in die Wache von
+// `detachRotorPanel()` -- „liegt im Feld, bleibt dort" (#473). Die Wache
+// ist fuer Start und Profil richtig; fuer einen Griff des Bedieners war
+// sie eine Sackgasse ohne Ausgang und ohne ein Wort.
+//
+// Darum hier, und NUR auf den beiden Wegen, die ein Mensch geht (das
+// Plus und das Containers-Menue): liegt Rotor/Log in einem Kombi-Feld
+// und hat kein eigenes Fenster, gibt das Feld es frei -- auf dem Weg,
+// den das Feld kennt (`gibFrei`, wie „Open as window" am Reiter) -- und
+// es bekommt sein Fenster, vorne und auf dem Arbeitsschirm. Gleich,
+// wohin der Klick die Karte gerade geschaltet hat: wer bei einem Rotor,
+// der kein Fenster hat, auf „Rotor / Log" klickt, will ihn sehen.
+//
+// Nicht in `applyWindowVisibility()`: dorthin kommt auch jeder
+// Profilwechsel, und der soll den Rotor im Feld lassen.
+bool MainWindow::holeRotorAusDemKombiFeld()
+{
+    if (m_shuttingDown || m_rotorWindow) { return false; }
+    for (KombiApplet* feld : kombiFelder()) {
+        if (!feld) { continue; }
+        const QList<QWidget*> seiten = feld->seiten();
+        for (QWidget* seite : seiten) {
+            if (!qobject_cast<RotorLogbookPanel*>(seite)) { continue; }
+            qCInfo(lcConnection).noquote()
+                << "Rotor/Log: der Bediener verlangt das Fenster -- das Feld"
+                << feld->appletId() << "gibt es frei";
+            feld->gibFrei(seite);
+            detachRotorPanel();
+            if (!m_rotorWindow) {
+                qCWarning(lcConnection)
+                    << "Rotor/Log: aus dem Feld geloest, aber kein Fenster entstanden";
+                return false;
+            }
+            holeAufDenArbeitsschirm(m_rotorWindow);
+            if (m_layoutProfiles) {
+                m_layoutProfiles->captureIntoCurrent();
+                m_layoutProfiles->save();
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void MainWindow::dockRotorPanel()
@@ -22166,6 +22467,14 @@ void MainWindow::holeKombiInhaltZurueck(KombiApplet* feld, const QStringList& vo
     int geholt = 0;
     for (const QString& id : ids) {
         if (id == QStringLiteral("RotorLog")) {
+            // Liegt er schon in einem Feld, bleibt er dort (2026-11-17):
+            // der Weg unten macht ihn erst zum Fenster, und das waere
+            // ein Herausreissen ohne Grund. Ein Panel hat einen Platz --
+            // nennen ihn zwei Listen, gilt die erste.
+            if (const KombiApplet* schonIn = kombiFeldMit(m_rotorPanel)) {
+                if (schonIn == feld) { ++geholt; }
+                continue;
+            }
             if (!m_rotorWindow) { detachRotorPanel(); }
             if (!m_rotorWindow) { continue; }
             ToolWindow* fenster = m_rotorWindow;

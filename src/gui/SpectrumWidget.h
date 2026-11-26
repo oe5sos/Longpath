@@ -178,6 +178,7 @@ mw0lge@grange-lane.co.uk
 #include "core/ConnectionState.h"
 #include "core/SignalHistoryStore.h"
 #include "gui/spectrum/Durchlass.h"
+#include "gui/spectrum/Farbschema.h"   // PanColourScheme, Durchlassfarben
 #include "core/WdspTypes.h"  // DSPMode — for TX filter IQ-space mapping (Plan 4 D9)
 #include "core/NoiseFloorEstimator.h"  // Rauschboden der Wasserfall-Bildpunkte
 
@@ -235,8 +236,17 @@ enum class WfColorScheme : int {
     // gespeichert, und eine Einfügung in der Mitte würde bei jedem
     // Anwender das Schema verschieben.
     Muted,
+    // 2026-11-21, fuer die Farbschemata des Panadapters (PanColourScheme):
+    // Schwarz ueber Schiefer nach hellem Grau, und ein Nachtwasserfall,
+    // der nie heller als dunkles Bernstein wird. Angehaengt, siehe oben.
+    SlateBlue,
+    Night,
+    Ft8Amber,    // 2026-11-21, wie der Streifen im FT8-Fenster
+    Teal,        // 2026-11-21, Tuerkis-Gruen
     Count
 };
+
+// PanColourScheme steht in gui/spectrum/Farbschema.h.
 
 // Spectrum-trace display mode. Mode3D swaps the flat FFT trace pipeline for
 // a perspective stacked-trace surface (ported from AetherSDR's "3DSS" —
@@ -461,6 +471,31 @@ public:
 
     // ---- 3D stacked-trace view ----
     void setSpectrumRenderMode(SpectrumRenderMode mode);
+
+    /// Welche Puffer der 2D-Kurve in diesem Bild gefuellt werden duerfen.
+    /// Nur, was im selben Bild auch gezeichnet wird: Metal haelt jede
+    /// Aenderung an einem dynamischen Puffer mit einer Kopie der Daten
+    /// vor, bis der Puffer in einem Zeichenbefehl gebunden wird. Ein
+    /// Puffer, der gefuellt, aber nie gezeichnet wird, sammelt ueber die
+    /// Sitzung an (2026-11-18 gemessen: 23 GB, Beenden 64 s).
+    struct KurvenPuffer {
+        bool linie{false};
+        bool fuellung{false};
+        bool peakHold{false};
+    };
+    static KurvenPuffer kurvenPufferFuellen(SpectrumRenderMode modus,
+                                            bool pipelinesDa,
+                                            bool fuellungAn,
+                                            bool peakHoldBereit)
+    {
+        KurvenPuffer p;
+        // Im 3D-Modus zeichnet der Durchgang die 2D-Kurve nicht.
+        const bool kurve = (modus != SpectrumRenderMode::Mode3D) && pipelinesDa;
+        p.linie    = kurve;
+        p.fuellung = kurve && fuellungAn;
+        p.peakHold = kurve && peakHoldBereit;
+        return p;
+    }
     SpectrumRenderMode spectrumRenderMode() const { return m_renderMode; }
     /// True: every row of the surface keeps the full width, so a ridge
     /// stands above the frequency it belongs to and matches the waterfall
@@ -795,7 +830,12 @@ public:
     // Display calibration offset added to every bin before it's mapped
     // to screen Y. Ported from Thetis Display.RX1DisplayCalOffset
     // (display.cs:1372). Range: -30 .. +30 dB.
-    void setDbmCalOffset(float db);
+    //
+    // `merken = false` fuer den Wert, den das Geraet selbst liefert
+    // (RadioModel::rxMeterOffsetChanged): er wird bei jedem Start und bei
+    // jedem Wechsel neu gerechnet und muss nicht in die Einstellungsdatei.
+    // Siehe setDbmCalOffset() in der .cpp fuer die Messung dazu.
+    void setDbmCalOffset(float db, bool merken = true);
     float dbmCalOffset() const { return m_dbmCalOffset; }
 
     // Trace colour (Phase 3G-8 commit 6 wiring). Single colour used for
@@ -870,6 +910,69 @@ public:
     // Stop-on-TX: pause pushWaterfallRow() while TX is active.
     void setWaterfallStopOnTx(bool on);
     bool waterfallStopOnTx() const { return m_wfStopOnTx; }
+    // Empfangsbild beim Senden halten (2026-11-20, Betreiber: „wenn ich
+    // sende ist alles orange und keine peaks ersichtlich", „beim emfang in
+    // gruen viel besser"; Entwurf 1 „wie Empfang"). Solange gesendet wird
+    // und 400 ms danach nimmt der Panadapter keine Spektren und keine
+    // Wasserfallzeilen an: Spur und Wasserfall bleiben das letzte
+    // Empfangsbild, der Empfangsdurchlass bleibt in seiner Farbe, und
+    // statt der TX-Flaeche zeigt ein 3-px-Streifen oben den Sendebereich.
+    // Ab Werk AUS (seit 2026-11-24: der Betreiber will beim Senden sein
+    // Signal live sehen), je Pan gespeichert (DisplayHoldRxPictureOnTxV2). Waehrend
+    // des Zweiton-Tests bleibt das Bild live -- dort wird gemessen.
+    void setHoldReceivePictureOnTx(bool on);
+    bool holdReceivePictureOnTx() const { return m_haltBildBeimSenden; }
+    // TX-Durchlass beim Senden wie im Empfang (2026-11-20, Betreiber:
+    // „kann man als option die gruene grafik auch in der bandwith als
+    // option haben?"). An: der Empfangsdurchlass bleibt in seiner Farbe
+    // stehen, den Sendebereich zeigt ein 3-px-Streifen oben. Aus: die
+    // orange TX-Flaeche wie bisher. Unabhaengig vom Halten des Bildes;
+    // ab Werk an, je Pan gespeichert (DisplayTxPassbandLikeRx).
+    void setTxPassbandLikeRx(bool on);
+    bool txPassbandLikeRx() const { return m_txDurchlassWieRx; }
+    // Farbschema, siehe PanColourScheme -- oben und unten getrennt
+    // (2026-11-21, Betreiber: „es sollte oben und unten getrennt sein").
+    // Oben: Durchlass (RX und TX) und Spur. Unten: der Wasserfall.
+    void setSpectrumScheme(PanColourScheme s);
+    PanColourScheme spectrumScheme() const { return m_spektrumSchema; }
+    void setWaterfallScheme(PanColourScheme s);
+    PanColourScheme waterfallScheme() const { return m_wasserfallSchema; }
+    // Die Wasserfall-Palette, die wirklich gemalt wird: bei Standard die
+    // eigene (wfColorScheme), sonst die des Schemas. Die eigene bleibt
+    // gespeichert und gilt wieder, sobald Standard gewaehlt wird.
+    WfColorScheme effectiveWfColorScheme() const;
+    // Die Palette der 3D-Flaeche: sie ist Spektrum, also „oben", und folgt
+    // dem Spektrumschema (Standard: die eigene Palette).
+    WfColorScheme surfacePalette() const;
+    // Die Spurfarbe, wie sie gemalt wird (Night: gedimmt).
+    QColor traceColourForPaint() const;
+    // Pruefstand: die Durchlass-Marken malen, wie es die Malwege tun --
+    // 2D (drawVfoMarker) bzw. ueber der 3D-Flaeche.
+    void paintSliceMarkersForTest(QPainter& p, const QRect& spec, const QRect& wf)
+    {
+        drawVfoMarker(p, spec, wf);
+    }
+    void paintPassbandOverSurfaceForTest(QPainter& p, const QRect& spec)
+    {
+        paintPassbandOverSurface(p, spec);
+    }
+    // Pruefstand: den Durchlass in `r` fuellen, wie es drawVfoMarker tut.
+    void paintPassbandFillForTest(QPainter& p, const QRectF& r) const
+    {
+        fuelleDurchlass(p, r);
+    }
+    // Haelt das Widget gerade das Empfangsbild (Senden oder Nachlauf)?
+    bool haeltEmpfangsbild() const;
+    // Zeigt es beim Senden den Empfangsdurchlass und den schmalen
+    // Streifen statt der TX-Flaeche?
+    bool zeigtSendestreifen() const;
+    // Pruefstand: wie viele Wasserfallzeilen bisher geschrieben wurden
+    // (beide Wege: aus den Spektren und die fertige Zeile der Flex).
+    quint64 waterfallRowsWrittenForTest() const { return m_wfZeilenGeschrieben; }
+    void paintTxOverlayForTest(QPainter& p, const QRect& specRect)
+    {
+        drawTxFilterOverlay(p, specRect);
+    }
     void setWfOpacity(int percent);          // 0..100
     int  wfOpacity() const { return m_wfOpacity; }
     void setWfUpdatePeriodMs(int ms);
@@ -1810,6 +1913,13 @@ public:
     const QVector<SpotMarker>&   spotMarkersForTest()   const { return m_spotMarkers; }
     const QVector<SpotHitRect>&  spotClickRectsForTest() const { return m_spotClickRects; }
     const QVector<SpotCluster>&  spotClustersForTest()  const { return m_spotClusters; }
+    // Die beiden Stellen, an denen der GPU-Weg die Spots malt.
+    void  malSpotsInChromeForTest(QPainter& p, const QRect& specRect) {
+        malSpotsInChrome(p, specRect);
+    }
+    void  malSpotsUeberFlaecheForTest(QPainter& p, const QRect& specRect) {
+        malSpotsUeberFlaeche(p, specRect);
+    }
     void  drawSpotMarkersForTest(QPainter& p, const QRect& specRect) {
         drawSpotMarkers(p, specRect);
     }
@@ -2072,6 +2182,8 @@ signals:
     /// Panadapters — konnte vom anderen Weg nichts erfahren, und die
     /// Beschriftung blieb stehen.
     void spectrumRenderModeChanged(Longpath::SpectrumRenderMode mode);
+    /// Die Lupe (+/-10 kHz um den VFO) wurde ein- oder ausgeschaltet.
+    void passbandMagnifierChanged(bool on);
 
     /// Weitergereicht vom Rechtsklick-Menue (2026-08-18).
     void openSetupPageRequested(const QString& page);
@@ -2381,6 +2493,12 @@ private:
     /// dynamische Schicht gemalt (ueber der deckenden DSS-Flaeche). Tut
     /// ausserhalb von Mode3D nichts. Begruendung in drawSliceMarker.
     void paintPassbandOverSurface(QPainter& p, const QRect& specRect);
+    // Spots: im 2D-Modus in der Chrome-Schicht, im 3D-Modus in der
+    // dynamischen Schicht ueber der deckenden Flaeche (2026-11-19).
+    // Genau eine der beiden malt.
+    bool spotsUeberDerFlaeche() const;
+    void malSpotsInChrome(QPainter& p, const QRect& specRect);
+    void malSpotsUeberFlaeche(QPainter& p, const QRect& specRect);
     void drawCursorInfo(QPainter& p, const QRect& specRect);
 
     // ---- Spot overlay (Phase 3J-2 Task E1) ----
@@ -3486,6 +3604,17 @@ private:
     // ---- MOX / TX overlay state (H.1, Phase 3M-1a) ----
     // From Thetis display.cs:1568 [v2.10.3.13]: static bool _mox = false;
     bool  m_moxOverlay{false};
+    // Empfangsbild beim Senden halten, siehe setHoldReceivePictureOnTx().
+    bool    m_haltBildBeimSenden{false};
+    bool    m_txDurchlassWieRx{true};
+    PanColourScheme m_spektrumSchema{PanColourScheme::Standard};    // oben
+    PanColourScheme m_wasserfallSchema{PanColourScheme::Standard};  // unten
+    // Durchlass in der Farbe des Schemas (Standard: m_rxFilterColor flach).
+    void fuelleDurchlass(QPainter& p, const QRectF& r) const;
+    WfColorScheme paletteFuer(PanColourScheme s) const;
+    void meldeDurchlassSchema() const;
+    qint64  m_sendeEndeMs{0};        // Ende der letzten Sendung (Nachlauf)
+    quint64 m_wfZeilenGeschrieben{0};
     // TX attenuator cal offset — applied as an additional dBm shift during TX.
     // From Thetis display.cs:4840 [v2.10.3.13]: if (!local_mox) fOffset += rx1_preamp_offset;
     // Upstream tags preserved: //MW0LGE (from cited upstream lines) [v2.10.3.15]
