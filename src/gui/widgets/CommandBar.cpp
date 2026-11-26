@@ -263,6 +263,16 @@ void CommandBar::ordneZeilen(bool zwei)
         zeile->addLayout(m_boxen.at(i));
     }
 
+    // Überschriften nur in der ersten Zeile. In der zweiten fehlen sie, damit
+    // alle Pillen auf demselben 5-px-Raster liegen (Betreiber 2026-11-26:
+    // „überschriften ausblenden").
+    for (int i = 0; i < m_boxen.size(); ++i) {
+        QLayoutItem* kopf = m_boxen.at(i)->itemAt(0);
+        if (kopf && kopf->widget()) {
+            kopf->widget()->setVisible(s_gross && !(zwei && i >= umbruch));
+        }
+    }
+
     // Das Plus hängt ganz rechts an der letzten Zeile.
     QHBoxLayout* letzte = zwei ? m_rowZwei : m_row;
     for (QWidget* w : m_nachStellen) {
