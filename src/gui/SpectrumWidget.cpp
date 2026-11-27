@@ -4060,15 +4060,34 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // dasselbe wie der FPS-Faktor (Thetis specHPSDR.cs:358).
     float alphaRahmen = m_spectrumAverageAlpha;
     const qint64 jetztRahmenMs = QDateTime::currentMSecsSinceEpoch();
+    double dtDiagSek = -1.0;   // DIAGNOSE: letzter gemessener Rahmenabstand
     if (m_spectrumAlphaFrameMs > 0) {
         const double dtSek = qBound(0.001,
             static_cast<double>(jetztRahmenMs - m_spectrumAlphaFrameMs) / 1000.0,
             1.0);
+        dtDiagSek = dtSek;
         const double tauSek = qMax(m_spectrumAverageTimeMs, 1) / 1000.0;
         alphaRahmen = qBound(0.0f,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
+
+    // DIAGNOSE (2026-11-27, nur Diagnosebranch): einmal je Sekunde eine
+    // Zeile, damit man im Log sieht, welcher Faktor WIRKLICH angewandt wird.
+    static qint64 diagSeitMs = 0;
+    static int diagRahmen = 0;
+    ++diagRahmen;
+    if (jetztRahmenMs - diagSeitMs >= 1000) {
+        qCInfo(lcSpectrum).nospace()
+            << "Spektrum-Mittelung: " << diagRahmen << " Rahmen/s, dt="
+            << dtDiagSek << " s, tau=" << m_spectrumAverageTimeMs
+            << " ms, Modus=" << static_cast<int>(m_spectrumAveraging)
+            << ", alpha wirksam=" << alphaRahmen
+            << ", alpha FPS=" << m_spectrumAverageAlpha
+            << ", Anzeige-Intervall=" << m_displayTimer.interval() << " ms";
+        diagSeitMs = jetztRahmenMs;
+        diagRahmen = 0;
+    }
     m_spectrumAvenger.apply(m_displayLinearPixels,
                             avengerMode(m_spectrumAveraging),
                             static_cast<double>(alphaRahmen),
