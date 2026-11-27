@@ -628,6 +628,10 @@ void catSetzeSperre(Longpath::SliceModel* sl, bool an)
 
 } // namespace
 
+// Betreiber 2026-11-27: solange true, schiebt der Schutzrahmen nichts
+// (Start mit gespeichertem Profil; siehe Aufbau in MainWindow()).
+static bool s_schutzrahmenStartRuhe = false;
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
     , m_radioModel(new RadioModel(this))
@@ -11798,13 +11802,15 @@ void MainWindow::populateDefaultMeter()
         // ist, der zweite nach einer halben Sekunde -- die Container
         // setzen ihre Geometrie teils verzoegert, und ein einzelner
         // Lauf traefe sie auf halbem Weg.
-        // Beim START wird der Schutzrahmen NICHT angewandt (Betreiber
-        // 2026-11-27): Das gespeicherte Profil setzt die Fenster so, wie
-        // der Betreiber sie zuletzt hatte. Schon ein Hoehenunterschied von
-        // wenigen Pixeln zur gespeicherten Fenstergroesse ("1470x851 ->
-        // 1470x858") liess den Schutzrahmen Fenster herunterschieben.
-        // moveEvent() und resizeEvent() wenden ihn weiterhin an, wenn der
-        // Betreiber das Hauptfenster selbst bewegt oder groesser macht.
+        // Betreiber 2026-11-27: Der Schutzrahmen schiebt beim START keine
+        // Fenster. Das gespeicherte Profil setzt die Fenster so, wie der
+        // Betreiber sie zuletzt hatte; das Hauptfenster bewegt sich in den
+        // ersten Sekunden noch (Maximieren, Geometrie), und jede dieser
+        // Bewegungen rief sonst den Schutzrahmen. Fuer diese Zeit ruht er.
+        s_schutzrahmenStartRuhe = true;
+        QTimer::singleShot(4000, this, []() {
+            s_schutzrahmenStartRuhe = false;
+        });
         // KEIN wireProfileRail() mehr an dieser Stelle.
         //
         // Seit die Schiene umhaengbar ist (2026-10-06), verdrahtet
@@ -18437,6 +18443,7 @@ int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool bas
 int MainWindow::schwebendeAusDemSchutzrahmenHolen()
 {
     if (m_shuttingDown) { return 0; }
+    if (s_schutzrahmenStartRuhe) { return 0; }
     // Das Hauptfenster ist noch unterwegs: seine Leisten liegen zu tief.
     // Die Bewegung meldet sich selbst, moveEvent() ruft hier noch einmal.
     if (const QScreen* schirm = screen();
