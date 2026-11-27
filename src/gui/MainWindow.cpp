@@ -17568,12 +17568,18 @@ QList<QRect> MainWindow::schutzrahmen() const
     // Betreiber 2026-11-27: Der Rahmen soll AUCH OBEN bis an den Anfang
     // des Hauptfensters reichen, also ueber die Zweizeilen-Pillen und die
     // Kopfzeile darueber, damit dort nichts hineingezogen werden kann.
-    QRect oben = streifen(m_commandBar);
+    // Der Streifen der Leiste selbst bleibt wie vorher; NUR die Flaeche
+    // darueber (Kopfzeile bis zur Oberkante der Leiste) kommt dazu. Ein
+    // laengerer Streifen hat gespeicherte Plaetze unterhalb der Leiste
+    // (Asr, BwFilter bei y=192) in den Rahmen gezogen.
+    const QRect oben = streifen(m_commandBar);
     if (oben.isValid()) {
-        const int obenHauptfenster = mapToGlobal(QPoint(0, 0)).y();
-        oben = QRect(oben.left(), obenHauptfenster,
-                     oben.width(), oben.bottom() - obenHauptfenster + 1);
         sperren << oben;
+        const int obenHauptfenster = mapToGlobal(QPoint(0, 0)).y();
+        if (oben.top() > obenHauptfenster) {
+            sperren << QRect(oben.left(), obenHauptfenster,
+                             oben.width(), oben.top() - obenHauptfenster);
+        }
     }
     if (QStatusBar* sb = const_cast<MainWindow*>(this)->statusBar()) {
         const QRect unten = streifen(sb);
