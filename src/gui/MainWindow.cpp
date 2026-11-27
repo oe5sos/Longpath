@@ -11798,12 +11798,13 @@ void MainWindow::populateDefaultMeter()
         // ist, der zweite nach einer halben Sekunde -- die Container
         // setzen ihre Geometrie teils verzoegert, und ein einzelner
         // Lauf traefe sie auf halbem Weg.
-        QTimer::singleShot(0, this, [this]() {
-            schwebendeAusDemSchutzrahmenHolen();
-        });
-        QTimer::singleShot(500, this, [this]() {
-            schwebendeAusDemSchutzrahmenHolen();
-        });
+        // Beim START wird der Schutzrahmen NICHT angewandt (Betreiber
+        // 2026-11-27): Das gespeicherte Profil setzt die Fenster so, wie
+        // der Betreiber sie zuletzt hatte. Schon ein Hoehenunterschied von
+        // wenigen Pixeln zur gespeicherten Fenstergroesse ("1470x851 ->
+        // 1470x858") liess den Schutzrahmen Fenster herunterschieben.
+        // moveEvent() und resizeEvent() wenden ihn weiterhin an, wenn der
+        // Betreiber das Hauptfenster selbst bewegt oder groesser macht.
         // KEIN wireProfileRail() mehr an dieser Stelle.
         //
         // Seit die Schiene umhaengbar ist (2026-10-06), verdrahtet
