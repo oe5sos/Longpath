@@ -3708,13 +3708,18 @@ void MainWindow::wireProfileRail()
     // Kürzel der Pille: höchstens drei Zeichen, leer = erster Buchstabe.
     connect(m_profileRail, &ProfileRail::kuerzelRequested, this,
             [this](const QString& name) {
-        QInputDialog dlg(this);
+        // Nicht auf dem Stapel (2026-11-28, tst_kein_kind_auf_dem_stapel):
+        // stirbt das Fenster waehrend exec(), raeumte Qt den Dialog sonst
+        // ein zweites Mal ab. Siehe ScopedChildWidget.h.
+        ScopedChildWidget<QInputDialog> dlgOwner(this);
+        QInputDialog& dlg = *dlgOwner.get();
+        const QPointer<MainWindow> self(this);
         dlg.setWindowTitle(tr("Short name"));
         dlg.setLabelText(tr("Up to three characters, shown on the profile "
                             "button (empty = first letter of the name):"));
         dlg.setTextValue(m_layoutProfiles->kuerzel(name));
         if (QLineEdit* le = dlg.findChild<QLineEdit*>()) { le->setMaxLength(3); }
-        if (dlg.exec() != QDialog::Accepted) { return; }
+        if (dlg.exec() != QDialog::Accepted || !self) { return; }
         m_layoutProfiles->setKuerzel(name, dlg.textValue());
     });
 
