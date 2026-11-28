@@ -3916,9 +3916,11 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // Zweiton-Tor -- ein altes Messergebnis gilt dann nicht mehr (sonst
     // bliebe es stehen, wenn der Zweiton-Test mitten im Senden endet;
     // tst_zweiton_ausserhalb_malvorgang hat das gefunden).
-    if (haeltEmpfangsbild()) {
+    // Betreiber 2026-11-28 (Weg 1): beim Senden haelt nur die obere Linie das
+    // Empfangsbild (Mittelung unten ausgesetzt); der Wasserfall laeuft weiter.
+    const bool spurHalten = haeltEmpfangsbild();
+    if (spurHalten) {
         m_imdAnalysisValid = false;
-        return;
     }
 
     // Fuer dbmOverRange() gemerkt: die Umrechnung linear -> dBm
@@ -4059,17 +4061,21 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         // dann rot einfaerbt (WFDIAG 2026-09-25). Siehe resampleTo().
         m_spectrumAvenger.resampleTo(displayWidth);
     }
-    Longpath::applySpectrumDetector(m_spectrumDetector,
-                                     sliceCount,
-                                     displayWidth,
-                                     pixPerBin,
-                                     binPerPix,
-                                     m_fullLinearBins.constData() + firstBin,
-                                     m_displayLinearPixels.data(),
-                                     invEnb,
-                                     0.0,
-                                     static_cast<double>(sliceCount),
-                                     0.0);
+    // Beim Halten (Weg 1) darf der Detektor die Zeile nicht ueberschreiben:
+    // sonst folgt die obere Linie trotz gesetztem Haken dem Sender.
+    if (!spurHalten) {
+        Longpath::applySpectrumDetector(m_spectrumDetector,
+                                         sliceCount,
+                                         displayWidth,
+                                         pixPerBin,
+                                         binPerPix,
+                                         m_fullLinearBins.constData() + firstBin,
+                                         m_displayLinearPixels.data(),
+                                         invEnb,
+                                         0.0,
+                                         static_cast<double>(sliceCount),
+                                         0.0);
+    }
     // Mittelung je eintreffendem Rahmen: der Faktor kommt aus der GEMESSENEN
     // Zeit seit dem letzten Rahmen, nicht aus der Anzeige-FPS. Die Anzeige
     // laeuft mit 10 oder 30 fps, die Flex liefert etwa 25 Rahmen je Sekunde;
@@ -4087,14 +4093,29 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
-    m_spectrumAvenger.apply(m_displayLinearPixels,
-                            avengerMode(m_spectrumAveraging),
-                            static_cast<double>(alphaRahmen),
-                            dbmScale,
-                            noCorrection,
-                            false,
-                            0.0,
-                            m_renderedPixels);
+    // Diagnose (Betreiber 2026-11-28): Skalengrenzen und Rauschboden, eine
+    // Zeile je Sekunde, damit sichtbar wird, was beim Senden springt.
+    {
+        static qint64 s_skalaDiagMs = 0;
+        if (jetztRahmenMs - s_skalaDiagMs >= 1000) {
+            s_skalaDiagMs = jetztRahmenMs;
+            qCInfo(lcSpectrum).nospace()
+                << "Skala: oben " << m_refLevel << " unten "
+                << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
+                << m_clarityFloorDbm << " dBm, Senden " << m_moxOverlay;
+        }
+    }
+    // Gehaltene Linie: die letzte Empfangsspur bleibt stehen.
+    if (!spurHalten) {
+        m_spectrumAvenger.apply(m_displayLinearPixels,
+                                avengerMode(m_spectrumAveraging),
+                                static_cast<double>(alphaRahmen),
+                                dbmScale,
+                                noCorrection,
+                                false,
+                                0.0,
+                                m_renderedPixels);
+    }
 
     // ── Was kommt eigentlich herein? (2026-10-22) ────────────────────
     //
@@ -4213,9 +4234,13 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                      0.0,
                                      static_cast<double>(sliceCount),
                                      0.0);
+    // Betreiber 2026-11-28: im Wasserfall beim Senden keine Mittelung, damit
+    // die Aussendung in der blauen Zeile sofort und deutlich steht.
+    const double wfAlpha = m_moxOverlay
+        ? 0.0 : static_cast<double>(m_waterfallAverageAlpha);
     m_waterfallAvenger.apply(m_wfDisplayLinearPixels,
                              avengerMode(m_waterfallAveraging),
-                             static_cast<double>(m_waterfallAverageAlpha),
+                             wfAlpha,
                              dbmScale,
                              noCorrection,
                              false,
@@ -7412,9 +7437,8 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // der das Bild schreibt.
     if (!stelleWasserfallbildSicher()) { return; }
     if (m_wfStopOnTx && m_activePeakHold.txActive()) { return; }
-    // Gehaltenes Empfangsbild: die Kachel der Flex zeigt jetzt das eigene
-    // Sendesignal, nicht den Empfang.
-    if (haeltEmpfangsbild()) { return; }
+    // Betreiber 2026-11-28 (Weg 1): der Wasserfall bleibt beim Senden live;
+    // nur die obere Linie haelt das Empfangsbild (siehe updateSpectrumLinear).
     ++m_wfZeilenGeschrieben;
 
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
@@ -7869,12 +7893,8 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
     if (m_wfStopOnTx && m_activePeakHold.txActive()) {
         return;
     }
-    // Gehaltenes Empfangsbild: keine Zeile, auch nicht die zuletzt
-    // empfangene noch einmal -- der Zeitgeber schoebe sonst dieselbe
-    // Zeile 13 s lang weiter.
-    if (haeltEmpfangsbild()) {
-        return;
-    }
+    // Betreiber 2026-11-28 (Weg 1): der Wasserfall bleibt beim Senden live.
+
 
     // ── Kein Strom, keine Zeilen ────────────────────────────────────
     //
@@ -9275,6 +9295,10 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         return;  // idempotent
     }
     m_moxOverlay = isTx;
+    qCInfo(lcSpectrum).nospace()
+        << "Senden " << (isTx ? "an" : "aus") << ": Skala oben " << m_refLevel
+        << " unten " << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
+        << m_clarityFloorDbm << " dBm";
     // Nachlauf des gehaltenen Empfangsbilds (siehe haeltEmpfangsbild).
     m_sendeEndeMs = isTx ? 0 : QDateTime::currentMSecsSinceEpoch();
 
