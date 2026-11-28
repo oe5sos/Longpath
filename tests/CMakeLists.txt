@@ -1096,6 +1096,7 @@ longpath_add_test(tst_acom_protokoll)
 longpath_add_test(tst_acom_verbindung)
 longpath_add_test(tst_acom_anbindung)
 longpath_add_test(tst_fensterabbau_ohne_closeevent)
+longpath_add_test(tst_abbau_mit_schwebendem_pan)
 longpath_add_test(tst_ui_scale)
 # Der Pruefstand liest src/main.cpp, um die Kopplung ueber den
 # Einstellungsschluessel zu belegen. `if(TEST ...)` wie bei
