@@ -2567,7 +2567,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
         auto* pill = new QPushButton(band);
         pill->setObjectName(QString("spotListBandPill_%1").arg(band));
         pill->setCheckable(true);
-        pill->setStyleSheet(kFilterPillStyle);
+        pill->setStyleSheet(QString::fromLatin1(kFilterPillStyle) + Style::aktivGelb());
         const QString key = QString("SpotBandFilter_%1").arg(band);
         bool on = s.value(key, "True").toString() == "True";
         pill->setChecked(on);
@@ -2627,7 +2627,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
         auto* pill = new QPushButton(src.label);
         pill->setObjectName(QString("spotListSourcePill_%1").arg(src.label));
         pill->setCheckable(true);
-        pill->setStyleSheet(kFilterPillStyle);
+        pill->setStyleSheet(QString::fromLatin1(kFilterPillStyle) + Style::aktivGelb());
         const QString key = QString("SpotSourceFilter_%1").arg(src.label);
         bool on = s.value(key, "True").toString() == "True";
         pill->setChecked(on);
@@ -2744,7 +2744,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
     m_watchlistSoundBtn->setObjectName("spotListWatchlistSoundBtn");
     m_watchlistSoundBtn->setCheckable(true);
     m_watchlistSoundBtn->setToolTip("Beep on watchlist match");
-    m_watchlistSoundBtn->setStyleSheet(kFilterPillStyle);
+    m_watchlistSoundBtn->setStyleSheet(QString::fromLatin1(kFilterPillStyle) + Style::aktivGelb());
     m_watchlistSoundBtn->setChecked(s.value("SpotWatchlistSound", "False").toString() == "True");
     connect(m_watchlistSoundBtn, &QPushButton::toggled, this, [](bool on) {
         auto& settings = AppSettings::instance();
@@ -2766,7 +2766,7 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
     m_watchlistSpeakBtn->setToolTip("Speak watchlist match aloud (macOS only)");
     m_watchlistSpeakBtn->setEnabled(false);
 #endif
-    m_watchlistSpeakBtn->setStyleSheet(kFilterPillStyle);
+    m_watchlistSpeakBtn->setStyleSheet(QString::fromLatin1(kFilterPillStyle) + Style::aktivGelb());
     m_watchlistSpeakBtn->setChecked(s.value("SpotWatchlistSpeak", "False").toString() == "True");
     connect(m_watchlistSpeakBtn, &QPushButton::toggled, this, [](bool on) {
         auto& settings = AppSettings::instance();

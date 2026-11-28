@@ -110,13 +110,9 @@ static const QString kBtnBase =
     "font-weight: bold; padding: 2px 4px; }"
     "QPushButton:hover { background-color: #203040; }";
 
-static const QString kGreenActive =
-    "QPushButton:checked { background-color: #006040; color: #00ff88; "
-    "border: 1px solid " + QString::fromLatin1(Style::kGreenBorder) + "; }";
+static const QString kGreenActive = Style::aktivGelb();
 
-static const QString kBlueActive =
-    "QPushButton:checked { background-color: #4a7ba8; color: #ffffff; "
-    "border: 1px solid #4a7ba8; }";
+static const QString kBlueActive = Style::aktivGelb();
 
 // 10-band frequency labels: 32/63/125/250/500/1k/2k/4k/8k/16k Hz.
 static constexpr int kEqBandCount = 10;

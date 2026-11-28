@@ -967,56 +967,57 @@ inline QString buttonBaseStyle()
           shiftL(QColor(hexRole(kBorder)), -14));
 }
 
-inline QString greenCheckedStyle()
+// ── Aktiviert ist GELB (Betreiber 2026-11-28) ────────────────────────
+//
+// „ich denke, dass ALLE pillen, die aktiviert sind, gelb werden sollen".
+// Vorher: duenner blauer Rand, dunkle Mulde, Gruen, Blau — „man sieht
+// sehr schwer, ob sie aktiviert sind oder nicht". Jetzt EINE Form, die
+// der Kopfleiste (Plus-Farben, dunkle Schrift). Jeder Stil fuer einen
+// eingerasteten Schalter holt sie hier; nur MOX/TUNE (txKeyStyle) und
+// Rot fuer Gefahr bleiben eigen.
+inline QString aktivGelb(const QString& wahl = QStringLiteral("QPushButton:checked"))
 {
     return QStringLiteral(
-        "QPushButton:checked { background: %1; color: %2; border: 1px solid %3; }"
-    ).arg(kGreenBg, kGreenText, kGreenBorder);
+        "%1 { background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+        " stop:0 %2, stop:1 %3); color: %4; border: 1px solid %5;"
+        " border-top-color: %6; }")
+        .arg(wahl, QLatin1String(kPlusTop), QLatin1String(kPlusBottom),
+             QLatin1String(kTxKeyText), QLatin1String(kPlusBorder),
+             shiftL(QColor(kPlusBorder), 16));
+}
+
+// Die Mulde: fuer eine Hauptsache, die wie gedrueckt aussieht, ohne ein
+// aktivierter Schalter zu sein (Logbuch, „Log QSO").
+inline QString muldeStyle(const QString& wahl)
+{
+    return QStringLiteral(
+        "%1 {"
+        "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %2, stop:1 %3);"
+        "  color: %4; border: 1px solid %5; border-top-color: %6; }")
+        .arg(wahl, hexRole(kGlassSelTop), hexRole(kGlassSelBot),
+             hexRole(kGlassSelText), hexRole(kGlassSelBorder),
+             shiftL(QColor(hexRole(kGlassSelBorder)), 16));
+}
+
+inline QString greenCheckedStyle()
+{
+    return aktivGelb();
 }
 
 inline QString blueCheckedStyle()
 {
-    // raisedFill statt einer flachen Fuellung: der aktive Knopf ist
-    // dieselbe aufgesetzte Flaeche wie jeder andere, nur in der
-    // Akzentfarbe. Zwei verschiedene Bauarten fuer denselben Knopf
-    // waeren genau die Art Unstimmigkeit, die man als „unfertig" liest.
-    // Glas & Tiefe (2026-09-17): der gedeckte Auswahlverlauf der
-    // Kopfleisten-Pillen (kGlassSel*) statt des flachen kBlueBg — auf
-    // den Applet-Blaettern leuchteten "Stereo", "Phone", "5.0k", "ON/RX/
-    // TX" und die Scheibenmarke "A" in einem Blau, das die Kopfleiste
-    // laengst nicht mehr trug. Eine Auswahl, eine Farbe.
-    return QStringLiteral(
-        "QPushButton:checked {"
-        "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %1, stop:1 %2);"
-        "  color: %3; border: 1px solid %4; border-top-color: %5; }"
-    ).arg(hexRole(kGlassSelTop), hexRole(kGlassSelBot),
-          hexRole(kGlassSelText), hexRole(kGlassSelBorder),
-          shiftL(QColor(hexRole(kGlassSelBorder)), 16));
+    return aktivGelb();
 }
 
-// Eingerastet, aber leise: dunkler Grund, Akzentrand, heller Text.
-//
-// War bis zum 2026-09-02 ein Einzelstueck am MON-Knopf der TxApplet
-// ("Longpath-original one-off — do NOT snap to kBlueBg"). Seit dem
-// Umbau des TX-Feldes ist es die Bauform fuer ALLE Zustandsschalter
-// dort: VOX, MON, LEV, EQ, CFC, PS-A. Der Grund steht im Hausstil —
-// Farbe bedeckt hoechstens zwei Prozent, also darf im Feld genau eine
-// Stelle kraeftig sein, und das ist die Sendetaste (txKeyStyle).
+// Die Zustandsschalter im TX-Feld (VOX, MON, LEV, EQ, CFC, PS-A, APD).
 inline QString quietCheckedStyle()
 {
-    return QStringLiteral(
-        "QPushButton:checked { background: %1; color: %2;"
-        " border: 1px solid %3; }"
-    ).arg(QLatin1String(kBadgeInfoBg),
-          QLatin1String(kTextPrimary),
-          QLatin1String(kAccent));
+    return aktivGelb();
 }
 
 inline QString amberCheckedStyle()
 {
-    return QStringLiteral(
-        "QPushButton:checked { background: %1; color: %2; border: 1px solid %3; }"
-    ).arg(kAmberBg, kAmberText, kAmberBorder);
+    return aktivGelb();
 }
 
 // Die Sendetaste, eingerastet: Messing als Flaeche, dunkle Schrift.
@@ -1060,9 +1061,7 @@ constexpr auto kDspToggleText   = "#7fae91";
 
 inline QString dspToggleStyle()
 {
-    return QStringLiteral(
-        "QPushButton:checked { background: %1; color: %2; border: 1px solid %3; }"
-    ).arg(kDspToggleBg, kDspToggleText, kDspToggleBorder);
+    return aktivGelb();
 }
 
 inline QString sliderHStyle()

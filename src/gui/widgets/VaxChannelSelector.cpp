@@ -11,6 +11,7 @@
 // =================================================================
 
 #include "VaxChannelSelector.h"
+#include "gui/StyleConstants.h"
 
 #include <QButtonGroup>
 #include <QHBoxLayout>
@@ -54,7 +55,7 @@ VaxChannelSelector::VaxChannelSelector(QWidget* parent)
     for (int i = 0; i < 5; ++i) {
         auto* btn = new QPushButton(QString::fromLatin1(kLabels[i]), this);
         btn->setCheckable(true);
-        btn->setStyleSheet(QLatin1String(kVaxBtnStyle));
+        btn->setStyleSheet(QLatin1String(kVaxBtnStyle) + Style::aktivGelb());
         btn->setFixedHeight(20);
         btn->setToolTip(QString::fromLatin1(kTooltips[i]));
         m_buttons[i] = btn;
