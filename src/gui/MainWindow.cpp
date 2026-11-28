@@ -8668,6 +8668,8 @@ void MainWindow::populateDefaultMeter()
     // Tools / DSP menu and from PureSignalApplet right-click handlers.
     connect(txApplet, &TxApplet::openPureSignalDialogRequested,
             this, &MainWindow::openPureSignalDialog);
+    connect(txApplet, &TxApplet::openFlexApdSetupRequested, this,
+            [this]() { openSetup(QStringLiteral("flexApd")); });
 
     // Phase 3M-4 Task 13 — capability-gated PS-A visibility.  Push initial
     // caps + keep them in sync on RadioModel::currentRadioChanged.  TxApplet
@@ -16214,6 +16216,7 @@ void MainWindow::openSetup(const QString& pageKey)
         {QStringLiteral("peripherals"),   QStringLiteral("Peripherals")},
         // Phase 3P-III Task 14: RF-Kit setup page (Setup > CAT & Network > RF-Kit).
         {QStringLiteral("rfKit"),         QStringLiteral("RF-Kit")},
+        {QStringLiteral("flexApd"),       QStringLiteral("Predistortion (Flex)")},
     };
 
     auto* dialog = new SetupDialog(m_radioModel, this);

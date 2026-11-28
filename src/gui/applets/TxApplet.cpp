@@ -603,6 +603,17 @@ void TxApplet::buildUI()
             "Toggle PureSignal auto-calibration. Right-click to open PureSignal..."));
         reihe->addWidget(m_psaBtn, 1);
 
+        // APD: die Flex rechnet ihre Vorverzerrung selbst. Der Knopf
+        // erscheint erst, wenn die Maschine eine meldet (syncFlexApd).
+        m_apdBtn = schalter(QStringLiteral("APD"));
+        m_apdBtn->setObjectName(QStringLiteral("TxAppletApdBtn"));
+        m_apdBtn->setAccessibleName(QStringLiteral("APD adaptive predistortion"));
+        m_apdBtn->setToolTip(QStringLiteral(
+            "APD: the radio's own adaptive predistortion. It learns while "
+            "transmitting. Right-click to choose the sampler."));
+        m_apdBtn->setVisible(false);
+        reihe->addWidget(m_apdBtn, 1);
+
         // Das Zahnrad oeffnet das Feinblatt. Kein Rastknopf: es ist eine
         // Handlung, kein Zustand.
         m_moreBtn = new QPushButton(QStringLiteral("⚙"), this);
@@ -1620,6 +1631,24 @@ void TxApplet::wireControls()
         }
     }
 
+    // ── APD (Flex) ──────────────────────────────────────────────────────────
+    // Der Knopf behauptet nichts: ein Klick schickt nur den Befehl, die
+    // Stellung kommt aus der Meldung der Maschine.
+    if (m_apdBtn) {
+        m_apdBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_apdBtn, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint&) { emit openFlexApdSetupRequested(); });
+        connect(m_apdBtn, &QPushButton::clicked, this, [this](bool on) {
+            if (m_model) { m_model->flexApdEinschalten(on); }
+            syncFlexApd();
+        });
+        if (m_model) {
+            connect(m_model, &RadioModel::flexApdGeaendert,
+                    this, &TxApplet::syncFlexApd);
+        }
+        syncFlexApd();
+    }
+
     // ── Initial sync from model ──────────────────────────────────────────────
     rebindActiveSlice();
     syncFromModel();
@@ -2324,8 +2353,21 @@ void TxApplet::requestOpenCfcDialog()
 // ---------------------------------------------------------------------------
 void TxApplet::setBoardCapabilities(const Longpath::BoardCapabilities& caps)
 {
+    m_capsHatPs = caps.hasPureSignal;
     if (!m_psaBtn) { return; }
-    m_psaBtn->setVisible(caps.hasPureSignal);
+    // Meldet die Maschine APD, steht dort APD und nicht PS-A.
+    const bool apd = m_model && m_model->flexApd().bekannt();
+    m_psaBtn->setVisible(m_capsHatPs && !apd);
+}
+
+void TxApplet::syncFlexApd()
+{
+    if (!m_apdBtn || !m_model) { return; }
+    const FlexApdState& apd = m_model->flexApd();
+    m_apdBtn->setVisible(apd.bekannt());
+    if (m_psaBtn) { m_psaBtn->setVisible(m_capsHatPs && !apd.bekannt()); }
+    const QSignalBlocker block(m_apdBtn);
+    m_apdBtn->setChecked(apd.eingeschaltet());
 }
 
 // ---------------------------------------------------------------------------
