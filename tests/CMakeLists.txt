@@ -1583,6 +1583,9 @@ longpath_add_test(tst_audio_engine_multi_slice_mix)
 # for, which the retired slice-0 gate used to guarantee).
 longpath_add_test(tst_audio_engine_antivox_mix)
 
+# ── 2026-11-28: Kiwi-/Flex-/RADE-Ton wird dem Misch-Thread nachgereicht ──
+longpath_add_test(tst_audio_engine_one_mix_thread)
+
 # ── Phase 3O Sub-Phase 3: PortAudioBus ────────────────────────────────────
 longpath_add_test(tst_port_audio_bus)
 

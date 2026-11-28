@@ -144,6 +144,7 @@
 #include <portaudio.h>
 
 #include <QDateTime>
+#include <QThread>
 #include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QTimer>
@@ -437,6 +438,42 @@ void AudioEngine::preregisterSlices(int count)
     if (wanted > m_preregisteredSlices) {
         m_preregisteredSlices = wanted;
     }
+    for (int id = 0; id < kMinMixSlots; ++id) {
+        m_masterMix.ensureSlice(id);
+        m_antiVoxMix.ensureSlice(id);
+    }
+}
+
+void AudioEngine::setMixThreadContext(QObject* context)
+{
+    m_mixThreadContext = context;
+}
+
+void AudioEngine::submitRxBlock(int sliceId, const QByteArray& interleavedStereo,
+                                bool opportunisticOnly)
+{
+    const int frames =
+        static_cast<int>(interleavedStereo.size() / (2 * sizeof(float)));
+    if (frames <= 0) {
+        return;
+    }
+    QObject* context = m_mixThreadContext.data();
+    if (context != nullptr && context->thread() != QThread::currentThread()
+        && context->thread()->isRunning()) {
+        QMetaObject::invokeMethod(
+            context,
+            [this, sliceId, interleavedStereo, frames, opportunisticOnly]() {
+                mixRxBlock(sliceId,
+                           reinterpret_cast<const float*>(
+                               interleavedStereo.constData()),
+                           frames, opportunisticOnly);
+            },
+            Qt::QueuedConnection);
+        return;
+    }
+    mixRxBlock(sliceId,
+               reinterpret_cast<const float*>(interleavedStereo.constData()),
+               frames, opportunisticOnly);
 }
 
 void AudioEngine::setSliceStreaming(int sliceId, bool streaming)
@@ -1470,6 +1507,12 @@ void AudioEngine::feedFt8LauschAudio(int platz, const float* interleavedStereo,
 
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
+    mixRxBlock(sliceId, samples, frames, false);
+}
+
+void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
+                             bool opportunisticOnly)
+{
     if (m_mixAdmissionClosed.load(std::memory_order_acquire)) {
         return;
     }
@@ -1557,7 +1600,8 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
                                || m_rxMutedForMonitor.load(
                                       std::memory_order_acquire)
                                || (solo >= 0 && sliceId != solo)
-                               || nonKiwiMuted);
+                               || nonKiwiMuted,
+                           opportunisticOnly);
 
     // Anti-VOX hears exactly what the speakers hear. From Thetis
     // cmaster.c:370-372 [v2.10.3.15], every sub-receiver's audio is handed
@@ -1576,7 +1620,8 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // in the room for the microphone to pick up, and counting it would have
     // DEXP subtract audio that was never there. Following the stated intent
     // rather than the mask.
-    m_antiVoxMix.accumulate(sliceId, samples, frames, slice->muted());
+    m_antiVoxMix.accumulate(sliceId, samples, frames, slice->muted(),
+                            opportunisticOnly);
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
     // pre-master-volume — matching Thetis VAC behavior and the spec §3.4
@@ -2520,9 +2565,7 @@ void AudioEngine::feedKiwiSdrAudioData(int sliceId,
             s[i] = v;
         }
     }
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 void AudioEngine::setSunSdrAudioSourceEnabled(int sliceId, bool enabled)
@@ -2597,9 +2640,7 @@ void AudioEngine::feedSunSdrAudioData(int sliceId, const float* interleavedStere
     // liegt der Ton in den 48 kHz, die beide Verfahren erwarten
     // (2026-10-28). Ohne gewaehltes Verfahren faellt der Aufruf weg.
     wendeFremdtonRauschenAn(sliceId, out);
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 // Gemeinsam fuer jede fremde Quelle — Flex wie Kiwi. Ein zweiter Weg
@@ -2714,9 +2755,7 @@ void AudioEngine::feedFlexAudioData(int sliceId, const float* interleavedStereo,
     // 48 kHz -- wie bei Kiwi und SunSDR. Hier fehlte der Aufruf bis
     // 2026-11-24: an der Flex rechnete Longpath nie selbst.
     wendeFremdtonRauschenAn(sliceId, out);
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 void AudioEngine::setDspSampleRate(int rate)

@@ -6596,9 +6596,14 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                         m_radeRxInterleaved48k[
                             static_cast<size_t>(2 * i + 1)] = r[i];
                     }
-                    m_audioEngine->rxBlockReady(
-                        sliceId, m_radeRxInterleaved48k.data(),
-                        frames48k);
+                    // Dieser Lambda laeuft im Oberflaechen-Thread.
+                    m_audioEngine->submitRxBlock(
+                        sliceId,
+                        QByteArray(reinterpret_cast<const char*>(
+                                       m_radeRxInterleaved48k.data()),
+                                   static_cast<qsizetype>(frames48k) * 2
+                                       * static_cast<qsizetype>(sizeof(float))),
+                        /*opportunisticOnly=*/false);
                 });
     }
 
@@ -13151,6 +13156,11 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
             m_dspWorker, &RxDspWorker::processExternalDiversityIqBatch,
             Qt::QueuedConnection);
     m_dspThread->start();
+    // Ab jetzt treibt der DSP-Thread den Mischer; Kiwi-, Flex- und
+    // RADE-Ton werden ihm nachgereicht (AudioEngine::submitRxBlock).
+    if (m_audioEngine) {
+        m_audioEngine->setMixThreadContext(m_dspWorker);
+    }
 
     // ── Phase 3F Sub-Epic I closeout, defect F1 ─────────────────────────
     //
@@ -16763,6 +16773,9 @@ void RadioModel::teardownConnection()
     if (m_dspWorker != nullptr) {
         QObject::disconnect(m_connection, nullptr, m_dspWorker, nullptr);
         QObject::disconnect(m_receiverManager, nullptr, m_dspWorker, nullptr);
+    }
+    if (m_audioEngine) {
+        m_audioEngine->setMixThreadContext(nullptr);
     }
     if (m_dspThread != nullptr) {
         m_dspThread->quit();

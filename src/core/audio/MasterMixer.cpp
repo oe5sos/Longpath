@@ -169,6 +169,16 @@ void MasterMixer::setSliceStreaming(int sliceId, bool streaming) {
     m_membershipEpoch.fetch_add(1, std::memory_order_release);
 }
 
+void MasterMixer::ensureSlice(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    m_slices.try_emplace(sliceId);
+}
+
+bool MasterMixer::hasSlice(int sliceId) const {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    return m_slices.find(sliceId) != m_slices.end();
+}
+
 void MasterMixer::setSliceOpportunistic(int sliceId, bool opportunistic) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     m_slices[sliceId].opportunistic.store(opportunistic,
@@ -243,7 +253,7 @@ void MasterMixer::ensureRing(SliceState& st, int frames) {
 }
 
 void MasterMixer::accumulate(int sliceId, const float* samples, int frames,
-                             bool muted) {
+                             bool muted, bool opportunisticOnly) {
     // Audio-thread hot path. No lock; rely on startup/connect-time
     // invariant that the map is stable while audio is streaming.
     auto it = m_slices.find(sliceId);
@@ -253,6 +263,9 @@ void MasterMixer::accumulate(int sliceId, const float* samples, int frames,
     SliceState& st = it->second;
     const bool opportunistic =
         st.opportunistic.load(std::memory_order_acquire);
+    // Der eine Schnappschuss oben entscheidet auch ueber den Beitritt zur
+    // Schranke weiter unten.
+    if (opportunisticOnly && !opportunistic) { return; }
     if (!opportunistic
         && !st.streaming.load(std::memory_order_acquire)) {
         return;

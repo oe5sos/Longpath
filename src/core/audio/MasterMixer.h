@@ -179,6 +179,12 @@ public:
     // UI thread: remove a slice (e.g. slice destroyed).
     void removeSlice(int sliceId);
 
+    // UI thread: Platz anlegen, falls es ihn noch nicht gibt; Werte eines
+    // vorhandenen Platzes bleiben. Alle Plaetze muessen stehen, bevor der
+    // Misch-Thread laeuft: er liest die Tabelle ohne Schloss.
+    void ensureSlice(int sliceId);
+    bool hasSlice(int sliceId) const;
+
     // Control thread: admit a slice to the readiness barrier, or withdraw
     // it. This is the ONLY way a slice stops being waited on, short of
     // removeSlice(); there is no timeout that will do it for you. Call it
@@ -229,8 +235,12 @@ public:
     // thread: setSliceMuted() takes the slice-map mutex and must not be
     // reached from there. Mute is applied as a ramp TARGET, so a muted
     // slice fades out over the ramp rather than cutting.
+    // `opportunisticOnly`: der Block stammt von einer fremden Quelle und
+    // wurde dem Misch-Thread nachgereicht. Ist die Quelle inzwischen
+    // abgeschaltet, wird er verworfen -- sonst traete der Platz der
+    // Schranke bei und hielte, weil nichts mehr nachkommt, den ganzen Ton an.
     void accumulate(int sliceId, const float* samples, int frames,
-                    bool muted = false);
+                    bool muted = false, bool opportunisticOnly = false);
 
 
     // Audio thread: sum one block if every barrier member has frames
