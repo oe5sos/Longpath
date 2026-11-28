@@ -1867,6 +1867,10 @@ void WaterfallDefaultsPage::loadFromRenderer()
     }
     m_showRxFilterToggle->setChecked(sw->showRxFilterOnWaterfall());
     m_showTxFilterToggle->setChecked(sw->showTxFilterOnRxWaterfall());
+    if (m_holdRxPictureOnTxToggle) {
+        QSignalBlocker bh(m_holdRxPictureOnTxToggle);
+        m_holdRxPictureOnTxToggle->setChecked(sw->holdReceivePictureOnTx());
+    }
     m_showRxZeroLineToggle->setChecked(sw->showRxZeroLineOnWaterfall());
     m_showTxZeroLineToggle->setChecked(sw->showTxZeroLineOnWaterfall());
     m_timestampPosCombo->setCurrentIndex(static_cast<int>(sw->wfTimestampPosition()));
@@ -2259,6 +2263,21 @@ void WaterfallDefaultsPage::buildUI()
         }
     });
     ovForm->addRow(QString(), m_showTxFilterToggle);
+
+    // Hold the receive picture while transmitting: the top trace and the
+    // waterfall keep the last receive picture, and the TX area shows as a
+    // 3-px strip at the top. Default off (SpectrumWidget). Stored per pan.
+    m_holdRxPictureOnTxToggle = new QCheckBox(QStringLiteral("Hold RX picture on TX"), ovGroup);
+    m_holdRxPictureOnTxToggle->setToolTip(QStringLiteral(
+        "While transmitting, keep the last receive picture on the spectrum trace "
+        "and the waterfall above the transmit strip. Off: the trace follows the "
+        "transmit signal live."));
+    connect(m_holdRxPictureOnTxToggle, &QCheckBox::toggled, this, [this](bool on) {
+        if (auto* w = model() ? model()->spectrumWidget() : nullptr) {
+            w->setHoldReceivePictureOnTx(on);
+        }
+    });
+    ovForm->addRow(QString(), m_holdRxPictureOnTxToggle);
 
     m_showRxZeroLineToggle = new QCheckBox(QStringLiteral("Show RX zero line on waterfall"), ovGroup);
     // Thetis: setup.designer.cs:3188 (chkShowRXZeroLineOnWaterfall) — rewritten
