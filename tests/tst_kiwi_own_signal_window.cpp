@@ -113,6 +113,18 @@ private slots:
         QVERIFY(tracked.count() >= 1);
         QCOMPARE(tracked.last().at(1).toDouble(), 14.206);
 
+        // Auch der Sekundentakt der Gruppe laesst den breiten Durchlass stehen
+        // (2026-11-28: er schickte wieder das Empfangsfilter).
+        tracked.clear();
+        mw->sendKiwiGroupTrackingForTest();
+        for (int i = 0; i < tracked.count(); ++i) {
+            if (tracked.at(i).at(0).toInt() != kiwiSlice) { continue; }
+            const int a = std::abs(tracked.at(i).at(3).toInt());
+            const int b = std::abs(tracked.at(i).at(4).toInt());
+            QCOMPARE(std::min(a, b), 50);
+            QCOMPARE(std::max(a, b), 4000);
+        }
+
         // Der Empfang der Kiwi-Scheibe bewegt ihn im Modus NICHT.
         tracked.clear();
         model->sliceById(kiwiSlice)->setFrequency(7.200e6);

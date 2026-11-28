@@ -1030,15 +1030,19 @@ void MainWindow::sendKiwiGroupTracking()
                 if (!ks) { continue; }
                 if (ks->frequency() != double(hz)) { ks->setFrequency(double(hz)); }
                 if (ks->dspMode() != txs->dspMode()) { ks->setDspMode(txs->dspMode()); }
+                const QString pid =
+                    m_kiwiSdrManager->assignedProfileForSlice(sliceId);
+                // "Mein Signal" fuehrt Durchlass und Ansicht selbst
+                // (sendKiwiOwnSignalTracking). Von hier aus bekam der Kiwi
+                // jede Sekunde wieder das schmale Empfangsfilter der
+                // Sendescheibe (2026-11-28).
+                if (m_kiwiOwnSignalOn && pid == m_kiwiOwnProfileId) { continue; }
                 m_kiwiSdrManager->updateSliceTracking(
                     sliceId, double(hz) / 1.0e6, SliceModel::modeName(txs->dspMode()),
                     txs->filterLow(), txs->filterHigh(), ks->panKey(),
                     QString(), SliceModel::cwPitchHz());
                 // Auch das Bild zieht mit (Bandwechsel). Gleiches weist der
-                // Client selbst ab. "Mein Signal" regelt seine Ansicht selbst.
-                const QString pid =
-                    m_kiwiSdrManager->assignedProfileForSlice(sliceId);
-                if (m_kiwiOwnSignalOn && pid == m_kiwiOwnProfileId) { continue; }
+                // Client selbst ab.
                 SpectrumWidget* tsw = spectrumForSlice(txs);
                 const double view = m_kiwiViewSpanHz.value(
                     pid, tsw ? std::clamp(tsw->bandwidth(), kMinViewHz, kMaxViewHz)

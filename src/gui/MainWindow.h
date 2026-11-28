@@ -285,6 +285,7 @@ public:
     void removeKiwiListenerForTest(const QString& id) { removeKiwiListener(id); }
     const KiwiGroup& kiwiGroupForTest() const { return m_kiwiGroup; }
     void kiwiGroupTxEdgeForTest(bool on) { kiwiGroupTxEdge(on); }
+    void sendKiwiGroupTrackingForTest() { sendKiwiGroupTracking(); }
     void openKiwiHearingDialogForTest() { openKiwiHearingDialog(); }
     void setKiwiSoloForTest(bool on) { setKiwiSolo(on); }
     void adoptPickedKiwiForTest(const QString& endpoint, const QString& name)
