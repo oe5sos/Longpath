@@ -3202,6 +3202,10 @@ endif()
 # console.cs:17513 [v2.10.3.13].
 longpath_add_test(tst_tx_applet_rf_power_per_band)
 
+# APD-Knopf im Sendefeld (Flex, 2026-11-28): nur sichtbar, wenn die Maschine
+# eine Vorverzerrung meldet; die Stellung kommt aus ihrer Meldung.
+longpath_add_test(tst_tx_applet_apd)
+
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
 # (relocated from TxApplet J.1 per JJ feedback 2026-04-28):

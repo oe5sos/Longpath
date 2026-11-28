@@ -316,6 +316,7 @@ public:
     // TestTwoTonePage (matches AudioTxInputPage / RxApplet patterns).
     QComboBox*   profileCombo()      const { return m_profileCombo; }
     QPushButton* twoToneButton()     const { return m_twoToneBtn; }
+    QPushButton* apdButton()         const { return m_apdBtn; }
     // Issue #175 Task 7: HL2 slider rescale + dB label test access.
     QSlider*     rfPowerSlider()    const noexcept { return m_rfPowerSlider; }
     QSlider*     tunePowerSlider()  const noexcept { return m_tunePwrSlider; }
@@ -373,6 +374,9 @@ signals:
     // PureSignal…); the same singleton dialog instance is opened by the
     // [PS-A] button right-click and the matching control on PureSignalApplet.
     void openPureSignalDialogRequested();
+
+    /// Rechtsklick auf APD: Setup -> Transmit -> Predistortion (Flex).
+    void openFlexApdSetupRequested();
 
 private slots:
     /// Phase 3M-3a-iii bench polish (2026-05-04): 100 ms timer slot — pulls
@@ -504,6 +508,11 @@ private:
     QPushButton* m_twoToneBtn = nullptr;
     // 9. PS-A (Phase 3M-4 Task 13)
     QPushButton* m_psaBtn     = nullptr;
+    // APD: die Vorverzerrung der Flex-Maschine selbst (2026-11-28). Nur
+    // sichtbar, wenn die Maschine eine meldet; zeigt ihren Zustand.
+    QPushButton* m_apdBtn     = nullptr;
+    void syncFlexApd();
+    bool m_capsHatPs = true;   // wie PS-A: sichtbar, bis die Faehigkeiten da sind
     // Late-bound PureSignal coordinator pointer.  Set by setPureSignal()
     // (test seam) or by RadioModel::pureSignalCoordinatorReady on connect.
     // Null until WDSP-init lambda fires; the m_psaBtn::toggled lambda
