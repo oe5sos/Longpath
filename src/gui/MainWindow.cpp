@@ -1671,6 +1671,12 @@ MainWindow::~MainWindow()
     // showConnectionPanel().
     m_shuttingDown = true;
 
+    // Wird das Fenster OHNE closeEvent() zerstoert, muss ein schwebender
+    // Panadapter weg, solange alle Widgets noch leben: ~PanadapterStack hing
+    // ihn sonst in ein sterbendes Elternfenster zurueck und lief in eine
+    // endlose createWinId()-Rekursion (2026-11-28). Nach closeEvent() leer.
+    if (m_panStack) { m_panStack->shutDownFloating(); }
+
     // Sicherheitsnetz, 2026-09-03: regulaer haelt closeEvent() den
     // SpectrumThread an, lange bevor es hierher kommt. Wird ein
     // MainWindow aber OHNE closeEvent() zerstoert (Ausnahmepfad, Test-
@@ -22999,6 +23005,12 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // oben in diesem closeEvent schon aufgenommen.
     if (m_contestFenster) { m_contestFenster->schliesse(); }
 #endif
+
+    // Laufende Kiwi-Aufnahmen abschliessen: bei Cmd+Q laeuft kein Destruktor
+    // mehr, die WAV-Datei bliebe mit Laenge 0 und das Bild fehlte (2026-11-28).
+    stopKiwiRecording();
+    const QStringList kiwiAufnahmen = m_kiwiGroupRecordings.keys();
+    for (const QString& id : kiwiAufnahmen) { stopKiwiGroupRecording(id); }
 
     if (m_panStack) { m_panStack->shutDownFloating(); }
 

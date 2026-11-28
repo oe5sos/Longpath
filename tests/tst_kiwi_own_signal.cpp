@@ -206,6 +206,20 @@ private slots:
         QCOMPARE(KiwiSdrManager::reconnectDelayMs(4), -1);
     }
 
+    // 2026-11-28: riss nur die Bildverbindung ab, stand der Wasserfall ohne
+    // ein Wort fuer den Rest der Sitzung.
+    void abgerissenesBildWirdGemeldet()
+    {
+        KiwiSdrClient client;
+        QSignalSpy bild(&client, &KiwiSdrClient::waterfallAvailabilityChanged);
+        client.markWaterfallLostForTest();
+        QCOMPARE(bild.count(), 1);
+        QCOMPARE(bild.last().at(0).toBool(), false);
+        QCOMPARE(bild.last().at(1).toString(),
+                 KiwiSdrClient::waterfallLostDetail());
+        QVERIFY(!client.waterfallAvailable());
+    }
+
     // 2026-11-28: ein Kiwi, der annimmt und gleich wieder trennt, bekam alle
     // drei Sekunden eine neue Verbindung, ohne Ende.
     void kurzeSitzungenWerdenSeltenerUndDannAufgegeben()

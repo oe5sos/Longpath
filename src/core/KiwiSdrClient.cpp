@@ -977,6 +977,7 @@ void KiwiSdrClient::openWebSockets()
                 qCWarning(lcKiwiSdr).noquote()
                     << "KiwiSDR W/F lost, sound continues"
                     << QStringLiteral("endpoint=%1").arg(logEndpoint());
+                markWaterfallLost();
                 return;
             }
             const QString detail = tr("KiwiSDR waterfall connection closed.");
@@ -1340,6 +1341,7 @@ void KiwiSdrClient::cleanupSockets()
     m_waterfallAutoScalePending = true;
     m_lastEmittedWaterfallRangeValid = false;
     m_lastEmittedWaterfallAutoRange = false;
+    m_waterfallLost = false;
     emit waterfallAvailabilityChanged(true, QString());
 
 #ifdef HAVE_WEBSOCKETS
@@ -2983,6 +2985,17 @@ bool KiwiSdrClient::updateWaterfallFftBins(int binCount)
     return true;
 }
 
+QString KiwiSdrClient::waterfallLostDetail()
+{
+    return tr("The picture connection to this Kiwi closed. Sound continues.");
+}
+
+void KiwiSdrClient::markWaterfallLost()
+{
+    m_waterfallLost = true;
+    updateWaterfallAvailability();
+}
+
 void KiwiSdrClient::updateWaterfallAvailability()
 {
     bool available = true;
@@ -2998,6 +3011,10 @@ void KiwiSdrClient::updateWaterfallAvailability()
                && m_waterfallChannelCount == 0) {
         available = false;
         detail = tr("No KiwiSDR waterfall channel is available for this receiver slot.");
+    }
+    if (m_waterfallLost) {
+        available = false;
+        detail = waterfallLostDetail();
     }
 
     if (m_waterfallAvailable == available

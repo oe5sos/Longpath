@@ -100,6 +100,30 @@ private slots:
                  qPrintable(txt));
     }
 
+    // 2026-11-28: die Pegelmeldungen bauten die Liste dreimal je Sekunde neu,
+    // Klicks gingen dabei verloren. Gleiches laesst die Zeilen stehen.
+    void gleicheMeldungBautNichtNeu()
+    {
+        RadioModel model;
+        KiwiSdrApplet applet(&model);
+        KiwiSdrReceiverStatus a;
+        a.id    = QStringLiteral("kiwi-1");
+        a.name  = QStringLiteral("Linz");
+        a.state = KiwiSdrClient::State::Connected;
+        applet.setReceivers({a});
+        auto* list = applet.findChild<QListWidget*>();
+        QVERIFY(list);
+        const QPointer<QWidget> zeile = list->itemWidget(list->item(0));
+        QVERIFY(zeile);
+
+        applet.setReceivers({a});
+        QCOMPARE(list->itemWidget(list->item(0)), zeile.data());
+
+        a.muted = true;                // etwas anderes: neu bauen
+        applet.setReceivers({a});
+        QVERIFY(list->itemWidget(list->item(0)) != zeile.data() || zeile.isNull());
+    }
+
     // Martin 2026-11-25: "man sieht nur 3 kiwis" -- die Liste war auf
     // 176 px festgenagelt. Gemessen wird, wie viele Zeilen ganz im
     // Sichtfeld stehen, bevor und nachdem das Fenster hoeher gezogen wird.

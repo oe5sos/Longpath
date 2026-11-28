@@ -312,7 +312,11 @@ void MainWindow::refreshKiwiSdrAppletReceivers()
             const int sliceId = m_kiwiSdrManager->assignedSliceForProfile(profile.id);
             receiver.assignedSlice = m_radioModel ? m_radioModel->sliceById(sliceId)
                                                   : nullptr;
+            receiver.assignedSliceId = receiver.assignedSlice ? sliceId : -1;
             receiver.volumeDb = kiwiVolumeDb(profile.id);
+            receiver.muted = m_kiwiUserMuted.contains(profile.id);
+            receiver.waterfallEnabled =
+                m_kiwiSdrManager->waterfallPreviewEnabled(profile.id);
             if (kiwiEvictsPrograms(profile.id)) {
                 receiver.warning = tr("Disconnects programs after 10 s when its "
                                       "program slots are full.");

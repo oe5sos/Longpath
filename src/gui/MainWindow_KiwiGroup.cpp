@@ -52,6 +52,8 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QGuiApplication>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
 
 #include <algorithm>
@@ -73,7 +75,15 @@ void kiwiFensterNachVorn(QWidget* panel, QWidget* haupt)
     if (w->width() < mind.width() || w->height() < mind.height()) {
         w->resize(qMax(w->width(), mind.width() + 4), qMax(w->height(), mind.height() + 30));
     }
-    if (haupt && !haupt->frameGeometry().intersects(w->frameGeometry())) {
+    // Auf dem zweiten Schirm neben dem Hauptfenster ist es zu sehen und bleibt
+    // dort; geholt wird nur, was auf keinem Schirm greifbar ist.
+    bool zuSehen = false;
+    const QList<QScreen*> schirme = QGuiApplication::screens();
+    for (const QScreen* s : schirme) {
+        const QRect teil = s->availableGeometry().intersected(w->frameGeometry());
+        if (teil.width() >= 120 && teil.height() >= 60) { zuSehen = true; }
+    }
+    if (haupt && !zuSehen) {
         const QPoint c = haupt->frameGeometry().center();
         w->move(c.x() - w->width() / 2, c.y() - w->height() / 2);
     }
@@ -556,7 +566,8 @@ void MainWindow::setKiwiSound(const QString& profileId, bool on)
         m_kiwiSdrManager->clearSliceAssignment(assigned);
         // Die Scheibe, die wir fuer den Ton angelegt haben, wieder wegraeumen;
         // eine fremde (Antennenwahl am Slice) bleibt stehen.
-        if (m_kiwiSoundSlices.value(profileId, -1) == assigned) {
+        const bool createdForKiwi = m_kiwiCreatedSlices.remove(assigned);
+        if (createdForKiwi || m_kiwiSoundSlices.value(profileId, -1) == assigned) {
             m_kiwiSoundSlices.remove(profileId);
             if (SliceModel* s = m_radioModel->sliceById(assigned)) {
                 s->setSuppressAutoStreamBinding(false);
@@ -775,8 +786,10 @@ void MainWindow::refreshKiwiSoundButtons()
         QString title = kiwiLostTitle(m_kiwiOwnProfileId);
         QString detail = m_kiwiSdrManager->stateDetail(m_kiwiOwnProfileId);
         if (title.isEmpty() && noPicture) {
-            title = tr("No picture — this Kiwi has no free waterfall channel");
             detail = m_kiwiSdrManager->waterfallDetail(m_kiwiOwnProfileId);
+            title = detail == KiwiSdrClient::waterfallLostDetail()
+                ? tr("Picture lost — sound continues")
+                : tr("No picture — this Kiwi has no free waterfall channel");
         }
         m_kiwiStrip->setLost(title, detail);
     }
@@ -788,7 +801,11 @@ void MainWindow::refreshKiwiSoundButtons()
         const KiwiSdrClient::State st = m_kiwiSdrManager->state(pr.id);
         const bool up = st == KiwiSdrClient::State::Connected || st == KiwiSdrClient::State::Camping;
         QString notice;
-        if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)) {
+        if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)
+            && m_kiwiSdrManager->waterfallDetail(pr.id)
+                   == KiwiSdrClient::waterfallLostDetail()) {
+            notice = KiwiSdrClient::waterfallLostDetail();
+        } else if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)) {
             notice = audible
                 ? tr("This Kiwi has no free waterfall channel — sound only.")
                 : tr("This Kiwi has no free waterfall channel — nothing to show. "
@@ -1024,6 +1041,16 @@ void MainWindow::sendKiwiGroupTracking()
             if (!m_kiwiOwnProfileId.isEmpty()) {
                 const int os = m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId);
                 if (os >= 0 && !follow.contains(os)) { follow << os; }
+            }
+            // Ein abgeloester "Mein Signal"-Kiwi bleibt hoerbar und muss
+            // darum mitziehen -- aber nur auf einer Scheibe, die eigens fuer
+            // ihn angelegt wurde, nie auf einer vom Betreiber gewaehlten.
+            for (const QString& wid : std::as_const(m_kiwiListenWanted)) {
+                const int ws = m_kiwiSdrManager->assignedSliceForProfile(wid);
+                if (ws >= 0 && m_kiwiCreatedSlices.contains(ws)
+                    && !follow.contains(ws)) {
+                    follow << ws;
+                }
             }
             for (const int sliceId : std::as_const(follow)) {
                 SliceModel* ks = kiwiControllableSlice(sliceId);
