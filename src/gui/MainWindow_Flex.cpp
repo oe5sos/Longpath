@@ -1435,6 +1435,7 @@ void MainWindow::wireFlex()
 
             if (!m_flexAusschnittUebernommen) {
                 m_flexAusschnittUebernommen = true;
+                m_flexUebernommenUhr.start();
                 if (!sw->waterfallNFAGCEnabled()) {
                     sw->setWaterfallNFAGCEnabled(true);
                 }
@@ -1595,13 +1596,17 @@ void MainWindow::wireFlex()
         // gestreckt und steht neben seiner Frequenz (siehe
         // `FlexFensterZug::fensterRagtHinaus`). Dann folgt der
         // Panadapter der Maschine dem Fenster — er ist nur das Bild,
-        // die Scheibe bleibt, wo sie ist. Hoechstens alle zwei
-        // Sekunden, und nie neben einem laufenden Zug.
+        // die Scheibe bleibt, wo sie ist. Erst nach der Ruhe nach dem
+        // Verbinden, hoechstens alle zwei Sekunden, und nie neben
+        // einem laufenden Zug.
         if (m_flexTargetSliceId >= 0 && m_flexAusschnittUebernommen
             && !(m_flexPanNachzug && m_flexPanNachzug->isActive())
             && !(m_flexZoomZug && m_flexZoomZug->isActive())
-            && (!m_flexAusrichtenUhr.isValid()
-                || m_flexAusrichtenUhr.elapsed() > 2000)) {
+            && FlexFensterZug::ausrichtenFaellig(
+                   m_flexUebernommenUhr.isValid()
+                       ? m_flexUebernommenUhr.elapsed() : -1,
+                   m_flexAusrichtenUhr.isValid()
+                       ? m_flexAusrichtenUhr.elapsed() : -1)) {
             const SliceModel* const sl =
                 m_radioModel->sliceById(m_flexTargetSliceId);
             if (sl && FlexFensterZug::fensterRagtHinaus(

@@ -173,6 +173,17 @@ private slots:
         // Noch keine Daten: nichts zu urteilen.
         QVERIFY(!fensterRagtHinaus(14171392.0, b, 0.0, 0.0, 14160761.0));
     }
+
+    // Zeiten aus longpath-20261128-123545.log.
+    void beimVerbindenWirdNichtAusgerichtet()
+    {
+        QVERIFY(!ausrichtenFaellig(-1, -1));        // noch kein Ausschnitt
+        QVERIFY(!ausrichtenFaellig(571, -1));       // der Fehlgriff
+        QVERIFY(!ausrichtenFaellig(1554, -1));      // „die Maschine gewinnt"
+        QVERIFY(ausrichtenFaellig(4000, -1));
+        QVERIFY(!ausrichtenFaellig(60000, 500));    // gerade eben erst
+        QVERIFY(ausrichtenFaellig(60000, 2001));
+    }
 };
 
 QTEST_APPLESS_MAIN(TstFlexFensterzug)
