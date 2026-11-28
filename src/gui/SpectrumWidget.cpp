@@ -4041,17 +4041,21 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         // dann rot einfaerbt (WFDIAG 2026-09-25). Siehe resampleTo().
         m_spectrumAvenger.resampleTo(displayWidth);
     }
-    Longpath::applySpectrumDetector(m_spectrumDetector,
-                                     sliceCount,
-                                     displayWidth,
-                                     pixPerBin,
-                                     binPerPix,
-                                     m_fullLinearBins.constData() + firstBin,
-                                     m_displayLinearPixels.data(),
-                                     invEnb,
-                                     0.0,
-                                     static_cast<double>(sliceCount),
-                                     0.0);
+    // Beim Halten (Weg 1) darf der Detektor die Zeile nicht ueberschreiben:
+    // sonst folgt die obere Linie trotz gesetztem Haken dem Sender.
+    if (!spurHalten) {
+        Longpath::applySpectrumDetector(m_spectrumDetector,
+                                         sliceCount,
+                                         displayWidth,
+                                         pixPerBin,
+                                         binPerPix,
+                                         m_fullLinearBins.constData() + firstBin,
+                                         m_displayLinearPixels.data(),
+                                         invEnb,
+                                         0.0,
+                                         static_cast<double>(sliceCount),
+                                         0.0);
+    }
     // Mittelung je eintreffendem Rahmen: der Faktor kommt aus der GEMESSENEN
     // Zeit seit dem letzten Rahmen, nicht aus der Anzeige-FPS. Die Anzeige
     // laeuft mit 10 oder 30 fps, die Flex liefert etwa 25 Rahmen je Sekunde;
