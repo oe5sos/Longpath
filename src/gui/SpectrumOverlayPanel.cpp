@@ -762,7 +762,7 @@ void SpectrumOverlayPanel::buildBandFlyout()
 
         auto* btn = new QPushButton(QString::fromLatin1(kBands[i].label), m_bandFlyout);
         btn->setFixedSize(kBandBtnW, kBandBtnH);
-        btn->setStyleSheet(bandBtnStyle);
+        btn->setStyleSheet(bandBtnStyle + Style::aktivGelb());
         btn->setCheckable(true);
 
         QString bandName = QString::fromLatin1(kBands[i].name);
@@ -939,7 +939,7 @@ void SpectrumOverlayPanel::buildAntFlyout()
             "border-radius: 6px; color: #c8d8e8; font-size: 11px; font-weight: bold; }"
             "QPushButton:checked { background: #4a7ba8; color: #ffffff; "
             "border: 1px solid #4a7ba8; }"
-            "QPushButton:hover { border: 1px solid #4a7ba8; }"));
+            "QPushButton:hover { border: 1px solid #4a7ba8; }") + Style::aktivGelb());
         m_wnbBtn->setToolTip("Wideband noise blanker — suppresses impulse noise across panadapter bandwidth");
         row->addWidget(m_wnbBtn);
         row->addStretch();

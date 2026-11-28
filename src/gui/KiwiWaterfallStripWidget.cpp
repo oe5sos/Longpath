@@ -135,7 +135,8 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
         "QToolButton:checked { color: %3; border-color: %4; }")
             .arg(QString::fromLatin1(Style::kTextSecondary),
                  QString::fromLatin1(Style::kBorderMuted), ink(),
-                 QString::fromLatin1(Style::kBlueBorder)));
+                 QString::fromLatin1(Style::kBlueBorder))
+        + Style::aktivGelb(QStringLiteral("QToolButton:checked")));
     connect(m_soundButton, &QToolButton::toggled, this,
             [this](bool on) { emit soundToggled(m_profileId, on); });
     header->addWidget(m_soundButton, 0);

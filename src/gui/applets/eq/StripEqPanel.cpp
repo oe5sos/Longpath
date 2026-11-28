@@ -248,7 +248,7 @@ StripEqPanel::StripEqPanel(EqHost* engine, QWidget* parent)
         m_simpleBtn = new QPushButton(QStringLiteral("Einfach"));
         m_simpleBtn->setCheckable(true);
         m_simpleBtn->setFixedHeight(24);
-        m_simpleBtn->setStyleSheet(modeCss);
+        m_simpleBtn->setStyleSheet(modeCss + Style::aktivGelb());
         m_simpleBtn->setToolTip(QStringLiteral(
             "Seven named sliders. The same curve, the same sound — "
             "only nothing that can slip by accident."));
@@ -257,7 +257,7 @@ StripEqPanel::StripEqPanel(EqHost* engine, QWidget* parent)
         m_proBtn = new QPushButton(QStringLiteral("Profi"));
         m_proBtn->setCheckable(true);
         m_proBtn->setFixedHeight(24);
-        m_proBtn->setStyleSheet(modeCss);
+        m_proBtn->setStyleSheet(modeCss + Style::aktivGelb());
         m_proBtn->setToolTip(QStringLiteral(
             "All bands, filter types, reference curves, smoothing, "
             "undo."));
@@ -394,7 +394,7 @@ StripEqPanel::StripEqPanel(EqHost* engine, QWidget* parent)
         peakHoldBtn->setToolTip(
             "Freeze the analyzer peak-hold trace at its highest level.\n"
             "Toggle off to resume normal decay.");
-        peakHoldBtn->setStyleSheet(peakHoldStyle());
+        peakHoldBtn->setStyleSheet(peakHoldStyle() + Style::aktivGelb());
         connect(peakHoldBtn, &QPushButton::toggled, this, [this](bool on) {
             if (m_canvas) m_canvas->setPeakHoldFrozen(on);
         });

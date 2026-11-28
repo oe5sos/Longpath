@@ -176,9 +176,9 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
     m_zoom = new QPushButton(tr("Zoom to my Kiwis"), this);
     m_zoom->setCheckable(true);
     m_zoom->setChecked(true);
-    m_zoom->setStyleSheet(buttonStyle());
+    m_zoom->setStyleSheet(buttonStyle() + Style::aktivGelb());
     m_add = new QPushButton(tr("Add Kiwi …"), this);
-    m_add->setStyleSheet(buttonStyle());
+    m_add->setStyleSheet(buttonStyle() + Style::aktivGelb());
     m_add->setObjectName(QStringLiteral("kiwiHearingAdd"));
     top->addWidget(m_zoom);
     top->addWidget(m_add);
@@ -341,9 +341,9 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             buttons->setSpacing(4);
             t.record = new QPushButton(tr("Record"), t.frame);
             t.record->setCheckable(true);
-            t.record->setStyleSheet(buttonStyle());
+            t.record->setStyleSheet(buttonStyle() + Style::aktivGelb());
             t.remove = new QPushButton(tr("Close"), t.frame);
-            t.remove->setStyleSheet(buttonStyle());
+            t.remove->setStyleSheet(buttonStyle() + Style::aktivGelb());
             buttons->addWidget(t.record);
             buttons->addWidget(t.remove);
             v->addWidget(t.name);

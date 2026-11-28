@@ -3380,8 +3380,7 @@ void LogbookWindow::buildEntryRow(QVBoxLayout* col)
     // Die Hauptsache der Zeile: in der Auswahlfarbe, wie ein gedrueckter
     // Schalter -- dieselbe Flaeche wie "Map"/"Stats" im gedrueckten Zustand.
     m_entryLogBtn->setStyleSheet(Style::buttonBaseStyle()
-        + QString(Style::blueCheckedStyle()).replace(
-              QStringLiteral("QPushButton:checked"), QStringLiteral("QPushButton")));
+        + Style::muldeStyle(QStringLiteral("QPushButton")));
     row->addWidget(m_entryLogBtn);
 
     m_entryHint = new QLabel(QStringLiteral("Enter logs · Esc clears"), this);

@@ -244,9 +244,7 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     m_btnOptions->setStyleSheet(kKopfKnopf.arg(17));
     m_btn3d->setStyleSheet(kKopfKnopf.arg(12));
     m_btnLupe->setStyleSheet(kKopfKnopf.arg(11)
-        + QStringLiteral("QPushButton:checked { color: %1; border-color: %2; }")
-              .arg(QLatin1String(Style::kTextPrimary),
-                   QLatin1String(Style::kAccent)));
+        + Style::aktivGelb());
     if (m_spectrum) {
         m_btnLupe->setChecked(m_spectrum->passbandMagnifier() != 0);
         connect(m_btnLupe, &QPushButton::clicked, this, [this](bool an) {
@@ -262,8 +260,7 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     }
 
     m_btnMute->setStyleSheet(kKopfKnopf.arg(11)
-        + QStringLiteral("QPushButton:checked { color: %1; border-color: %2; }")
-              .arg(QLatin1String(Style::kTextPrimary), QLatin1String(Style::kAccent)));
+        + Style::aktivGelb());
     headLay->addWidget(m_btnOptions);
     connect(m_btnOptions, &QPushButton::clicked, this, [this]() {
         QMenu* m = buildDisplayMenu(window());   // am Fenster, siehe contextMenuEvent()
