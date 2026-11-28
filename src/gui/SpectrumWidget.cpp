@@ -4087,10 +4087,6 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
-    // Betreiber 2026-11-28: beim Senden keine Mittelung -- die Linie zeigt die
-    // aktuelle Aussendung sofort (wie Zeus: Analysator ohne Nachziehen).
-    // alpha = 0 heisst avSum = neuer Rahmen (SpectrumAvenger.cpp).
-    if (m_moxOverlay) { alphaRahmen = 0.0f; }
     m_spectrumAvenger.apply(m_displayLinearPixels,
                             avengerMode(m_spectrumAveraging),
                             static_cast<double>(alphaRahmen),
