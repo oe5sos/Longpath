@@ -210,13 +210,24 @@ public slots:
     // kann die Sicherheitsschranke (kiwiControllableSlice) nicht beruehren.
     // Wird nicht gespeichert: nach einem Neustart ist keiner verbunden.
     // Frequenz und Ansicht gibt man ihm mit primeProfileTracking().
-    // Wartezeit vor dem naechsten Versuch nach so vielen Fehlschlaegen;
-    // -1: aufgeben (kein Kiwi wird endlos angefragt).
-    static int reconnectDelayMs(int failedAttempts);
     void setProfileListener(const QString& id, bool enabled);
     // Dekodiert den Ton fuer einen Mitschnitt (decodedAudioReady), ohne ihn
     // in eine Scheibe zu fuehren. Nur sinnvoll, solange id Mithoerer ist.
     void setListenerRecording(const QString& id, bool enabled);
+
+public:
+    // Wartezeit vor dem naechsten Versuch nach so vielen Fehlschlaegen;
+    // -1: aufgeben (kein Kiwi wird endlos angefragt).
+    static int reconnectDelayMs(int failedAttempts);
+    // Reisst ein Kiwi gleich nach dem Verbinden wieder ab, zaehlt das wie ein
+    // Fehlschlag: sonst entstand alle drei Sekunden eine neue Verbindung, ohne
+    // Ende (2026-11-28). Eine Sitzung ab kStableSessionMs setzt die Reihe
+    // zurueck. delayAfterDropMs(n) ist -1, wenn aufgegeben wird.
+    static constexpr qint64 kStableSessionMs = 60000;
+    static int shortSessionCount(int before, qint64 sessionMs)
+    { return sessionMs < kStableSessionMs ? before + 1 : 0; }
+    static int delayAfterDropMs(int shortCount)
+    { return reconnectDelayMs(shortCount > 0 ? shortCount - 1 : 0); }
 
 signals:
     void profilesChanged();
@@ -288,6 +299,10 @@ private:
     QHash<QString, QTimer*> m_reconnectTimers;
     // Laufende Wiederverbindung nach einem Abriss: Zahl der Fehlschlaege.
     QHash<QString, int> m_reconnectAttempts;
+    // Seit wann die Sitzung Ton liefert, und wie viele Sitzungen in Folge
+    // gleich wieder abrissen.
+    QHash<QString, qint64> m_sessionStartMs;
+    QHash<QString, int> m_shortSessions;
     QHash<QString, QString> m_stateDetails;
     QHash<QString, KiwiSdrReceiverTelemetry> m_telemetry;
     QHash<QString, bool> m_waterfallAvailable;

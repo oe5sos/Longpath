@@ -206,6 +206,23 @@ private slots:
         QCOMPARE(KiwiSdrManager::reconnectDelayMs(4), -1);
     }
 
+    // 2026-11-28: ein Kiwi, der annimmt und gleich wieder trennt, bekam alle
+    // drei Sekunden eine neue Verbindung, ohne Ende.
+    void kurzeSitzungenWerdenSeltenerUndDannAufgegeben()
+    {
+        int n = 0;
+        QList<int> delays;
+        for (int i = 0; i < 5; ++i) {
+            n = KiwiSdrManager::shortSessionCount(n, 2000);
+            delays << KiwiSdrManager::delayAfterDropMs(n);
+        }
+        QCOMPARE(delays, (QList<int>{3000, 10000, 30000, 60000, -1}));
+        // Eine lange Sitzung setzt die Reihe zurueck.
+        QCOMPARE(KiwiSdrManager::shortSessionCount(
+                     3, KiwiSdrManager::kStableSessionMs), 0);
+        QCOMPARE(KiwiSdrManager::delayAfterDropMs(0), 3000);
+    }
+
     // 2026-11-28 an Martins Station: Tonstrom stand, der naechste Versuch
     // bekam die Statusseite nicht (Zeitueberschreitung) -- und dann kam kein
     // weiterer mehr.
