@@ -491,6 +491,87 @@ private slots:
         QVERIFY(mw->radioMutedForTest());
     }
 
+    // 2026-11-28: stumm ohne Kiwi ist Ruhe. Weder ein fremder
+    // Wasserfall-Kiwi noch ein spaeter zugeschalteter, der nie lief, darf
+    // das Radio wieder laut machen.
+    void stummesRadioBleibtStummOhneGehoertenKiwi()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+        mw->radioModelForTest()->addSlice();
+        QTcpServer stumm;
+        QVERIFY(stumm.listen(QHostAddress::LocalHost, 0));
+        const QString bild = profile(mgr, "NurBild", stumm.serverPort());
+        QTcpServer stumm2;
+        QVERIFY(stumm2.listen(QHostAddress::LocalHost, 0));
+        const QString spaet = profile(mgr, "Spaet", stumm2.serverPort());
+
+        auto* panSound = mw->findChild<QAbstractButton*>(
+            QStringLiteral("panHeaderSoundToggle"));
+        QVERIFY(panSound);
+        panSound->click();
+        QVERIFY(mw->radioMutedForTest());
+
+        mgr->setStateForTest(bild, KiwiSdrClient::State::Connected);
+        mgr->setStateForTest(bild, KiwiSdrClient::State::Disconnected);
+        QVERIFY(mw->radioMutedForTest());
+
+        mw->setKiwiSoundForTest(spaet, true);
+        mgr->setStateForTest(spaet, KiwiSdrClient::State::Error);
+        QVERIFY(mw->radioMutedForTest());
+    }
+
+    void stummesRadioKommtWennDerGehoerteKiwiWegbricht_data()
+    {
+        QTest::addColumn<int>("zustand");
+        QTest::addColumn<bool>("erstStumm");
+        QTest::newRow("Fehler") << int(KiwiSdrClient::State::Error) << false;
+        QTest::newRow("belegt") << int(KiwiSdrClient::State::Busy) << false;
+        QTest::newRow("getrennt") << int(KiwiSdrClient::State::Disconnected) << false;
+        QTest::newRow("wartet") << int(KiwiSdrClient::State::Waiting) << false;
+        QTest::newRow("Mithoeren beendet")
+            << int(KiwiSdrClient::State::CampDisconnected) << false;
+        QTest::newRow("stumm vor dem Kiwi")
+            << int(KiwiSdrClient::State::Error) << true;
+    }
+
+    void stummesRadioKommtWennDerGehoerteKiwiWegbricht()
+    {
+        QFETCH(int, zustand);
+        QFETCH(bool, erstStumm);
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        AudioEngine* audio = mw->radioModelForTest()->audioEngine();
+        clearProfiles(mgr);
+        mw->radioModelForTest()->addSlice();
+        QTcpServer stumm;
+        QVERIFY(stumm.listen(QHostAddress::LocalHost, 0));
+        const QString id = profile(mgr, "Gehoert", stumm.serverPort());
+        QTcpServer stumm2;
+        QVERIFY(stumm2.listen(QHostAddress::LocalHost, 0));
+        const QString fremd = profile(mgr, "Fremd", stumm2.serverPort());
+
+        if (erstStumm) { mw->setRadioMutedForTest(true); }
+        mw->setKiwiSoundForTest(id, true);
+        mgr->setStateForTest(id, KiwiSdrClient::State::Connected);
+        if (!erstStumm) { mw->setRadioMutedForTest(true); }
+
+        // Ein anderer Kiwi, dessen Ton niemand hoert, aendert nichts.
+        mgr->setStateForTest(fremd, KiwiSdrClient::State::Disconnected);
+        QVERIFY(mw->radioMutedForTest());
+
+        mgr->setStateForTest(id, KiwiSdrClient::State(zustand));
+        QVERIFY(!mw->radioMutedForTest());
+        QVERIFY(!audio->muteNonKiwi());
+    }
+
     // Aus dem Verzeichnis gewaehlter Kiwi: ist "Mein Signal"-Kiwi UND steht im
     // Fenster KIWI WASSERFAELLE.
     void gewaehlterKiwiErscheintImWasserfallFenster()

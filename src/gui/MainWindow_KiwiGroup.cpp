@@ -111,7 +111,7 @@ void MainWindow::wireKiwiGroup()
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::soloToggled, this,
             [this](bool on) { setKiwiSolo(on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::radioMuteToggled, this,
-            [this](bool on) { setRadioMuted(on); });
+            [this](bool on) { setRadioMutedByUser(on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::soundRequested, this,
             [this](const QString& id, bool on) { setKiwiSound(id, on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::volumeChanged, this,
@@ -139,24 +139,35 @@ void MainWindow::wireKiwiGroup()
                       ToastSeverity::Warning, 8000);
         }
     });
-    // "Radio stumm" ohne einen Kiwi, der liefert, waere nur Stille: dann ist
-    // das Funkgeraet wieder zu hoeren.
+    // "Radio stumm" kann zweierlei heissen: Ruhe (Ton-Schalter, ohne Kiwi)
+    // oder "nur den Kiwi hoeren". Nur im zweiten Fall kommt der Radio-Ton von
+    // selbst zurueck, und nur wenn ein Kiwi wegbricht, den der Betreiber
+    // hoeren will (2026-11-28: vorher schaltete auch ein fremder
+    // Wasserfall-Kiwi das stumme Radio wieder laut).
     connect(m_kiwiSdrManager, &KiwiSdrManager::profileStateChanged, this,
-            [this](const QString&, KiwiSdrClient::State st, const QString&) {
-        if (!m_radioMuted || m_kiwiReplayMutedRadio
-            || (st != KiwiSdrClient::State::Error
-                && st != KiwiSdrClient::State::Busy
-                && st != KiwiSdrClient::State::Disconnected)) {
+            [this](const QString& id, KiwiSdrClient::State st, const QString&) {
+        noteKiwiHeardWhileMuted();
+        const bool silent = st == KiwiSdrClient::State::Error
+            || st == KiwiSdrClient::State::Busy
+            || st == KiwiSdrClient::State::Waiting
+            || st == KiwiSdrClient::State::CampDisconnected
+            || st == KiwiSdrClient::State::Disconnected;
+        if (!silent || !m_radioMuted || !m_radioMuteReliesOnKiwi
+            || !kiwiSoundWanted(id)) {
             return;
         }
         for (const auto& pr : m_kiwiSdrManager->profiles()) {
             const KiwiSdrClient::State other = m_kiwiSdrManager->state(pr.id);
-            if (m_kiwiSdrManager->assignedSliceForProfile(pr.id) >= 0
-                && !m_kiwiUserMuted.contains(pr.id)
+            if (kiwiSoundWanted(pr.id)
                 && (KiwiSdrClient::stateHasReceiveAudio(other)
                     || other == KiwiSdrClient::State::Connecting)) {
                 return;
             }
+        }
+        // Waehrend des Nachhoerens bleibt es stumm; danach nicht mehr.
+        if (m_kiwiReplayMutedRadio) {
+            m_kiwiReplayRadioWasMuted = false;
+            return;
         }
         setRadioMuted(false);
         showToast(tr("Radio sound is on again: no Kiwi is delivering audio."),
@@ -649,14 +660,43 @@ void MainWindow::setAllKiwiSound(bool on)
     }
 }
 
-// "Radio stumm": nur Wiedergabe im Lautsprecher-Mix. Ohne hoerbaren Kiwi
-// waere das Stille, also nur mit mindestens einem Kiwi mit Ton -- und es geht
-// von selbst aus, wenn der letzte Kiwi-Ton wegfaellt.
+bool MainWindow::kiwiSoundWanted(const QString& profileId) const
+{
+    return m_kiwiSdrManager
+        && m_kiwiSdrManager->assignedSliceForProfile(profileId) >= 0
+        && !m_kiwiUserMuted.contains(profileId);
+}
+
+void MainWindow::noteKiwiHeardWhileMuted()
+{
+    if (!m_radioMuted || !m_kiwiSdrManager) { return; }
+    for (const auto& pr : m_kiwiSdrManager->profiles()) {
+        if (kiwiSoundWanted(pr.id)
+            && KiwiSdrClient::stateHasReceiveAudio(
+                m_kiwiSdrManager->state(pr.id))) {
+            m_radioMuteReliesOnKiwi = true;
+            return;
+        }
+    }
+}
+
+// Klick auf "Mute radio" oder den Ton-Schalter im Panadapter-Kopf: die Wahl
+// gilt, auch wenn gerade das Nachhoeren stumm geschaltet hat.
+void MainWindow::setRadioMutedByUser(bool on)
+{
+    m_kiwiReplayMutedRadio = false;
+    setRadioMuted(on);
+}
+
+// "Radio stumm": nur Wiedergabe im Lautsprecher-Mix, auch ohne Kiwi. Wann sie
+// von selbst ausgeht, steht in wireKiwiGroup.
 void MainWindow::setRadioMuted(bool on)
 {
     AudioEngine* audio = m_radioModel ? m_radioModel->audioEngine() : nullptr;
     if (!audio) { m_radioMuted = false; return; }
     m_radioMuted = on;
+    if (on) { noteKiwiHeardWhileMuted(); }
+    else { m_radioMuteReliesOnKiwi = false; }
     audio->setMuteNonKiwi(on);
     qCInfo(lcKiwiSdr) << "Radio-Ton:" << (on ? "stumm" : "an")
                       << "(Schalter Panadapter-Kopf oder Kiwi-Fenster)";
@@ -773,6 +813,8 @@ void MainWindow::setKiwiVolumeDb(const QString& profileId, int db)
 
 void MainWindow::refreshKiwiSoundButtons()
 {
+    // Ton ein an einem schon laufenden Kiwi aendert keinen Zustand.
+    noteKiwiHeardWhileMuted();
     if (m_kiwiStrip && m_kiwiSdrManager && !m_kiwiOwnProfileId.isEmpty()) {
         m_kiwiStrip->setSoundActive(
             m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId) >= 0

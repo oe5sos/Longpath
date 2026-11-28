@@ -290,7 +290,7 @@ public:
     void setKiwiSoloForTest(bool on) { setKiwiSolo(on); }
     void adoptPickedKiwiForTest(const QString& endpoint, const QString& name)
     { adoptPickedKiwi(endpoint, name, 10.0, false, 0.0, 0.0); }
-    void setRadioMutedForTest(bool on) { setRadioMuted(on); }
+    void setRadioMutedForTest(bool on) { setRadioMutedByUser(on); }
     bool radioMutedForTest() const { return m_radioMuted; }
     void setKiwiSoundForTest(const QString& id, bool on) { setKiwiSound(id, on); }
     void retireKiwiForTest(const QString& id) { retireKiwi(id); }
@@ -1742,6 +1742,9 @@ private:
     void refreshKiwiSoundButtons();
     void syncKiwiWindowStrips();   // offenes Fenster: Streifen je laufendem Kiwi
     void setRadioMuted(bool on);
+    void setRadioMutedByUser(bool on);
+    bool kiwiSoundWanted(const QString& profileId) const;   // zugeordnet, Ton an
+    void noteKiwiHeardWhileMuted();
     void zoomKiwiStrip(const QString& profileId, int direction);
     void setAllKiwiSound(bool on);
     void startKiwiGroupRecording(const QString& profileId);
@@ -2395,6 +2398,8 @@ private:
     QTimer* m_kiwiSoloTimer{nullptr};   // Solo geht nach 30 s von selbst aus
     bool m_kiwiSoloOn{false};
     bool m_radioMuted{false};
+    // Waehrend "Radio stumm" lief ein Kiwi: bricht er weg, kommt das Radio.
+    bool m_radioMuteReliesOnKiwi{false};
     QHash<QString, class KiwiRecording*> m_kiwiGroupRecordings;
     QHash<QString, QPointF> m_kiwiPositions;   // Profilkennung -> (Breite, Laenge)
     QPointer<class UpdateDialog> m_updateDialog;

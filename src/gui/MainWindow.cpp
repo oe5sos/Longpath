@@ -5123,8 +5123,10 @@ void MainWindow::wirePanBadgeHandlers()
                 this, &MainWindow::onPanFloatRequested,
                 Qt::UniqueConnection);
         connect(applet, &PanadapterApplet::radioMuteToggled,
-                this, &MainWindow::setRadioMuted,
+                this, &MainWindow::setRadioMutedByUser,
                 Qt::UniqueConnection);
+        // Eine neue Kachel zeigt gleich den geltenden Stand.
+        applet->setRadioMutedActive(m_radioMuted);
         // Der Rueckweg. Ohne ihn ist der Schalter im Kopf der Kachel
         // eine Einbahnstrasse — genau der Zustand, ueber den sich der
         // Betreiber am 2026-08-19 beschwert hat.

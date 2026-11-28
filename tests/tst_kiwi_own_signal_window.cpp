@@ -15,6 +15,8 @@
 // stuerzt nicht ab) -- ohne die Wache aus HeadlessMacGuard.h.
 //
 // Longpath-eigener Pruefstand, kein Port.
+#include <QAbstractButton>
+#include <QTcpServer>
 #include <QtTest>
 #include <QLabel>
 #include <QPushButton>
@@ -190,6 +192,70 @@ private slots:
                  "beim Start darf nur ein kleines Stueck abgehen");
         QTRY_VERIFY_WITH_TIMEOUT(!mw->kiwiReplayForTest().isPlaying(), 6000);
         QVERIFY(!mw->radioMutedForTest());
+        knopf->setChecked(false);
+        mw->setKiwiOwnSignalForTest(false);
+        clearProfiles(mgr);
+    }
+
+    // 2026-11-28: wer waehrend des Nachhoerens selbst "stumm" klickt, bleibt
+    // stumm -- vorher stellte das Ende der Wiedergabe den alten Stand her.
+    // Und bricht der Kiwi waehrend der Wiedergabe weg, bleibt danach nicht
+    // alles still.
+    void nachhoerenLaesstDieEigeneWahlStehen_data()
+    {
+        QTest::addColumn<bool>("kiwiBrichtWeg");
+        QTest::newRow("selbst geklickt") << false;
+        QTest::newRow("Kiwi bricht weg") << true;
+    }
+
+    void nachhoerenLaesstDieEigeneWahlStehen()
+    {
+        QFETCH(bool, kiwiBrichtWeg);
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        QVERIFY(mgr);
+        clearProfiles(mgr);
+        QTcpServer stumm;
+        QVERIFY(stumm.listen(QHostAddress::LocalHost, 0));
+        mw->addKiwiSdrReceiverForTest(
+            QStringLiteral("Nah"),
+            QStringLiteral("127.0.0.1:%1").arg(stumm.serverPort()));
+        const QString pid = mgr->profiles().first().id;
+        mw->setKiwiOwnSignalProfileForTest(pid, 38.0);
+        mw->setKiwiOwnSignalForTest(true);
+        QVERIFY(mw->kiwiOwnSignalOnForTest());
+        auto* knopf = mw->kiwiSdrAppletForTest()->findChild<QPushButton*>(
+            QStringLiteral("kiwiReplayButton"));
+        QVERIFY(knopf);
+        knopf->setChecked(true);
+        mgr->setStateForTest(pid, KiwiSdrClient::State::Connected);
+        if (kiwiBrichtWeg) { mw->setRadioMutedForTest(true); }
+
+        const QByteArray sekunde(1000 * KiwiReplayBuffer::kBytesPerMs, '\0');
+        mw->kiwiOwnSignalTxEdgeForTest(true);
+        emit mgr->decodedAudioReady(pid, sekunde);
+        mw->kiwiOwnSignalTxEdgeForTest(false);
+        QTRY_VERIFY_WITH_TIMEOUT(mw->kiwiReplayForTest().isPlaying(), 8000);
+        QVERIFY(mw->radioMutedForTest());
+
+        if (kiwiBrichtWeg) {
+            mgr->setStateForTest(pid, KiwiSdrClient::State::Error);
+            QVERIFY(mw->radioMutedForTest());   // bis zum Ende der Wiedergabe
+        } else {
+            auto* panSound = mw->findChild<QAbstractButton*>(
+                QStringLiteral("panHeaderSoundToggle"));
+            QVERIFY(panSound && !panSound->isChecked());
+            panSound->click();                  // laut
+            QVERIFY(!mw->radioMutedForTest());
+            panSound->click();                  // und wieder stumm
+            QVERIFY(mw->radioMutedForTest());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!mw->kiwiReplayForTest().isPlaying(), 6000);
+        QCOMPARE(mw->radioMutedForTest(), !kiwiBrichtWeg);
         knopf->setChecked(false);
         mw->setKiwiOwnSignalForTest(false);
         clearProfiles(mgr);
