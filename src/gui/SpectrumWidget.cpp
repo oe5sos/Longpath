@@ -4067,6 +4067,18 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
+    // Diagnose (Betreiber 2026-11-28): Skalengrenzen und Rauschboden, eine
+    // Zeile je Sekunde, damit sichtbar wird, was beim Senden springt.
+    {
+        static qint64 s_skalaDiagMs = 0;
+        if (jetztRahmenMs - s_skalaDiagMs >= 1000) {
+            s_skalaDiagMs = jetztRahmenMs;
+            qCInfo(lcSpectrum).nospace()
+                << "Skala: oben " << m_refLevel << " unten "
+                << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
+                << m_clarityFloorDbm << " dBm, Senden " << m_moxOverlay;
+        }
+    }
     m_spectrumAvenger.apply(m_displayLinearPixels,
                             avengerMode(m_spectrumAveraging),
                             static_cast<double>(alphaRahmen),
@@ -9251,6 +9263,10 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         return;  // idempotent
     }
     m_moxOverlay = isTx;
+    qCInfo(lcSpectrum).nospace()
+        << "Senden " << (isTx ? "an" : "aus") << ": Skala oben " << m_refLevel
+        << " unten " << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
+        << m_clarityFloorDbm << " dBm";
     // Nachlauf des gehaltenen Empfangsbilds (siehe haeltEmpfangsbild).
     m_sendeEndeMs = isTx ? 0 : QDateTime::currentMSecsSinceEpoch();
 
