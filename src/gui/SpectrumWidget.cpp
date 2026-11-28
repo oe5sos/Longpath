@@ -3896,9 +3896,11 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // Zweiton-Tor -- ein altes Messergebnis gilt dann nicht mehr (sonst
     // bliebe es stehen, wenn der Zweiton-Test mitten im Senden endet;
     // tst_zweiton_ausserhalb_malvorgang hat das gefunden).
-    if (haeltEmpfangsbild()) {
+    // Betreiber 2026-11-28 (Weg 1): beim Senden haelt nur die obere Linie das
+    // Empfangsbild (Mittelung unten ausgesetzt); der Wasserfall laeuft weiter.
+    const bool spurHalten = haeltEmpfangsbild();
+    if (spurHalten) {
         m_imdAnalysisValid = false;
-        return;
     }
 
     // Fuer dbmOverRange() gemerkt: die Umrechnung linear -> dBm
@@ -4079,14 +4081,17 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                 << m_clarityFloorDbm << " dBm, Senden " << m_moxOverlay;
         }
     }
-    m_spectrumAvenger.apply(m_displayLinearPixels,
-                            avengerMode(m_spectrumAveraging),
-                            static_cast<double>(alphaRahmen),
-                            dbmScale,
-                            noCorrection,
-                            false,
-                            0.0,
-                            m_renderedPixels);
+    // Gehaltene Linie: die letzte Empfangsspur bleibt stehen.
+    if (!spurHalten) {
+        m_spectrumAvenger.apply(m_displayLinearPixels,
+                                avengerMode(m_spectrumAveraging),
+                                static_cast<double>(alphaRahmen),
+                                dbmScale,
+                                noCorrection,
+                                false,
+                                0.0,
+                                m_renderedPixels);
+    }
 
     // ── Was kommt eigentlich herein? (2026-10-22) ────────────────────
     //
@@ -7408,9 +7413,8 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // der das Bild schreibt.
     if (!stelleWasserfallbildSicher()) { return; }
     if (m_wfStopOnTx && m_activePeakHold.txActive()) { return; }
-    // Gehaltenes Empfangsbild: die Kachel der Flex zeigt jetzt das eigene
-    // Sendesignal, nicht den Empfang.
-    if (haeltEmpfangsbild()) { return; }
+    // Betreiber 2026-11-28 (Weg 1): der Wasserfall bleibt beim Senden live;
+    // nur die obere Linie haelt das Empfangsbild (siehe updateSpectrumLinear).
     ++m_wfZeilenGeschrieben;
 
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
@@ -7857,12 +7861,8 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
     if (m_wfStopOnTx && m_activePeakHold.txActive()) {
         return;
     }
-    // Gehaltenes Empfangsbild: keine Zeile, auch nicht die zuletzt
-    // empfangene noch einmal -- der Zeitgeber schoebe sonst dieselbe
-    // Zeile 13 s lang weiter.
-    if (haeltEmpfangsbild()) {
-        return;
-    }
+    // Betreiber 2026-11-28 (Weg 1): der Wasserfall bleibt beim Senden live.
+
 
     // ── Kein Strom, keine Zeilen ────────────────────────────────────
     //
