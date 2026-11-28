@@ -1054,24 +1054,24 @@ private slots:
                  "die aktive Pille hat noch die alte Auswahl-Mulde");
     }
 
-    /// Schmal stehen Band · Mode · Ant oben und Filter · Step · NR · Rate
-    /// unten -- der Umbruch sitzt fest vor „Filter", nicht bei jeder
-    /// Breite woanders.
-    void schmalBrichtFestVorFilterUm()
+    /// Auch schmal stehen alle sieben Gruppen in EINER Reihe, je mit zwei
+    /// Pillenzeilen (Betreiber 2026-11-27: „genau wie das Bild von 13:49").
+    /// Der frühere Umbruch vor „Filter" ließ die zweite Pillenzeile eine
+    /// Zeile zu tief beginnen.
+    void schmalBleibtEineZeile()
     {
         CommandBar bar;
-        bar.resize(900, 120);
+        bar.resize(1600, 70);
         bar.show();
         QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
-        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
-
-        QVERIFY2(bar.zweiZeilenAktiv(), "bei 900 Punkten muss die Leiste zweizeilig sein");
-        const QVector<QStringList> z = bar.zeilenGruppen();
-        QCOMPARE(z.size(), 2);
-        QCOMPARE(z.at(0), (QStringList{QStringLiteral("Band"), QStringLiteral("Mode"),
-                                       QStringLiteral("Ant")}));
-        QCOMPARE(z.at(1), (QStringList{QStringLiteral("Filter"), QStringLiteral("Step"),
-                                       QStringLiteral("NR"), QStringLiteral("Rate")}));
+        for (int breite : {1600, 1040, 900, 800}) {
+            bar.resize(breite, 120);
+            for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+            QVERIFY(!bar.zweiZeilenAktiv());
+            const QVector<QStringList> z = bar.zeilenGruppen();
+            QCOMPARE(z.at(0).size(), 7);
+            QVERIFY(z.at(1).isEmpty());
+        }
     }
 
     /// Breit bleibt es bei einer Zeile, wie bisher: die untere ist leer.
@@ -1088,27 +1088,6 @@ private slots:
         QCOMPARE(z.at(0).size(), 7);
         QVERIFY(z.at(1).isEmpty());
     }
-
-    /// Die Umschaltung sitzt an der Schwelle: darunter zwei Zeilen,
-    /// darüber eine. Gilt bei jeder Schrift, weil nur die Breite zählt.
-    void umschaltungSitztAnDerSchwelle()
-    {
-        CommandBar bar;
-        bar.resize(1600, 70);
-        bar.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
-        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
-
-        bar.resize(CommandBar::kEinzeiligUnterBreite + 40, 70);
-        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
-        QVERIFY(!bar.zweiZeilenAktiv());
-
-        bar.resize(CommandBar::kEinzeiligUnterBreite - 200, 70);
-        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
-        QVERIFY(bar.zweiZeilenAktiv());
-    }
-
-
 
     /// Ab 1700 Punkten wachsen die Pillen, und die Gruppen bekommen ihre
     /// Beschriftung zurueck; darunter bleibt es kompakt ohne Beschriftung
