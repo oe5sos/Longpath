@@ -94,12 +94,22 @@ warren@wpratt.com
 #include "MasterMixer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <vector>
 #include <limits>
 
 namespace Longpath {
 
+
+std::int64_t MasterMixer::nowNs() const {
+#ifdef LONGPATH_BUILD_TESTS
+    if (m_clockForTest) { return m_clockForTest(); }
+#endif
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 void MasterMixer::setSliceGain(int sliceId, float gain, float pan) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
@@ -169,6 +179,16 @@ void MasterMixer::setSliceStreaming(int sliceId, bool streaming) {
     m_membershipEpoch.fetch_add(1, std::memory_order_release);
 }
 
+void MasterMixer::ensureSlice(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    m_slices.try_emplace(sliceId);
+}
+
+bool MasterMixer::hasSlice(int sliceId) const {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    return m_slices.find(sliceId) != m_slices.end();
+}
+
 void MasterMixer::setSliceOpportunistic(int sliceId, bool opportunistic) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     m_slices[sliceId].opportunistic.store(opportunistic,
@@ -181,6 +201,20 @@ void MasterMixer::setSliceCushion(int sliceId, int startFrames, int maxFrames) {
     st.cushionMax.store(std::max(kOpportunisticPrimeMarginFrames, maxFrames),
                         std::memory_order_release);
     st.cushionStart.store(std::max(0, startFrames), std::memory_order_release);
+}
+
+void MasterMixer::restartSliceCushion(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    m_slices[sliceId].cushionRestart.store(true, std::memory_order_release);
+}
+
+void MasterMixer::resetSliceCushion(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    SliceState& st = m_slices[sliceId];
+    st.cushionStart.store(0, std::memory_order_release);
+    st.cushionMax.store(kOpportunisticCushionMaxFrames,
+                        std::memory_order_release);
+    st.cushionRestart.store(true, std::memory_order_release);
 }
 
 void MasterMixer::setRampFrames(int frames) {
@@ -229,7 +263,7 @@ void MasterMixer::ensureRing(SliceState& st, int frames) {
 }
 
 void MasterMixer::accumulate(int sliceId, const float* samples, int frames,
-                             bool muted) {
+                             bool muted, bool opportunisticOnly) {
     // Audio-thread hot path. No lock; rely on startup/connect-time
     // invariant that the map is stable while audio is streaming.
     auto it = m_slices.find(sliceId);
@@ -239,6 +273,9 @@ void MasterMixer::accumulate(int sliceId, const float* samples, int frames,
     SliceState& st = it->second;
     const bool opportunistic =
         st.opportunistic.load(std::memory_order_acquire);
+    // Der eine Schnappschuss oben entscheidet auch ueber den Beitritt zur
+    // Schranke weiter unten.
+    if (opportunisticOnly && !opportunistic) { return; }
     if (!opportunistic
         && !st.streaming.load(std::memory_order_acquire)) {
         return;
@@ -270,6 +307,7 @@ void MasterMixer::accumulate(int sliceId, const float* samples, int frames,
     if (st.capFrames <= 0) { return; }
 
     st.idleDrains = 0;
+    if (opportunistic) { st.lastDeliveryNs = nowNs(); }
 
     // Enrol as a barrier member: this slice is demonstrably delivering.
     // Opportunistic slots (the TX monitor) are mixed in but never enrol,
@@ -348,12 +386,19 @@ int MasterMixer::tryDrain(float* out, int maxFrames) {
     // aufgefuellt und zerhackt, und die Ausgabe bekam etwa doppelt so viel
     // wie Echtzeit (Krachen, sobald ein Kiwi zu hoeren war). Mit mindestens
     // zwei lebenden Quellen gibt eine den Takt vor -- bevorzugt eine ohne
-    // eigenes Netz-Polster (Flex, Mithoerton), sonst die mit der kleinsten
-    // Nummer -- und die anderen durchlaufen das Polster-Tor.
-    const SliceState* pacer = nullptr;
+    // eigenes Netz-Polster (Flex, Mithoerton) -- und die anderen durchlaufen
+    // das Polster-Tor.
+    //
+    // 2026-11-28: wer laenger als kPacerStallNs nichts geliefert hat, gibt
+    // den Takt ab (vorher erst nach kPacerLiveDrains Zuegen, bei zwei Kiwis
+    // rund eine Sekunde Stille fuer alle). Bei Gleichstand behaelt ihn der
+    // bisherige Taktgeber, sonst die kleinste Nummer: wer zurueckkommt,
+    // reisst ihn nicht an sich.
+    SliceState* pacer = nullptr;
     int pacerId = 0;
-    bool pacerPlain = false;
+    int pacerRank = 0;
     int live = 0;
+    const std::int64_t now = nowNs();
     for (auto& kv : m_slices) {
         SliceState& st = kv.second;
         if (st.idleDrains < kPacerLiveDrains * 1000) { ++st.idleDrains; }
@@ -364,15 +409,37 @@ int MasterMixer::tryDrain(float* out, int maxFrames) {
             continue;
         }
         ++live;
+        const bool recent = now - st.lastDeliveryNs <= kPacerStallNs;
         const bool plain = st.cushionStart.load(std::memory_order_acquire) == 0;
-        if (!pacer || (plain && !pacerPlain)
-            || (plain == pacerPlain && kv.first < pacerId)) {
+        const int rank = (recent ? 4 : 0) + (plain ? 2 : 0)
+                         + (kv.first == m_pacerId ? 1 : 0);
+        if (!pacer || rank > pacerRank
+            || (rank == pacerRank && kv.first < pacerId)) {
             pacer = &st;
             pacerId = kv.first;
-            pacerPlain = plain;
+            pacerRank = rank;
         }
     }
     if (live < 2 || anyMember) { pacer = nullptr; }
+    if (pacer && pacerId != m_pacerId) {
+        const auto before = m_slices.find(m_pacerId);
+        if (before != m_slices.end()) {
+            // Der bisherige muss sein Polster neu fuellen ...
+            before->second.primed = false;
+            // ... und der neue spielt seinen Vorrat nicht nach: sonst kaeme
+            // er mit jedem Zug eines anderen zusaetzlich heraus, schneller
+            // als Echtzeit. Er faengt mit dem Neuesten an, eingeblendet.
+            if (pacer->avail > maxFrames) {
+                pacer->rd = (pacer->rd + pacer->avail - maxFrames)
+                            % pacer->capFrames;
+                pacer->avail = maxFrames;
+                pacer->curL = 0.0f;
+                pacer->curR = 0.0f;
+            }
+            pacer->trimPending = false;
+        }
+        m_pacerId = pacerId;
+    }
 
     if (!anyMember) {
         // Only opportunistic contributors. With a pacer its backlog sets the
@@ -441,6 +508,10 @@ int MasterMixer::tryDrain(float* out, int maxFrames) {
         // mode one clean dropout instead of per-drain chatter.
         if (barrierPaced && &st != pacer
             && st.opportunistic.load(std::memory_order_acquire)) {
+            if (st.cushionRestart.exchange(false, std::memory_order_acq_rel)) {
+                st.cushion = 0;
+                st.primed = false;
+            }
             if (st.cushion <= 0) {
                 const int start = st.cushionStart.load(std::memory_order_acquire);
                 st.cushion = start > 0 ? start : kOpportunisticPrimeMarginFrames;

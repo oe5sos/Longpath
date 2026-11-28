@@ -52,6 +52,8 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QGuiApplication>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
 
 #include <algorithm>
@@ -73,7 +75,15 @@ void kiwiFensterNachVorn(QWidget* panel, QWidget* haupt)
     if (w->width() < mind.width() || w->height() < mind.height()) {
         w->resize(qMax(w->width(), mind.width() + 4), qMax(w->height(), mind.height() + 30));
     }
-    if (haupt && !haupt->frameGeometry().intersects(w->frameGeometry())) {
+    // Auf dem zweiten Schirm neben dem Hauptfenster ist es zu sehen und bleibt
+    // dort; geholt wird nur, was auf keinem Schirm greifbar ist.
+    bool zuSehen = false;
+    const QList<QScreen*> schirme = QGuiApplication::screens();
+    for (const QScreen* s : schirme) {
+        const QRect teil = s->availableGeometry().intersected(w->frameGeometry());
+        if (teil.width() >= 120 && teil.height() >= 60) { zuSehen = true; }
+    }
+    if (haupt && !zuSehen) {
         const QPoint c = haupt->frameGeometry().center();
         w->move(c.x() - w->width() / 2, c.y() - w->height() / 2);
     }
@@ -101,7 +111,7 @@ void MainWindow::wireKiwiGroup()
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::soloToggled, this,
             [this](bool on) { setKiwiSolo(on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::radioMuteToggled, this,
-            [this](bool on) { setRadioMuted(on); });
+            [this](bool on) { setRadioMutedByUser(on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::soundRequested, this,
             [this](const QString& id, bool on) { setKiwiSound(id, on); });
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::volumeChanged, this,
@@ -129,24 +139,35 @@ void MainWindow::wireKiwiGroup()
                       ToastSeverity::Warning, 8000);
         }
     });
-    // "Radio stumm" ohne einen Kiwi, der liefert, waere nur Stille: dann ist
-    // das Funkgeraet wieder zu hoeren.
+    // "Radio stumm" kann zweierlei heissen: Ruhe (Ton-Schalter, ohne Kiwi)
+    // oder "nur den Kiwi hoeren". Nur im zweiten Fall kommt der Radio-Ton von
+    // selbst zurueck, und nur wenn ein Kiwi wegbricht, den der Betreiber
+    // hoeren will (2026-11-28: vorher schaltete auch ein fremder
+    // Wasserfall-Kiwi das stumme Radio wieder laut).
     connect(m_kiwiSdrManager, &KiwiSdrManager::profileStateChanged, this,
-            [this](const QString&, KiwiSdrClient::State st, const QString&) {
-        if (!m_radioMuted || m_kiwiReplayMutedRadio
-            || (st != KiwiSdrClient::State::Error
-                && st != KiwiSdrClient::State::Busy
-                && st != KiwiSdrClient::State::Disconnected)) {
+            [this](const QString& id, KiwiSdrClient::State st, const QString&) {
+        noteKiwiHeardWhileMuted();
+        const bool silent = st == KiwiSdrClient::State::Error
+            || st == KiwiSdrClient::State::Busy
+            || st == KiwiSdrClient::State::Waiting
+            || st == KiwiSdrClient::State::CampDisconnected
+            || st == KiwiSdrClient::State::Disconnected;
+        if (!silent || !m_radioMuted || !m_radioMuteReliesOnKiwi
+            || !kiwiSoundWanted(id)) {
             return;
         }
         for (const auto& pr : m_kiwiSdrManager->profiles()) {
             const KiwiSdrClient::State other = m_kiwiSdrManager->state(pr.id);
-            if (m_kiwiSdrManager->assignedSliceForProfile(pr.id) >= 0
-                && !m_kiwiUserMuted.contains(pr.id)
+            if (kiwiSoundWanted(pr.id)
                 && (KiwiSdrClient::stateHasReceiveAudio(other)
                     || other == KiwiSdrClient::State::Connecting)) {
                 return;
             }
+        }
+        // Waehrend des Nachhoerens bleibt es stumm; danach nicht mehr.
+        if (m_kiwiReplayMutedRadio) {
+            m_kiwiReplayRadioWasMuted = false;
+            return;
         }
         setRadioMuted(false);
         showToast(tr("Radio sound is on again: no Kiwi is delivering audio."),
@@ -556,7 +577,8 @@ void MainWindow::setKiwiSound(const QString& profileId, bool on)
         m_kiwiSdrManager->clearSliceAssignment(assigned);
         // Die Scheibe, die wir fuer den Ton angelegt haben, wieder wegraeumen;
         // eine fremde (Antennenwahl am Slice) bleibt stehen.
-        if (m_kiwiSoundSlices.value(profileId, -1) == assigned) {
+        const bool createdForKiwi = m_kiwiCreatedSlices.remove(assigned);
+        if (createdForKiwi || m_kiwiSoundSlices.value(profileId, -1) == assigned) {
             m_kiwiSoundSlices.remove(profileId);
             if (SliceModel* s = m_radioModel->sliceById(assigned)) {
                 s->setSuppressAutoStreamBinding(false);
@@ -638,14 +660,43 @@ void MainWindow::setAllKiwiSound(bool on)
     }
 }
 
-// "Radio stumm": nur Wiedergabe im Lautsprecher-Mix. Ohne hoerbaren Kiwi
-// waere das Stille, also nur mit mindestens einem Kiwi mit Ton -- und es geht
-// von selbst aus, wenn der letzte Kiwi-Ton wegfaellt.
+bool MainWindow::kiwiSoundWanted(const QString& profileId) const
+{
+    return m_kiwiSdrManager
+        && m_kiwiSdrManager->assignedSliceForProfile(profileId) >= 0
+        && !m_kiwiUserMuted.contains(profileId);
+}
+
+void MainWindow::noteKiwiHeardWhileMuted()
+{
+    if (!m_radioMuted || !m_kiwiSdrManager) { return; }
+    for (const auto& pr : m_kiwiSdrManager->profiles()) {
+        if (kiwiSoundWanted(pr.id)
+            && KiwiSdrClient::stateHasReceiveAudio(
+                m_kiwiSdrManager->state(pr.id))) {
+            m_radioMuteReliesOnKiwi = true;
+            return;
+        }
+    }
+}
+
+// Klick auf "Mute radio" oder den Ton-Schalter im Panadapter-Kopf: die Wahl
+// gilt, auch wenn gerade das Nachhoeren stumm geschaltet hat.
+void MainWindow::setRadioMutedByUser(bool on)
+{
+    m_kiwiReplayMutedRadio = false;
+    setRadioMuted(on);
+}
+
+// "Radio stumm": nur Wiedergabe im Lautsprecher-Mix, auch ohne Kiwi. Wann sie
+// von selbst ausgeht, steht in wireKiwiGroup.
 void MainWindow::setRadioMuted(bool on)
 {
     AudioEngine* audio = m_radioModel ? m_radioModel->audioEngine() : nullptr;
     if (!audio) { m_radioMuted = false; return; }
     m_radioMuted = on;
+    if (on) { noteKiwiHeardWhileMuted(); }
+    else { m_radioMuteReliesOnKiwi = false; }
     audio->setMuteNonKiwi(on);
     qCInfo(lcKiwiSdr) << "Radio-Ton:" << (on ? "stumm" : "an")
                       << "(Schalter Panadapter-Kopf oder Kiwi-Fenster)";
@@ -762,6 +813,8 @@ void MainWindow::setKiwiVolumeDb(const QString& profileId, int db)
 
 void MainWindow::refreshKiwiSoundButtons()
 {
+    // Ton ein an einem schon laufenden Kiwi aendert keinen Zustand.
+    noteKiwiHeardWhileMuted();
     if (m_kiwiStrip && m_kiwiSdrManager && !m_kiwiOwnProfileId.isEmpty()) {
         m_kiwiStrip->setSoundActive(
             m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId) >= 0
@@ -775,8 +828,10 @@ void MainWindow::refreshKiwiSoundButtons()
         QString title = kiwiLostTitle(m_kiwiOwnProfileId);
         QString detail = m_kiwiSdrManager->stateDetail(m_kiwiOwnProfileId);
         if (title.isEmpty() && noPicture) {
-            title = tr("No picture — this Kiwi has no free waterfall channel");
             detail = m_kiwiSdrManager->waterfallDetail(m_kiwiOwnProfileId);
+            title = detail == KiwiSdrClient::waterfallLostDetail()
+                ? tr("Picture lost — sound continues")
+                : tr("No picture — this Kiwi has no free waterfall channel");
         }
         m_kiwiStrip->setLost(title, detail);
     }
@@ -788,7 +843,11 @@ void MainWindow::refreshKiwiSoundButtons()
         const KiwiSdrClient::State st = m_kiwiSdrManager->state(pr.id);
         const bool up = st == KiwiSdrClient::State::Connected || st == KiwiSdrClient::State::Camping;
         QString notice;
-        if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)) {
+        if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)
+            && m_kiwiSdrManager->waterfallDetail(pr.id)
+                   == KiwiSdrClient::waterfallLostDetail()) {
+            notice = KiwiSdrClient::waterfallLostDetail();
+        } else if (up && !m_kiwiSdrManager->waterfallAvailable(pr.id)) {
             notice = audible
                 ? tr("This Kiwi has no free waterfall channel — sound only.")
                 : tr("This Kiwi has no free waterfall channel — nothing to show. "
@@ -1025,20 +1084,34 @@ void MainWindow::sendKiwiGroupTracking()
                 const int os = m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId);
                 if (os >= 0 && !follow.contains(os)) { follow << os; }
             }
+            // Ein abgeloester "Mein Signal"-Kiwi bleibt hoerbar und muss
+            // darum mitziehen -- aber nur auf einer Scheibe, die eigens fuer
+            // ihn angelegt wurde, nie auf einer vom Betreiber gewaehlten.
+            for (const QString& wid : std::as_const(m_kiwiListenWanted)) {
+                const int ws = m_kiwiSdrManager->assignedSliceForProfile(wid);
+                if (ws >= 0 && m_kiwiCreatedSlices.contains(ws)
+                    && !follow.contains(ws)) {
+                    follow << ws;
+                }
+            }
             for (const int sliceId : std::as_const(follow)) {
                 SliceModel* ks = kiwiControllableSlice(sliceId);
                 if (!ks) { continue; }
                 if (ks->frequency() != double(hz)) { ks->setFrequency(double(hz)); }
                 if (ks->dspMode() != txs->dspMode()) { ks->setDspMode(txs->dspMode()); }
+                const QString pid =
+                    m_kiwiSdrManager->assignedProfileForSlice(sliceId);
+                // "Mein Signal" fuehrt Durchlass und Ansicht selbst
+                // (sendKiwiOwnSignalTracking). Von hier aus bekam der Kiwi
+                // jede Sekunde wieder das schmale Empfangsfilter der
+                // Sendescheibe (2026-11-28).
+                if (m_kiwiOwnSignalOn && pid == m_kiwiOwnProfileId) { continue; }
                 m_kiwiSdrManager->updateSliceTracking(
                     sliceId, double(hz) / 1.0e6, SliceModel::modeName(txs->dspMode()),
                     txs->filterLow(), txs->filterHigh(), ks->panKey(),
                     QString(), SliceModel::cwPitchHz());
                 // Auch das Bild zieht mit (Bandwechsel). Gleiches weist der
-                // Client selbst ab. "Mein Signal" regelt seine Ansicht selbst.
-                const QString pid =
-                    m_kiwiSdrManager->assignedProfileForSlice(sliceId);
-                if (m_kiwiOwnSignalOn && pid == m_kiwiOwnProfileId) { continue; }
+                // Client selbst ab.
                 SpectrumWidget* tsw = spectrumForSlice(txs);
                 const double view = m_kiwiViewSpanHz.value(
                     pid, tsw ? std::clamp(tsw->bandwidth(), kMinViewHz, kMaxViewHz)

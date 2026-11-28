@@ -259,7 +259,7 @@ void FmOptContainer::buildUi()
 
         for (QPushButton* btn : {m_txLowBtn, m_simplexBtn, m_txHighBtn, m_revBtn}) {
             btn->setCheckable(true);
-            btn->setStyleSheet(kDspToggle.toString());
+            btn->setStyleSheet(kDspToggle.toString() + Style::aktivGelb());
         }
 
         row->addWidget(m_txLowBtn);

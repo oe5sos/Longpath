@@ -27,6 +27,7 @@
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QThread>
+#include <QDateTime>
 #include <QTimer>
 #include <QUuid>
 
@@ -957,6 +958,8 @@ void KiwiSdrManager::disconnectProfile(const QString& id)
 {
     cancelReconnect(id);
     m_reconnectAttempts.remove(id);
+    m_shortSessions.remove(id);
+    m_sessionStartMs.remove(id);
     if (KiwiSdrClient* c = client(id)) {
         Q_UNUSED(c);
         qCInfo(lcKiwiSdr).noquote() << "Disconnecting" << displayName(id);
@@ -1336,6 +1339,7 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
             << "State" << displayName(id) << "->" << static_cast<int>(state)
             << (detail.isEmpty() ? QString() : QStringLiteral("(") + detail + QStringLiteral(")"));
         if (state == KiwiSdrClient::State::Connecting) {
+            m_sessionStartMs.remove(id);
             m_telemetry.insert(id, {});
             m_waterfallAvailable.insert(id, true);
             m_waterfallDetails.remove(id);
@@ -1348,6 +1352,9 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
             m_reconnectAttempts.remove(id);
         }
         if (KiwiSdrClient::stateHasReceiveAudio(state)) {
+            if (!m_sessionStartMs.contains(id)) {
+                m_sessionStartMs.insert(id, QDateTime::currentMSecsSinceEpoch());
+            }
             const int idx = profileIndex(id);
             const bool hasAssignedSlice = assignedSliceForProfile(id) >= 0;
             if (idx >= 0 || hasAssignedSlice) {
@@ -1393,8 +1400,23 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
         if (client(id) != c) {
             return;
         }
+        const qint64 start = m_sessionStartMs.take(id);
+        const qint64 lasted =
+            start > 0 ? QDateTime::currentMSecsSinceEpoch() - start : 0;
+        const int shortCount =
+            shortSessionCount(m_shortSessions.value(id), lasted);
+        const int delay = delayAfterDropMs(shortCount);
+        if (delay < 0) {
+            qCWarning(lcKiwiSdr).noquote()
+                << "Giving up on" << displayName(id)
+                << "- the connection drops right after it is made";
+            m_shortSessions.remove(id);
+            m_reconnectAttempts.remove(id);
+            return;
+        }
+        m_shortSessions.insert(id, shortCount);
         m_reconnectAttempts.insert(id, 0);
-        scheduleReconnect(id);
+        scheduleReconnect(id, delay);
     }, Qt::QueuedConnection);
     // Scheitert der Versuch danach am Netz, folgen weitere mit wachsendem
     // Abstand (2026-11-27: vorher blieb es bei einem einzigen).

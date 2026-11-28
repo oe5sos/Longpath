@@ -135,7 +135,7 @@ KiwiOwnSignalStrip::KiwiOwnSignalStrip(QWidget* parent) : QWidget(parent)
     m_soundButton->setToolTip(tr("Listen to this Kiwi (audio on / off)"));
     m_soundButton->setAccessibleName(tr("Kiwi sound"));
     m_soundButton->setFixedHeight(18);
-    m_soundButton->setStyleSheet(btnStyle);
+    m_soundButton->setStyleSheet(btnStyle + Style::aktivGelb(QStringLiteral("QToolButton:checked")));
     connect(m_soundButton, &QToolButton::toggled, this, [this](bool on) { emit soundToggled(on); });
     m_gear = new QToolButton(this);
     m_gear->setText(QStringLiteral("\u2699"));

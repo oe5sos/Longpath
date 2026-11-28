@@ -103,6 +103,9 @@ public:
     KiwiSdrReceiverControls receiverControls() const { return m_receiverControls; }
     KiwiSdrReceiverTelemetry telemetry() const { return m_telemetry; }
     bool waterfallAvailable() const { return m_waterfallAvailable; }
+    // Meldetext, wenn die Bildverbindung abreisst und der Ton weiterlaeuft.
+    static QString waterfallLostDetail();
+    void markWaterfallLostForTest() { markWaterfallLost(); }
     // Pruefstand: eine Textmeldung bzw. ein Bild-Rahmen des W/F-Stroms.
     void feedWaterfallTextForTest(const QString& text)
     {
@@ -238,6 +241,7 @@ private:
     bool updateWaterfallFftBins(int binCount);
     bool updateCampStatusFromMetadata(const KiwiSdrProtocol::MsgToken& token);
     void updateWaterfallAvailability();
+    void markWaterfallLost();
     void resetCapabilityState();
     void updateProtocolStateFromMetadata();
     void mergeReceiverMetadata(
@@ -409,6 +413,7 @@ private:
     bool m_lastEmittedWaterfallAutoRange{false};
     int m_waterfallRateOverride{0};
     int m_displayWaterfallRate{100};
+    bool m_waterfallLost{false};
     bool m_waterfallAvailable{true};
     // Longpath 2026-11-25: so viele Bildzeilen seit dem Verbinden (gezaehlt
     // bis kRowsProveWaterfall).

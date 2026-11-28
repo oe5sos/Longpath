@@ -1671,6 +1671,12 @@ MainWindow::~MainWindow()
     // showConnectionPanel().
     m_shuttingDown = true;
 
+    // Wird das Fenster OHNE closeEvent() zerstoert, muss ein schwebender
+    // Panadapter weg, solange alle Widgets noch leben: ~PanadapterStack hing
+    // ihn sonst in ein sterbendes Elternfenster zurueck und lief in eine
+    // endlose createWinId()-Rekursion (2026-11-28). Nach closeEvent() leer.
+    if (m_panStack) { m_panStack->shutDownFloating(); }
+
     // Sicherheitsnetz, 2026-09-03: regulaer haelt closeEvent() den
     // SpectrumThread an, lange bevor es hierher kommt. Wird ein
     // MainWindow aber OHNE closeEvent() zerstoert (Ausnahmepfad, Test-
@@ -3712,13 +3718,18 @@ void MainWindow::wireProfileRail()
     // Kürzel der Pille: höchstens drei Zeichen, leer = erster Buchstabe.
     connect(m_profileRail, &ProfileRail::kuerzelRequested, this,
             [this](const QString& name) {
-        QInputDialog dlg(this);
+        // Nicht auf dem Stapel (2026-11-28, tst_kein_kind_auf_dem_stapel):
+        // stirbt das Fenster waehrend exec(), raeumte Qt den Dialog sonst
+        // ein zweites Mal ab. Siehe ScopedChildWidget.h.
+        ScopedChildWidget<QInputDialog> dlgOwner(this);
+        QInputDialog& dlg = *dlgOwner.get();
+        const QPointer<MainWindow> self(this);
         dlg.setWindowTitle(tr("Short name"));
         dlg.setLabelText(tr("Up to three characters, shown on the profile "
                             "button (empty = first letter of the name):"));
         dlg.setTextValue(m_layoutProfiles->kuerzel(name));
         if (QLineEdit* le = dlg.findChild<QLineEdit*>()) { le->setMaxLength(3); }
-        if (dlg.exec() != QDialog::Accepted) { return; }
+        if (dlg.exec() != QDialog::Accepted || !self) { return; }
         m_layoutProfiles->setKuerzel(name, dlg.textValue());
     });
 
@@ -5116,8 +5127,10 @@ void MainWindow::wirePanBadgeHandlers()
                 this, &MainWindow::onPanFloatRequested,
                 Qt::UniqueConnection);
         connect(applet, &PanadapterApplet::radioMuteToggled,
-                this, &MainWindow::setRadioMuted,
+                this, &MainWindow::setRadioMutedByUser,
                 Qt::UniqueConnection);
+        // Eine neue Kachel zeigt gleich den geltenden Stand.
+        applet->setRadioMutedActive(m_radioMuted);
         // Der Rueckweg. Ohne ihn ist der Schalter im Kopf der Kachel
         // eine Einbahnstrasse — genau der Zustand, ueber den sich der
         // Betreiber am 2026-08-19 beschwert hat.
@@ -8672,6 +8685,8 @@ void MainWindow::populateDefaultMeter()
     // Tools / DSP menu and from PureSignalApplet right-click handlers.
     connect(txApplet, &TxApplet::openPureSignalDialogRequested,
             this, &MainWindow::openPureSignalDialog);
+    connect(txApplet, &TxApplet::openFlexApdSetupRequested, this,
+            [this]() { openSetup(QStringLiteral("flexApd")); });
 
     // Phase 3M-4 Task 13 — capability-gated PS-A visibility.  Push initial
     // caps + keep them in sync on RadioModel::currentRadioChanged.  TxApplet
@@ -11689,8 +11704,18 @@ void MainWindow::populateDefaultMeter()
         // umgerechnet von tools/werksprofile_ziehen.py; der Profilrahmen
         // zieht sie auf groesseren Schirmen hoch. Wer schon Profile hat,
         // bekommt sie nie: ladeWerksvorgabe() prueft das selbst.
+        //
+        // Nicht in Pruefstaenden (2026-11-28): jeder Pruefstand startet mit
+        // frischem Einstellungsordner, ist also eine „frische Installation"
+        // und bekam Martins Profil N samt schwebendem Panadapter. 15 Faelle
+        // im Gesamtlauf des Docks fielen daran, weil sie das eingebaute
+        // Ausgangsbild erwarten. isTestModeEnabled() ist in jedem
+        // Pruefstand wahr und in der App nie; das Tor steht hier beim
+        // Aufrufer, ladeWerksvorgabe() selbst bleibt pruefbar
+        // (tst_werksprofile).
         bool werksvorgabe = false;
-        if (m_layoutProfiles->names().isEmpty()) {
+        if (m_layoutProfiles->names().isEmpty()
+            && !QStandardPaths::isTestModeEnabled()) {
             QFile vorgabe(LayoutProfiles::werksvorgabePfad());
             if (vorgabe.open(QIODevice::ReadOnly)) {
                 werksvorgabe = m_layoutProfiles->ladeWerksvorgabe(vorgabe.readAll());
@@ -16218,6 +16243,7 @@ void MainWindow::openSetup(const QString& pageKey)
         {QStringLiteral("peripherals"),   QStringLiteral("Peripherals")},
         // Phase 3P-III Task 14: RF-Kit setup page (Setup > CAT & Network > RF-Kit).
         {QStringLiteral("rfKit"),         QStringLiteral("RF-Kit")},
+        {QStringLiteral("flexApd"),       QStringLiteral("Predistortion (Flex)")},
     };
 
     auto* dialog = new SetupDialog(m_radioModel, this);
@@ -23000,6 +23026,12 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // oben in diesem closeEvent schon aufgenommen.
     if (m_contestFenster) { m_contestFenster->schliesse(); }
 #endif
+
+    // Laufende Kiwi-Aufnahmen abschliessen: bei Cmd+Q laeuft kein Destruktor
+    // mehr, die WAV-Datei bliebe mit Laenge 0 und das Bild fehlte (2026-11-28).
+    stopKiwiRecording();
+    const QStringList kiwiAufnahmen = m_kiwiGroupRecordings.keys();
+    for (const QString& id : kiwiAufnahmen) { stopKiwiGroupRecording(id); }
 
     if (m_panStack) { m_panStack->shutDownFloating(); }
 

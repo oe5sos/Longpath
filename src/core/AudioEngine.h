@@ -132,6 +132,7 @@ class PipeWireThreadLoop;
 
 #include <QDateTime>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <array>
@@ -573,6 +574,24 @@ public:
 
     void rxBlockReady(int sliceId, const float* samples, int frames);
 
+    // ── Nur EIN Thread treibt den Mischer (2026-11-28) ──────────────
+    //
+    // MasterMixer fuehrt seine Ringe und Lesezeiger ohne Schloss; das
+    // traegt nur, solange accumulate() und tryDrain() von einem Thread
+    // kommen. Mit Funkgeraet ist das der DSP-Thread. Kiwi-, Flex-,
+    // SunSDR- und RADE-Ton entstehen im Oberflaechen-Thread und liefen
+    // bis dahin daneben hinein (Knacken, moeglicher Absturz).
+    //
+    // `context` lebt im Misch-Thread (der RxDspWorker). Solange sein
+    // Thread laeuft, reicht submitRxBlock() die Bloecke dorthin weiter;
+    // sonst mischt es sofort. Beides nur im Oberflaechen-Thread rufen,
+    // und vor dem Beenden des Threads wieder nullptr setzen.
+    void setMixThreadContext(QObject* context);
+    // `opportunisticOnly`: Quelle "nebenher" (Kiwi, Flex, SunSDR), siehe
+    // MasterMixer::accumulate.
+    void submitRxBlock(int sliceId, const QByteArray& interleavedStereo,
+                       bool opportunisticOnly);
+
     // ── KiwiSDR-Ton (Stufe 5, 2026-08-23) ───────────────────────────
     //
     // Ein KiwiSDR liefert fertig entschluesselten Ton mit 24 kHz,
@@ -584,8 +603,9 @@ public:
     // Zuschnitt: Lautstaerke, Stummschaltung, Schwenk, Anti-VOX, der
     // VAX-Abgriff, die QSO-Aufnahme und die MOX-Sperre gelten fuer
     // Kiwi-Ton, ohne dass davon irgendetwas noch einmal geschrieben
-    // werden muesste. feedKiwiSdrAudioData tastet um und ruft dann
-    // rxBlockReady — mehr ist es nicht.
+    // werden muesste. feedKiwiSdrAudioData tastet um und reicht den
+    // Block dann an denselben Weg wie rxBlockReady (submitRxBlock) —
+    // mehr ist es nicht.
     //
     // AetherSDR fuehrt dafuer einen eigenen Pfad mit eigener
     // Rauschminderung je Quelle (m_kiwiSdrNr2, m_kiwiSdrRxBuffer und
@@ -609,6 +629,8 @@ public:
     void setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled);
     void removeKiwiSdrAudioSource(int sliceId);
     bool kiwiSdrAudioEnabled(int sliceId) const;
+    // Nach einer gewollten Pause (Nachhoeren): Netzpolster neu beginnen.
+    void resumeKiwiSdrAudio(int sliceId);
 
     // ── SunSDR-Ton (TCI-Client, 2026-08-24) ──────────────────────────
     //
@@ -1409,6 +1431,16 @@ private:
     // terminate.
     bool m_paInitialized{false};
     bool m_running{false};
+    void mixRxBlock(int sliceId, const float* samples, int frames,
+                    bool opportunisticOnly);
+    QPointer<QObject> m_mixThreadContext;   // nur Oberflaechen-Thread
+
+    // So viele Mischerplaetze stehen mindestens von Anfang an: eine
+    // Kiwi-Scheibe kann eine Kennung jenseits dessen bekommen, was das
+    // Funkgeraet selbst traegt, und darf die Tabelle dann nicht umbauen,
+    // waehrend der DSP-Thread darin liest.
+    static constexpr int kMinMixSlots = 32;
+
     // High-water mark of slice ids registered with MasterMixer: ids
     // [0, m_preregisteredSlices) have an entry. Startup-only invariant per
     // design-decision D6 (plan); prevents a main-thread insert/rehash race

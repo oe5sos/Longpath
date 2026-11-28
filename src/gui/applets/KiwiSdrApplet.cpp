@@ -318,6 +318,10 @@ KiwiSdrApplet::KiwiSdrApplet(RadioModel* model, QWidget* parent)
 
 void KiwiSdrApplet::setReceivers(const QVector<KiwiSdrReceiverStatus>& receivers)
 {
+    // Die Meldungen kommen mehrmals je Sekunde (Pegel). Ohne Aenderung nicht
+    // neu bauen: ein Klick ging sonst verloren, wenn die Zeile zwischen
+    // Druecken und Loslassen ersetzt wurde (2026-11-28).
+    if (receivers == m_receivers) { return; }
     for (const QMetaObject::Connection& connection : m_sliceConnections) {
         disconnect(connection);
     }
@@ -565,7 +569,7 @@ QWidget* KiwiSdrApplet::buildReceiverRow(const KiwiSdrReceiverStatus& receiver)
     soundToggle->setAccessibleName(tr("Sound of %1").arg(receiver.name));
     soundToggle->setToolTip(tr("Listen to this Kiwi (connects it); off disconnects it "
                                "unless its waterfall is still on."));
-    soundToggle->setChecked(!receiver.assignedSlice.isNull());
+    soundToggle->setChecked(!receiver.assignedSlice.isNull() && !receiver.muted);
     const QString soundId = receiver.id;
     connect(soundToggle, &QPushButton::toggled, this,
             [this, soundId](bool on) { emit soundRequested(soundId, on); });
@@ -578,8 +582,12 @@ QWidget* KiwiSdrApplet::buildReceiverRow(const KiwiSdrReceiverStatus& receiver)
     waterfallToggle->setAccessibleName(
         tr("Waterfall preview for %1").arg(receiver.name));
     if (m_kiwiSdrManager) {
+        // Angehakt nur, wenn wirklich etwas laeuft: nach einem Neustart sass
+        // der Haken ohne Verbindung, und der erste Klick schaltete nur ab.
         waterfallToggle->setChecked(
-            m_kiwiSdrManager->waterfallPreviewEnabled(receiver.id));
+            m_kiwiSdrManager->waterfallPreviewEnabled(receiver.id)
+            && receiver.state != KiwiSdrClient::State::Disconnected
+            && receiver.state != KiwiSdrClient::State::Error);
     }
     const QString receiverId = receiver.id;
     connect(waterfallToggle, &QPushButton::toggled, this,

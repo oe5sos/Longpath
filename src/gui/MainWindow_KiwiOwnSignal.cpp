@@ -634,6 +634,8 @@ void MainWindow::startKiwiReplayPlayback()
     if (!kiwiControllableSlice(sliceId)) { stopKiwiReplay(); return; }
     if (AudioEngine* audio = m_radioModel->audioEngine()) {
         audio->setKiwiSdrAudioSourceEnabled(sliceId, true);
+        // Waehrend der Sendung lief der Puffer leer; das war Absicht.
+        audio->resumeKiwiSdrAudio(sliceId);
     }
     m_kiwiReplayRadioWasMuted = m_radioMuted;
     m_kiwiReplayMutedRadio = true;

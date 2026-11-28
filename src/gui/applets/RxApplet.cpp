@@ -307,8 +307,7 @@ void RxApplet::buildUi()
         m_lockBtn->setFlat(true);
         m_lockBtn->setStyleSheet(QStringLiteral(
             "QPushButton { font-size: 13px; padding: 0; background: transparent; border: none; }"
-            "QPushButton:checked { color: #4a7ba8; }"  // §A2 one-off "live blue"
-        ));
+            "") + Style::aktivGelb());
         connect(m_lockBtn, &QPushButton::toggled, this, [this](bool locked) {
             m_lockBtn->setText(locked
                 ? QString::fromUtf8("\xF0\x9F\x94\x92")   // 🔒

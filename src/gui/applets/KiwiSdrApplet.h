@@ -59,6 +59,12 @@ struct KiwiSdrReceiverStatus {
     QString warning;
     QPointer<SliceModel> assignedSlice;
     int volumeDb{0};   // Lautstaerke dieses Kiwi, 0 = unveraendert
+    bool muted{false};             // zugeordnet, aber stumm geschaltet
+    bool waterfallEnabled{false};  // der gespeicherte WF-Haken
+    // Als Zahl, weil der Zeiger oben beim Loeschen der Scheibe von selbst
+    // leer wird und der Vergleich die Aenderung dann nicht saehe.
+    int assignedSliceId{-1};
+    bool operator==(const KiwiSdrReceiverStatus&) const = default;
 };
 
 class KiwiSdrApplet : public AppletWidget {

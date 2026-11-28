@@ -1102,6 +1102,7 @@ longpath_add_test(tst_acom_protokoll)
 longpath_add_test(tst_acom_verbindung)
 longpath_add_test(tst_acom_anbindung)
 longpath_add_test(tst_fensterabbau_ohne_closeevent)
+longpath_add_test(tst_abbau_mit_schwebendem_pan)
 longpath_add_test(tst_ui_scale)
 # Der Pruefstand liest src/main.cpp, um die Kopplung ueber den
 # Einstellungsschluessel zu belegen. `if(TEST ...)` wie bei
@@ -1588,6 +1589,9 @@ longpath_add_test(tst_audio_engine_multi_slice_mix)
 # and one drained block per audio period (the cadence DEXP was configured
 # for, which the retired slice-0 gate used to guarantee).
 longpath_add_test(tst_audio_engine_antivox_mix)
+
+# ── 2026-11-28: Kiwi-/Flex-/RADE-Ton wird dem Misch-Thread nachgereicht ──
+longpath_add_test(tst_audio_engine_one_mix_thread)
 
 # ── Phase 3O Sub-Phase 3: PortAudioBus ────────────────────────────────────
 longpath_add_test(tst_port_audio_bus)
@@ -3213,6 +3217,10 @@ endif()
 # Mirrors Thetis ptbPWR_Scroll @ console.cs:28642 + TXBand setter @
 # console.cs:17513 [v2.10.3.13].
 longpath_add_test(tst_tx_applet_rf_power_per_band)
+
+# APD-Knopf im Sendefeld (Flex, 2026-11-28): nur sichtbar, wenn die Maschine
+# eine Vorverzerrung meldet; die Stellung kommt aus ihrer Meldung.
+longpath_add_test(tst_tx_applet_apd)
 
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on

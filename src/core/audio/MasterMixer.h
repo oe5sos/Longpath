@@ -156,6 +156,7 @@ warren@wpratt.com
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -178,6 +179,12 @@ public:
 
     // UI thread: remove a slice (e.g. slice destroyed).
     void removeSlice(int sliceId);
+
+    // UI thread: Platz anlegen, falls es ihn noch nicht gibt; Werte eines
+    // vorhandenen Platzes bleiben. Alle Plaetze muessen stehen, bevor der
+    // Misch-Thread laeuft: er liest die Tabelle ohne Schloss.
+    void ensureSlice(int sliceId);
+    bool hasSlice(int sliceId) const;
 
     // Control thread: admit a slice to the readiness barrier, or withdraw
     // it. This is the ONLY way a slice stops being waited on, short of
@@ -211,6 +218,15 @@ public:
     // Obergrenze in Frames. Nur fuer opportunistische Scheiben.
     void setSliceCushion(int sliceId, int startFrames, int maxFrames);
 
+    // Nach einer GEWOLLTEN Pause (Sendesperre, Nachhoeren): das Polster
+    // faengt wieder beim Startwert an. Sonst zaehlte jede Pause als
+    // Netzaussetzer und verdoppelte den Tonverzug bis zur Obergrenze
+    // (2026-11-28). Wirkt beim naechsten Zug.
+    void restartSliceCushion(int sliceId);
+    // Das Polster dieser Scheibe wieder auf die Vorgaben stellen -- die
+    // Kennung kann danach eine andere Quelle tragen.
+    void resetSliceCushion(int sliceId);
+
 
     // Audio thread: queue a slice's stereo block. samples is interleaved
     // L/R float32, frames = sample pairs. Enrols the slice as a barrier
@@ -220,8 +236,12 @@ public:
     // thread: setSliceMuted() takes the slice-map mutex and must not be
     // reached from there. Mute is applied as a ramp TARGET, so a muted
     // slice fades out over the ramp rather than cutting.
+    // `opportunisticOnly`: der Block stammt von einer fremden Quelle und
+    // wurde dem Misch-Thread nachgereicht. Ist die Quelle inzwischen
+    // abgeschaltet, wird er verworfen -- sonst traete der Platz der
+    // Schranke bei und hielte, weil nichts mehr nachkommt, den ganzen Ton an.
     void accumulate(int sliceId, const float* samples, int frames,
-                    bool muted = false);
+                    bool muted = false, bool opportunisticOnly = false);
 
 
     // Audio thread: sum one block if every barrier member has frames
@@ -258,6 +278,11 @@ public:
 #ifdef LONGPATH_BUILD_TESTS
     // Deterministic race seam: runs after the readiness barrier admits a
     // drain and before any ring cursor is advanced.
+    // Pruefstand: Uhr des Taktgebers in Nanosekunden (groesser 0).
+    void setClockForTest(std::function<std::int64_t()> clock)
+    {
+        m_clockForTest = std::move(clock);
+    }
     void setDrainAdmissionHookForTest(std::function<void()> hook)
     {
         m_drainAdmissionHookForTest = std::move(hook);
@@ -296,6 +321,9 @@ private:
     // Ohne Taktquelle: wie viele Zuege eine "nebenher"-Quelle ohne neue Daten
     // noch als lebend gilt und den Takt vorgeben kann.
     static constexpr int kPacerLiveDrains = 24;
+    // ... und nach wie vielen Nanosekunden ohne Lieferung sie den Takt
+    // abgibt, wenn eine andere liefert. Ein Kiwi schickt alle 43 ms.
+    static constexpr std::int64_t kPacerStallNs = 200000000;
 
     // Upper bound for the adaptive cushion: ~43 ms. Reached only on
     // links whose jitter actually demanded every doubling step; the
@@ -414,8 +442,11 @@ private:
         // Zuege seit der letzten Lieferung (nur Audio-Thread). Wer lange
         // nichts geliefert hat, taugt nicht als Taktgeber (siehe tryDrain).
         int  idleDrains{1000000};
+        // Uhrzeit der letzten Lieferung (nur Audio-Thread, wie idleDrains).
+        std::int64_t lastDeliveryNs{0};
         std::atomic<int> cushionStart{0};   // 0 = kOpportunisticPrimeMarginFrames
         std::atomic<int> cushionMax{kOpportunisticCushionMaxFrames};
+        std::atomic<bool> cushionRestart{false};
         // One-shot: this drain plays the slot's residue with gain
         // target 0 (fade-out) because it just starved. Audio-thread
         // only, consumed where the gain targets are computed.
@@ -472,6 +503,11 @@ private:
     // which is Thetis's open_mixer raising the upslew flag.
     std::atomic<int> m_slewPos{kSlewUpFrames};
 
+    // Wer zuletzt den Takt vorgab (nur Audio-Thread). Er behaelt ihn, bis
+    // er stockt oder eine besser geeignete Quelle da ist.
+    int m_pacerId{std::numeric_limits<int>::min()};
+    std::int64_t nowNs() const;
+
     // Advanced after every streaming-state publication. A drain admitted
     // under one epoch must not commit ring cursors or return audio under
     // another.
@@ -479,6 +515,7 @@ private:
 
 #ifdef LONGPATH_BUILD_TESTS
     std::function<void()> m_drainAdmissionHookForTest;
+    std::function<std::int64_t()> m_clockForTest;
 #endif
 };
 

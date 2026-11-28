@@ -141,7 +141,7 @@ Rf2ksApplet::Rf2ksApplet(RadioModel* model, QWidget* parent)
         "  background: %1; color: %2; border: 1px solid %3;"
         "  border-radius: 6px; font-weight: bold;"
         "}"
-    ).arg(Style::kGreenBg, Style::kGreenText, Style::kGreenBorder);
+    ).arg(Style::kPlusBottom, Style::kTxKeyText, Style::kPlusBorder);
 
     auto* antennaRow = new QHBoxLayout();
     for (int i = 1; i <= 4; ++i) {
