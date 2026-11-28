@@ -2433,6 +2433,7 @@ void AudioEngine::setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled)
             m_antiVoxMix.setSliceOpportunistic(sliceId, true);
             // Internet-Ton kommt in Schueben: 0,17 s Startpolster, bis 1,2 s.
             m_masterMix.setSliceCushion(sliceId, 8192, 57600);
+            m_masterMix.restartSliceCushion(sliceId);
             qCInfo(lcAudio) << "KiwiSDR-Ton eingeschaltet fuer Scheibe"
                             << sliceId << "(opportunistisch im Mix)";
         }
@@ -2448,6 +2449,13 @@ void AudioEngine::setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled)
     }
 }
 
+void AudioEngine::resumeKiwiSdrAudio(int sliceId)
+{
+    if (kiwiSdrAudioEnabled(sliceId)) {
+        m_masterMix.restartSliceCushion(sliceId);
+    }
+}
+
 bool AudioEngine::kiwiSdrAudioEnabled(int sliceId) const
 {
     return m_kiwiEnabledSlices.count(sliceId) > 0;
@@ -2456,6 +2464,10 @@ bool AudioEngine::kiwiSdrAudioEnabled(int sliceId) const
 void AudioEngine::removeKiwiSdrAudioSource(int sliceId)
 {
     setKiwiSdrAudioSourceEnabled(sliceId, false);
+    // Eine spaetere Quelle auf dieser Kennung (etwa Flex) soll weder das
+    // grosse Netzpolster erben noch dessen Verzug.
+    m_masterMix.resetSliceCushion(sliceId);
+    m_antiVoxMix.resetSliceCushion(sliceId);
     // Den Wandler mit wegwerfen: er traegt einen Filterzustand, und ein
     // alter Zustand auf einem neuen Empfaenger gibt beim ersten Block
     // ein Knacken.

@@ -381,6 +381,41 @@ private slots:
         }
     }
 
+    // 2026-11-28: eine gewollte Pause (Sendesperre) darf den Verzug nicht
+    // verdoppeln. Ohne restartSliceCushion() braeuchte die Scheibe nach dem
+    // Leerlaufen 1025 Frames, bevor wieder etwas zu hoeren ist.
+    void aDeliberatePauseDoesNotGrowTheCushion() {
+        MasterMixer mix;
+        mix.setRampFrames(1);
+        mix.setSliceGain(1, 1.0f, 0.0f);
+        mix.setSliceGain(-2, 1.0f, 0.0f);
+        mix.setSliceOpportunistic(-2, true);
+        mix.setSliceCushion(-2, 512, 8192);
+        std::array<float, 2> blk = {0.5f, 0.5f};
+        std::array<float, 2> out{};
+
+        std::vector<float> first(2 * 520, 0.5f);
+        mix.accumulate(1, blk.data(), 1);
+        mix.accumulate(-2, first.data(), 520);
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 1.0f);
+
+        // Pause: nichts mehr geliefert, bis die Scheibe leer ist.
+        for (int i = 0; i < 530; ++i) {
+            mix.accumulate(1, blk.data(), 1);
+            QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        }
+        QCOMPARE(out[0], 0.5f);
+
+        mix.restartSliceCushion(-2);
+        std::vector<float> again(2 * 520, 0.5f);
+        mix.accumulate(-2, again.data(), 520);
+        mix.accumulate(1, blk.data(), 1);
+        out = {};
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 1.0f);
+    }
+
     // Flex + Kiwi (2026-11-25, Betreiber: "sobald ich Kiwi hoere, schlecht").
     // Beide Quellen laufen "nebenher" (keine Taktquelle). Frueher gab jeder
     // Zug so viele Frames aus wie die VOLLSTE Quelle: die kontinuierliche

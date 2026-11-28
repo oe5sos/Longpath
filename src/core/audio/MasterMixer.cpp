@@ -183,6 +183,20 @@ void MasterMixer::setSliceCushion(int sliceId, int startFrames, int maxFrames) {
     st.cushionStart.store(std::max(0, startFrames), std::memory_order_release);
 }
 
+void MasterMixer::restartSliceCushion(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    m_slices[sliceId].cushionRestart.store(true, std::memory_order_release);
+}
+
+void MasterMixer::resetSliceCushion(int sliceId) {
+    std::lock_guard<std::mutex> lk(m_sliceMapMutex);
+    SliceState& st = m_slices[sliceId];
+    st.cushionStart.store(0, std::memory_order_release);
+    st.cushionMax.store(kOpportunisticCushionMaxFrames,
+                        std::memory_order_release);
+    st.cushionRestart.store(true, std::memory_order_release);
+}
+
 void MasterMixer::setRampFrames(int frames) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     m_rampFrames = std::max(1, frames);
@@ -441,6 +455,10 @@ int MasterMixer::tryDrain(float* out, int maxFrames) {
         // mode one clean dropout instead of per-drain chatter.
         if (barrierPaced && &st != pacer
             && st.opportunistic.load(std::memory_order_acquire)) {
+            if (st.cushionRestart.exchange(false, std::memory_order_acq_rel)) {
+                st.cushion = 0;
+                st.primed = false;
+            }
             if (st.cushion <= 0) {
                 const int start = st.cushionStart.load(std::memory_order_acquire);
                 st.cushion = start > 0 ? start : kOpportunisticPrimeMarginFrames;

@@ -211,6 +211,15 @@ public:
     // Obergrenze in Frames. Nur fuer opportunistische Scheiben.
     void setSliceCushion(int sliceId, int startFrames, int maxFrames);
 
+    // Nach einer GEWOLLTEN Pause (Sendesperre, Nachhoeren): das Polster
+    // faengt wieder beim Startwert an. Sonst zaehlte jede Pause als
+    // Netzaussetzer und verdoppelte den Tonverzug bis zur Obergrenze
+    // (2026-11-28). Wirkt beim naechsten Zug.
+    void restartSliceCushion(int sliceId);
+    // Das Polster dieser Scheibe wieder auf die Vorgaben stellen -- die
+    // Kennung kann danach eine andere Quelle tragen.
+    void resetSliceCushion(int sliceId);
+
 
     // Audio thread: queue a slice's stereo block. samples is interleaved
     // L/R float32, frames = sample pairs. Enrols the slice as a barrier
@@ -416,6 +425,7 @@ private:
         int  idleDrains{1000000};
         std::atomic<int> cushionStart{0};   // 0 = kOpportunisticPrimeMarginFrames
         std::atomic<int> cushionMax{kOpportunisticCushionMaxFrames};
+        std::atomic<bool> cushionRestart{false};
         // One-shot: this drain plays the slot's residue with gain
         // target 0 (fade-out) because it just starved. Audio-thread
         // only, consumed where the gain targets are computed.

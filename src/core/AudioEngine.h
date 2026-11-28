@@ -609,6 +609,8 @@ public:
     void setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled);
     void removeKiwiSdrAudioSource(int sliceId);
     bool kiwiSdrAudioEnabled(int sliceId) const;
+    // Nach einer gewollten Pause (Nachhoeren): Netzpolster neu beginnen.
+    void resumeKiwiSdrAudio(int sliceId);
 
     // ── SunSDR-Ton (TCI-Client, 2026-08-24) ──────────────────────────
     //
