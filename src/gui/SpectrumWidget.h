@@ -2822,6 +2822,12 @@ private:
     // davor; danach wird die Box in die Skala gelegt.
     float m_sendeBoxGipfelDbm{-200.0f};
     float m_sendeBodenDbm{-200.0f};
+    // Gehaltenes Bild der vorigen Aussendung samt Ausschnitt, fuer das
+    // kurze Nachtasten (siehe setMoxOverlay).
+    QVector<float>  m_vorigesBild;
+    QVector<quint8> m_vorigeWfZeile;
+    double m_vorigeMitteHz{0.0};
+    double m_vorigeBreiteHz{0.0};
     // Farbstufen der letzten Empfangszeile im Wasserfall.
     QVector<quint8> m_wfRxStufen;
 

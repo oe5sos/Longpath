@@ -335,6 +335,47 @@ private slots:
         QCOMPARE(w2.spectrumTraceSmoothing(), 3);
     }
 
+    // 2g ─────────────────────────────────────────────────────────────────
+    // TUNE und gleich darauf MOX: das Bild aus der kurzen Pause lag zu
+    // tief. Dann gilt das Bild von vorher; nach laengerem Empfang oder
+    // anderem Ausschnitt das neue.
+    void kurzesNachtastenBehaeltDasEmpfangsbild()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        fuettern(w, empfang(300));
+        const QVector<float> gut = w.renderedPixels();
+        QVector<float> tief = empfang(300);
+        for (float& v : tief) { v *= 0.15f; }   // rund 8 dB darunter
+
+        auto sendenDannPause = [&](int pauseMs) {
+            w.setMoxOverlay(true);
+            const QVector<float> gehalten = w.renderedPixels();
+            w.setMoxOverlay(false);
+            QTest::qWait(pauseMs);
+            fuettern(w, tief);
+            return gehalten;
+        };
+
+        QCOMPARE(sendenDannPause(700), gut);
+        QVERIFY(w.renderedPixels() != gut);      // Pause zeigt live
+        QCOMPARE(sendenDannPause(700), gut);     // zweimal kurz nachgetastet
+        QCOMPARE(sendenDannPause(2300), gut);
+
+        // Nach mehr als zwei Sekunden Empfang gilt, was dann da steht.
+        const QVector<float> neu = w.renderedPixels();
+        QVERIFY(neu != gut);
+        QCOMPARE(sendenDannPause(700), neu);
+
+        // Kurz nachgetastet, aber anderer Ausschnitt: das neue Bild.
+        w.setFrequencyRange(kMitteHz + 400.0, kSpanneHz);
+        fuettern(w, tief);
+        const QVector<float> verschoben = w.renderedPixels();
+        w.setMoxOverlay(true);
+        QCOMPARE(w.renderedPixels(), verschoben);
+    }
+
     // 2c ─────────────────────────────────────────────────────────────────
     // Mit der Empfangsmittelung von 2,5 s fielen die Spitzen in der Box
     // nur um 1,7 dB je Sekunde. Die Box faellt schnell, der Empfang

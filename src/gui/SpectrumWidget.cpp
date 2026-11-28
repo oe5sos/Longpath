@@ -9522,6 +9522,32 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
     m_sendeBoxGipfelDbm = -200.0f;
     m_boxVon = -1;
     m_boxBis = -1;
+    // ── Kurz nachgetastet: das Empfangsbild von vorher (2026-11-28) ──
+    //
+    // An der FLEX-8400: TUNE, 0,8 s spaeter MOX -- und die gehaltene Linie
+    // lag 8 dB zu tief. Das Bild aus der kurzen Pause stammt vermutlich
+    // vom noch nicht erholten Empfang (bewiesen ist die Ursache nicht).
+    // Wer so schnell wieder tastet, bekommt darum das Bild, das vor der
+    // vorigen Aussendung stand, sofern der Ausschnitt noch derselbe ist.
+    constexpr qint64 kNachtastenMs = 2000;
+    if (isTx && m_haltBildBeimSenden && m_sendeEndeMs > 0
+        && QDateTime::currentMSecsSinceEpoch() - m_sendeEndeMs < kNachtastenMs
+        && m_vorigesBild.size() == m_renderedPixels.size()
+        && !m_vorigesBild.isEmpty()
+        && m_vorigeMitteHz == m_centerHz
+        && m_vorigeBreiteHz == m_bandwidthHz) {
+        m_renderedPixels = m_vorigesBild;
+        if (m_vorigeWfZeile.size() == m_wfRxStufen.size()) {
+            m_wfRxStufen = m_vorigeWfZeile;
+        }
+    }
+    if (!isTx) {
+        const bool gehalten = m_haltBildBeimSenden && !m_testingIMD;
+        m_vorigesBild = gehalten ? m_renderedPixels : QVector<float>();
+        m_vorigeWfZeile = m_wfRxStufen;
+        m_vorigeMitteHz = m_centerHz;
+        m_vorigeBreiteHz = m_bandwidthHz;
+    }
     // Empfangsboden vor der Aussendung (Median der gehaltenen Linie),
     // untere Grenze fuer die Darstellung der TX-Box.
     if (isTx) {
