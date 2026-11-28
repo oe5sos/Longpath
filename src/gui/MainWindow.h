@@ -2338,6 +2338,8 @@ private:
     /// Der Blick des Betreibers zieht den Panadapter der Maschine nach.
     QMetaObject::Connection m_flexBlickBand;
     QTimer* m_flexPanNachzug{nullptr};
+    // Wann zuletzt das ueberragende Fenster ausgerichtet wurde.
+    QElapsedTimer m_flexAusrichtenUhr;
     /// Der Zoom des Betreibers geht an die Maschine: Mitte UND Breite
     /// (core/FlexZoomZug.h, 2026-11-27). Entprellt auf den Endstand.
     QMetaObject::Connection m_flexZoomBand;
