@@ -2340,6 +2340,8 @@ private:
     QTimer* m_flexPanNachzug{nullptr};
     // Wann zuletzt das ueberragende Fenster ausgerichtet wurde.
     QElapsedTimer m_flexAusrichtenUhr;
+    // Seit dem ersten Ausschnitt dieser Verbindung.
+    QElapsedTimer m_flexUebernommenUhr;
     /// Der Zoom des Betreibers geht an die Maschine: Mitte UND Breite
     /// (core/FlexZoomZug.h, 2026-11-27). Entprellt auf den Endstand.
     QMetaObject::Connection m_flexZoomBand;

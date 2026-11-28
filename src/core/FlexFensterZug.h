@@ -210,5 +210,27 @@ inline bool fensterRagtHinaus(double fensterMitteHz, double fensterBreiteHz,
     return tief < datenTiefHz - spiel || hoch > datenHochHz + spiel;
 }
 
+/// Wie lange nach dem ersten Ausschnitt nicht ausgerichtet wird, und wie
+/// weit zwei Ausrichtungen mindestens auseinanderliegen.
+inline constexpr long long kRuheNachVerbindenMs = 4000;
+inline constexpr long long kAbstandAusrichtenMs = 2000;
+
+/// Darf jetzt ausgerichtet werden?
+///
+/// Beim Verbinden stehen Fenster und Skala noch auf der Frequenz des
+/// Profils, bis „die Maschine gewinnt". Am 2026-11-28 (12:35:52, 571 ms
+/// nach dem ersten Ausschnitt) zog die Ausrichtung deshalb den
+/// Panadapter auf 14.225; die Berichtigung kam 1,55 s nach dem
+/// Ausschnitt. Vorher hat sie hier nichts zu suchen.
+///
+/// \param seitVerbindenMs  seit dem ersten Ausschnitt (< 0: noch keiner)
+/// \param seitLetztemMs    seit der letzten Ausrichtung (< 0: noch keine)
+inline bool ausrichtenFaellig(long long seitVerbindenMs,
+                              long long seitLetztemMs)
+{
+    if (seitVerbindenMs < kRuheNachVerbindenMs) { return false; }
+    return seitLetztemMs < 0 || seitLetztemMs > kAbstandAusrichtenMs;
+}
+
 } // namespace FlexFensterZug
 } // namespace Longpath
