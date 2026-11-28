@@ -211,6 +211,22 @@ private slots:
         QVERIFY(!applet.apdButton()->isChecked());
     }
 
+    // Mit APD stehen sieben Schalter in der Reihe; „2-Tone“ muss in
+    // der schmalen Spalte (305 px, wie beim Betreiber) ganz bleiben.
+    void zweiTonBleibtLesbar()
+    {
+        RadioModel model;
+        TxApplet applet(&model);
+        meldeApd(model, false);
+        applet.resize(305, applet.sizeHint().height());
+        applet.show();
+        QApplication::processEvents();
+        QPushButton* b = applet.twoToneButton();
+        const int text = b->fontMetrics().horizontalAdvance(b->text());
+        qInfo() << "2-Tone: Knopf" << b->width() << "Text" << text;
+        QVERIFY(b->width() >= text + 6);
+    }
+
     void rechtsklickOeffnetSetup()
     {
         RadioModel model;
