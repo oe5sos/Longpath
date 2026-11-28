@@ -769,7 +769,12 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         //
         // Zwei Sekunden Nachlauf: reisst der Kachelstrom ab, uebernimmt
         // der eigene Weg wieder, statt das Bild stehenzulassen.
-        if (m_fremdeWasserfallquelle) {
+        //
+        // Beim SENDEN nicht warten (2026-11-28): die Flex liefert dann
+        // keine Kacheln -- am Geraet kam je Sendung genau eine, ganz am
+        // Anfang. Der Wasserfall stand dadurch zwei Sekunden, und eine
+        // kurze Aussendung erschien gar nicht.
+        if (m_fremdeWasserfallquelle && !m_moxOverlay) {
             if (QDateTime::currentMSecsSinceEpoch()
                     - m_fremdeWasserfallZuletztMs < 2000) {
                 return;
@@ -1270,6 +1275,9 @@ void SpectrumWidget::loadSettings()
     // Maschine festgehalten, die schon einmal gespeichert hat.
     m_haltBildBeimSenden = readBool(QStringLiteral("DisplayHoldRxPictureOnTxV2"), false);
     m_txDurchlassWieRx   = readBool(QStringLiteral("DisplayTxPassbandLikeRx"), true);
+    m_spurGlaettung      = qBound(0, static_cast<int>(readFloat(
+        QStringLiteral("DisplaySpectrumTraceSmoothing"), 0.0f)),
+        kGlaettungStufen - 1);
     // Oben und unten getrennt (2026-11-21). Wer vorher EIN Schema hatte
     // (DisplayColourScheme), bekommt es oben und unten.
     {
@@ -1598,6 +1606,7 @@ void SpectrumWidget::saveSettings()
               m_wfStopOnTx ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(settingsKey(QStringLiteral("DisplayHoldRxPictureOnTxV2"), m_panIndex),
               m_haltBildBeimSenden ? QStringLiteral("True") : QStringLiteral("False"));
+    writeInt(QStringLiteral("DisplaySpectrumTraceSmoothing"), m_spurGlaettung);
     s.setValue(settingsKey(QStringLiteral("DisplayTxPassbandLikeRx"), m_panIndex),
               m_txDurchlassWieRx ? QStringLiteral("True") : QStringLiteral("False"));
     writeInt(QStringLiteral("DisplaySpectrumScheme"), static_cast<int>(m_spektrumSchema));
@@ -2560,6 +2569,30 @@ void SpectrumWidget::setHeatmapEnabled(bool on)
 void SpectrumWidget::setDbmCalOffset(float db, bool merken)
 {
     db = qBound(-30.0f, db, 30.0f);
+    // ── Beim Halten bleibt der Empfangsversatz stehen (2026-11-28) ───
+    //
+    // Beim Senden stellt die Maschine Vorverstaerker und Daempfung um
+    // (StepAttenuatorController::onMoxHardwareFlipped). Der Messversatz
+    // des Empfangs aendert sich dadurch um etwa 30 dB, RadioModel meldet
+    // ihn neu, und die gezeichnete Linie stiege, obwohl das gehaltene
+    // Empfangsbild gleich bleibt. Solange gehalten wird, gilt der Wert,
+    // mit dem das Bild aufgenommen wurde; der neue wird nach dem Senden
+    // uebernommen.
+    //
+    // m_moxOverlay allein genuegt dafuer nicht: er kommt aus
+    // moxStateChanged, also erst NACH der RF-Verzoegerung. Die Daempfung
+    // schaltet schon bei hardwareFlipped davor -- am Geraet stand in der
+    // ersten Zeile der Sendung bereits cal=30. Deshalb zaehlt auch die
+    // Ankuendigung aus moxChanging (onMoxChanging). Nur der vom Geraet
+    // gerechnete Wert wartet; was der Bediener einstellt, gilt sofort.
+    const bool sendet = m_moxOverlay || m_sendenAngekuendigt;
+    if (!merken && sendet && m_haltBildBeimSenden && !m_testingIMD) {
+        m_dbmCalOffsetWartet = db;
+        m_dbmCalOffsetWartetOffen = true;
+        return;
+    }
+    // Ein neuerer Wert, der gilt, macht einen wartenden hinfaellig.
+    m_dbmCalOffsetWartetOffen = false;
     if (qFuzzyCompare(m_dbmCalOffset, db)) {
         return;
     }
@@ -3184,6 +3217,68 @@ void SpectrumWidget::setHoldReceivePictureOnTx(bool on)
     markOverlayDirty();
     update();
     scheduleSettingsSave();
+}
+
+void SpectrumWidget::setSpectrumTraceSmoothing(int stufe)
+{
+    stufe = qBound(0, stufe, kGlaettungStufen - 1);
+    if (m_spurGlaettung == stufe) { return; }
+    m_spurGlaettung = stufe;
+    markOverlayDirty();
+    update();
+    scheduleSettingsSave();
+}
+
+// ── Geglaettete Linie, nur fuer das Bild ─────────────────────────────
+//
+// Betreiber 2026-11-28: „generell, empfangen, viel zu viele spitzen ...
+// wie es im orangen bereich ist, quasi geglaettet", dann „als option mit
+// mehreren stufen". Gemittelt wird die LEISTUNG mit dreieckigem Gewicht;
+// je Stufe eine Breite in Hertz und eine Mindestzahl Punkte je Seite
+// (weit herausgezoomt waeren die Hertz weniger als ein Punkt). In Leistung, damit ein schmaler Traeger sichtbar bleibt; in dB
+// gemittelt ginge er im Rauschen unter. Messwerte (Peak, Rauschboden,
+// S-Meter) lesen weiter die ungeglaettete Linie.
+QVector<float> SpectrumWidget::glaetteFuerBild(const QVector<float>& roh) const
+{
+    const int n = roh.size();
+    // Stufen: Aus, Light, Medium, Strong, Very strong.
+    static constexpr double kHz[kGlaettungStufen]   = {0.0, 50.0, 100.0, 200.0, 400.0};
+    static constexpr int    kPunkte[kGlaettungStufen] = {0, 1, 2, 4, 8};
+    if (m_spurGlaettung <= 0 || n < 3 || m_bandwidthHz <= 0.0) {
+        return roh;
+    }
+    const int halb = qMin(
+        qMax(kPunkte[m_spurGlaettung], static_cast<int>(std::lround(
+            kHz[m_spurGlaettung] * (n - 1) / m_bandwidthHz))),
+        n / 2);
+    QVector<double> leistung(n);
+    for (int i = 0; i < n; ++i) {
+        leistung[i] = std::pow(10.0, roh[i] / 10.0);
+    }
+    QVector<float> bild = roh;
+    auto abschnitt = [&](int von, int bis) {
+        for (int i = von; i <= bis; ++i) {
+            double summe = 0.0, gewichte = 0.0;
+            for (int j = qMax(von, i - halb); j <= qMin(bis, i + halb); ++j) {
+                const double g = halb + 1 - std::abs(j - i);
+                summe += g * leistung[j];
+                gewichte += g;
+            }
+            if (summe > 0.0 && std::isfinite(summe)) {
+                bild[i] = static_cast<float>(10.0 * std::log10(summe / gewichte));
+            }
+        }
+    };
+    // Die live gezeichnete TX-Box ist schon geglaettet und hat ihren
+    // eigenen Massstab: sie bleibt, und ihre Raender laufen nicht hinein.
+    if (m_moxOverlay && !m_halteSpur.isEmpty() && m_boxVon >= 0
+        && m_boxBis >= m_boxVon && m_boxBis < n) {
+        abschnitt(0, m_boxVon - 1);
+        abschnitt(m_boxBis + 1, n - 1);
+    } else {
+        abschnitt(0, n - 1);
+    }
+    return bild;
 }
 
 bool SpectrumWidget::haeltEmpfangsbild() const
@@ -4063,6 +4158,12 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // Quotienten daneben. Bei genau einem Rahmen je 1/fps ist exp(-dt/tau)
     // dasselbe wie der FPS-Faktor (Thetis specHPSDR.cs:358).
     float alphaRahmen = m_spectrumAverageAlpha;
+    // Die live gezeichnete TX-Box hat ihre eigene, kurze Zeit. Betreiber
+    // 2026-11-28: „die peaks dauern sehr lange bis sie wieder runter
+    // kommen" -- mit den 2,5 s des Empfangs, linear gemittelt, fallen sie
+    // nur um 1,7 dB je Sekunde. Wer kuerzer gestellt hat, behaelt das.
+    constexpr double kSendeBoxZeitSek = 0.2;
+    float alphaSendeBox = m_spectrumAverageAlpha;
     const qint64 jetztRahmenMs = QDateTime::currentMSecsSinceEpoch();
     if (m_spectrumAlphaFrameMs > 0) {
         const double dtSek = qBound(0.001,
@@ -4071,22 +4172,14 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         const double tauSek = qMax(m_spectrumAverageTimeMs, 1) / 1000.0;
         alphaRahmen = qBound(0.0f,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
+        alphaSendeBox = qBound(0.0f,
+            static_cast<float>(
+                std::exp(-dtSek / qMin(tauSek, kSendeBoxZeitSek))), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
-    // Diagnose (Betreiber 2026-11-28): Skalengrenzen und Rauschboden, eine
-    // Zeile je Sekunde, damit sichtbar wird, was beim Senden springt.
-    {
-        static qint64 s_skalaDiagMs = 0;
-        if (jetztRahmenMs - s_skalaDiagMs >= 1000) {
-            s_skalaDiagMs = jetztRahmenMs;
-            qCInfo(lcSpectrum).nospace()
-                << "Skala: oben " << m_refLevel << " unten "
-                << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
-                << m_clarityFloorDbm << " dBm, Senden " << m_moxOverlay;
-        }
-    }
     // Gehaltene Linie: die letzte Empfangsspur bleibt stehen.
     if (!spurHalten) {
+        m_halteSpur.clear();
         m_spectrumAvenger.apply(m_displayLinearPixels,
                                 avengerMode(m_spectrumAveraging),
                                 static_cast<double>(alphaRahmen),
@@ -4095,6 +4188,12 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                 false,
                                 0.0,
                                 m_renderedPixels);
+    } else if (!m_halteSpur.isEmpty()
+               && m_halteSpur.size() == m_renderedPixels.size()) {
+        // Die live gezeichnete TX-Box vom letzten Rahmen wieder
+        // herausnehmen: alles, was ab hier misst und lernt
+        // (Spitzenhaltung, Rauschteppich, Marken), sieht nur Empfang.
+        m_renderedPixels = m_halteSpur;
     }
 
     // ── Was kommt eigentlich herein? (2026-10-22) ────────────────────
@@ -4405,6 +4504,104 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // available so MainWindow can push the slice's passband peak into the
     // MaxBin detector. See peakDbmInSlicePassband for the rationale.
     emit spectrumFrameRendered();
+
+    // ── Beim Halten schlaegt das eigene Signal in der TX-Box aus ─────
+    //
+    // Betreiber 2026-11-28: „linie bleibt unten, aber signal schlaegt
+    // nicht aus." Neben der Box bleibt das Empfangsbild stehen, in der
+    // Box laeuft die Linie live, mit der eingestellten Mittelart und
+    // eigener kurzer Zeit (kSendeBoxZeitSek). Erst hier, nach allem, was
+    // misst und lernt; nur im Senden, nicht im Nachlauf.
+    if (spurHalten && m_moxOverlay && m_vfoHz > 0.0 && m_bandwidthHz > 0.0
+        && m_renderedPixels.size() == displayWidth) {
+        QVector<float> punkte(displayWidth);
+        Longpath::applySpectrumDetector(m_spectrumDetector,
+                                        sliceCount,
+                                        displayWidth,
+                                        pixPerBin,
+                                        binPerPix,
+                                        m_fullLinearBins.constData() + firstBin,
+                                        punkte.data(),
+                                        invEnb,
+                                        0.0,
+                                        static_cast<double>(sliceCount),
+                                        0.0);
+        // Der erste Rahmen gilt unverrechnet, sonst stiege die Linie
+        // erst langsam vom Boden herauf.
+        const bool erster = m_halteSpur.isEmpty();
+        if (m_sendeAvenger.numPixels() != displayWidth) {
+            m_sendeAvenger.resize(displayWidth);
+        }
+        QVector<float> live;
+        m_sendeAvenger.apply(punkte,
+                             avengerMode(m_spectrumAveraging),
+                             erster ? 0.0 : static_cast<double>(alphaSendeBox),
+                             dbmScale,
+                             noCorrection,
+                             false,
+                             0.0,
+                             live);
+        const auto [iqTief, iqHoch] =
+            txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
+        const double traeger  = m_vfoHz + m_txVfoOffsetHz;
+        const double linksHz  = m_centerHz - m_bandwidthHz * 0.5;
+        const double jePunkt  = m_bandwidthHz / displayWidth;
+        const int von = qMax(0, static_cast<int>(std::floor(
+            (traeger + qMin(iqTief, iqHoch) - linksHz) / jePunkt)));
+        const int bis = qMin(displayWidth - 1, static_cast<int>(std::ceil(
+            (traeger + qMax(iqTief, iqHoch) - linksHz) / jePunkt)) - 1);
+        if (live.size() == displayWidth) {
+            m_halteSpur = m_renderedPixels;
+            m_boxVon = von;
+            m_boxBis = bis;
+            const bool misst = m_testingIMD && m_showIMDMeasurements;
+            // Betreiber 2026-11-28: „oben zu viele spitzen im diagramm".
+            // Die Stimme besteht aus Obertoenen im Abstand von 100 bis
+            // 250 Hz; beim Hineinzoomen steht jeder einzeln. Die Box wird
+            // darum ueber 200 Hz gemittelt (in Hertz, damit der Zoom
+            // nichts aendert), nur innerhalb der Box.
+            constexpr double kGlaettHz = 200.0;
+            const int halb = misst
+                ? 0 : static_cast<int>(std::lround(kGlaettHz * 0.5 / jePunkt));
+            if (halb > 0) {
+                const QVector<float> roh = live;
+                for (int i = von; i <= bis; ++i) {
+                    const int a = qMax(von, i - halb);
+                    const int b = qMin(bis, i + halb);
+                    double summe = 0.0;
+                    for (int j = a; j <= b; ++j) { summe += roh[j]; }
+                    live[i] = static_cast<float>(summe / (b - a + 1));
+                }
+            }
+            float spitze = -200.0f;
+            for (int i = von; i <= bis; ++i) {
+                spitze = qMax(spitze, live[i]);
+            }
+            // Betreiber 2026-11-28: das eigene Signal lag mit -44 dBm weit
+            // ueber der Skala (oben -91), und nur verschoben lag normale
+            // Sprache (20 dB darunter) schon am unteren Rand: „oben noch
+            // ausbaufaehig". Die 40 dB unter der lautesten Stelle DIESER
+            // Aussendung fuellen darum die Box vom unteren Rand bis ein
+            // Fuenftel unter oben. Die untere Grenze bleibt 15 dB ueber
+            // dem Empfangsboden, damit vor dem ersten Laut kein Rauschen
+            // aufgeblasen wird. Die IMD-Messung liest echte dBm.
+            constexpr float kLuftOben = 0.2f;
+            constexpr float kSpanneDb = 40.0f;
+            constexpr float kUeberBodenDb = 15.0f;
+            m_sendeBoxGipfelDbm = qMax(m_sendeBoxGipfelDbm, spitze);
+            const float unten = qMax(m_sendeBoxGipfelDbm - kSpanneDb,
+                                     m_sendeBodenDbm + kUeberBodenDb);
+            const float randUnten = m_refLevel - m_dynamicRange
+                                    - m_dbmCalOffset - normalizeShiftDb();
+            const float hoehe = (1.0f - kLuftOben) * m_dynamicRange;
+            for (int i = von; i <= bis; ++i) {
+                const float anteil =
+                    qBound(0.0f, (live[i] - unten) / kSpanneDb, 1.0f);
+                m_renderedPixels[i] =
+                    misst ? live[i] : randUnten + anteil * hoehe;
+            }
+        }
+    }
 
     // ── Zweiton-Analyse: hier, nicht im Malvorgang (2026-10-22) ──────────
     //
@@ -4982,11 +5179,12 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
     // / m_specPeakPathScratch) so the per-paint allocations don't
     // churn the heap.  QVector::resize is a no-op when n hasn't
     // changed; QPainterPath::clear keeps the internal element buffer.
+    const QVector<float> spur = glaetteFuerBild(m_renderedPixels);
     QVector<QPointF>& points = m_specPointsScratch;
     points.resize(n);
     for (int j = 0; j < n; ++j) {
         const float x = specRect.left() + static_cast<float>(j) * xStep;
-        const float y = dbmToYf(m_renderedPixels[j], specRect);
+        const float y = dbmToYf(spur[j], specRect);
         points[j] = QPointF(x, y);
     }
 
@@ -5021,11 +5219,12 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
 
     // Legacy per-pixel peak hold trace, drawn underneath the live trace.
     if (m_peakHoldEnabled && m_pxPeakHold.size() == n) {
+        const QVector<float> spitzen = glaetteFuerBild(m_pxPeakHold);
         QVector<QPointF>& peakPoints = m_specPeakPointsScratch;
         peakPoints.resize(n);
         for (int j = 0; j < n; ++j) {
             const float x = specRect.left() + static_cast<float>(j) * xStep;
-            const float y = dbmToYf(m_pxPeakHold[j], specRect);
+            const float y = dbmToYf(spitzen[j], specRect);
             peakPoints[j] = QPointF(x, y);
         }
         QColor peakCol = m_fillColor;
@@ -5126,9 +5325,10 @@ void SpectrumWidget::paintActivePeakHoldTrace(QPainter& p, const QRect& specRect
         for (int j = 1; j < n; ++j) {
             fillPath.lineTo(peakPoints[j]);
         }
+        const QVector<float> spur = glaetteFuerBild(m_renderedPixels);
         for (int j = n - 1; j >= 0; --j) {
             const float x = specRect.left() + static_cast<float>(j) * xStep;
-            const float y = dbmToYf(m_renderedPixels[j], specRect);
+            const float y = dbmToYf(spur[j], specRect);
             fillPath.lineTo(QPointF(x, y));
         }
         fillPath.closeSubpath();
@@ -7416,6 +7616,16 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // denselben leeren Speicher -- und bei der Flex ist DAS der Weg,
     // der das Bild schreibt.
     if (!stelleWasserfallbildSicher()) { return; }
+    // ── Beim Senden schreibt das Spektrum, nicht die Kachel ─────────
+    //
+    // Wie AetherSDR SpectrumWidget::updateWaterfallRow [@d58e2b8a]:
+    // „During TX, any pan that can see the TX passband uses FFT-derived
+    // rows as the sole waterfall source." Zwei Schreiber gaeben doppelt
+    // so viele Zeilen aus zwei Takten. Der abgeleitete Weg uebernimmt
+    // dafuer ohne Wartezeit (siehe den Taktgeber im Konstruktor).
+    if (m_moxOverlay) {
+        return;
+    }
     if (m_wfStopOnTx && m_activePeakHold.txActive()) { return; }
     // Betreiber 2026-11-28 (Weg 1): der Wasserfall bleibt beim Senden live;
     // nur die obere Linie haelt das Empfangsbild (siehe updateSpectrumLinear).
@@ -7847,6 +8057,7 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
         }
     }
 
+    if (!m_sendenAngekuendigt) { m_wfRxStufen = m_wfRowIntensity; }
     appendHistoryRow(stufen, jetzt);
     if (!m_wfLive) {
         rebuildWaterfallViewport();
@@ -7989,6 +8200,34 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
                                             m_wfBlackLevel, m_wfColorGain);
         level[x] = static_cast<quint8>(std::lround(f * 255.0f));
         scanline[x] = waterfallColorForIntensityF(f, effectiveWfColorScheme(), m_wfLowColor);
+    }
+
+    // ── Beim Halten: neben der TX-Box die letzte Empfangszeile ───────
+    //
+    // Betreiber 2026-11-28: „unten bei Rx und Tx der gleiche blaue
+    // Hintergrund", gewaehlt „Letzte RX-Zeile". In der Box laeuft die
+    // Aussendung, daneben die letzte Empfangszeile weiter -- Splatter ist
+    // dort damit nicht zu sehen. Vor der Historie, damit auch ein
+    // Neuaufbau (Zurueckblaettern, Farbwechsel) dasselbe zeigt.
+    if (!m_moxOverlay) {
+        if (!m_sendenAngekuendigt) { m_wfRxStufen = m_wfRowIntensity; }
+    } else if (haeltEmpfangsbild() && m_wfRxStufen.size() == w
+               && m_vfoHz > 0.0 && m_bandwidthHz > 0.0) {
+        const auto [iqTief, iqHoch] =
+            txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
+        const double traeger = m_vfoHz + m_txVfoOffsetHz;
+        const double linksHz = m_centerHz - m_bandwidthHz * 0.5;
+        const double jeSpalte = m_bandwidthHz / w;
+        const int von = static_cast<int>(std::floor(
+            (traeger + qMin(iqTief, iqHoch) - linksHz) / jeSpalte));
+        const int bis = static_cast<int>(std::ceil(
+            (traeger + qMax(iqTief, iqHoch) - linksHz) / jeSpalte)) - 1;
+        for (int x = 0; x < w; ++x) {
+            if (x >= von && x <= bis) { continue; }
+            level[x] = m_wfRxStufen[x];
+            scanline[x] = waterfallColorForIntensityF(
+                level[x] / 255.0f, effectiveWfColorScheme(), m_wfLowColor);
+        }
     }
 
     // ── Sub-epic E: mirror the just-written row into the history ring ───
@@ -9261,18 +9500,52 @@ void SpectrumWidget::setDisplayFps(int fps)
     recomputeAverageAlphas();
 }
 
+void SpectrumWidget::onMoxChanging(int, bool, bool newMox)
+{
+    m_sendenAngekuendigt = newMox;
+}
+
 void SpectrumWidget::setMoxOverlay(bool isTx)
 {
     if (m_moxOverlay == isTx) {
         return;  // idempotent
     }
     m_moxOverlay = isTx;
-    qCInfo(lcSpectrum).nospace()
-        << "Senden " << (isTx ? "an" : "aus") << ": Skala oben " << m_refLevel
-        << " unten " << (m_refLevel - m_dynamicRange) << " dBm, Rauschboden "
-        << m_clarityFloorDbm << " dBm";
+    // Die live gezeichnete TX-Box gehoert zur Aussendung: mit ihrem Ende
+    // wieder das reine Empfangsbild, und die naechste beginnt von vorn.
+    if (!isTx && !m_halteSpur.isEmpty()
+        && m_halteSpur.size() == m_renderedPixels.size()) {
+        m_renderedPixels = m_halteSpur;
+    }
+    m_halteSpur.clear();
+    m_sendeAvenger.clear();
+    m_sendeBoxGipfelDbm = -200.0f;
+    m_boxVon = -1;
+    m_boxBis = -1;
+    // Empfangsboden vor der Aussendung (Median der gehaltenen Linie),
+    // untere Grenze fuer die Darstellung der TX-Box.
+    if (isTx) {
+        m_sendeBodenDbm = -200.0f;
+        if (!m_renderedPixels.isEmpty()) {
+            QVector<float> sortiert = m_renderedPixels;
+            const auto mitte = sortiert.begin() + sortiert.size() / 2;
+            std::nth_element(sortiert.begin(), mitte, sortiert.end());
+            m_sendeBodenDbm = *mitte;
+        }
+    }
+    // Nach dem Senden den waehrend des Haltens eingegangenen Versatz uebernehmen.
+    if (!isTx && m_dbmCalOffsetWartetOffen) {
+        m_dbmCalOffsetWartetOffen = false;
+        setDbmCalOffset(m_dbmCalOffsetWartet, /*merken=*/false);
+    }
     // Nachlauf des gehaltenen Empfangsbilds (siehe haeltEmpfangsbild).
     m_sendeEndeMs = isTx ? 0 : QDateTime::currentMSecsSinceEpoch();
+    // Die zwei Sekunden Nachlauf fuer die Kachel beginnen mit dem Ende
+    // der Aussendung neu: sonst schriebe das Spektrum in der Luecke bis
+    // zur ersten Kachel weiter und verwuerfe deren Rauschteppich.
+    if (!isTx && m_fremdeWasserfallquelle) {
+        m_fremdeWasserfallZuletztMs = m_sendeEndeMs;
+    }
 
     // ── Nach dem Senden sofort auf den Boden (2026-11-24) ───────────
     //
@@ -14364,6 +14637,8 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
     if (!m_renderedPixels.isEmpty() && m_fftLineVbo && m_fftFillVbo) {
         const int n = qMin(m_renderedPixels.size(), kMaxFftBins);
+        const QVector<float> spur = glaetteFuerBild(m_renderedPixels);
+        const QVector<float> spitzen = glaetteFuerBild(m_pxPeakHold);
         m_visibleBinCount = n;
         const float minDbm = m_refLevel - m_dynamicRange;
         const float range  = m_dynamicRange;
@@ -14473,7 +14748,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
         for (int j = 0; j < n; ++j) {
             float x = (n > 1) ? 2.0f * j / (n - 1) - 1.0f : 0.0f;
-            float t = qBound(0.0f, ((m_renderedPixels[j] + cal) - minDbm) / range, 1.0f);
+            float t = qBound(0.0f, ((spur[j] + cal) - minDbm) / range, 1.0f);
             float y = yFloor + t * (yTop - yFloor);
 
             // Ribbon perpendicular offset: central difference of the
@@ -14485,8 +14760,8 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             const int jNext = qMin(j + 1, n - 1);
             const float xPrev = (n > 1) ? 2.0f * jPrev / (n - 1) - 1.0f : 0.0f;
             const float xNext = (n > 1) ? 2.0f * jNext / (n - 1) - 1.0f : 0.0f;
-            const float tPrev = qBound(0.0f, ((m_renderedPixels[jPrev] + cal) - minDbm) / range, 1.0f);
-            const float tNext = qBound(0.0f, ((m_renderedPixels[jNext] + cal) - minDbm) / range, 1.0f);
+            const float tPrev = qBound(0.0f, ((spur[jPrev] + cal) - minDbm) / range, 1.0f);
+            const float tNext = qBound(0.0f, ((spur[jNext] + cal) - minDbm) / range, 1.0f);
             const float yPrev = yFloor + tPrev * (yTop - yFloor);
             const float yNext = yFloor + tNext * (yTop - yFloor);
 
@@ -14636,15 +14911,15 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             };
             for (int j = 0; j < n; ++j) {
                 float x = (n > 1) ? 2.0f * j / (n - 1) - 1.0f : 0.0f;
-                float t = qBound(0.0f, ((m_pxPeakHold[j] + cal) - minDbm) / range, 1.0f);
+                float t = qBound(0.0f, ((spitzen[j] + cal) - minDbm) / range, 1.0f);
                 float y = yFloor + t * (yTop - yFloor);
 
                 const int jPrev = qMax(j - 1, 0);
                 const int jNext = qMin(j + 1, n - 1);
                 const float xPrev = (n > 1) ? 2.0f * jPrev / (n - 1) - 1.0f : 0.0f;
                 const float xNext = (n > 1) ? 2.0f * jNext / (n - 1) - 1.0f : 0.0f;
-                const float tPrev = qBound(0.0f, ((m_pxPeakHold[jPrev] + cal) - minDbm) / range, 1.0f);
-                const float tNext = qBound(0.0f, ((m_pxPeakHold[jNext] + cal) - minDbm) / range, 1.0f);
+                const float tPrev = qBound(0.0f, ((spitzen[jPrev] + cal) - minDbm) / range, 1.0f);
+                const float tNext = qBound(0.0f, ((spitzen[jNext] + cal) - minDbm) / range, 1.0f);
                 const float yPrev = yFloor + tPrev * (yTop - yFloor);
                 const float yNext = yFloor + tNext * (yTop - yFloor);
 

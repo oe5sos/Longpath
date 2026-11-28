@@ -108,6 +108,26 @@ Q_LOGGING_CATEGORY(lcFlexGui, "longpath.flex.gui", QtInfoMsg)
 // also 24 kHz auf 0,05 % genau. Als Konstante und nicht als Annahme im
 // Wandler — eine falsche Rate hoert man sofort als falsche Tonhoehe.
 constexpr int kFlexAudioRateHz = 24000;
+
+// Auf welche Mitte das Fenster gestellt wird, wenn es der Maschine
+// folgt. Steht das Digi-Bild (FT8/FT4/FT2), bleibt seine Mitte -- die
+// Mitte der Maschine ist die Skala, und die liegt am linken Rand des
+// Bandes, nicht in seiner Mitte (2026-11-18, siehe
+// `FlexFensterZug::fensterMitteBeimFolgen`).
+double fensterZielMitte(double maschinenMitteHz, double skalaHz,
+                        double fensterBreiteHz)
+{
+    const qint64 skala = qint64(std::llround(skalaHz));
+    const auto a = DigiFrequenzen::bildausschnitt(skala);
+    const bool aufStelle =
+        DigiFrequenzen::stehtSchonDort(skala, DigiFrequenzen::Digimodus::Ft8)
+        || DigiFrequenzen::stehtSchonDort(skala,
+                                          DigiFrequenzen::Digimodus::Ft4)
+        || DigiFrequenzen::stehtSchonDort(skala,
+                                          DigiFrequenzen::Digimodus::Ft2);
+    return FlexFensterZug::fensterMitteBeimFolgen(
+        maschinenMitteHz, fensterBreiteHz, a.mitteHz, a.breiteHz, aufStelle);
+}
 }  // namespace
 
 // Dasselbe Tor wie sunSdrControllableSlice(): die harte Regel aus der
@@ -911,6 +931,20 @@ void MainWindow::wireFlex()
                 << ", Geraet steht auf "
                 << (m_radioModel->flexGeraeteFrequenzHz() / 1.0e6) << " MHz)";
             m_radioModel->zieheFlexPanadapterAuf(hz);
+            // ── Und das Fenster dorthin (2026-11-28) ────────────────
+            //
+            // Stellt das Profil eine andere Frequenz her als die der
+            // Maschine, scrollt das Fenster beim Zurueckholen der Scheibe
+            // nur an den Rand nach. Das ist kein Zug, die Maschine
+            // erfaehrt davon nichts -- und steht ihr Panadapter schon
+            // richtig, meldet sie auch nichts. Gemessen: Fenster
+            // 14,2550–14,3000, Bild der Maschine 14,2730–14,3180 MHz. Der
+            // Rest wurde ueber die ganze Breite gezogen, und das eigene
+            // Sendesignal lag neben der TX-Box.
+            if (SpectrumWidget* sw = m_radioModel->spectrumWidget()) {
+                sw->setCenterFrequency(
+                    fensterZielMitte(hz, hz, sw->bandwidth()));
+            }
         });
         if (AudioEngine* ae = m_radioModel->audioEngine()) {
             // ── Den Ausgang anwerfen (2026-10-22) ────────────────────
@@ -1364,27 +1398,14 @@ void MainWindow::wireFlex()
                 sw->setFrequencyRange(mitte, breite);
             } else if (folgt) {
                 // Nur die Mitte: die Breite ist die des Betreibers.
-                //
-                // Steht das Digi-Bild (FT8/FT4), bleibt seine Mitte --
-                // die Mitte der Maschine ist die Skala, und die liegt
-                // am linken Rand des Bandes, nicht in seiner Mitte
-                // (2026-11-18, siehe `fensterMitteBeimFolgen`).
-                double ziel = mitte;
-                if (const SliceModel* const sl = m_radioModel
-                        ? m_radioModel->sliceById(m_flexTargetSliceId)
-                        : nullptr) {
-                    const qint64 skala = qint64(std::llround(sl->frequency()));
-                    const auto a = DigiFrequenzen::bildausschnitt(skala);
-                    const bool aufStelle =
-                        DigiFrequenzen::stehtSchonDort(
-                            skala, DigiFrequenzen::Digimodus::Ft8)
-                        || DigiFrequenzen::stehtSchonDort(
-                            skala, DigiFrequenzen::Digimodus::Ft4);
-                    ziel = FlexFensterZug::fensterMitteBeimFolgen(
-                        mitte, sw->bandwidth(), a.mitteHz, a.breiteHz,
-                        aufStelle);
-                }
-                sw->setCenterFrequency(ziel);
+                // Das Digi-Bild behaelt seine eigene Mitte.
+                const SliceModel* const sl = m_radioModel
+                    ? m_radioModel->sliceById(m_flexTargetSliceId)
+                    : nullptr;
+                sw->setCenterFrequency(
+                    sl ? fensterZielMitte(mitte, sl->frequency(),
+                                          sw->bandwidth())
+                       : mitte);
             }
             // Sonst: NICHTS. Eine reine Mittenverschiebung der
             // Maschine kommt fast immer davon, dass der Betreiber

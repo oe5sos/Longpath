@@ -1044,12 +1044,32 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
 
         // Beim Senden (2026-11-20, Entwurf 1 „wie Empfang"): beide ab
         // Werk an, je einzeln abwaehlbar.
+        QMenu* glatt = menu->addMenu(tr("Trace smoothing"));
+        glatt->setToolTipsVisible(true);
+        glatt->menuAction()->setToolTip(tr(
+            "Draws the spectrum line smoothed. Readings (peak, noise floor, "
+            "S-meter) are not changed; narrow signals get lower."));
+        auto* glattGruppe = new QActionGroup(glatt);
+        glattGruppe->setExclusive(true);
+        const char* const namen[SpectrumWidget::kGlaettungStufen] = {
+            QT_TR_NOOP("Off"),    QT_TR_NOOP("Light"),
+            QT_TR_NOOP("Medium"), QT_TR_NOOP("Strong"),
+            QT_TR_NOOP("Very strong")};
+        for (int i = 0; i < SpectrumWidget::kGlaettungStufen; ++i) {
+            QAction* a = glatt->addAction(tr(namen[i]));
+            a->setCheckable(true);
+            a->setChecked(m_spectrum->spectrumTraceSmoothing() == i);
+            glattGruppe->addAction(a);
+            connect(a, &QAction::triggered, m_spectrum, [this, i] {
+                m_spectrum->setSpectrumTraceSmoothing(i);
+            });
+        }
         QAction* halten = menu->addAction(tr("Hold receive picture while transmitting"));
         halten->setCheckable(true);
         halten->setChecked(m_spectrum->holdReceivePictureOnTx());
         halten->setToolTip(tr("While you transmit the receiver hears only your own "
-                              "signal. The last receive picture stays instead, and "
-                              "the waterfall pauses."));
+                              "signal. The last receive picture stays instead; "
+                              "only your TX passband shows your signal."));
         connect(halten, &QAction::toggled, m_spectrum,
                 &SpectrumWidget::setHoldReceivePictureOnTx);
         QAction* gruen = menu->addAction(tr("TX passband in RX colour"));
