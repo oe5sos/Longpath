@@ -4067,6 +4067,10 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
+    // Betreiber 2026-11-28: beim Senden keine Mittelung -- die Linie zeigt die
+    // aktuelle Aussendung sofort (wie Zeus: Analysator ohne Nachziehen).
+    // alpha = 0 heisst avSum = neuer Rahmen (SpectrumAvenger.cpp).
+    if (m_moxOverlay) { alphaRahmen = 0.0f; }
     m_spectrumAvenger.apply(m_displayLinearPixels,
                             avengerMode(m_spectrumAveraging),
                             static_cast<double>(alphaRahmen),
@@ -4193,9 +4197,13 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                      0.0,
                                      static_cast<double>(sliceCount),
                                      0.0);
+    // Betreiber 2026-11-28: im Wasserfall beim Senden keine Mittelung, damit
+    // die Aussendung in der blauen Zeile sofort und deutlich steht.
+    const double wfAlpha = m_moxOverlay
+        ? 0.0 : static_cast<double>(m_waterfallAverageAlpha);
     m_waterfallAvenger.apply(m_wfDisplayLinearPixels,
                              avengerMode(m_waterfallAveraging),
-                             static_cast<double>(m_waterfallAverageAlpha),
+                             wfAlpha,
                              dbmScale,
                              noCorrection,
                              false,
