@@ -180,5 +180,35 @@ inline double fensterMitteBeimFolgen(double maschinenMitteHz,
     return maschinenMitteHz;
 }
 
+/// Ragt das Fenster ueber die Daten der Maschine hinaus?
+///
+/// ── Warum das eine eigene Frage ist (2026-11-28) ───────────────────
+///
+/// Betreiber: „sendet auf anderen frequenz?" Die Maschine stand auf
+/// 14.1608 (Daten 14.1475–14.1741), das Fenster auf 14.171392 — es war
+/// dem VFO an den Rand nachgescrollt, und dafuer laeuft der Nachzug
+/// absichtlich nicht an (`nachzugWirdAngeworfen`). `visibleBinRange`
+/// klemmt dann und streckt den Rest auf die volle Breite: die eigene
+/// Sendung bei 14.1609–14.1637 stand bei 14.1626–14.1673.
+///
+/// Gefragt wird nur nach dem Ueberstand, nicht nach der Mitte: ein
+/// schmales Fenster irgendwo IN den Daten (FT8-Bild) ist richtig
+/// gezeichnet und bleibt in Ruhe. Und nur solange die Skala im Fenster
+/// liegt — sonst zoege der Panadapter von seiner Scheibe weg, und
+/// `RadioModel` zoege ihn zurueck (die Schleife vom 2026-10-30).
+inline bool fensterRagtHinaus(double fensterMitteHz, double fensterBreiteHz,
+                              double datenTiefHz, double datenHochHz,
+                              double skalaHz,
+                              double totbandAnteil = kTotbandAnteil)
+{
+    const double daten = datenHochHz - datenTiefHz;
+    if (!(daten > 0.0) || !(fensterBreiteHz > 0.0)) { return false; }
+    const double tief = fensterMitteHz - fensterBreiteHz * 0.5;
+    const double hoch = fensterMitteHz + fensterBreiteHz * 0.5;
+    if (skalaHz < tief || skalaHz > hoch) { return false; }
+    const double spiel = daten * totbandAnteil;
+    return tief < datenTiefHz - spiel || hoch > datenHochHz + spiel;
+}
+
 } // namespace FlexFensterZug
 } // namespace Longpath
