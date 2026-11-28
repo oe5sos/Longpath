@@ -3718,13 +3718,18 @@ void MainWindow::wireProfileRail()
     // Kürzel der Pille: höchstens drei Zeichen, leer = erster Buchstabe.
     connect(m_profileRail, &ProfileRail::kuerzelRequested, this,
             [this](const QString& name) {
-        QInputDialog dlg(this);
+        // Nicht auf dem Stapel (2026-11-28, tst_kein_kind_auf_dem_stapel):
+        // stirbt das Fenster waehrend exec(), raeumte Qt den Dialog sonst
+        // ein zweites Mal ab. Siehe ScopedChildWidget.h.
+        ScopedChildWidget<QInputDialog> dlgOwner(this);
+        QInputDialog& dlg = *dlgOwner.get();
+        const QPointer<MainWindow> self(this);
         dlg.setWindowTitle(tr("Short name"));
         dlg.setLabelText(tr("Up to three characters, shown on the profile "
                             "button (empty = first letter of the name):"));
         dlg.setTextValue(m_layoutProfiles->kuerzel(name));
         if (QLineEdit* le = dlg.findChild<QLineEdit*>()) { le->setMaxLength(3); }
-        if (dlg.exec() != QDialog::Accepted) { return; }
+        if (dlg.exec() != QDialog::Accepted || !self) { return; }
         m_layoutProfiles->setKuerzel(name, dlg.textValue());
     });
 
@@ -11693,8 +11698,18 @@ void MainWindow::populateDefaultMeter()
         // umgerechnet von tools/werksprofile_ziehen.py; der Profilrahmen
         // zieht sie auf groesseren Schirmen hoch. Wer schon Profile hat,
         // bekommt sie nie: ladeWerksvorgabe() prueft das selbst.
+        //
+        // Nicht in Pruefstaenden (2026-11-28): jeder Pruefstand startet mit
+        // frischem Einstellungsordner, ist also eine „frische Installation"
+        // und bekam Martins Profil N samt schwebendem Panadapter. 15 Faelle
+        // im Gesamtlauf des Docks fielen daran, weil sie das eingebaute
+        // Ausgangsbild erwarten. isTestModeEnabled() ist in jedem
+        // Pruefstand wahr und in der App nie; das Tor steht hier beim
+        // Aufrufer, ladeWerksvorgabe() selbst bleibt pruefbar
+        // (tst_werksprofile).
         bool werksvorgabe = false;
-        if (m_layoutProfiles->names().isEmpty()) {
+        if (m_layoutProfiles->names().isEmpty()
+            && !QStandardPaths::isTestModeEnabled()) {
             QFile vorgabe(LayoutProfiles::werksvorgabePfad());
             if (vorgabe.open(QIODevice::ReadOnly)) {
                 werksvorgabe = m_layoutProfiles->ladeWerksvorgabe(vorgabe.readAll());
