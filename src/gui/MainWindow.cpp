@@ -11693,8 +11693,18 @@ void MainWindow::populateDefaultMeter()
         // umgerechnet von tools/werksprofile_ziehen.py; der Profilrahmen
         // zieht sie auf groesseren Schirmen hoch. Wer schon Profile hat,
         // bekommt sie nie: ladeWerksvorgabe() prueft das selbst.
+        //
+        // Nicht in Pruefstaenden (2026-11-28): jeder Pruefstand startet mit
+        // frischem Einstellungsordner, ist also eine „frische Installation"
+        // und bekam Martins Profil N samt schwebendem Panadapter. 15 Faelle
+        // im Gesamtlauf des Docks fielen daran, weil sie das eingebaute
+        // Ausgangsbild erwarten. isTestModeEnabled() ist in jedem
+        // Pruefstand wahr und in der App nie; das Tor steht hier beim
+        // Aufrufer, ladeWerksvorgabe() selbst bleibt pruefbar
+        // (tst_werksprofile).
         bool werksvorgabe = false;
-        if (m_layoutProfiles->names().isEmpty()) {
+        if (m_layoutProfiles->names().isEmpty()
+            && !QStandardPaths::isTestModeEnabled()) {
             QFile vorgabe(LayoutProfiles::werksvorgabePfad());
             if (vorgabe.open(QIODevice::ReadOnly)) {
                 werksvorgabe = m_layoutProfiles->ladeWerksvorgabe(vorgabe.readAll());
