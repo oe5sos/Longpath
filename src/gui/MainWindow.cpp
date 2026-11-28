@@ -4538,6 +4538,10 @@ void MainWindow::wireImdOverlayForPan(SpectrumWidget* sw)
     if (!sw || !m_radioModel) { return; }
 
     if (MoxController* mox = m_radioModel->moxController()) {
+        // Direkt, nicht eingereiht: muss vor hardwareFlipped ankommen.
+        connect(mox, &MoxController::moxChanging,
+                sw, &SpectrumWidget::onMoxChanging,
+                Qt::UniqueConnection);
         connect(mox, &MoxController::moxStateChanged,
                 sw, &SpectrumWidget::setMoxOverlay,
                 static_cast<Qt::ConnectionType>(Qt::QueuedConnection

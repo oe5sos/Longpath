@@ -934,6 +934,12 @@ public:
     // des Zweiton-Tests bleibt das Bild live -- dort wird gemessen.
     void setHoldReceivePictureOnTx(bool on);
     bool holdReceivePictureOnTx() const { return m_haltBildBeimSenden; }
+    // Spektrumlinie geglaettet zeichnen (nur das Bild, nicht die Messung).
+    // Stufe 0 (aus) bis kGlaettungStufen - 1.
+    static constexpr int kGlaettungStufen = 5;
+    void setSpectrumTraceSmoothing(int stufe);
+    int  spectrumTraceSmoothing() const { return m_spurGlaettung; }
+    QVector<float> glaetteFuerBild(const QVector<float>& roh) const;
     // TX-Durchlass beim Senden wie im Empfang (2026-11-20, Betreiber:
     // „kann man als option die gruene grafik auch in der bandwith als
     // option haben?"). An: der Empfangsdurchlass bleibt in seiner Farbe
@@ -1500,6 +1506,11 @@ public slots:
     // Draws a 3 px red border around the spectrum area when isTx=true.
     // From Thetis display.cs:1569-1593 [v2.10.3.13] Display.MOX setter.
     void setMoxOverlay(bool isTx);
+
+    // Slot fuer MoxController::moxChanging, synchron und vor dem
+    // Umschalten der Daempfung: ab hier wartet der Messversatz, wenn das
+    // Empfangsbild gehalten wird (siehe setDbmCalOffset).
+    void onMoxChanging(int rx, bool oldMox, bool newMox);
 
     // Slot fed from StepAttenuatorController::txAttenuatorOffsetDbChanged.
     // Shifts the dBm calibration display during TX-active ATT-on-TX.
@@ -2817,6 +2828,16 @@ private:
     // verbatim port.
     Longpath::SpectrumAvenger m_spectrumAvenger;
     Longpath::SpectrumAvenger m_waterfallAvenger;
+    // Beim Halten des Empfangsbilds: das Bild ohne die live gezeichnete
+    // TX-Box und die Mittelung fuer die Box.
+    QVector<float> m_halteSpur;
+    Longpath::SpectrumAvenger m_sendeAvenger;
+    // Lauteste Stelle der laufenden Aussendung und der Empfangsboden
+    // davor; danach wird die Box in die Skala gelegt.
+    float m_sendeBoxGipfelDbm{-200.0f};
+    float m_sendeBodenDbm{-200.0f};
+    // Farbstufen der letzten Empfangszeile im Wasserfall.
+    QVector<quint8> m_wfRxStufen;
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
@@ -3118,6 +3139,11 @@ private:
 
     // Ported from Thetis Display.RX1DisplayCalOffset (display.cs:1372).
     float       m_dbmCalOffset{0.0f};
+    // Versatz, der waehrend des Haltens eingegangen ist; nach dem Senden
+    // uebernommen (siehe setDbmCalOffset).
+    float       m_dbmCalOffsetWartet{0.0f};
+    bool        m_dbmCalOffsetWartetOffen{false};
+    bool        m_sendenAngekuendigt{false};   // aus moxChanging
 
     // ---- Phase 3G-8 commit 4: waterfall renderer state ----
 
@@ -3640,6 +3666,10 @@ private:
     bool  m_moxOverlay{false};
     // Empfangsbild beim Senden halten, siehe setHoldReceivePictureOnTx().
     bool    m_haltBildBeimSenden{false};
+    int     m_spurGlaettung{0};
+    // Punkte der live gezeichneten TX-Box, -1 ohne Box.
+    int     m_boxVon{-1};
+    int     m_boxBis{-1};
     bool    m_txDurchlassWieRx{true};
     PanColourScheme m_spektrumSchema{PanColourScheme::Standard};    // oben
     PanColourScheme m_wasserfallSchema{PanColourScheme::Standard};  // unten

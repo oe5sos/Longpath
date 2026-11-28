@@ -360,6 +360,12 @@ if(TEST tst_kurvenpuffer_nur_wenn_gezeichnet)
     set_tests_properties(tst_kurvenpuffer_nur_wenn_gezeichnet PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+# Beim Halten des Empfangsbilds bleibt der Messversatz stehen (2026-11-28).
+longpath_add_test(tst_halten_pegelversatz)
+if(TEST tst_halten_pegelversatz)
+    set_tests_properties(tst_halten_pegelversatz PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
 longpath_add_test(tst_cal_offset_bestellt_kein_speichern)
 if(TEST tst_cal_offset_bestellt_kein_speichern)
     set_tests_properties(tst_cal_offset_bestellt_kein_speichern PROPERTIES
@@ -8729,6 +8735,10 @@ longpath_add_test(tst_flex_frequenzspur)
 # prueft beide Richtungen: der eigene Zug muss stehen, und der Zoom des
 # Betreibers (2026-10-23) muss ihn ueberleben.
 longpath_add_test(tst_flex_fensterzug)
+if(TEST tst_flex_fensterzug)
+    set_tests_properties(tst_flex_fensterzug PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
 
 # -- Der Zoom geht an die Flex (2026-11-27) ------------------------------
 # Zoomt der Betreiber, bekommt die FLEX-8400 Mitte UND Breite in einem

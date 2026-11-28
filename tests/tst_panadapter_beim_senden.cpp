@@ -8,15 +8,22 @@
 //
 // Dieser Pruefstand nagelt fest:
 //   1. ab Werk Bild live (Halten aus), Wahl ueberlebt den Neustart;
-//   2. beim Senden bleibt die Spur das letzte Empfangsbild, 400 ms danach
-//      auch noch, dann laeuft sie wieder;
-//   3. der Wasserfall schreibt beim Senden keine Zeilen -- weder die
-//      fertige Kachel der Flex noch die aus den Spektren abgeleitete;
+//   2. beim Senden bleibt die Spur neben der TX-Box das letzte
+//      Empfangsbild, in der Box laeuft sie live (2026-11-28); danach
+//      noch 400 ms das reine Empfangsbild, dann laeuft sie wieder;
+//   3. (Weg 1, 2026-11-28) der Wasserfall laeuft beim Senden weiter, aus
+//      den Spektren und ohne Wartezeit; die Kachel der Flex wird beim
+//      Senden nicht geschrieben;
 //   4. statt der orangen TX-Flaeche nur ein Streifen oben;
 //   5. Zweiton-Test und abgewaehlter Schalter: live wie bisher;
 //   6. „TX passband in RX colour" ist ein eigener Schalter (Betreiber:
 //      „als option die gruene grafik auch in der bandwith"), beide stehen
 //      im Zahnrad des Panadapters.
+//
+// Seit 2026-11-28 ausserdem: die TX-Box oben ist in die Skala gelegt und
+// geglaettet, neben ihr steht im Wasserfall die letzte Empfangszeile, und
+// die Spektrumlinie laesst sich in Stufen geglaettet zeichnen. Je Fall die
+// Gegenprobe ohne die Aenderung gefahren.
 //
 // Gegenprobe gefahren (2026-11-20): die drei Tore im Datenweg
 // (updateSpectrumLinear, zeigeFremdeWasserfallzeile, pushWaterfallRow) und
@@ -27,6 +34,7 @@
 #include <QApplication>
 #include <QImage>
 #include <QPainter>
+#include <cmath>
 
 #include "core/AppSettings.h"
 #include "core/WdspTypes.h"
@@ -112,10 +120,28 @@ private slots:
         const QVector<float> empfangsbild = w.renderedPixels();
         QVERIFY(!empfangsbild.isEmpty());
 
+        // TX-Box 14,073600 bis 14,074400 MHz: von 800 Punkten (ab
+        // 14,073400 MHz, 4 Hz je Punkt) die Punkte 50 bis 249.
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        QCOMPARE(empfangsbild.size(), 800);
+
         w.setMoxOverlay(true);
         QVERIFY(w.haeltEmpfangsbild());
-        fuettern(w, sendeflaeche());
-        QCOMPARE(w.renderedPixels(), empfangsbild);
+        for (int rahmen = 0; rahmen < 3; ++rahmen) {
+            fuettern(w, sendeflaeche());
+            const QVector<float> bild = w.renderedPixels();
+            // Neben der Box: das Empfangsbild.
+            for (int x : {0, 40, 260, 500, 799}) {
+                QCOMPARE(bild[x], empfangsbild[x]);
+            }
+            // In der Box: die Aussendung (~ -60 dBm statt ~ -120).
+            for (int x : {60, 150, 240}) {
+                QVERIFY2(bild[x] > empfangsbild[x] + 20.0f
+                         || bild[x] > -65.0f,
+                         "das Signal schlaegt in der TX-Box nicht aus");
+            }
+        }
 
         // Nachlauf: direkt nach dem Senden noch gehalten ...
         w.setMoxOverlay(false);
@@ -127,6 +153,220 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!w.haeltEmpfangsbild(), 1500);
         fuettern(w, empfang(700));
         QVERIFY(w.renderedPixels() != empfangsbild);
+    }
+
+    // 2b ─────────────────────────────────────────────────────────────────
+    // Das eigene Signal liegt weit ueber der Empfangsskala (an der Flex
+    // -56 dBm bei oben -91). Es muss im Bild bleiben, mit seiner Dynamik.
+    void signalInDerTxBoxBleibtImBild()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setDbmRange(-116.0f, -91.0f);
+        constexpr float kZiel = -96.0f;   // ein Fuenftel unter oben
+        fuettern(w, empfang(900));
+        const QVector<float> empfangsbild = w.renderedPixels();
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+
+        // Box = Punkte 50..249 = Bins 64..319: links laut, rechts 10 dB leiser.
+        QVector<float> laut(kBins, 1e-12f);
+        for (int b = 64; b < 192; ++b) { laut[b] = 1e-6f; }
+        for (int b = 192; b < 320; ++b) { laut[b] = 1e-7f; }
+        QVector<float> leise = laut;
+        for (float& v : leise) { v *= 0.1f; }
+
+        for (int durchgang = 0; durchgang < 2; ++durchgang) {
+            w.setMoxOverlay(true);
+            fuettern(w, laut);
+            const float links  = w.renderedPixels()[90];
+            const float rechts = w.renderedPixels()[220];
+            QVERIFY2(qAbs(links - kZiel) < 0.5f,
+                     qPrintable(QStringLiteral("links %1 dBm").arg(links)));
+            // 40 dB Aussendung auf 20 dB Skala: 10 dB werden 5 dB.
+            QVERIFY(qAbs((links - rechts) - 5.0f) < 0.5f);
+            QCOMPARE(w.renderedPixels()[500], empfangsbild[500]);
+
+            // Leiser gesprochen: die Linie sinkt, sie wird nicht nachgezogen.
+            fuettern(w, leise);
+            QVERIFY(qAbs(w.renderedPixels()[90] - (kZiel - 5.0f)) < 0.5f);
+            w.setMoxOverlay(false);
+            QTRY_VERIFY_WITH_TIMEOUT(!w.haeltEmpfangsbild(), 1500);
+            fuettern(w, empfang(900));
+        }
+
+        // Schwaches vor dem ersten Laut wird nicht aufgeblasen.
+        QVector<float> schwach = laut;
+        for (float& v : schwach) { v *= 1e-5f; }   // links ~ -110 dBm
+        w.setMoxOverlay(true);
+        fuettern(w, schwach);
+        QVERIFY(w.renderedPixels()[90] <= -109.0f);
+    }
+
+    // 2d ─────────────────────────────────────────────────────────────────
+    // Pegel vom Geraet (21:28): Spitze -44, normale Sprache -65, Pause
+    // -86 dBm bei einer Skala -116 bis -91. Sprache muss sichtbar ueber
+    // dem Rand stehen, die Pause am Rand.
+    void normaleSpracheStehtSichtbarInDerTxBox()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setDbmRange(-116.0f, -91.0f);
+        fuettern(w, empfang(900));
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+
+        QVector<float> bins(kBins, 1e-12f);
+        auto pegel = [](float dbmUm60) {   // relativ zu 1e-6 = -60 dBm
+            return 1e-6f * std::pow(10.0f, (dbmUm60 + 60.0f) / 10.0f);
+        };
+        for (int b = 64; b < 128; ++b)  { bins[b] = pegel(-44.0f); }
+        for (int b = 128; b < 192; ++b) { bins[b] = pegel(-65.0f); }
+        for (int b = 192; b < 320; ++b) { bins[b] = pegel(-86.0f); }
+
+        w.setMoxOverlay(true);
+        fuettern(w, bins);
+        const float spitze  = w.renderedPixels()[70];
+        const float sprache = w.renderedPixels()[125];
+        const float pause   = w.renderedPixels()[210];
+        QVERIFY2(qAbs(spitze - (-96.0f)) < 0.5f,
+                 qPrintable(QStringLiteral("Spitze %1").arg(spitze)));
+        QVERIFY2(sprache > -110.0f && sprache < -102.0f,
+                 qPrintable(QStringLiteral("Sprache %1").arg(sprache)));
+        QVERIFY2(pause < -115.0f,
+                 qPrintable(QStringLiteral("Pause %1").arg(pause)));
+    }
+
+    // 2e ─────────────────────────────────────────────────────────────────
+    // „Oben zu viele Spitzen": Obertoene alle 100 Hz duerfen nicht als
+    // Kamm erscheinen.
+    void obertoeneInDerTxBoxWerdenGeglaettet()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setDbmRange(-116.0f, -91.0f);
+        fuettern(w, empfang(900));
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+
+        QVector<float> kamm(kBins, 1e-12f);
+        for (int b = 64; b < 320; ++b) {
+            kamm[b] = (b % 32 < 6) ? 1e-6f : 1e-8f;   // -60 / -80 dBm
+        }
+        w.setMoxOverlay(true);
+        fuettern(w, kamm);
+        float tief = 0.0f, hoch = -200.0f;
+        for (int x = 80; x <= 220; ++x) {
+            tief = qMin(tief, w.renderedPixels()[x]);
+            hoch = qMax(hoch, w.renderedPixels()[x]);
+        }
+        QVERIFY2(hoch - tief < 2.0f,
+                 qPrintable(QStringLiteral("Kamm %1 dB").arg(hoch - tief)));
+        QVERIFY(hoch > -110.0f);   // und bleibt sichtbar
+    }
+
+    // 2f ─────────────────────────────────────────────────────────────────
+    // „Generell, empfangen, viel zu viele Spitzen": waehlbar geglaettet
+    // gezeichnet; Messwerte und schmale Traeger bleiben.
+    void empfangslinieLaesstSichGlaetten()
+    {
+        {
+            SpectrumWidget w;
+            w.loadSettings();
+            QCOMPARE(w.spectrumTraceSmoothing(), 0);   // ab Werk wie bisher
+            einrichten(w);
+            QVector<float> gras(kBins, 1e-12f);
+            for (int b = 0; b < kBins; b += 3) { gras[b] = 1e-11f; }
+            gras[800] = 1e-6f;                   // schmaler Traeger
+            fuettern(w, gras);
+            const QVector<float> roh = w.renderedPixels();
+            QCOMPARE(w.glaetteFuerBild(roh), roh);
+
+            w.setSpectrumTraceSmoothing(2);
+            const QVector<float> bild = w.glaetteFuerBild(roh);
+            auto hub = [](const QVector<float>& v) {
+                float tief = 0.0f, hoch = -200.0f;
+                for (int x = 100; x < 500; ++x) {
+                    tief = qMin(tief, v[x]);
+                    hoch = qMax(hoch, v[x]);
+                }
+                return hoch - tief;
+            };
+            QVERIFY(hub(roh) > 8.0f);
+            QVERIFY2(hub(bild) < 2.0f,
+                     qPrintable(QStringLiteral("Hub %1 dB").arg(hub(bild))));
+            const int traeger = 800 * 800 / kBins;
+            float spitze = -200.0f;
+            for (int x = traeger - 3; x <= traeger + 3; ++x) {
+                spitze = qMax(spitze, bild[x]);
+            }
+            QVERIFY2(spitze > bild[300] + 25.0f,
+                     qPrintable(QStringLiteral("Traeger %1").arg(spitze)));
+            QCOMPARE(w.renderedPixels(), roh);   // Messung unberuehrt
+
+            // Jede Stufe glaettet mindestens so stark wie die davor.
+            float vorher = hub(roh);
+            for (int stufe = 1; stufe < SpectrumWidget::kGlaettungStufen; ++stufe) {
+                w.setSpectrumTraceSmoothing(stufe);
+                const float jetzt = hub(w.glaetteFuerBild(roh));
+                QVERIFY2(jetzt <= vorher + 0.01f,
+                         qPrintable(QStringLiteral("Stufe %1: %2 nach %3")
+                                        .arg(stufe).arg(jetzt).arg(vorher)));
+                vorher = jetzt;
+            }
+            w.setSpectrumTraceSmoothing(3);
+
+            // Beim Senden bleibt die TX-Box, wie sie gezeichnet wird.
+            w.setHoldReceivePictureOnTx(true);
+            w.setTxMode(DSPMode::DIGU);
+            w.setTxFilterRange(100, 900);
+            w.setMoxOverlay(true);
+            fuettern(w, gras);
+            const QVector<float> tx = w.renderedPixels();
+            const QVector<float> txBild = w.glaetteFuerBild(tx);
+            for (int x = 60; x < 240; ++x) { QCOMPARE(txBild[x], tx[x]); }
+            w.saveSettings();
+        }
+        SpectrumWidget w2;
+        w2.loadSettings();
+        QCOMPARE(w2.spectrumTraceSmoothing(), 3);
+    }
+
+    // 2c ─────────────────────────────────────────────────────────────────
+    // Mit der Empfangsmittelung von 2,5 s fielen die Spitzen in der Box
+    // nur um 1,7 dB je Sekunde. Die Box faellt schnell, der Empfang
+    // bleibt, wie eingestellt.
+    void spitzenInDerTxBoxFallenSchnell()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setSpectrumAveraging(SpectrumAveraging::Recursive);
+        w.setSpectrumAverageTimeMs(2500);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+
+        const QVector<float> laut(kBins, 1e-6f);    // ~ -60 dBm
+        const QVector<float> still(kBins, 1e-12f);  // ~ -120 dBm
+
+        // Empfang: 400 ms nach dem lauten Bild kaum gefallen.
+        fuettern(w, laut);
+        const float rxVorher = w.renderedPixels()[150];
+        QTest::qWait(400);
+        fuettern(w, still);
+        QVERIFY(rxVorher - w.renderedPixels()[150] < 2.0f);
+
+        w.setMoxOverlay(true);
+        fuettern(w, laut);
+        const float txVorher = w.renderedPixels()[150];
+        QTest::qWait(400);
+        fuettern(w, still);
+        const float gefallen = txVorher - w.renderedPixels()[150];
+        QVERIFY2(gefallen > 6.0f,
+                 qPrintable(QStringLiteral("nur %1 dB gefallen").arg(gefallen)));
     }
 
     // 3a ─────────────────────────────────────────────────────────────────
@@ -157,10 +397,9 @@ private slots:
     }
 
     // 3b ─────────────────────────────────────────────────────────────────
-    // Der abgeleitete Wasserfall laeuft an einem Zeitgeber. Ohne das Tor in
-    // pushWaterfallRow schoebe er beim Senden die letzte Empfangszeile noch
-    // zwei Sekunden lang weiter (bis die Ankunftssperre greift).
-    void abgeleiteteZeilenStehenBeimSenden()
+    // Weg 1 (2026-11-28): gehalten wird nur die obere Linie, der
+    // abgeleitete Wasserfall laeuft beim Senden weiter.
+    void abgeleiteteZeilenLaufenBeimSenden()
     {
         SpectrumWidget w;
         einrichten(w);
@@ -174,21 +413,105 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.waterfallRowsWrittenForTest() > 0, 2000);
 
         w.setMoxOverlay(true);
-        QTest::qWait(30);  // ein Takt, der schon unterwegs war, darf noch landen
-        const quint64 beimSenden = w.waterfallRowsWrittenForTest();
+        const quint64 beimTasten = w.waterfallRowsWrittenForTest();
         for (int i = 0; i < 10; ++i) {
             fuettern(w, sendeflaeche());
             QTest::qWait(20);
         }
-        QCOMPARE(w.waterfallRowsWrittenForTest(), beimSenden);
+        QVERIFY(w.waterfallRowsWrittenForTest() > beimTasten);
+    }
 
-        w.setMoxOverlay(false);
-        QTRY_VERIFY_WITH_TIMEOUT(!w.haeltEmpfangsbild(), 1500);
+    // 3d ─────────────────────────────────────────────────────────────────
+    // „Unten bei RX und TX der gleiche blaue Hintergrund": neben der
+    // TX-Box steht die letzte Empfangszeile, in der Box die Aussendung.
+    void nebenDerTxBoxStehtDieLetzteEmpfangszeile()
+    {
+        for (const bool halten : {true, false}) {
+            SpectrumWidget w;
+            einrichten(w);
+            w.setHoldReceivePictureOnTx(halten);
+            w.resize(900, 500);
+            w.setWfUpdatePeriodMs(20);
+            // Box 200..1000 Hz von 3200: 6 bis 31 Prozent der Breite.
+            w.setTxMode(DSPMode::DIGU);
+            w.setTxFilterRange(100, 900);
+            for (int i = 0; i < 15; ++i) {
+                fuettern(w, empfang(900));
+                QTest::qWait(20);
+            }
+            const QVector<quint8> rx = w.wfZeilenstufenForTest();
+            QVERIFY(rx.size() > 100);
+
+            w.setMoxOverlay(true);
+            const quint64 beimTasten = w.waterfallRowsWrittenForTest();
+            for (int i = 0; i < 25; ++i) {
+                fuettern(w, sendeflaeche());
+                QTest::qWait(20);
+            }
+            QVERIFY(w.waterfallRowsWrittenForTest() > beimTasten + 3);
+            const QVector<quint8> tx = w.wfZeilenstufenForTest();
+            QCOMPARE(tx.size(), rx.size());
+            const int n = rx.size();
+            const int drin = n * 18 / 100;
+            QVERIFY(tx[drin] != rx[drin]);
+            int anders = 0;
+            for (int x = 0; x < n; ++x) {
+                if (x >= n * 5 / 100 && x <= n * 33 / 100) { continue; }
+                if (tx[x] != rx[x]) { ++anders; }
+            }
+            if (halten) {
+                QCOMPARE(anders, 0);
+            } else {
+                QVERIFY(anders > n / 2);   // ohne Halten wie bisher live
+            }
+        }
+    }
+
+    // 3c ─────────────────────────────────────────────────────────────────
+    // Die Flex liefert beim Senden keine Kacheln: das Spektrum uebernimmt
+    // sofort, nicht erst nach zwei Sekunden. Nach dem Senden wartet es
+    // wieder auf die Kachel.
+    void flexSpektrumUebernimmtBeimSendenSofort()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        const QVector<float> kachel(600, 100.0f);
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+
+        fuettern(w, empfang(300));
+        w.zeigeFremdeWasserfallzeile(kachel, tief, hoch);
+        const quint64 mitKachel = w.waterfallRowsWrittenForTest();
         for (int i = 0; i < 10; ++i) {
             fuettern(w, empfang(300));
             QTest::qWait(20);
         }
-        QTRY_VERIFY_WITH_TIMEOUT(w.waterfallRowsWrittenForTest() > beimSenden, 2000);
+        QCOMPARE(w.waterfallRowsWrittenForTest(), mitKachel);  // nur die Kachel
+
+        w.setMoxOverlay(true);
+        for (int i = 0; i < 20; ++i) {
+            fuettern(w, sendeflaeche());
+            QTest::qWait(20);
+        }
+        QVERIFY2(w.waterfallRowsWrittenForTest() > mitKachel + 3,
+                 "beim Senden steht der Wasserfall");
+
+        // Laenger als zwei Sekunden senden, dann loslassen: das Spektrum
+        // darf nicht in die Luecke bis zur ersten Kachel schreiben.
+        for (int i = 0; i < 90; ++i) {
+            fuettern(w, sendeflaeche());
+            QTest::qWait(20);
+        }
+        w.setMoxOverlay(false);
+        const quint64 beimLoslassen = w.waterfallRowsWrittenForTest();
+        for (int i = 0; i < 15; ++i) {
+            fuettern(w, empfang(300));
+            QTest::qWait(20);
+        }
+        QCOMPARE(w.waterfallRowsWrittenForTest(), beimLoslassen);
+        QVERIFY(w.fremdeWasserfallquelleForTest());
     }
 
     // 4 ──────────────────────────────────────────────────────────────────
@@ -263,6 +586,20 @@ private slots:
         QVERIFY(sw->holdReceivePictureOnTx());
         gruen->trigger();
         QVERIFY(!sw->txPassbandLikeRx());
+
+        // Die Glaettung: fuenf Stufen, genau eine gewaehlt.
+        QMenu* glatt = nullptr;
+        for (QAction* a : m->actions()) {
+            if (a->text() == QStringLiteral("Trace smoothing")) { glatt = a->menu(); }
+        }
+        QVERIFY2(glatt, "Untermenue Trace smoothing fehlt");
+        const QList<QAction*> stufen = glatt->actions();
+        QCOMPARE(stufen.size(), SpectrumWidget::kGlaettungStufen);
+        QVERIFY(stufen[0]->isChecked());
+        stufen[3]->trigger();
+        QCOMPARE(sw->spectrumTraceSmoothing(), 3);
+        stufen[0]->trigger();
+        QCOMPARE(sw->spectrumTraceSmoothing(), 0);
         delete m;
     }
 
