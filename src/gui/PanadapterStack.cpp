@@ -75,7 +75,16 @@ PanadapterStack::PanadapterStack(QWidget* parent) : QWidget(parent)
 
 PanadapterStack::~PanadapterStack()
 {
-    dockAllFloatingPans();
+    // Im Abbau NICHT zurueckhaengen (2026-11-28): das Schwebefenster haengt
+    // am Hauptfenster, dessen natives Fenster hier schon abgebaut ist.
+    // dockAllFloatingPans() haengte das Applet in den Stapel zurueck; Qt
+    // wollte dafuer das Fenster neu anlegen und lief zwischen
+    // QWidget::create() und createWinId() endlos im Kreis, bis der Stapel
+    // ueberlief. shutDownFloating() ist der Beenden-Weg, den closeEvent()
+    // schon nimmt: das Fenster nimmt sein Applet mit ins Grab. Ein
+    // zweiter Aufruf nach closeEvent() findet nichts mehr und tut nichts.
+    // Pruefstand: tst_abbau_mit_schwebendem_pan.
+    shutDownFloating();
 }
 
 PanadapterApplet* PanadapterStack::addPanadapter(const QString& panId)
