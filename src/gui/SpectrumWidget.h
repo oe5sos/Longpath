@@ -2844,6 +2844,8 @@ private:
     // Lauteste Stelle der laufenden Aussendung und der Empfangsboden
     // davor; danach wird die Box in die Skala gelegt.
     float m_sendeBoxGipfelDbm{-200.0f};
+    float m_sendeBoxHoechstDbm{-200.0f};   ///< nur fuers Protokoll
+    qint64 m_sendeBoxGipfelMs{0};          ///< fuer das Abklingen
     float m_sendeBodenDbm{-200.0f};
     // Gehaltenes Bild der vorigen Aussendung samt Ausschnitt, fuer das
     // kurze Nachtasten (siehe setMoxOverlay).

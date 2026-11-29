@@ -736,6 +736,65 @@ private slots:
         QVERIFY2(bild.value(160) > grund + 10.0f, "das Signal steigt nicht");
     }
 
+    // 3j ─────────────────────────────────────────────────────────────────
+    // 2026-11-29, FLEX-8400 mit 1 W: „meine signale sind nach oben hin
+    // deutlich kleiner als alle anderen". Die lauteste Stelle reicht immer
+    // bis oben, auch wenn sie nur wenig ueber dem Empfangsgrund liegt.
+    void leisesEigenesSignalReichtSoHochWieLautes()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);   // Punkte 50 bis 249
+        const QVector<float> boden(kBins, 1e-10f);   // -100 dBm
+
+        auto gipfelBeiPegel = [&](float linear) {
+            w.setMoxOverlay(false);
+            fuettern(w, boden);
+            w.setMoxOverlay(true);
+            QVector<float> stimme(kBins, 1e-14f);
+            for (int b = 150; b < 260; ++b) { stimme[b] = linear; }
+            for (int i = 0; i < 3; ++i) { fuettern(w, stimme); }
+            return w.renderedPixels().value(160);
+        };
+        const float laut  = gipfelBeiPegel(1e-4f);      // -40 dBm
+        const float leise = gipfelBeiPegel(3.16e-8f);   // -75 dBm
+        QVERIFY2(qAbs(laut - leise) < 1.0f,
+                 qPrintable(QStringLiteral("laut %1, leise %2")
+                                .arg(laut).arg(leise)));
+    }
+
+    // 3k ─────────────────────────────────────────────────────────────────
+    // Ein einzelner Knack beim Tasten darf die Aussendung danach nicht
+    // klein halten.
+    void einKnackHaeltDasSignalNichtKlein()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        fuettern(w, QVector<float>(kBins, 1e-10f));
+        QVector<float> knack(kBins, 1e-14f);
+        QVector<float> stimme = knack;
+        for (int b = 150; b < 260; ++b) {
+            knack[b] = 1e-4f;       // -40 dBm
+            stimme[b] = 1.6e-6f;    // -58 dBm
+        }
+        w.setMoxOverlay(true);
+        fuettern(w, knack);
+        const float oben = w.renderedPixels().value(160);
+        for (int i = 0; i < 40; ++i) {
+            QTest::qWait(100);
+            fuettern(w, stimme);
+        }
+        const float danach = w.renderedPixels().value(160);
+        QVERIFY2(qAbs(oben - danach) < 2.0f,
+                 qPrintable(QStringLiteral("Knack %1, Stimme danach %2")
+                                .arg(oben).arg(danach)));
+    }
+
     // 3h ─────────────────────────────────────────────────────────────────
     // 2026-11-29, FLEX-8400, 40 m LSB: TUNE mit 0,7 W, die orange Box blieb
     // leer. Der Abstimmtraeger liegt neben dem Sendefilter und fiel damit
