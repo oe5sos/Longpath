@@ -8070,7 +8070,7 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
         }
     }
 
-    if (!m_sendenAngekuendigt) { m_wfRxStufen = m_wfRowIntensity; }
+    merkeEmpfangszeile(m_wfRowIntensity);
     appendHistoryRow(stufen, jetzt);
     if (!m_wfLive) {
         rebuildWaterfallViewport();
@@ -8215,17 +8215,27 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
         scanline[x] = waterfallColorForIntensityF(f, effectiveWfColorScheme(), m_wfLowColor);
     }
 
-    // ── Beim Halten: neben der TX-Box die letzte Empfangszeile ───────
+    // ── Beim Halten: neben der TX-Box der Empfang von eben ───────────
     //
     // Betreiber 2026-11-28: „unten bei Rx und Tx der gleiche blaue
-    // Hintergrund", gewaehlt „Letzte RX-Zeile". In der Box laeuft die
-    // Aussendung, daneben die letzte Empfangszeile weiter -- Splatter ist
-    // dort damit nicht zu sehen. Vor der Historie, damit auch ein
+    // Hintergrund". Zuerst stand dort die letzte Empfangszeile, immer
+    // dieselbe -- das gibt glatte Streifen (2026-11-29: „der Wasserfall
+    // soll sich nicht veraendern"). Jetzt laufen die letzten Zeilen
+    // weiter, mit ihrer Koernung. Es ist Empfang von VOR der Aussendung;
+    // Splatter ist dort nicht zu sehen. Vor der Historie, damit auch ein
     // Neuaufbau (Zurueckblaettern, Farbwechsel) dasselbe zeigt.
     if (!m_moxOverlay) {
-        if (!m_sendenAngekuendigt) { m_wfRxStufen = m_wfRowIntensity; }
-    } else if (haeltEmpfangsbild() && m_wfRxStufen.size() == w
+        merkeEmpfangszeile(m_wfRowIntensity);
+    } else if (haeltEmpfangsbild() && !m_wfRxVorrat.isEmpty()
+               && m_wfRxVorrat.constLast().size() == w
                && m_vfoHz > 0.0 && m_bandwidthHz > 0.0) {
+        // Von der neuesten Zeile rueckwaerts, dann wieder vorwaerts: so
+        // gibt es nie einen Sprung zwischen zwei fremden Zeilen.
+        const int n = m_wfRxVorrat.size();
+        const int runde = n > 1 ? 2 * n - 2 : 1;
+        const int schritt = m_wfVorratLauf++ % runde;
+        const int zurueck = schritt < n ? schritt : runde - schritt;
+        const QVector<quint8>& zeile = m_wfRxVorrat.at(n - 1 - zurueck);
         const auto [iqTief, iqHoch] =
             txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
         const double traeger = m_vfoHz + m_txVfoOffsetHz;
@@ -8237,7 +8247,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
             (traeger + qMax(iqTief, iqHoch) - linksHz) / jeSpalte)) - 1;
         for (int x = 0; x < w; ++x) {
             if (x >= von && x <= bis) { continue; }
-            level[x] = m_wfRxStufen[x];
+            level[x] = zeile[x];
             scanline[x] = waterfallColorForIntensityF(
                 level[x] / 255.0f, effectiveWfColorScheme(), m_wfLowColor);
         }
@@ -9518,6 +9528,34 @@ void SpectrumWidget::onMoxChanging(int, bool, bool newMox)
     m_sendenAngekuendigt = newMox;
 }
 
+void SpectrumWidget::merkeEmpfangszeile(const QVector<quint8>& zeile)
+{
+    if (m_moxOverlay || m_sendenAngekuendigt) { return; }
+    // Kurz nach dem Senden ist der Empfaenger noch nicht erholt.
+    if (m_sendeEndeMs > 0
+        && QDateTime::currentMSecsSinceEpoch() - m_sendeEndeMs
+               < kWfVorratRuheMs) {
+        return;
+    }
+    // Anderer Ausschnitt: die alten Zeilen stuenden bei falschen Frequenzen.
+    if (!m_wfRxVorrat.isEmpty() && !zeile.isEmpty()) {
+        const double jeSpalte = m_bandwidthHz / zeile.size();
+        if (m_wfRxVorrat.constLast().size() != zeile.size()
+            || std::abs(m_centerHz - m_wfVorratMitteHz) > jeSpalte
+            || std::abs(m_bandwidthHz - m_wfVorratBreiteHz) > jeSpalte) {
+            m_wfRxVorrat.clear();
+        }
+    }
+    if (m_wfRxVorrat.isEmpty()) {
+        // Der Bezug bleibt der der aeltesten Zeile, sonst wanderte er beim
+        // langsamen Abstimmen unbemerkt mit.
+        m_wfVorratMitteHz = m_centerHz;
+        m_wfVorratBreiteHz = m_bandwidthHz;
+    }
+    m_wfRxVorrat.append(zeile);
+    while (m_wfRxVorrat.size() > kWfVorratZeilen) { m_wfRxVorrat.removeFirst(); }
+}
+
 void SpectrumWidget::setMoxOverlay(bool isTx)
 {
     if (m_moxOverlay == isTx) {
@@ -9550,14 +9588,11 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         && m_vorigeMitteHz == m_centerHz
         && m_vorigeBreiteHz == m_bandwidthHz) {
         m_renderedPixels = m_vorigesBild;
-        if (m_vorigeWfZeile.size() == m_wfRxStufen.size()) {
-            m_wfRxStufen = m_vorigeWfZeile;
-        }
     }
+    if (isTx) { m_wfVorratLauf = 0; }
     if (!isTx) {
         const bool gehalten = m_haltBildBeimSenden && !m_testingIMD;
         m_vorigesBild = gehalten ? m_renderedPixels : QVector<float>();
-        m_vorigeWfZeile = m_wfRxStufen;
         m_vorigeMitteHz = m_centerHz;
         m_vorigeBreiteHz = m_bandwidthHz;
     }

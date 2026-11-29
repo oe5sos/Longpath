@@ -545,6 +545,80 @@ private slots:
         }
     }
 
+    // 3e ─────────────────────────────────────────────────────────────────
+    // 2026-11-29: „der Wasserfall (blau) soll sich nicht veraendern, man
+    // sieht sehr gut den Unterschied zwischen TX und RX." Eine einzige
+    // wiederholte Zeile gibt glatte Streifen. Neben der Box laufen darum
+    // die letzten Empfangszeilen weiter -- mit ihrer Koernung.
+    void nebenDerTxBoxLaeuftDieEmpfangsstrukturWeiter()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+        // Jede Empfangskachel anders: ein heller Block, rechts der Box,
+        // der wandert.
+        auto kachel = [](int i) {
+            QVector<float> k(600, 100.0f);
+            for (int x = 300 + i * 12; x < 306 + i * 12; ++x) { k[x] = 200.0f; }
+            return k;
+        };
+        auto neben = [](const QVector<quint8>& zeile) {
+            return zeile.mid(zeile.size() * 36 / 100);
+        };
+
+        fuettern(w, empfang(900));
+        QList<QVector<quint8>> rx;
+        for (int i = 0; i < 12; ++i) {
+            w.zeigeFremdeWasserfallzeile(kachel(i), tief, hoch);
+            rx.append(neben(w.wfZeilenstufenForTest()));
+        }
+        QVERIFY(rx.first() != rx.last());
+
+        auto senden = [&]() {
+            QList<QVector<quint8>> zeilen;
+            quint64 stand = w.waterfallRowsWrittenForTest();
+            for (int i = 0; i < 40; ++i) {
+                fuettern(w, sendeflaeche());
+                QTest::qWait(20);
+                if (w.waterfallRowsWrittenForTest() != stand) {
+                    stand = w.waterfallRowsWrittenForTest();
+                    zeilen.append(neben(w.wfZeilenstufenForTest()));
+                }
+            }
+            return zeilen;
+        };
+
+        w.setMoxOverlay(true);
+        const QList<QVector<quint8>> tx = senden();
+        QVERIFY(tx.size() >= 8);
+        QList<QVector<quint8>> verschiedene;
+        for (const QVector<quint8>& z : tx) {
+            QVERIFY2(rx.contains(z), "eine Zeile, die nie empfangen wurde");
+            if (!verschiedene.contains(z)) { verschiedene.append(z); }
+        }
+        QVERIFY2(verschiedene.size() >= 6,
+                 qPrintable(QStringLiteral("nur %1 verschiedene Zeilen")
+                                .arg(verschiedene.size())));
+
+        // Gleich nach dem Senden ist der Empfaenger noch nicht erholt:
+        // diese Kachel darf beim Nachtasten nicht in den Vorrat.
+        w.setMoxOverlay(false);
+        const QVector<float> taub(600, 5.0f);
+        w.zeigeFremdeWasserfallzeile(taub, tief, hoch);
+        const QVector<quint8> taubeZeile = neben(w.wfZeilenstufenForTest());
+        QVERIFY(!rx.contains(taubeZeile));
+        w.setMoxOverlay(true);
+        const QList<QVector<quint8>> nochmal = senden();
+        QVERIFY(!nochmal.isEmpty());
+        QVERIFY(!nochmal.contains(taubeZeile));
+    }
+
     // 3c ─────────────────────────────────────────────────────────────────
     // Die Flex liefert beim Senden keine Kacheln: das Spektrum uebernimmt
     // sofort, nicht erst nach zwei Sekunden. Nach dem Senden wartet es
