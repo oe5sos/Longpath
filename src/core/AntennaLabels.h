@@ -28,4 +28,14 @@ QStringList antennaLabels(const BoardCapabilities& caps);
 //
 // Phase 3P-I-b.
 std::array<QString, 3> rxOnlyLabels(const SkuUiProfile& sku);
+
+// Die Antennen, zwischen denen ein OpenHPSDR-Gerät umschalten kann
+// (2026-11-29, fuer die TCI-Abfrage `antenna_list:`). Dieselbe Rechnung
+// wie gui/AntennaPopupBuilder::labels, nur ohne QMenu, damit der
+// Netzdienst sie stellen kann: Haupteingaenge ANT1..ANT3 (hoechstens
+// drei, mehr schaltet der Alex nicht), beim Empfang dazu die reinen
+// Empfangsbuchsen der SKU. „RX out on TX" fehlt mit Absicht: das ist ein
+// Umgehungsschalter, keine Antenne. Ohne Alex: leer.
+QStringList antennaLabelsFor(const BoardCapabilities& caps,
+                             const SkuUiProfile& sku, bool rx);
 }

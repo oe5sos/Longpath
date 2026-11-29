@@ -938,6 +938,39 @@ void TciServer::hookAudioAndIqTaps()
 // the architectural intent and the upstream Thetis cite chain
 // (TCIServer.cs:6730-6790 [v2.10.3.15]).
 
+// ── Antennen (2026-11-29, Longpath-eigen, fuer die App) ────────────────
+//
+// Die beiden Zeilen, die sowohl als Antwort als auch als Meldung an alle
+// hinausgehen. EINE Stelle fuer das Format, damit Antwort und Meldung
+// nicht auseinanderlaufen.
+namespace {
+
+QString antennenListenZeile(RadioModel* m)
+{
+    // `|` trennt die Namen, `,` die beiden Listen: ein Name wie RX_A
+    // enthaelt kein `|`, und TciFeld::sicher nimmt `;` und `,` heraus.
+    auto liste = [m](bool senden) {
+        QStringList out;
+        if (m) {
+            for (const QString& n : m->verfuegbareAntennen(senden)) {
+                out << TciFeld::sicher(n).remove(QLatin1Char('|'));
+            }
+        }
+        return out.join(QLatin1Char('|'));
+    };
+    return QStringLiteral("antenna_list:%1,%2;").arg(liste(false), liste(true));
+}
+
+QString antennenIstZeile(const SliceModel* s, int trx)
+{
+    return QStringLiteral("antenna_ist:%1,%2,%3;")
+        .arg(trx)
+        .arg(TciFeld::sicher(s ? s->rxAntenna() : QString{}),
+             TciFeld::sicher(s ? s->txAntenna() : QString{}));
+}
+
+}  // namespace
+
 void TciServer::hookSliceBroadcasts()
 {
     if (!m_model || !m_protocol) {
@@ -959,6 +992,22 @@ void TciServer::hookSliceBroadcasts()
     connect(m_model, &RadioModel::sliceAdded, this, [this](int index) {
         if (auto* slice = m_model->sliceById(index)) {
             wireSliceForBroadcast(slice, index);
+        }
+    });
+
+    // Antennenliste (2026-11-29): die Flex nennt ihre erst nach dem
+    // Anmelden, und ein anderes Geraet hat andere Buchsen. Beides geht an
+    // alle Clients, damit die App nie eine Antenne anbietet, die es nicht
+    // gibt.
+    connect(m_model, &RadioModel::antennenListeGeaendert, this, [this]() {
+        if (m_protocol) {
+            m_protocol->enqueueLocalBroadcast(antennenListenZeile(m_model));
+        }
+    });
+    connect(m_model, &RadioModel::currentRadioChanged, this,
+            [this](const Longpath::RadioInfo&) {
+        if (m_protocol) {
+            m_protocol->enqueueLocalBroadcast(antennenListenZeile(m_model));
         }
     });
 
@@ -1098,6 +1147,19 @@ void TciServer::wireSliceForBroadcast(SliceModel* slice, int sliceId)
                        << "- tagged frames suppressed (internal slice)";
         return;
     }
+
+    // ── Antenne (antenna_ist:, Longpath-eigen, 2026-11-29) ─────────────────
+    // Gleich, wer umschaltet -- Kopfleiste, RX-Panel, Bandwechsel (die
+    // Alex-Tabelle fuehrt die Antenne je Band), die Flex selbst oder ein
+    // anderer TCI-Client: alle Clients hoeren davon.
+    connect(slice, &SliceModel::rxAntennaChanged, this,
+            [this, slice, sliceId](const QString&) {
+                m_protocol->enqueueLocalBroadcast(antennenIstZeile(slice, sliceId));
+            });
+    connect(slice, &SliceModel::txAntennaChanged, this,
+            [this, slice, sliceId](const QString&) {
+                m_protocol->enqueueLocalBroadcast(antennenIstZeile(slice, sliceId));
+            });
 
     // ── DSP mode (modulation: line) ─────────────────────────────────────────
     // Source: Thetis ModeChangedHandlers (implicit via Console.RX1DSPMode/
@@ -3379,6 +3441,131 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                 .arg(x.alterSek));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
+                return;
+            }
+        }
+
+        // ── Die Antenne (2026-11-29) ────────────────────────────────────────
+        //
+        //     antenna:<trx>;            -> antenna_ist:<trx>,<rx>,<tx>;
+        //     antenna_list:;            -> antenna_list:<rx1|rx2|..>,<tx1|tx2|..>;
+        //     antenna_rx:<trx>,<name>;  -> antenna_ok:rx,<trx>,<name>;
+        //     antenna_tx:<trx>,<name>;  -> antenna_ok:tx,<trx>,<name>;
+        //                               oder antenna_err:<trx>,<grund>;
+        //
+        // Fuer die App: die Antenne wechseln wie mit den Pillen ANT1..ANT4
+        // der Kopfleiste. Geschrieben wird in die SCHEIBE
+        // (SliceModel::setRxAntenna/setTxAntenna), nicht ins Geraet --
+        // dieselbe Stelle, die Kopfleiste und RX-Panel benutzen. Von dort
+        // geht es an der Flex als `slice set <n> rxant=` hinaus
+        // (MainWindow_Flex), an einem OpenHPSDR-Geraet ueber die
+        // Alex-Tabelle des Bandes (RadioModel). Ein zweiter Weg hier waere
+        // eine zweite Wahrheit.
+        //
+        // Nur Namen aus `antenna_list:` werden angenommen. Die Liste ist
+        // die des GERAETS: die Flex nennt ihre selbst (`ant_list=`), dort
+        // gibt es kein ANT3/ANT4 -- und ANT4 wuerde am Alex still auf ANT1
+        // abgebildet. Eine Antenne, die es nicht gibt, ist ein Nein mit
+        // Grund, kein stilles Ja.
+        //
+        // Die SENDEantenne wird waehrend des Sendens (MOX, TUNE) NICHT
+        // umgeschaltet: ein Relais, das unter Leistung schaltet, brennt,
+        // und die Endstufe sieht fuer einen Augenblick keine Last. Die
+        // Antwort sagt das, damit die App es zeigen kann. Die
+        // Empfangsantenne darf wechseln.
+        //
+        // Abfragen und Stellen genuegt die Anmeldung, wie bei Band und
+        // Betriebsart.
+        {
+            const QString t = trimmed;
+            const bool istAbfrage =
+                t.compare(QStringLiteral("antenna"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("antenna:"), Qt::CaseInsensitive);
+            const bool istListe =
+                t.compare(QStringLiteral("antenna_list"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("antenna_list:"), Qt::CaseInsensitive);
+            const bool istRx =
+                t.startsWith(QStringLiteral("antenna_rx:"), Qt::CaseInsensitive);
+            const bool istTx =
+                t.startsWith(QStringLiteral("antenna_tx:"), Qt::CaseInsensitive);
+
+            if (istAbfrage || istListe || istRx || istTx) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+
+                if (istListe) {
+                    antwort(antennenListenZeile(m_model));
+                    return;
+                }
+
+                const QStringList felder = t.contains(QLatin1Char(':'))
+                    ? t.section(QLatin1Char(':'), 1).split(QLatin1Char(','))
+                    : QStringList{};
+                bool ok = true;
+                const QString trxText = felder.value(0).trimmed();
+                const int trx = trxText.isEmpty() ? 0 : trxText.toInt(&ok);
+                const QList<SliceModel*> sl =
+                    m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe =
+                    (ok && trx >= 0 && trx < TciProtocol::kExposedReceiverCount
+                     && trx < sl.size()) ? sl.at(trx) : nullptr;
+                const int trxZahl = ok ? trx : 0;
+                if (!scheibe) {
+                    antwort(QStringLiteral("antenna_err:%1,kein empfaenger;").arg(trxZahl));
+                    return;
+                }
+
+                if (istAbfrage) {
+                    antwort(antennenIstZeile(scheibe, trx));
+                    return;
+                }
+
+                const bool senden = istTx;
+                const QString gewuenscht =
+                    TciFeld::sicher(felder.value(1).trimmed());
+                // Gegen die Liste des Geraets, ohne Ruecksicht auf Gross-
+                // und Kleinschreibung; gestellt wird der Name, wie das
+                // Geraet ihn schreibt.
+                QString name;
+                const QStringList moeglich =
+                    m_model ? m_model->verfuegbareAntennen(senden) : QStringList{};
+                for (const QString& n : moeglich) {
+                    if (n.compare(gewuenscht, Qt::CaseInsensitive) == 0) { name = n; break; }
+                }
+                if (name.isEmpty()) {
+                    antwort(QStringLiteral("antenna_err:%1,%2;")
+                                .arg(trx)
+                                .arg(moeglich.isEmpty()
+                                         ? QStringLiteral("keine umschaltung")
+                                         : QStringLiteral("unbekannte antenne %1")
+                                               .arg(gewuenscht)));
+                    return;
+                }
+
+                if (senden) {
+                    const bool sendetGerade = m_model
+                        && (m_model->mox() || m_model->isTune()
+                            || m_model->radioStatus().isTransmitting());
+                    if (sendetGerade) {
+                        qCInfo(lcTci) << "TciServer: Sendeantenne" << name
+                                      << "von" << session->peer
+                                      << "abgelehnt — es wird gesendet";
+                        antwort(QStringLiteral("antenna_err:%1,senden laeuft;").arg(trx));
+                        return;
+                    }
+                    scheibe->setTxAntenna(name);
+                } else {
+                    scheibe->setRxAntenna(name);
+                }
+                qCInfo(lcTci) << "TciServer:" << (senden ? "TX" : "RX")
+                              << "-Antenne" << name << "fuer Empfaenger" << trx
+                              << "von" << session->peer;
+                antwort(QStringLiteral("antenna_ok:%1,%2,%3;")
+                            .arg(senden ? QStringLiteral("tx") : QStringLiteral("rx"))
+                            .arg(trx)
+                            .arg(name));
                 return;
             }
         }

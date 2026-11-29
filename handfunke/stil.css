@@ -910,3 +910,35 @@ footer #onAir.an{color:var(--tx-border)}
 .rotorPeil .pText b{font:600 var(--f-body)/1 var(--mono);color:var(--text);letter-spacing:.04em}
 .rotorPeil .pText i{font-style:normal;color:var(--orT);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis}
+
+
+/* ═══ Antenne (2026-11-29, Entwurf A) ═══════════════════════════════════════
+   Eine Pille mit RX und TX; ein Tipp oeffnet die Auswahl. Aktiv ist gelb wie
+   jede Auswahl (.chip.on), kein Rot, kein Auswahl-Blau. Gesperrt (beim
+   Senden) ist gedaempft, nicht farbig. Am Desktop eine Zeile in „Combined". */
+.antZeile{display:flex;gap:8px;align-items:center}
+.antZeile[hidden],.antBlatt[hidden],.antSchleier[hidden]{display:none}
+.antPille{flex:none;padding:0 14px;gap:8px;font-family:var(--mono)}
+.antPille small{font-size:var(--f-caption);letter-spacing:.14em;color:#7e7e85;font-family:inherit}
+.antPille.on small{color:#3a2a08}
+.antPille.tot{color:#58585e}
+.antHinweis{font-size:11px;color:#7e7e85;letter-spacing:.02em}
+.antBlatt{position:fixed;left:10px;right:10px;bottom:96px;z-index:50;padding:14px 14px 16px;
+  border-radius:14px;background:#08080a;border:1px solid #2c2c31;box-shadow:0 -10px 40px rgba(0,0,0,.7)}
+.antBlatt .chips{flex-wrap:wrap}
+.antBlatt .chip{flex:0 0 calc((100% - 16px)/3)}
+.antBlatt .caps{margin-top:10px}
+.antKopf{display:flex;justify-content:space-between;align-items:baseline}
+.antKopf .caps{margin-top:0}
+.antKopf b{font:600 11px/1 var(--mono);color:var(--orT);letter-spacing:.04em}
+.antSperr{margin-top:10px;font-size:12px;color:var(--measured)}
+.antSperr:empty{display:none}
+.antGesperrt .chip{opacity:.35;pointer-events:none}
+.antSchleier{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.45)}
+@media (min-width: 900px){
+  body.dt .antBlatt{position:absolute;left:auto;right:auto;bottom:auto;width:330px}
+  body.dt .antBlatt .chip{height:28px;font-size:12px}
+  body.dt .antPille{height:28px;padding:0 10px;font-size:12px}
+  body.dt .dtAnt .antHinweis{font-size:11px}
+  body.dt .dtAnt:has(#antZeile[hidden]){display:none}
+}

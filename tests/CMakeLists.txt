@@ -2387,6 +2387,13 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Die Antenne aus der App wechseln (2026-11-29) ───────────────────────────
+# tst_tci_antenne: `antenna:`/`antenna_list:`/`antenna_rx:`/`antenna_tx:`.
+#   Nur Antennen, die das Geraet hat (Flex: ihre eigene `ant_list=`), die
+#   Sendeantenne schaltet beim Senden NICHT um, jede Aenderung hoeren alle
+#   Clients, ohne Anmeldung nichts, und die OpenHPSDR-Liste ist die des
+#   Panadapter-Aufklappfelds.
+longpath_add_test(tst_tci_antenne)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;

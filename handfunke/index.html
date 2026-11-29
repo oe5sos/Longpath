@@ -201,6 +201,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <div class="chips" id="modes"></div>
   <div class="caps">Band</div>
   <div class="chips" id="bands"></div>
+  <!-- Antenne (2026-11-29, Entwurf A): eine Pille, RX und TX darauf; ein
+       Tipp oeffnet die Auswahl. Bleibt weg, bis Longpath eine Liste meldet
+       (`antenna_list:`); ein aelteres Longpath bekommt einen leisen Hinweis.
+       Am Desktop wandert die Zeile nach „Combined" (desktop.js). -->
+  <div class="caps" id="antCaps" hidden>Antenne</div>
+  <div class="antZeile" id="antZeile" hidden>
+    <button type="button" class="chip antPille" id="antPille" aria-haspopup="dialog">—</button>
+    <span class="antHinweis" id="antHinweis"></span>
+  </div>
 </div>
 
 <div class="sliders schicht">
@@ -437,5 +446,16 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
        src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA="></audio>
 <script src="ton-kern.js"></script>
 <script type="module" src="app.js"></script>
+<!-- Die Auswahl der Antenne: am Telefon ein Blatt von unten, am Desktop
+     unter der Pille. Nur Antennen, die Longpath meldet. -->
+<div class="antSchleier" id="antSchleier" hidden></div>
+<div class="antBlatt" id="antBlatt" role="dialog" aria-label="Antenne" hidden>
+  <div class="antKopf"><span class="caps">Antenne</span><b id="antGeraet"></b></div>
+  <div class="caps">Empfang · RX</div>
+  <div class="chips" id="antRx"></div>
+  <div class="caps" id="antTxCaps">Senden · TX</div>
+  <div class="chips" id="antTx"></div>
+  <div class="antSperr" id="antMeldung"></div>
+</div>
 </body>
 </html>
