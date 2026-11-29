@@ -3118,6 +3118,10 @@ signals:
     // can wire it into diagnostic logging.
     void txModeAndBandpassPushed(Longpath::DSPMode mode,
                                  int audioLowHz, int audioHighHz);
+    // The transmit slice changed its mode, or another slice took over the
+    // transmitter. Emitted on every radio, connected or not; the panadapters
+    // need it to put the TX passband on the right sideband.
+    void txSliceModeChanged(Longpath::DSPMode mode);
     void panadapterAdded(int index);
     void panadapterRemoved(int index);
 

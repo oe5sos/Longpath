@@ -6226,6 +6226,11 @@ if(TEST tst_real_pan_float_state)
     set_tests_properties(tst_real_pan_float_state PROPERTIES RUN_SERIAL TRUE)
 endif()
 longpath_add_test(tst_real_notch_rightclick)
+# 2026-11-29 -- TX-Box folgt der Betriebsart (echtes MainWindow, allein).
+longpath_add_test(tst_real_tx_box_folgt_betriebsart)
+if(TEST tst_real_tx_box_folgt_betriebsart)
+    set_tests_properties(tst_real_tx_box_folgt_betriebsart PROPERTIES RUN_SERIAL TRUE)
+endif()
 # ── Laeuft allein ────────────────────────────────────────────────────
 #
 # Dieser Test baut ein ECHTES MainWindow: Metal-Kontext, Netzsuche,

@@ -4548,6 +4548,18 @@ void MainWindow::wireImdOverlayForPan(SpectrumWidget* sw)
 {
     if (!sw || !m_radioModel) { return; }
 
+    // ── Auf welcher Seite des Traegers gesendet wird (2026-11-29) ────
+    //
+    // Am Geraet (80 m LSB) lag die live gezeichnete TX-Box rechts vom
+    // Traeger: der Panadapter hatte die Betriebsart nur beim Anlegen der
+    // Scheibe bekommen. Das Modell meldet jeden Wechsel der Sendescheibe
+    // und ihrer Betriebsart ueber dieses eine Signal.
+    connect(m_radioModel, &RadioModel::txSliceModeChanged,
+            sw, &SpectrumWidget::setTxMode, Qt::UniqueConnection);
+    if (const SliceModel* tx = m_radioModel->txBoundSlice()) {
+        sw->setTxMode(tx->dspMode());
+    }
+
     if (MoxController* mox = m_radioModel->moxController()) {
         // Direkt, nicht eingereiht: muss vor hardwareFlipped ankommen.
         connect(mox, &MoxController::moxChanging,
