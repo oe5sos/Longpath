@@ -25,6 +25,7 @@
 #include "gui/SpectrumWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 #include "FensterFrist.h"
 
 using namespace Longpath;
@@ -60,6 +61,12 @@ private slots:
         QTRY_COMPARE(sw->txMode(), DSPMode::USB);
         scheibe->setDspMode(DSPMode::LSB);
         QTRY_COMPARE(sw->txMode(), DSPMode::LSB);
+
+        // TUNE kommt beim Panadapter an und geht wieder weg (2026-11-29).
+        radio->transmitModel().setTune(true);
+        QTRY_VERIFY(sw->tuneTraeger());
+        radio->transmitModel().setTune(false);
+        QTRY_VERIFY(!sw->tuneTraeger());
     }
 };
 

@@ -437,6 +437,12 @@ private slots:
         fuettern(w, still);
         QVERIFY(rxVorher - w.renderedPixels()[150] < 2.0f);
 
+        // Gehalten wird ein ruhiges Bild: der Fusz der Box liegt auf
+        // seinem Grund, darueber braucht das Signal Platz zum Fallen.
+        w.setSpectrumAveraging(SpectrumAveraging::None);
+        fuettern(w, still);
+        w.setSpectrumAveraging(SpectrumAveraging::Recursive);
+
         w.setMoxOverlay(true);
         fuettern(w, laut);
         const float txVorher = w.renderedPixels()[150];
@@ -690,7 +696,8 @@ private slots:
         fuettern(w, lauterBoden);
         fuettern(w, lauterBoden);
         w.setMoxOverlay(true);
-        for (int i = 0; i < 3; ++i) { fuettern(w, empfang(300)); }
+        const QVector<float> eigenes(kBins, 1e-5f);   // steigt in der Box
+        for (int i = 0; i < 3; ++i) { fuettern(w, eigenes); }
 
         const QVector<float> spur = w.glaetteFuerBild(w.renderedPixels());
         const QVector<float> spitzen = w.spitzenFuerBild();
@@ -699,6 +706,89 @@ private slots:
         for (int x : {51, 100, 150, 248}) {
             QCOMPARE(spitzen.value(x), spur.value(x));
         }
+    }
+
+    // 3i ─────────────────────────────────────────────────────────────────
+    // 2026-11-29, FLEX-8400: „faellt total in den keller, bei tune und mox
+    // ... sollte natuerlich auf dem gleichen niveau sein wie die andere
+    // linie".
+    void inDerTxBoxBleibtDerGrundAufEmpfangshoehe()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);   // Punkte 50 bis 249
+        const QVector<float> boden(kBins, 1e-10f);
+        fuettern(w, boden);
+        fuettern(w, boden);
+        const float grund = w.renderedPixels().value(600);
+
+        w.setMoxOverlay(true);
+        QVector<float> stimme(kBins, 1e-14f);   // Sendepause: fast nichts
+        for (int b = 150; b < 260; ++b) { stimme[b] = 1e-6f; }
+        for (int i = 0; i < 4; ++i) { fuettern(w, stimme); }
+
+        const QVector<float> bild = w.renderedPixels();
+        QVERIFY2(qAbs(bild.value(60) - grund) < 1.0f,
+                 qPrintable(QStringLiteral("Box %1, Empfang %2")
+                                .arg(bild.value(60)).arg(grund)));
+        QVERIFY2(bild.value(160) > grund + 10.0f, "das Signal steigt nicht");
+    }
+
+    // 3h ─────────────────────────────────────────────────────────────────
+    // 2026-11-29, FLEX-8400, 40 m LSB: TUNE mit 0,7 W, die orange Box blieb
+    // leer. Der Abstimmtraeger liegt neben dem Sendefilter und fiel damit
+    // unter das gehaltene Empfangsbild.
+    void tuneTraegerNebenDerBoxWirdGezeigt()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setVfoFrequency(kMitteHz);        // Traeger bei Punkt 400
+        w.setTxMode(DSPMode::LSB);
+        w.setTxFilterRange(100, 900);       // Box: Punkte 175 bis 374
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+        const QVector<float> ruhig(600, 60.0f);
+        const QVector<float> boden(kBins, 1e-12f);
+        for (int i = 0; i < 14; ++i) {
+            fuettern(w, boden);
+            w.zeigeFremdeWasserfallzeile(ruhig, tief, hoch);
+            QTest::qWait(50);
+        }
+        const float empfangAmTraeger = w.renderedPixels().value(400);
+        QVector<float> traeger = boden;
+        traeger[512] = 1e-6f;               // genau auf der Frequenz
+
+        // MOX ohne TUNE: neben der Box bleibt der Empfang stehen.
+        w.setMoxOverlay(true);
+        fuettern(w, traeger);
+        QCOMPARE(w.renderedPixels().value(400), empfangAmTraeger);
+        w.setMoxOverlay(false);
+
+        fuettern(w, boden);
+        w.setTuneTraeger(true);
+        w.setMoxOverlay(true);
+        for (int i = 0; i < 20; ++i) {
+            fuettern(w, traeger);
+            QTest::qWait(20);
+        }
+        const QVector<float> bild = w.renderedPixels();
+        QVERIFY2(bild.value(400) > empfangAmTraeger + 20.0f,
+                 "der Abstimmtraeger fehlt im Bild");
+        int breit = 0;
+        for (int x = 370; x <= 430; ++x) {
+            if (bild.value(x) > empfangAmTraeger + 20.0f) { ++breit; }
+        }
+        QVERIFY2(breit >= 3 && breit <= 24,
+                 qPrintable(QStringLiteral("%1 Punkte breit").arg(breit)));
+        const QVector<quint8> zeile = w.wfZeilenstufenForTest();
+        const int n = zeile.size();
+        QVERIFY2(int(zeile.value(n / 2)) > int(zeile.value(n * 5 / 16)) + 30,
+                 "der Abstimmtraeger fehlt im Wasserfall");
     }
 
     // 3c ─────────────────────────────────────────────────────────────────
