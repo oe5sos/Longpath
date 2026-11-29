@@ -3296,6 +3296,63 @@ QVector<float> SpectrumWidget::glaetteFuerBild(const QVector<float>& roh) const
     return bild;
 }
 
+QVector<float> SpectrumWidget::spitzenFuerBild() const
+{
+    QVector<float> spitzen = glaetteFuerBild(m_pxPeakHold);
+    // In der live gezeichneten TX-Box gehoert die Spitzenhaltung zum
+    // Empfang von vorher -- sie liefe dort als zweite Linie durch
+    // (2026-11-29, „die Linien im orangen Bereich sind eigenartig").
+    if (m_moxOverlay && !m_halteSpur.isEmpty() && m_boxVon >= 0
+        && m_boxBis >= m_boxVon && m_boxBis < spitzen.size()
+        && spitzen.size() == m_renderedPixels.size()) {
+        const QVector<float> spur = glaetteFuerBild(m_renderedPixels);
+        for (int i = m_boxVon; i <= m_boxBis; ++i) { spitzen[i] = spur[i]; }
+    }
+    return spitzen;
+}
+
+void SpectrumWidget::merkeEmpfangsbild()
+{
+    if (m_moxOverlay || m_sendenAngekuendigt) { return; }
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    m_rxVorlauf.append({jetzt, m_renderedPixels, m_centerHz, m_bandwidthHz});
+    // Vorn bleibt genau EIN Bild, das alt genug ist; alles davor faellt weg.
+    while (m_rxVorlauf.size() >= 2
+           && jetzt - m_rxVorlauf.at(1).ms >= kVorlaufMs) {
+        m_rxVorlauf.removeFirst();
+    }
+}
+
+// ── Die Umschaltstoerung bleibt draussen (2026-11-29) ────────────────
+//
+// An der FLEX-8400: TUNE, eine Sekunde spaeter MOX -- gehaltene Linie
+// angehoben, helle Querstreifen im Wasserfall. TUNE kuendigt sich nicht an;
+// zwischen Tastendruck und Sendemeldung kommt noch Gestoertes herein.
+// Darum gilt beim Tasten der Empfang von vor einer halben Sekunde.
+void SpectrumWidget::nimmEmpfangVonVorDemTasten()
+{
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    while (m_wfRxVorrat.size() > 1
+           && jetzt - m_wfRxVorratMs.constLast() < kVorlaufMs) {
+        m_wfRxVorrat.removeLast();
+        m_wfRxVorratMs.removeLast();
+    }
+    if (!m_haltBildBeimSenden || m_testingIMD) { return; }
+    for (int i = m_rxVorlauf.size() - 1; i >= 0; --i) {
+        const Empfangsstand& stand = m_rxVorlauf.at(i);
+        if (jetzt - stand.ms < kVorlaufMs) { continue; }
+        if (stand.bild.size() == m_renderedPixels.size()
+            && stand.mitteHz == m_centerHz
+            && stand.breiteHz == m_bandwidthHz) {
+            m_renderedPixels = stand.bild;
+            if (m_pxPeakHold.size() == stand.bild.size()) {
+                m_pxPeakHold = stand.bild;
+            }
+        }
+        break;
+    }
+}
+
 bool SpectrumWidget::haeltEmpfangsbild() const
 {
     if (!m_haltBildBeimSenden || m_testingIMD) { return false; }
@@ -4221,6 +4278,7 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                 false,
                                 0.0,
                                 m_renderedPixels);
+        merkeEmpfangsbild();
     } else if (!m_halteSpur.isEmpty()
                && m_halteSpur.size() == m_renderedPixels.size()) {
         // Die live gezeichnete TX-Box vom letzten Rahmen wieder
@@ -5252,7 +5310,7 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
 
     // Legacy per-pixel peak hold trace, drawn underneath the live trace.
     if (m_peakHoldEnabled && m_pxPeakHold.size() == n) {
-        const QVector<float> spitzen = glaetteFuerBild(m_pxPeakHold);
+        const QVector<float> spitzen = spitzenFuerBild();
         QVector<QPointF>& peakPoints = m_specPeakPointsScratch;
         peakPoints.resize(n);
         for (int j = 0; j < n; ++j) {
@@ -9572,6 +9630,7 @@ void SpectrumWidget::merkeEmpfangszeile(const QVector<quint8>& zeile)
             || std::abs(m_centerHz - m_wfVorratMitteHz) > jeSpalte
             || std::abs(m_bandwidthHz - m_wfVorratBreiteHz) > jeSpalte) {
             m_wfRxVorrat.clear();
+            m_wfRxVorratMs.clear();
         }
     }
     if (m_wfRxVorrat.isEmpty()) {
@@ -9581,7 +9640,11 @@ void SpectrumWidget::merkeEmpfangszeile(const QVector<quint8>& zeile)
         m_wfVorratBreiteHz = m_bandwidthHz;
     }
     m_wfRxVorrat.append(zeile);
-    while (m_wfRxVorrat.size() > kWfVorratZeilen) { m_wfRxVorrat.removeFirst(); }
+    m_wfRxVorratMs.append(QDateTime::currentMSecsSinceEpoch());
+    while (m_wfRxVorrat.size() > kWfVorratZeilen) {
+        m_wfRxVorrat.removeFirst();
+        m_wfRxVorratMs.removeFirst();
+    }
 }
 
 void SpectrumWidget::setMoxOverlay(bool isTx)
@@ -9601,6 +9664,7 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
     m_sendeBoxGipfelDbm = -200.0f;
     m_boxVon = -1;
     m_boxBis = -1;
+    if (isTx) { nimmEmpfangVonVorDemTasten(); }
     // ── Kurz nachgetastet: das Empfangsbild von vorher (2026-11-28) ──
     //
     // An der FLEX-8400: TUNE, 0,8 s spaeter MOX -- und die gehaltene Linie
@@ -14756,7 +14820,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     if (!m_renderedPixels.isEmpty() && m_fftLineVbo && m_fftFillVbo) {
         const int n = qMin(m_renderedPixels.size(), kMaxFftBins);
         const QVector<float> spur = glaetteFuerBild(m_renderedPixels);
-        const QVector<float> spitzen = glaetteFuerBild(m_pxPeakHold);
+        const QVector<float> spitzen = spitzenFuerBild();
         m_visibleBinCount = n;
         const float minDbm = m_refLevel - m_dynamicRange;
         const float range  = m_dynamicRange;

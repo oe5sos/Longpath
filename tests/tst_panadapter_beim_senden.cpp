@@ -579,6 +579,8 @@ private slots:
             rx.append(neben(w.wfZeilenstufenForTest()));
         }
         QVERIFY(rx.first() != rx.last());
+        // Ganz junge Zeilen gelten beim Tasten als Umschaltstoerung.
+        QTest::qWait(600);
 
         auto senden = [&]() {
             QList<QVector<quint8>> zeilen;
@@ -617,6 +619,86 @@ private slots:
         const QList<QVector<quint8>> nochmal = senden();
         QVERIFY(!nochmal.isEmpty());
         QVERIFY(!nochmal.contains(taubeZeile));
+    }
+
+    // 3f ─────────────────────────────────────────────────────────────────
+    // 2026-11-29, FLEX-8400: TUNE, eine Sekunde spaeter MOX -- Linie
+    // angehoben, zwei helle Querstreifen. Was in dem Augenblick zwischen
+    // Tastendruck und Sendemeldung hereinkommt, ist kein Empfang.
+    void umschaltstoerungBeimTastenKommtNichtInsBild()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+        auto neben = [](const QVector<quint8>& zeile) {
+            return zeile.mid(zeile.size() * 36 / 100);
+        };
+        const QVector<float> ruhig(600, 60.0f);
+        const QVector<float> grell(600, 220.0f);
+
+        for (int i = 0; i < 16; ++i) {
+            fuettern(w, empfang(500));
+            w.zeigeFremdeWasserfallzeile(ruhig, tief, hoch);
+            QTest::qWait(50);
+        }
+        const QVector<float> empfangsbild = w.renderedPixels();
+
+        // Die Stoerung, und gleich danach meldet das Geraet „sendet".
+        fuettern(w, sendeflaeche());
+        w.zeigeFremdeWasserfallzeile(grell, tief, hoch);
+        const QVector<quint8> grelleZeile = neben(w.wfZeilenstufenForTest());
+        QVERIFY(w.renderedPixels() != empfangsbild);   // Voraussetzung
+        w.setMoxOverlay(true);
+
+        quint64 stand = w.waterfallRowsWrittenForTest();
+        int gesehen = 0;
+        for (int i = 0; i < 25; ++i) {
+            fuettern(w, sendeflaeche());
+            QTest::qWait(20);
+            const QVector<float> bild = w.renderedPixels();
+            for (int x : {0, 300, 500, 799}) {
+                QCOMPARE(bild.value(x), empfangsbild.value(x));
+            }
+            if (w.waterfallRowsWrittenForTest() != stand) {
+                stand = w.waterfallRowsWrittenForTest();
+                ++gesehen;
+                QVERIFY2(neben(w.wfZeilenstufenForTest()) != grelleZeile,
+                         "die Umschaltstoerung steht im Wasserfall");
+            }
+        }
+        QVERIFY(gesehen >= 5);
+    }
+
+    // 3g ─────────────────────────────────────────────────────────────────
+    // „Die Linien im orangenen Bereich sind jetzt eigenartig": die
+    // Spitzenhaltung des Empfangs lief als zweite Linie durch die Box.
+    void inDerTxBoxLaeuftKeineZweiteLinie()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setPeakHoldEnabled(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);   // Punkte 50 bis 249
+        const QVector<float> lauterBoden(kBins, 1e-8f);
+        fuettern(w, lauterBoden);
+        fuettern(w, lauterBoden);
+        w.setMoxOverlay(true);
+        for (int i = 0; i < 3; ++i) { fuettern(w, empfang(300)); }
+
+        const QVector<float> spur = w.glaetteFuerBild(w.renderedPixels());
+        const QVector<float> spitzen = w.spitzenFuerBild();
+        QCOMPARE(spitzen.size(), spur.size());
+        QVERIFY(qAbs(spur.value(150) - spur.value(600)) > 3.0f);  // Box live
+        for (int x : {51, 100, 150, 248}) {
+            QCOMPARE(spitzen.value(x), spur.value(x));
+        }
     }
 
     // 3c ─────────────────────────────────────────────────────────────────
