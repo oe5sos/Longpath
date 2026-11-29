@@ -151,6 +151,39 @@ private slots:
         QCOMPARE(fensterMitteBeimFolgen(skala, 3500.0, 0.0, 0.0, true),
                  skala);
     }
+
+    // ── Das Fenster ragt ueber die Daten (2026-11-28) ────────────────
+    //
+    // Zahlen aus longpath-20261128-113155.log: Daten 14.1475–14.1741,
+    // Fenster 14.171392 / 26,578 kHz, Skala 14.160761.
+    void dasGestreckteBildWirdErkannt()
+    {
+        const double b = 26578.0, tief = 14147500.0, hoch = tief + b;
+        QVERIFY(fensterRagtHinaus(14171392.0, b, tief, hoch, 14160761.0));
+        // Nach dem Zug deckt sich beides: Ruhe.
+        QVERIFY(!fensterRagtHinaus(14171392.0, b, 14171392.0 - b / 2,
+                                   14171392.0 + b / 2, 14160761.0));
+        // Schmales Fenster IN den Daten, neben der Mitte (FT8-Bild):
+        // richtig gezeichnet, bleibt in Ruhe.
+        QVERIFY(!fensterRagtHinaus(14163000.0, 3500.0, tief, hoch, 14162000.0));
+        // Skala ausserhalb des Fensters: nicht ziehen.
+        QVERIFY(!fensterRagtHinaus(14240000.0, b, tief, hoch, 14160761.0));
+        // Breiter als die Daten: auch das streckt.
+        QVERIFY(fensterRagtHinaus(14160800.0, 40000.0, tief, hoch, 14160761.0));
+        // Noch keine Daten: nichts zu urteilen.
+        QVERIFY(!fensterRagtHinaus(14171392.0, b, 0.0, 0.0, 14160761.0));
+    }
+
+    // Zeiten aus longpath-20261128-123545.log.
+    void beimVerbindenWirdNichtAusgerichtet()
+    {
+        QVERIFY(!ausrichtenFaellig(-1, -1));        // noch kein Ausschnitt
+        QVERIFY(!ausrichtenFaellig(571, -1));       // der Fehlgriff
+        QVERIFY(!ausrichtenFaellig(1554, -1));      // „die Maschine gewinnt"
+        QVERIFY(ausrichtenFaellig(4000, -1));
+        QVERIFY(!ausrichtenFaellig(60000, 500));    // gerade eben erst
+        QVERIFY(ausrichtenFaellig(60000, 2001));
+    }
 };
 
 QTEST_APPLESS_MAIN(TstFlexFensterzug)

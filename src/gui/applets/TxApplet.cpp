@@ -546,7 +546,7 @@ void TxApplet::buildUI()
             "VOX — voice-operated transmit.  Left-click to toggle.\n"
             "Right-click to open the DEXP/VOX setup page."));
         m_voxBtn->setContextMenuPolicy(Qt::CustomContextMenu);
-        reihe->addWidget(m_voxBtn, 1);
+        reihe->addWidget(m_voxBtn, 2);
 
         m_monBtn = schalter(QStringLiteral("MON"));
         m_monBtn->setChecked(false);   // Plan §0 Zeile 9: laedt IMMER aus
@@ -556,13 +556,13 @@ void TxApplet::buildUI()
             "Right-click for the monitor volume.\n"
             "Does NOT persist across restarts (safety)."));
         m_monBtn->setContextMenuPolicy(Qt::CustomContextMenu);
-        reihe->addWidget(m_monBtn, 1);
+        reihe->addWidget(m_monBtn, 2);
 
         m_levBtn = schalter(QStringLiteral("LEV"));
         m_levBtn->setObjectName(QStringLiteral("TxLevButton"));
         m_levBtn->setAccessibleName(QStringLiteral("TX leveler"));
         m_levBtn->setToolTip(QStringLiteral("TX leveler (ALC-style gain rider)"));
-        reihe->addWidget(m_levBtn, 1);
+        reihe->addWidget(m_levBtn, 2);
 
         m_eqBtn = schalter(QStringLiteral("EQ"));
         m_eqBtn->setObjectName(QStringLiteral("TxEqButton"));
@@ -570,7 +570,7 @@ void TxApplet::buildUI()
         m_eqBtn->setToolTip(QStringLiteral(
             "TX equaliser.  Left-click to toggle.  Right-click to configure."));
         m_eqBtn->setContextMenuPolicy(Qt::CustomContextMenu);
-        reihe->addWidget(m_eqBtn, 1);
+        reihe->addWidget(m_eqBtn, 2);
 
         m_cfcBtn = schalter(QStringLiteral("CFC"));
         m_cfcBtn->setObjectName(QStringLiteral("TxCfcButton"));
@@ -579,7 +579,7 @@ void TxApplet::buildUI()
             "Continuous frequency compressor.  Left-click to toggle.  "
             "Right-click to configure."));
         m_cfcBtn->setContextMenuPolicy(Qt::CustomContextMenu);
-        reihe->addWidget(m_cfcBtn, 1);
+        reihe->addWidget(m_cfcBtn, 2);
 
         // 2-Tone bringt das Geraet AUF DIE LUFT — es gehoert damit zur
         // Sendetasten-Familie, nicht zu den stillen Zustandsschaltern.
@@ -591,7 +591,9 @@ void TxApplet::buildUI()
         m_twoToneBtn->setToolTip(QStringLiteral(
             "Continuous or pulsed two-tone IMD test "
             "(configure in Setup → Test → Two-Tone)."));
-        reihe->addWidget(m_twoToneBtn, 1);
+        // Laengste Beschriftung der Reihe: etwas mehr Platz, sonst wird
+        // sie mit sieben Knoepfen abgeschnitten (2026-11-28, mit APD).
+        reihe->addWidget(m_twoToneBtn, 3);
 
         // PS-A: Sichtbarkeit haengt an setBoardCapabilities(); sichtbar
         // voreingestellt wegen des am Pruefstand beobachteten Wettlaufs
@@ -601,7 +603,18 @@ void TxApplet::buildUI()
         m_psaBtn->setAccessibleName(QStringLiteral("PS-A PureSignal"));
         m_psaBtn->setToolTip(QStringLiteral(
             "Toggle PureSignal auto-calibration. Right-click to open PureSignal..."));
-        reihe->addWidget(m_psaBtn, 1);
+        reihe->addWidget(m_psaBtn, 2);
+
+        // APD: die Flex rechnet ihre Vorverzerrung selbst. Der Knopf
+        // erscheint erst, wenn die Maschine eine meldet (syncFlexApd).
+        m_apdBtn = schalter(QStringLiteral("APD"));
+        m_apdBtn->setObjectName(QStringLiteral("TxAppletApdBtn"));
+        m_apdBtn->setAccessibleName(QStringLiteral("APD adaptive predistortion"));
+        m_apdBtn->setToolTip(QStringLiteral(
+            "APD: the radio's own adaptive predistortion. It learns while "
+            "transmitting. Right-click to choose the sampler."));
+        m_apdBtn->setVisible(false);
+        reihe->addWidget(m_apdBtn, 2);
 
         // Das Zahnrad oeffnet das Feinblatt. Kein Rastknopf: es ist eine
         // Handlung, kein Zustand.
@@ -1620,6 +1633,24 @@ void TxApplet::wireControls()
         }
     }
 
+    // ── APD (Flex) ──────────────────────────────────────────────────────────
+    // Der Knopf behauptet nichts: ein Klick schickt nur den Befehl, die
+    // Stellung kommt aus der Meldung der Maschine.
+    if (m_apdBtn) {
+        m_apdBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(m_apdBtn, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint&) { emit openFlexApdSetupRequested(); });
+        connect(m_apdBtn, &QPushButton::clicked, this, [this](bool on) {
+            if (m_model) { m_model->flexApdEinschalten(on); }
+            syncFlexApd();
+        });
+        if (m_model) {
+            connect(m_model, &RadioModel::flexApdGeaendert,
+                    this, &TxApplet::syncFlexApd);
+        }
+        syncFlexApd();
+    }
+
     // ── Initial sync from model ──────────────────────────────────────────────
     rebindActiveSlice();
     syncFromModel();
@@ -2324,8 +2355,21 @@ void TxApplet::requestOpenCfcDialog()
 // ---------------------------------------------------------------------------
 void TxApplet::setBoardCapabilities(const Longpath::BoardCapabilities& caps)
 {
+    m_capsHatPs = caps.hasPureSignal;
     if (!m_psaBtn) { return; }
-    m_psaBtn->setVisible(caps.hasPureSignal);
+    // Meldet die Maschine APD, steht dort APD und nicht PS-A.
+    const bool apd = m_model && m_model->flexApd().bekannt();
+    m_psaBtn->setVisible(m_capsHatPs && !apd);
+}
+
+void TxApplet::syncFlexApd()
+{
+    if (!m_apdBtn || !m_model) { return; }
+    const FlexApdState& apd = m_model->flexApd();
+    m_apdBtn->setVisible(apd.bekannt());
+    if (m_psaBtn) { m_psaBtn->setVisible(m_capsHatPs && !apd.bekannt()); }
+    const QSignalBlocker block(m_apdBtn);
+    m_apdBtn->setChecked(apd.eingeschaltet());
 }
 
 // ---------------------------------------------------------------------------

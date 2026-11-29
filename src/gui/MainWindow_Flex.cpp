@@ -1398,6 +1398,7 @@ void MainWindow::wireFlex()
 
             if (!m_flexAusschnittUebernommen) {
                 m_flexAusschnittUebernommen = true;
+                m_flexUebernommenUhr.start();
                 if (!sw->waterfallNFAGCEnabled()) {
                     sw->setWaterfallNFAGCEnabled(true);
                 }
@@ -1550,6 +1551,44 @@ void MainWindow::wireFlex()
             }
         }
         meldeEinmal(FlexBildGrund::Zeichnet, "wird gezeichnet");
+
+        // ── Fenster und Daten decken sich (2026-11-28) ──────────────
+        //
+        // Ragt das Fenster ueber die Daten hinaus, wird das Bild
+        // gestreckt und steht neben seiner Frequenz (siehe
+        // `FlexFensterZug::fensterRagtHinaus`). Dann folgt der
+        // Panadapter der Maschine dem Fenster — er ist nur das Bild,
+        // die Scheibe bleibt, wo sie ist. Erst nach der Ruhe nach dem
+        // Verbinden, hoechstens alle zwei Sekunden, und nie neben
+        // einem laufenden Zug.
+        if (m_flexTargetSliceId >= 0 && m_flexAusschnittUebernommen
+            && !(m_flexPanNachzug && m_flexPanNachzug->isActive())
+            && !(m_flexZoomZug && m_flexZoomZug->isActive())
+            && FlexFensterZug::ausrichtenFaellig(
+                   m_flexUebernommenUhr.isValid()
+                       ? m_flexUebernommenUhr.elapsed() : -1,
+                   m_flexAusrichtenUhr.isValid()
+                       ? m_flexAusrichtenUhr.elapsed() : -1)) {
+            const SliceModel* const sl =
+                m_radioModel->sliceById(m_flexTargetSliceId);
+            if (sl && FlexFensterZug::fensterRagtHinaus(
+                          sw->centerFrequency(), sw->bandwidth(),
+                          m_flexSpanLowHz, m_flexSpanHighHz,
+                          sl->frequency())) {
+                m_flexAusrichtenUhr.start();
+                const double datenBreite = m_flexSpanHighHz - m_flexSpanLowHz;
+                qCInfo(lcFlexGui).nospace()
+                    << "Flex-Bild: Fenster " << (sw->centerFrequency() / 1.0e6)
+                    << " MHz ragt ueber die Daten "
+                    << (m_flexSpanLowHz / 1.0e6) << "–"
+                    << (m_flexSpanHighHz / 1.0e6) << " MHz hinaus";
+                if (sw->bandwidth() > datenBreite * 1.01 && m_flexZoomZug) {
+                    m_flexZoomZug->start();   // nimmt Mitte UND Breite mit
+                } else {
+                    m_radioModel->zieheFlexPanadapterAuf(sw->centerFrequency());
+                }
+            }
+        }
 
         // ── Clarity muss diese Bins auch sehen (2026-10-22) ──────────
         //

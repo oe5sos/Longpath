@@ -304,16 +304,9 @@ void KombiApplet::reiterNeu()
     // Licht von oben, Vertiefung heiszt gewaehlt.
     const QString css =
         Style::buttonBaseStyle()
-        + QStringLiteral(
-              "QPushButton:checked {"
-              "  background: %1; color: %2;"
-              "  border: 1px solid %3;"
-              "}"
-              "QPushButton:!checked { color: %4; }")
-              .arg(QLatin1String(Style::kPanelBg),
-                   QLatin1String(Style::kTextPrimary),
-                   QLatin1String(Style::kBorder),
-                   QLatin1String(Style::kTextTertiary));
+        + QStringLiteral("QPushButton:!checked { color: %1; }")
+              .arg(QLatin1String(Style::kTextTertiary))
+        + Style::aktivGelb();
     for (int i = 0; i < m_inhalte.size(); ++i) {
         QWidget* w = m_inhalte.at(i).data();
         if (!w) { continue; }
@@ -647,15 +640,12 @@ void KombiApplet::chipNachziehen()
             "  font-size: 9px; font-weight: bold;"
             "  padding: 0px 7px;"
             "}"
-            "QPushButton:hover { color: %4; }"
-            "QPushButton:checked { background: %5; color: %4;"
-            "  border: 1px solid %6; }")
+            "QPushButton:hover { color: %4; }")
             .arg(QLatin1String(Style::kButtonBg),
                  QLatin1String(Style::kTextTertiary),
                  QLatin1String(Style::kBorder),
-                 QLatin1String(Style::kTextPrimary),
-                 QLatin1String(Style::kPanelBg),
-                 QLatin1String(Style::kBorder));
+                 QLatin1String(Style::kTextPrimary))
+        + Style::aktivGelb();
 
     for (int i = 0; i < s.size(); ++i) {
         QWidget* seite = s.at(i);
