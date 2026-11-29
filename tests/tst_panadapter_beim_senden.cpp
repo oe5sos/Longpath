@@ -268,6 +268,43 @@ private slots:
         QVERIFY(hoch > -110.0f);   // und bleibt sichtbar
     }
 
+    // 2g ─────────────────────────────────────────────────────────────────
+    // „Light soll eher das langsamste sein, alle anderen Stufen koennen
+    // schon schneller werden": je Stufe folgt die Linie rascher.
+    void staerkereGlaettungFolgtSchneller()
+    {
+        // Wie weit ist die Linie 300 ms nach einem Sprung gekommen (0..1)?
+        auto weg = [](int stufe) {
+            SpectrumWidget w;
+            einrichten(w);
+            w.setSpectrumAveraging(SpectrumAveraging::LogRecursive);
+            w.setSpectrumTraceSmoothing(stufe);
+            // Erst rasch auf dem Boden einschwingen, dann traege stellen.
+            w.setSpectrumAverageTimeMs(10);
+            for (int i = 0; i < 4; ++i) {
+                fuettern(w, QVector<float>(kBins, 1e-12f));
+                QTest::qWait(120);
+            }
+            fuettern(w, QVector<float>(kBins, 1e-12f));
+            const float vorher = w.renderedPixels().value(400);
+            w.setSpectrumAverageTimeMs(2500);
+            QTest::qWait(300);
+            fuettern(w, QVector<float>(kBins, 1e-8f));
+            return (w.renderedPixels().value(400) - vorher) / 40.0f;
+        };
+        const float aus = weg(0);
+        const float light = weg(1);
+        const float medium = weg(2);
+        const float stark = weg(3);
+        const float sehrStark = weg(4);
+        // 2500 ms: nach 0,3 s gut ein Zehntel.
+        QVERIFY2(light > 0.08f && light < 0.2f, qPrintable(QString::number(light)));
+        QVERIFY2(qAbs(aus - light) < 0.04f, qPrintable(QString::number(aus)));
+        QVERIFY2(medium > light + 0.07f, qPrintable(QString::number(medium)));
+        QVERIFY2(stark > medium + 0.12f, qPrintable(QString::number(stark)));
+        QVERIFY2(sehrStark > stark + 0.12f, qPrintable(QString::number(sehrStark)));
+    }
+
     // 2f ─────────────────────────────────────────────────────────────────
     // „Generell, empfangen, viel zu viele Spitzen": waehlbar geglaettet
     // gezeichnet; Messwerte und schmale Traeger bleiben.
@@ -642,6 +679,44 @@ private slots:
         stufen[0]->trigger();
         QCOMPARE(sw->spectrumTraceSmoothing(), 0);
         delete m;
+
+        // Die Geschwindigkeit: fuenf Stufen ueber der Mittelungszeit.
+        auto tempoMenue = [](QMenu* menue) -> QMenu* {
+            for (QAction* a : menue->actions()) {
+                if (a->text() == QStringLiteral("Trace speed")) { return a->menu(); }
+            }
+            return nullptr;
+        };
+        sw->setSpectrumAveraging(SpectrumAveraging::Recursive);
+        sw->setSpectrumAverageTimeMs(2500);
+        std::unique_ptr<QMenu> m2(applet.buildDisplayMenuForTesting());
+        QMenu* tempo = tempoMenue(m2.get());
+        QVERIFY2(tempo, "Untermenue Trace speed fehlt");
+        QVERIFY(tempo->menuAction()->isEnabled());
+        const QList<QAction*> tempi = tempo->actions();
+        QCOMPARE(tempi.size(), 5);
+        QVERIFY(tempi[4]->isChecked());
+        const int zeiten[] = {50, 150, 350, 1000, 2500};
+        for (int i = 0; i < 5; ++i) {
+            tempi[i]->trigger();
+            QCOMPARE(sw->spectrumAverageTimeMs(), zeiten[i]);
+        }
+
+        // Ein Wert aus dem Setup steht als eigener, angehakter Eintrag da.
+        sw->setSpectrumAverageTimeMs(30);
+        m2.reset(applet.buildDisplayMenuForTesting());
+        tempo = tempoMenue(m2.get());
+        QVERIFY(tempo);
+        QCOMPARE(tempo->actions().size(), 6);
+        QCOMPARE(tempo->actions().last()->text(), QStringLiteral("Custom (30 ms)"));
+        QVERIFY(tempo->actions().last()->isChecked());
+
+        // Ohne Mittelung gibt es nichts einzustellen.
+        sw->setSpectrumAveraging(SpectrumAveraging::None);
+        m2.reset(applet.buildDisplayMenuForTesting());
+        tempo = tempoMenue(m2.get());
+        QVERIFY(tempo);
+        QVERIFY(!tempo->menuAction()->isEnabled());
     }
 
     // 5 ──────────────────────────────────────────────────────────────────

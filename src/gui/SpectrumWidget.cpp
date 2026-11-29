@@ -2160,8 +2160,20 @@ void SpectrumWidget::recomputeAverageAlphas()
         const double a = std::exp(-1.0 / (static_cast<double>(fps) * tauSec));
         return static_cast<float>(qBound(0.0, a, 1.0));
     };
-    m_spectrumAverageAlpha  = computeAlpha(m_spectrumAverageTimeMs);
+    m_spectrumAverageAlpha  = computeAlpha(
+        static_cast<int>(std::lround(spurZeitSek() * 1000.0)));
     m_waterfallAverageAlpha = computeAlpha(m_waterfallAverageTimeMs);
+}
+
+// Mittelungszeit der Linie. Betreiber 2026-11-29: „light ... soll eher das
+// langsamste sein, alle anderen stufen koennen schon schneller werden" --
+// breit geglaettet wirkt dieselbe Zeit traeger. Off und Light laufen mit der
+// eingestellten Zeit, jede Stufe darueber doppelt so schnell wie die davor.
+double SpectrumWidget::spurZeitSek() const
+{
+    static constexpr double kSchneller[kGlaettungStufen] = {1.0, 1.0, 2.0, 4.0, 8.0};
+    return qMax(m_spectrumAverageTimeMs, 1) / 1000.0
+           / kSchneller[qBound(0, m_spurGlaettung, kGlaettungStufen - 1)];
 }
 
 void SpectrumWidget::setSpectrumAverageTimeMs(int ms)
@@ -3226,6 +3238,7 @@ void SpectrumWidget::setSpectrumTraceSmoothing(int stufe)
     stufe = qBound(0, stufe, kGlaettungStufen - 1);
     if (m_spurGlaettung == stufe) { return; }
     m_spurGlaettung = stufe;
+    recomputeAverageAlphas();   // je Stufe ein anderes Tempo
     markOverlayDirty();
     update();
     scheduleSettingsSave();
@@ -4189,7 +4202,7 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         const double dtSek = qBound(0.001,
             static_cast<double>(jetztRahmenMs - m_spectrumAlphaFrameMs) / 1000.0,
             1.0);
-        const double tauSek = qMax(m_spectrumAverageTimeMs, 1) / 1000.0;
+        const double tauSek = spurZeitSek();
         alphaRahmen = qBound(0.0f,
             static_cast<float>(std::exp(-dtSek / tauSek)), 1.0f);
         alphaSendeBox = qBound(0.0f,

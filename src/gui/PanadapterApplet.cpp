@@ -1112,8 +1112,9 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
         QMenu* glatt = menu->addMenu(tr("Trace smoothing"));
         glatt->setToolTipsVisible(true);
         glatt->menuAction()->setToolTip(tr(
-            "Draws the spectrum line smoothed. Readings (peak, noise floor, "
-            "S-meter) are not changed; narrow signals get lower."));
+            "Draws the spectrum line smoothed; narrow signals get lower. "
+            "Medium, Strong and Very strong also react 2, 4 and 8 times "
+            "faster than Off and Light."));
         auto* glattGruppe = new QActionGroup(glatt);
         glattGruppe->setExclusive(true);
         const char* const namen[SpectrumWidget::kGlaettungStufen] = {
@@ -1128,6 +1129,42 @@ QMenu* PanadapterApplet::buildDisplayMenu(QObject* parent)
             connect(a, &QAction::triggered, m_spectrum, [this, i] {
                 m_spectrum->setSpectrumTraceSmoothing(i);
             });
+        }
+
+        // Das Grundtempo: dieselbe Mittelungszeit wie unter Setup →
+        // Display („Spectrum Avg Time"), hier in fuenf Schritten.
+        QMenu* spurTempo = menu->addMenu(tr("Trace speed"));
+        spurTempo->setToolTipsVisible(true);
+        spurTempo->menuAction()->setToolTip(tr(
+            "How quickly the spectrum line follows the signal. The waterfall "
+            "is not changed. Needs spectrum averaging to be on."));
+        spurTempo->menuAction()->setEnabled(
+            m_spectrum->spectrumAveraging() != SpectrumAveraging::None);
+        auto* spurTempoGruppe = new QActionGroup(spurTempo);
+        spurTempoGruppe->setExclusive(true);
+        const int jetztMs = m_spectrum->spectrumAverageTimeMs();
+        bool eigener = true;
+        auto spurTempoEintrag = [this, spurTempo, spurTempoGruppe](
+                                    const QString& name, int ms, bool gewaehlt) {
+            QAction* a = spurTempo->addAction(name);
+            a->setCheckable(true);
+            a->setChecked(gewaehlt);
+            spurTempoGruppe->addAction(a);
+            connect(a, &QAction::triggered, m_spectrum, [this, ms] {
+                m_spectrum->setSpectrumAverageTimeMs(ms);
+            });
+        };
+        const std::pair<const char*, int> spurTempi[] = {
+            {QT_TR_NOOP("Very fast"), 50}, {QT_TR_NOOP("Fast"), 150},
+            {QT_TR_NOOP("Medium"), 350},   {QT_TR_NOOP("Slow"), 1000},
+            {QT_TR_NOOP("Very slow"), 2500}};
+        for (const auto& [name, ms] : spurTempi) {
+            spurTempoEintrag(tr("%1 (%2 ms)").arg(tr(name)).arg(ms), ms,
+                             jetztMs == ms);
+            if (jetztMs == ms) { eigener = false; }
+        }
+        if (eigener) {
+            spurTempoEintrag(tr("Custom (%1 ms)").arg(jetztMs), jetztMs, true);
         }
         QAction* halten = menu->addAction(tr("Hold receive picture while transmitting"));
         halten->setCheckable(true);
