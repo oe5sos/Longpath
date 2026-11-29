@@ -1,0 +1,688 @@
+#!/usr/bin/env python3
+# =================================================================
+# handfunke/flex-server/flex_tci.py  (Longpath)
+# =================================================================
+#
+# Anmeldefolge und Paketformate der Flex nach Longpaths
+# src/core/FlexRadioConnection und src/core/FlexVitaReader, diese nach
+# AetherSDR (https://github.com/aethersdr/AetherSDR) at d58e2b8a (GPLv3,
+# primary author Jeremy [KK7GWY]) -- project-level citation per
+# docs/attribution/HOW-TO-PORT.md rule 6.
+#
+# Modification history (Longpath):
+#   2026-11-29 -- Written for a headless server by Martin Fischer,
+#                 AI-assisted via Anthropic Claude (Claude Code).
+# =================================================================
+"""flex_tci.py -- eine FlexRadio fuer die Longpath-Handyseite, ohne Rechner.
+
+Laeuft kopflos auf dem Server. Nach aussen spricht es den Teil von TCI, den
+die Handyseite braucht (nur auf 127.0.0.1, davor sitzt die Fernzugriff-
+Station); nach innen die Flex-Befehlsschnittstelle und die VITA-49-Stroeme.
+
+NUR EMPFANG. Es gibt keinen Weg zum Senden: `trx` und `tune` werden
+abgelehnt, und `Flex.befehl` verweigert jeden Sendebefehl.
+
+Die Flex wird erst angefasst, wenn ein Geraet verbunden ist, und kurz nach
+dem letzten wieder losgelassen (sonst bliebe ihr Lautsprecher stumm).
+
+Nur Standardbibliothek. Paketformate wie in Longpath (core/FlexVitaReader).
+"""
+import argparse
+import asyncio
+import base64
+import hashlib
+import logging
+import re
+import struct
+import time
+import uuid
+
+log = logging.getLogger("flex-tci")
+
+KOPF_VITA = 28
+KLASSE_TON = 0x03E3
+KLASSE_FFT = 0x8003
+KLASSE_METER = 0x8002
+MIN_DBM, MAX_DBM, Y_PIXEL = -135.0, -40.0, 700
+NACHLAUF_S = 20.0
+VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
+
+ZU_TCI = {"USB": "usb", "LSB": "lsb", "CW": "cw", "AM": "am", "SAM": "sam",
+          "FM": "nfm", "NFM": "nfm", "DFM": "nfm", "DIGU": "digu",
+          "DIGL": "digl", "RTTY": "digl"}
+ZU_FLEX = {"usb": "USB", "lsb": "LSB", "cw": "CW", "am": "AM", "sam": "SAM",
+           "nfm": "FM", "fm": "FM", "dsb": "AM", "digu": "DIGU",
+           "digl": "DIGL", "drm": "USB"}
+AGC_ZU_FLEX = {"off": "off", "long": "slow", "slow": "slow", "normal": "med",
+               "med": "med", "fast": "fast", "custom": "med"}
+AGC_ZU_TCI = {"off": "off", "slow": "slow", "med": "normal", "fast": "fast"}
+
+
+def mulaw(x):
+    """Ein Int16-Wert nach G.711 mu-law."""
+    vz = 0x80 if x < 0 else 0
+    x = min(-x if x < 0 else x, 32635) + 0x84
+    exp = x.bit_length() - 8
+    return ~(vz | (exp << 4) | ((x >> (exp + 3)) & 0x0F)) & 0xFF
+
+
+MULAW = bytes(mulaw(i if i < 32768 else i - 65536) for i in range(65536))
+
+
+def zahl(text, sonst=0.0):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return sonst
+
+
+class Flex(asyncio.DatagramProtocol):
+    """Eine Bedienersitzung an der Flex."""
+
+    def __init__(self, adresse, station):
+        self.adresse = adresse
+        self.station = station
+        self.handle = None
+        self.scheiben, self.pans, self.meter = {}, {}, {}
+        self.slice_nr = None
+        self.pan_id = None
+        self.ton_strom = None
+        self.smeter_dbm = None
+        self.offen = False
+        self._nr = 0
+        self._warten = {}
+        self._aufgaben = []
+        self._udp = None
+        self._schreiber = None
+        self._fft_nr = None
+        self._fft = []
+        self._fft_da = 0
+        self._ton_rest = [0.0] * 6
+        self.pakete = {}
+
+    # -- Befehlskanal ------------------------------------------------------
+
+    async def oeffne(self):
+        leser, self._schreiber = await asyncio.wait_for(
+            asyncio.open_connection(self.adresse, 4992), 8)
+        self.offen = True
+        self._aufgaben.append(asyncio.ensure_future(self._lies(leser)))
+        for _ in range(50):
+            if self.handle is not None:
+                break
+            await asyncio.sleep(0.1)
+        await self.befehl("client program Longpath")
+        kennung = str(uuid.uuid5(uuid.NAMESPACE_DNS,
+                                 "rv.longpath.at/flex")).upper()
+        code, text = await self.befehl(f"client gui {kennung}")
+        if code != 0:
+            raise ConnectionError(f"Flex lehnt die Anmeldung ab: {text}")
+        await self.befehl(f"client station {self.station}")
+        for was in ("slice", "pan", "meter"):
+            await self.befehl(f"sub {was} all")
+        await asyncio.sleep(1.5)
+        await self._sorge_fuer_scheibe()
+
+        schleife = asyncio.get_running_loop()
+        self._udp, _ = await schleife.create_datagram_endpoint(
+            lambda: self, local_addr=("0.0.0.0", 0))
+        port = self._udp.get_extra_info("sockname")[1]
+        self._udp.sendto(b"\x00", (self.adresse, 4992))
+        await self.befehl(f"client udpport {port}")
+        await self.befehl(f"display pan set {self.pan_id} "
+                          f"ypixels={Y_PIXEL} xpixels=373")
+        await self.befehl(f"display pan set {self.pan_id} "
+                          f"min_dbm={MIN_DBM:.0f} max_dbm={MAX_DBM:.0f}")
+        await self.befehl(f"display pan set {self.pan_id} fps=12")
+        code, text = await self.befehl(
+            "stream create type=remote_audio_rx compression=none")
+        if code == 0:
+            self.ton_strom = text.strip().replace("0x", "")
+        else:
+            log.warning("Tonstrom abgelehnt: %s %s", code, text)
+        self._aufgaben.append(asyncio.ensure_future(self._lebenszeichen()))
+        log.info("Flex bereit: Scheibe %s, Bild %s, UDP %s",
+                 self.slice_nr, self.pan_id, port)
+
+    async def _sorge_fuer_scheibe(self):
+        def meine():
+            for nr, s in sorted(self.scheiben.items()):
+                if (s.get("in_use", "1") == "1" and "pan" in s
+                        and int(s.get("client_handle", "0"), 16) == self.handle):
+                    return nr, s["pan"]
+            return None
+
+        gefunden = meine()
+        if gefunden is None:
+            code, text = await self.befehl(
+                f"display panafall create x=373 y={Y_PIXEL}")
+            if code != 0:
+                raise ConnectionError(f"kein Panadapter: {text}")
+            pan = text.split(",")[0].strip()
+            code, text = await self.befehl(
+                f"slice create pan={pan} freq=14.074000 mode=USB")
+            if code != 0:
+                raise ConnectionError(f"keine Scheibe: {text}")
+            self.slice_nr, self.pan_id = int(text.strip()), pan
+            await asyncio.sleep(0.8)
+        else:
+            self.slice_nr, self.pan_id = gefunden
+
+    async def befehl(self, text):
+        if VERBOTEN.match(text):
+            raise PermissionError(f"Sendebefehl verweigert: {text}")
+        if not self.offen:
+            return None, "zu"
+        self._nr += 1
+        nr = self._nr
+        antwort = asyncio.get_running_loop().create_future()
+        self._warten[nr] = antwort
+        self._schreiber.write(f"C{nr}|{text}\n".encode())
+        try:
+            code, rumpf = await asyncio.wait_for(antwort, 5)
+        except asyncio.TimeoutError:
+            code, rumpf = None, "keine Antwort"
+        finally:
+            self._warten.pop(nr, None)
+        if code != 0:
+            log.info("Flex: %r -> %s %s", text, code, rumpf)
+        else:
+            self._uebernimm(text)
+        return code, rumpf
+
+    def _uebernimm(self, text):
+        """Was die Flex angenommen hat, selbst nachfuehren.
+
+        Gemessen (Longpath 2026-10-23, hier 2026-11-29): Frequenz, Bildmitte
+        und -breite meldet sie dem Absender NICHT zurueck.
+        """
+        t = text.split()
+        if t[:2] == ["slice", "tune"]:
+            self.scheiben.setdefault(int(t[2]), {})["RF_frequency"] = t[3]
+        elif t[:2] == ["slice", "set"]:
+            ziel, werte = self.scheiben.setdefault(int(t[2]), {}), t[3:]
+            ziel.update(w.split("=", 1) for w in werte if "=" in w)
+        elif t[:3] == ["display", "pan", "set"]:
+            ziel = self.pans.setdefault(t[3], {})
+            ziel.update(w.split("=", 1) for w in t[4:] if "=" in w)
+        elif t[0] == "filt":
+            self.scheiben.setdefault(int(t[1]), {}).update(
+                filter_lo=t[2], filter_hi=t[3])
+
+    async def _lies(self, leser):
+        try:
+            while True:
+                zeile = await leser.readline()
+                if not zeile:
+                    break
+                z = zeile.decode("utf-8", "replace").rstrip("\r\n")
+                if z.startswith("H"):
+                    self.handle = int(z[1:], 16)
+                elif z.startswith("R"):
+                    t = z[1:].split("|", 2)
+                    w = self._warten.get(int(t[0]))
+                    if w and not w.done():
+                        w.set_result((int(t[1] or "0", 16),
+                                      t[2] if len(t) > 2 else ""))
+                elif z.startswith("S"):
+                    self._status(z.split("|", 1)[1] if "|" in z else "")
+        except (OSError, asyncio.CancelledError):
+            pass
+        finally:
+            self.offen = False
+
+    def _status(self, s):
+        if s.startswith("meter "):
+            for stueck in s[6:].split("#"):
+                m = re.match(r"(\d+)\.(\w+)=(.*)", stueck)
+                if m:
+                    self.meter.setdefault(int(m[1]), {})[m[2]] = m[3]
+            return
+        teile = s.split()
+        if len(teile) >= 2 and teile[0] == "slice" and teile[1].isdigit():
+            ziel = self.scheiben.setdefault(int(teile[1]), {})
+            rest = teile[2:]
+        elif len(teile) >= 3 and teile[:2] == ["display", "pan"]:
+            ziel = self.pans.setdefault(teile[2], {})
+            rest = teile[3:]
+        else:
+            return
+        for t in rest:
+            if "=" in t:
+                k, v = t.split("=", 1)
+                ziel[k] = v
+
+    async def _lebenszeichen(self):
+        while self.offen:
+            await asyncio.sleep(5)
+            if self._udp:
+                self._udp.sendto(b"\x00", (self.adresse, 4992))
+
+    async def schliesse(self):
+        if self.offen and self.ton_strom:
+            await self.befehl(f"stream remove 0x{self.ton_strom}")
+        self.offen = False
+        for a in self._aufgaben:
+            a.cancel()
+        if self._udp:
+            self._udp.close()
+        if self._schreiber:
+            self._schreiber.close()
+        log.info("Flex losgelassen")
+
+    # -- Zustand -------------------------------------------------------------
+
+    @property
+    def scheibe(self):
+        return self.scheiben.get(self.slice_nr, {})
+
+    @property
+    def pan(self):
+        return self.pans.get(self.pan_id, {})
+
+    def vfo_hz(self):
+        return int(round(zahl(self.scheibe.get("RF_frequency"), 14.074) * 1e6))
+
+    def mitte_hz(self):
+        return int(round(zahl(self.pan.get("center"),
+                              self.vfo_hz() / 1e6) * 1e6))
+
+    def spanne_hz(self):
+        return int(round(zahl(self.pan.get("bandwidth"), 0.192) * 1e6))
+
+    # -- Stroeme ---------------------------------------------------------
+
+    def datagram_received(self, d, absender):
+        if len(d) <= KOPF_VITA or absender[0] != self.adresse:
+            return
+        wort0, strom = struct.unpack_from(">II", d, 0)
+        if d[8:12] != b"\x00\x00\x1c\x2d":
+            return
+        klasse = struct.unpack_from(">H", d, 14)[0]
+        self.pakete[klasse] = self.pakete.get(klasse, 0) + 1
+        ende = len(d) - (4 if wort0 & (1 << 26) else 0)
+        if klasse == KLASSE_TON:
+            self._ton(d, ende)
+        elif klasse == KLASSE_FFT:
+            self._bild(d, strom, ende)
+        elif klasse == KLASSE_METER:
+            for i in range(KOPF_VITA, ende - 3, 4):
+                nr, roh = struct.unpack_from(">Hh", d, i)
+                m = self.meter.get(nr)
+                if (m and m.get("nam") == "LEVEL"
+                        and m.get("num") == str(self.slice_nr)):
+                    self.smeter_dbm = roh / 128.0
+
+    def _ton(self, d, ende):
+        n = (ende - KOPF_VITA) // 8
+        if n <= 0:
+            return
+        w = struct.unpack_from(f">{n * 2}f", d, KOPF_VITA)
+        mono = [(w[i] + w[i + 1]) * 0.5 for i in range(0, n * 2, 2)]
+        # 24 kHz -> 12 kHz mit einem kurzen Halbband-Tiefpass.
+        x = self._ton_rest + mono
+        halb = [-0.03125 * (x[i - 6] + x[i]) + 0.28125 * (x[i - 4] + x[i - 2])
+                + 0.5 * x[i - 3] for i in range(6, len(x), 2)]
+        self._ton_rest = x[-6:]
+        self.hub.ton(mono, halb)
+
+    def _bild(self, d, strom, ende):
+        if ende < KOPF_VITA + 12 or strom != int(self.pan_id, 16):
+            return
+        start, anzahl, groesse, gesamt, nr = struct.unpack_from(
+            ">HHHHI", d, KOPF_VITA)
+        if (groesse != 2 or not anzahl or not gesamt or gesamt > 8192
+                or start + anzahl > gesamt
+                or KOPF_VITA + 12 + anzahl * 2 > ende):
+            return
+        if nr != self._fft_nr or len(self._fft) != gesamt:
+            self._fft_nr, self._fft, self._fft_da = nr, [0] * gesamt, 0
+        self._fft[start:start + anzahl] = struct.unpack_from(
+            f">{anzahl}H", d, KOPF_VITA + 12)
+        self._fft_da += anzahl
+        if self._fft_da >= gesamt:
+            self._fft_da = 0
+            je = (MAX_DBM - MIN_DBM) / (Y_PIXEL - 1)
+            self.hub.bild([MAX_DBM - min(v, Y_PIXEL - 1) * je
+                           for v in self._fft])
+
+
+class Geraet:
+    """Eine TCI-Verbindung (die Fernzugriff-Station oder eine Probe)."""
+
+    def __init__(self, hub, leser, schreiber):
+        self.hub, self.leser, self.schreiber = hub, leser, schreiber
+        self.bereit = False
+        self.ton_an = False
+        self.bild_an = False
+        self.meter_an = False
+        self.rate = 12000
+        self.typ = 3
+        self.puffer = []
+        self.punkte, self.fps = 373, 12
+        self.bild_zeit = 0.0
+        self.gemeldet = {}
+
+    def _rahmen(self, nutz, art):
+        n = len(nutz)
+        if n < 126:
+            kopf = bytes([0x80 | art, n])
+        elif n < 65536:
+            kopf = bytes([0x80 | art, 126]) + struct.pack(">H", n)
+        else:
+            kopf = bytes([0x80 | art, 127]) + struct.pack(">Q", n)
+        self.schreiber.write(kopf + nutz)
+
+    def text(self, zeile):
+        if not self.schreiber.is_closing():
+            self._rahmen(zeile.encode(), 0x1)
+
+    def binaer(self, nutz):
+        # Haengt das Netz, lieber Bild und Ton verwerfen als aufstauen.
+        if (not self.schreiber.is_closing()
+                and self.schreiber.transport.get_write_buffer_size() < 262144):
+            self._rahmen(nutz, 0x2)
+
+    async def handschlag(self):
+        kopf = await asyncio.wait_for(self.leser.readuntil(b"\r\n\r\n"), 5)
+        m = re.search(rb"(?i)sec-websocket-key:\s*(\S+)", kopf)
+        # Eine Webseite im Browser darf nicht direkt an diese Stelle.
+        if not m or re.search(rb"(?im)^origin:", kopf):
+            raise ConnectionError("kein zulaessiger WebSocket")
+        akzept = base64.b64encode(hashlib.sha1(
+            m[1] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+        self.schreiber.write(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+            b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + akzept
+            + b"\r\n\r\n")
+
+    async def lies(self):
+        rest = b""
+        while True:
+            a, b = await self.leser.readexactly(2)
+            art, n = a & 0x0F, b & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", await self.leser.readexactly(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", await self.leser.readexactly(8))[0]
+            if n > 1 << 20:
+                return
+            maske = await self.leser.readexactly(4) if b & 0x80 else bytes(4)
+            roh = await self.leser.readexactly(n)
+            nutz = bytes(c ^ maske[i % 4] for i, c in enumerate(roh))
+            if art == 0x8:
+                return
+            if art == 0x9:
+                self._rahmen(nutz, 0xA)
+            elif art in (0x0, 0x1):
+                rest += nutz
+                if a & 0x80:
+                    for t in rest.decode("utf-8", "replace").split(";"):
+                        if t.strip():
+                            await self.befehl(t.strip())
+                    rest = b""
+
+    async def befehl(self, zeile):
+        name, _, rest = zeile.partition(":")
+        name = name.lower()
+        a = [x.strip() for x in rest.split(",")] if rest else []
+        f = self.hub.flex
+        if f is None or not f.offen:
+            return
+        nr = f.slice_nr
+        zwei = a[1] if len(a) > 1 else ""
+        an = zwei.lower() == "true"
+        nur_erste = bool(a) and a[0] == "0"
+
+        if name == "audio_samplerate" and a:
+            self.rate = 24000 if a[0] == "24000" else 12000
+            self.puffer = []
+            self.text(f"audio_samplerate:{self.rate};")
+        elif name == "audio_stream_channels":
+            self.text("audio_stream_channels:1;")
+        elif name == "audio_stream_sample_type" and a:
+            typen = {"int16": 0, "float32": 3, "mulaw8": 101}
+            if a[0].lower() in typen:
+                self.typ = typen[a[0].lower()]
+                self.puffer = []
+                self.text(f"audio_stream_sample_type:{a[0].lower()};")
+        elif name == "audio_start":
+            self.ton_an = True
+        elif name == "audio_stop":
+            self.ton_an = False
+        elif name == "rx_sensors_enable":
+            self.meter_an = bool(a) and a[0].lower() == "true"
+        elif name == "spectrum_start":
+            self.punkte = max(64, min(1024, int(zahl(zwei, 373))))
+            self.fps = max(1, min(25, int(zahl(a[2] if len(a) > 2 else 12, 12))))
+            spanne = int(zahl(a[3] if len(a) > 3 else 0))
+            spanne = 192000 if spanne <= 0 else max(6000, min(192000, spanne))
+            self.bild_an = True
+            self.text(f"spectrum_start:0,{self.punkte},{self.fps};")
+            await f.befehl(f"display pan set {f.pan_id} xpixels={self.punkte}")
+            await f.befehl(f"display pan set {f.pan_id} fps={self.fps}")
+            await f.befehl(f"display pan set {f.pan_id} "
+                           f"center={f.vfo_hz() / 1e6:.6f} "
+                           f"bandwidth={spanne / 1e6:.6f}")
+            self.gemeldet.pop("spectrum_span", None)
+        elif name == "spectrum_stop":
+            self.bild_an = False
+            self.text("spectrum_stop:0;")
+        elif name == "vfo" and len(a) >= 3 and nur_erste and a[1] == "0":
+            hz = int(zahl(a[2]))
+            if not self.hub.gesperrt and 30000 <= hz <= 54000000:
+                await f.befehl(f"slice tune {nr} {hz / 1e6:.6f} autopan=0")
+                if abs(hz - f.mitte_hz()) > 0.4 * f.spanne_hz():
+                    await f.befehl(f"display pan set {f.pan_id} "
+                                   f"center={hz / 1e6:.6f}")
+        elif name == "modulation" and nur_erste and zwei.lower() in ZU_FLEX:
+            await f.befehl(f"slice set {nr} mode={ZU_FLEX[zwei.lower()]}")
+        elif name == "rx_filter_band" and nur_erste and len(a) >= 3:
+            lo, hi = int(zahl(a[1])), int(zahl(a[2]))
+            if -12000 <= lo < hi <= 12000:
+                await f.befehl(f"filt {nr} {lo} {hi}")
+        elif name == "lock" and nur_erste and zwei:
+            self.hub.gesperrt = an
+            self.hub.allen(f"lock:0,{str(an).lower()};")
+        elif name == "rit_enable" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} rit_on={int(an)}")
+        elif name == "rit_offset" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} rit_freq={int(zahl(zwei))}")
+        elif name == "rx_nb_enable" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} nb={int(an)}")
+        elif name in ("rx_nr_enable", "rx_nr_enable_ex") and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} nr={int(an)}")
+        elif name == "rx_anf_enable" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} anf={int(an)}")
+        elif name == "sql_enable" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} squelch={int(an)}")
+        elif name == "agc_mode" and nur_erste and zwei.lower() in AGC_ZU_FLEX:
+            await f.befehl(f"slice set {nr} "
+                           f"agc_mode={AGC_ZU_FLEX[zwei.lower()]}")
+        elif name in ("trx", "tune") and an:
+            self.text("tx_err:nur empfang;")
+            self.text(f"{name}:0,false;")
+        elif name == "spots":
+            self.text("spots_ok:0;")
+        elif name == "log_last":
+            self.text("log_last_ok:0;")
+        elif name == "log_qso":
+            self.text("log_qso_err:am server gibt es kein logbuch;")
+        elif name in ("rotor_to", "rotor_stop"):
+            self.text("rotor_err:kein rotor;")
+
+    def zustand(self):
+        """Was sich an der Flex geaendert hat, als TCI-Zeilen."""
+        f = self.hub.flex
+        s = f.scheibe
+        hz = f.vfo_hz()
+        wahr = lambda k: "true" if s.get(k) == "1" else "false"
+        zeilen = {
+            "vfo": f"vfo:0,0,{hz};",
+            "vfo_b": f"vfo:0,1,{hz};",
+            "dds": f"dds:0,{f.mitte_hz()};",
+            "modulation": f"modulation:0,{ZU_TCI.get(s.get('mode'), 'usb')};",
+            "filter": "rx_filter_band:0,%d,%d;" % (
+                zahl(s.get("filter_lo"), 100), zahl(s.get("filter_hi"), 2800)),
+            "rit_enable": f"rit_enable:0,{wahr('rit_on')};",
+            "rit_offset": "rit_offset:0,%d;" % zahl(s.get("rit_freq")),
+            "nb": f"rx_nb_enable:0,{wahr('nb')};",
+            "nr": f"rx_nr_enable:0,{wahr('nr')};",
+            "anf": f"rx_anf_enable:0,{wahr('anf')};",
+            "sql": f"sql_enable:0,{wahr('squelch')};",
+            "agc": f"agc_mode:0,{AGC_ZU_TCI.get(s.get('agc_mode'), 'normal')};",
+        }
+        if self.bild_an:
+            zeilen["spectrum_span"] = f"spectrum_span:0,{f.spanne_hz()};"
+        for k, z in zeilen.items():
+            if self.gemeldet.get(k) != z:
+                self.gemeldet[k] = z
+                self.text(z)
+
+    def begruesse(self):
+        for z in ("protocol:Longpath-Flex,2.0;", "device:FLEX-8400;",
+                  "receive_only:true;", "trx_count:1;", "channels_count:1;",
+                  "vfo_limits:30000,54000000;", "if_limits:-96000,96000;",
+                  "modulations_list:am,sam,lsb,usb,cw,nfm,digl,digu;",
+                  "audio_samplerate:12000;"):
+            self.text(z)
+        self.zustand()
+        for z in ("trx:0,false;", "tune:0,false;",
+                  f"lock:0,{str(self.hub.gesperrt).lower()};",
+                  "xit_enable:0,false;", "xit_offset:0,0;",
+                  "volume:-12.0;", "mute:false;", "start;", "ready;"):
+            self.text(z)
+        self.bereit = True
+
+
+class Hub:
+    def __init__(self, adresse, station):
+        self.adresse, self.station = adresse, station
+        self.flex = None
+        self.geraete = set()
+        self.gesperrt = False
+        self._schloss = asyncio.Lock()
+        self._abschied = None
+
+    def allen(self, zeile):
+        for g in self.geraete:
+            g.text(zeile)
+
+    def ton(self, mono24, mono12):
+        for g in self.geraete:
+            if not (g.bereit and g.ton_an):
+                continue
+            g.puffer.extend(mono24 if g.rate == 24000 else mono12)
+            block = g.rate // 50                      # 20 ms
+            while len(g.puffer) >= block:
+                werte, g.puffer = g.puffer[:block], g.puffer[block:]
+                if g.typ == 3:
+                    nutz = struct.pack(f"<{block}f", *werte)
+                else:
+                    ganz = [32767 if v >= 1 else -32767 if v <= -1
+                            else int(v * 32767) for v in werte]
+                    nutz = (struct.pack(f"<{block}h", *ganz) if g.typ == 0
+                            else bytes(MULAW[v & 0xFFFF] for v in ganz))
+                kopf = struct.pack("<16I", 0, g.rate, g.typ, 0, 0, block, 1, 1,
+                                   *([0] * 8))
+                g.binaer(kopf + nutz)
+
+    def bild(self, dbm):
+        jetzt = time.monotonic()
+        for g in self.geraete:
+            if not (g.bereit and g.bild_an) or jetzt - g.bild_zeit < 0.8 / g.fps:
+                continue
+            g.bild_zeit = jetzt
+            p, n, werte = g.punkte, len(dbm), dbm
+            if n != p:
+                werte = [max(dbm[i * n // p:max(i * n // p + 1,
+                                                 (i + 1) * n // p)])
+                         for i in range(p)]
+            kopf = struct.pack("<16I", 0, g.fps, 100, 0, 0, p, 100, 1,
+                               *([0] * 8))
+            g.binaer(kopf + bytes(max(0, min(255, round(v + 200)))
+                                  for v in werte))
+
+    async def takt(self):
+        while True:
+            await asyncio.sleep(0.2)
+            f = self.flex
+            if f is None:
+                continue
+            if not f.offen:
+                log.warning("Verbindung zur Flex verloren")
+                await f.schliesse()
+                self.flex = None
+                for g in list(self.geraete):
+                    g.schreiber.close()
+                continue
+            for g in list(self.geraete):
+                if not g.bereit:
+                    continue
+                g.zustand()
+                if g.meter_an and f.smeter_dbm is not None:
+                    g.text(f"rx_sensors:0,{f.smeter_dbm:.1f};")
+
+    async def bediene(self, leser, schreiber):
+        g = Geraet(self, leser, schreiber)
+        try:
+            await g.handschlag()
+            if self._abschied:
+                self._abschied.cancel()
+                self._abschied = None
+            self.geraete.add(g)
+            log.info("Geraet verbunden (%d)", len(self.geraete))
+            lesen = None
+            async with self._schloss:
+                if self.flex is None:
+                    f = Flex(self.adresse, self.station)
+                    f.hub = self
+                    try:
+                        await f.oeffne()
+                    except Exception:
+                        await f.schliesse()
+                        raise
+                    self.flex = f
+            g.begruesse()
+            lesen = g.lies()
+            await lesen
+        except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError,
+                ConnectionError) as e:
+            log.info("Verbindung beendet: %s %s", type(e).__name__, e)
+        finally:
+            self.geraete.discard(g)
+            schreiber.close()
+            log.info("Geraet weg (%d)", len(self.geraete))
+            if not self.geraete and self.flex and not self._abschied:
+                self._abschied = asyncio.ensure_future(self._lass_los())
+
+    async def _lass_los(self):
+        await asyncio.sleep(NACHLAUF_S)
+        async with self._schloss:
+            if not self.geraete and self.flex:
+                f, self.flex = self.flex, None
+                await f.schliesse()
+        self._abschied = None
+
+
+async def haupt():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--flex", default="172.30.30.12")
+    p.add_argument("--port", type=int, default=50001)
+    p.add_argument("--station", default="LongpathServer")
+    a = p.parse_args()
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    hub = Hub(a.flex, a.station)
+    dienst = await asyncio.start_server(hub.bediene, "127.0.0.1", a.port)
+    log.info("TCI auf 127.0.0.1:%d, Flex %s", a.port, a.flex)
+    takt = asyncio.ensure_future(hub.takt())
+    try:
+        async with dienst:
+            await dienst.serve_forever()
+    finally:
+        takt.cancel()
+
+
+if __name__ == "__main__":
+    asyncio.run(haupt())
