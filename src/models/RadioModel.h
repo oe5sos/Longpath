@@ -2948,6 +2948,9 @@ signals:
     /// Der Zweiton der Maschine laeuft (oder nicht mehr). Oeffnet und
     /// schliesst das Tor der IMD-Messung am Flex.
     void flexZweitonGeaendert(bool aktiv);
+    /// Etwas an Knopf, Modus oder Traeger des Zweitons hat sich
+    /// geaendert — Anzeigen lesen den Stand neu.
+    void flexZweitonStandGeaendert();
     /// Der Stehwellenriegel hat zugemacht: entweder wurde gar nicht
     /// erst getastet, oder eine laufende Sendung wurde gebrochen.
     /// Betreiber am 2026-10-30: „Sollte SWR ueber 2,5 sein, bitte
@@ -4186,6 +4189,24 @@ public:
     /// der Abstimmtraeger ist an UND der Modus ist `two_tone`. Das ist
     /// das Tor fuer die IMD-Messung am Flex.
     bool flexZweitonAktiv() const { return m_flexTuneAn && m_flexTuneZweiton; }
+    /// Der Modus, den die Maschine meldet — auch ohne Traeger. Das
+    /// zeigt der Haken im Setup.
+    bool flexZweitonGestellt() const { return m_flexTuneZweiton; }
+
+    // ── Der Knopf „2-Tone“ an der Flex (2026-11-29) ─────────────────
+    //
+    // An: Modus `two_tone` stellen und ueber `setTune(true)` senden,
+    // also durch dieselben Tore wie der TUNE-Knopf. Nur aus dem
+    // Empfang heraus. Aus: Traeger weg, danach `single_tone`. Endet der
+    // Traeger auf anderem Weg (TUNE-Knopf, SWR-Riegel, Maschine,
+    // Trennen), geht der vom Knopf gestellte Modus ebenfalls zurueck.
+    bool flexZweitonSenden(bool an);
+    /// Soll der Knopf gedrueckt stehen? Von ihm angefordert ODER die
+    /// Maschine meldet einen laufenden Zweiton.
+    bool flexZweitonKnopfAn() const
+    {
+        return m_flexZweitonVomKnopf || flexZweitonAktiv();
+    }
 
     /// Was die Flex je Band als Sendeleistung fuehrt (`transmit band N
     /// ... rfpower=`), nach Bandname ("15", "20", ...). -1, solange die
@@ -4337,6 +4358,9 @@ private:
     /// sie meldet. Zusammen ergeben sie `flexZweitonAktiv()`.
     bool m_flexTuneAn{false};
     bool m_flexTuneZweiton{false};
+    /// Der laufende Zweiton wurde vom Knopf „2-Tone“ begonnen; dann
+    /// nimmt das Ende des Traegers auch den Modus zurueck.
+    bool m_flexZweitonVomKnopf{false};
     // Je Band, was die Maschine als rfpower fuehrt (Bandname -> Wert),
     // und die zuletzt gemeldeten Werte der Sendeebene -- nur, um
     // Aenderungen einmal ins Protokoll zu schreiben.

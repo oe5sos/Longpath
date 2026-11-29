@@ -3222,6 +3222,10 @@ longpath_add_test(tst_tx_applet_rf_power_per_band)
 # eine Vorverzerrung meldet; die Stellung kommt aus ihrer Meldung.
 longpath_add_test(tst_tx_applet_apd)
 
+# 2-Tone-Knopf an der Flex (2026-11-29): stellt den Zweiton der Maschine
+# und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
+longpath_add_test(tst_flex_zweiton_knopf)
+
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
 # (relocated from TxApplet J.1 per JJ feedback 2026-04-28):
