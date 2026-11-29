@@ -940,6 +940,9 @@ public:
     void setSpectrumTraceSmoothing(int stufe);
     int  spectrumTraceSmoothing() const { return m_spurGlaettung; }
     QVector<float> glaetteFuerBild(const QVector<float>& roh) const;
+    // Die Spitzenhaltung, wie sie gezeichnet wird: in der live
+    // gezeichneten TX-Box liegt sie auf der Linie (also unsichtbar).
+    QVector<float> spitzenFuerBild() const;
     // TX-Durchlass beim Senden wie im Empfang (2026-11-20, Betreiber:
     // „kann man als option die gruene grafik auch in der bandwith als
     // option haben?"). An: der Empfangsdurchlass bleibt in seiner Farbe
@@ -2838,6 +2841,19 @@ private:
     double m_wfVorratBreiteHz{0.0};
     int m_wfVorratLauf{0};
     void merkeEmpfangszeile(const QVector<quint8>& zeile);
+    // Beim Tasten gilt der Empfang von vor kVorlaufMs: was danach noch
+    // hereinkam, kann Umschaltstoerung sein.
+    static constexpr qint64 kVorlaufMs = 500;
+    struct Empfangsstand {
+        qint64 ms;
+        QVector<float> bild;
+        double mitteHz;
+        double breiteHz;
+    };
+    QList<Empfangsstand> m_rxVorlauf;
+    QList<qint64> m_wfRxVorratMs;   // Zeitpunkt je Zeile des Vorrats
+    void merkeEmpfangsbild();
+    void nimmEmpfangVonVorDemTasten();
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
