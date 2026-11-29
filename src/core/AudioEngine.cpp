@@ -111,6 +111,9 @@
 //                 the headphones ring like the speakers ring (#201).
 //                 By Martin Fischer, AI-assisted via Anthropic Claude
 //                 (Cowork).
+//   2026-11-29 — One log line per computer-NR change and a 5 s
+//                 measurement line. Martin Fischer, AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #include "AudioEngine.h"
@@ -2653,6 +2656,24 @@ void AudioEngine::wendeFremdtonRauschenAn(int sliceId, QByteArray& block)
     const int frames = block.size() / int(sizeof(float) * 2);
     if (frames <= 0) { return; }
     nr->second->process(reinterpret_cast<float*>(block.data()), frames);
+
+    // Alle 5 s am laufenden Ton: was ging hinein, was kam heraus.
+    if (const auto m = nr->second->nimmMessung()) {
+        auto db = [](double v) { return QString::number(v, 'f', 1); };
+        QString zeile = QStringLiteral(
+            "Rechner-NR Scheibe %1 %2: leise Stellen %3 -> %4 dBFS "
+            "(%5 dB leiser), gesamt %6 -> %7 dBFS")
+            .arg(sliceId)
+            .arg(QString::fromLatin1(ExternalAudioNr::name(nr->second->slot())),
+                 db(m->leiseEinDb), db(m->leiseAusDb),
+                 db(m->leiseEinDb - m->leiseAusDb),
+                 db(m->einDb), db(m->ausDb));
+        if (m->stimme >= 0.0f) {
+            zeile += QStringLiteral(", Stimme erkannt %1")
+                         .arg(QString::number(double(m->stimme), 'f', 2));
+        }
+        qCInfo(lcAudio).noquote() << zeile;
+    }
 }
 
 // ─── Flex-Ton ────────────────────────────────────────────────────────
@@ -2703,7 +2724,18 @@ void AudioEngine::setExternalAudioNr(int sliceId, NrSlot slot, float amount)
                  .first;
     }
     it->second->setAmount(amount);
+    const NrSlot vorher = it->second->slot();
     it->second->setSlot(slot);
+    if (slot == vorher) { return; }
+    // Eine Zeile je Wechsel (2026-11-29): bis dahin stand im Protokoll
+    // nirgends, ob und womit der Rechner gerade entrauscht.
+    const bool eigenes = slot == NrSlot::NR2 || slot == NrSlot::NR3
+                      || slot == NrSlot::NR4 || slot == NrSlot::MNR;
+    qCInfo(lcAudio).nospace()
+        << "Rechner-NR Scheibe " << sliceId << ": "
+        << ExternalAudioNr::name(slot)
+        << (!eigenes ? "" : it->second->isActive()
+                ? " rechnet" : " gewaehlt, rechnet NICHT");
 }
 
 void AudioEngine::setExternalAudioNrTuning(int sliceId, int nr2Gain, int nr2Npe,
