@@ -3614,6 +3614,7 @@ private:
     //   α = exp(-1 / (fps × τ_seconds))
     // From Thetis specHPSDR.cs:351-380 [v2.10.3.13] AvTau / AvTauWF setters.
     void recomputeAverageAlphas();
+    double spurZeitSek() const;   // Mittelungszeit der Linie, je Glaettung
 
     // ---- Mouse state ----
     bool   m_draggingDbm{false};
