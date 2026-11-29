@@ -22524,6 +22524,9 @@ void MainWindow::holeKombiInhaltZurueck(KombiApplet* feld, const QStringList& vo
         holeInsKombiFeld(feld, a, id);
         ++geholt;
     }
+    // Jeder Start (und jeder Profilwechsel, der hierher fuehrt) beginnt
+    // mit TX -- sonst stuende die zuletzt eingelegte Seite da.
+    feld->zeigeSendeseite();
     qCInfo(lcConnection) << "Kombi: " << geholt << "von" << ids.size()
                          << "gemerkten Panels zurueckgeholt";
 }
