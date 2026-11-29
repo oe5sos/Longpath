@@ -4560,6 +4560,19 @@ void MainWindow::wireImdOverlayForPan(SpectrumWidget* sw)
         sw->setTxMode(tx->dspMode());
     }
 
+    // TUNE: der Abstimmtraeger gehoert mit ins Live-Bild (2026-11-29).
+    // Gelesen wird der Stand des Modells, nicht das Argument: lehnt der
+    // Flex ab, setzt ein anderer Empfaenger desselben Signals TUNE noch
+    // waehrend der Zustellung zurueck, und das alte „an" kaeme zuletzt.
+    if (!sw->property("tuneTraegerVerdrahtet").toBool()) {
+        sw->setProperty("tuneTraegerVerdrahtet", true);
+        connect(&m_radioModel->transmitModel(), &TransmitModel::tuneChanged,
+                sw, [this, sw]() {
+            sw->setTuneTraeger(m_radioModel->transmitModel().isTune());
+        });
+    }
+    sw->setTuneTraeger(m_radioModel->transmitModel().isTune());
+
     if (MoxController* mox = m_radioModel->moxController()) {
         // Direkt, nicht eingereiht: muss vor hardwareFlipped ankommen.
         connect(mox, &MoxController::moxChanging,

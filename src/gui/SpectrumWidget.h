@@ -1568,6 +1568,10 @@ public slots:
     /// MainWindow::wireSliceToSpectrum.
     void setTxMode(Longpath::DSPMode mode);
     DSPMode txMode() const noexcept { return m_txMode; }
+    /// TUNE laeuft: der Abstimmtraeger gehoert mit ins Live-Bild, auch
+    /// wenn er neben dem Sendefilter liegt (2026-11-29).
+    void setTuneTraeger(bool an) { m_tuneTraeger = an; }
+    bool tuneTraeger() const noexcept { return m_tuneTraeger; }
 
     /// Signed Hz offset added to m_vfoHz when computing the TX overlay
     /// position.  Tracks the slice's active XIT offset (xitEnabled ? xitHz : 0)
@@ -3699,6 +3703,11 @@ private:
     bool    m_haltBildBeimSenden{false};
     int     m_spurGlaettung{0};
     // Punkte der live gezeichneten TX-Box, -1 ohne Box.
+    bool    m_tuneTraeger{false};
+    /// Der Bereich um den Sendetraeger, der beim Senden live gezeichnet
+    /// wird (Hz, relativ zum Traeger): das Sendefilter, beim TUNE dazu
+    /// der Traeger selbst.
+    std::pair<double, double> sendeBereichHz() const;
     int     m_boxVon{-1};
     int     m_boxBis{-1};
     bool    m_txDurchlassWieRx{true};

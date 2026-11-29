@@ -4632,15 +4632,14 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                              false,
                              0.0,
                              live);
-        const auto [iqTief, iqHoch] =
-            txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
+        const auto [tiefHz, hochHz] = sendeBereichHz();
         const double traeger  = m_vfoHz + m_txVfoOffsetHz;
         const double linksHz  = m_centerHz - m_bandwidthHz * 0.5;
         const double jePunkt  = m_bandwidthHz / displayWidth;
         const int von = qMax(0, static_cast<int>(std::floor(
-            (traeger + qMin(iqTief, iqHoch) - linksHz) / jePunkt)));
+            (traeger + tiefHz - linksHz) / jePunkt)));
         const int bis = qMin(displayWidth - 1, static_cast<int>(std::ceil(
-            (traeger + qMax(iqTief, iqHoch) - linksHz) / jePunkt)) - 1);
+            (traeger + hochHz - linksHz) / jePunkt)) - 1);
         if (live.size() == displayWidth) {
             m_halteSpur = m_renderedPixels;
             m_boxVon = von;
@@ -4651,17 +4650,29 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             // 250 Hz; beim Hineinzoomen steht jeder einzeln. Die Box wird
             // darum ueber 200 Hz gemittelt (in Hertz, damit der Zoom
             // nichts aendert), nur innerhalb der Box.
+            // Beim TUNE steht nur ein Traeger da: gemittelt wuerde er zum
+            // flachen Stummel. Er wird stattdessen auf 60 Hz verbreitert,
+            // volle Hoehe, damit er neben der Frequenzlinie sichtbar ist.
             constexpr double kGlaettHz = 200.0;
+            constexpr double kTraegerBreiteHz = 60.0;
             const int halb = misst
-                ? 0 : static_cast<int>(std::lround(kGlaettHz * 0.5 / jePunkt));
+                ? 0 : static_cast<int>(std::lround(
+                      (m_tuneTraeger ? kTraegerBreiteHz : kGlaettHz)
+                      * 0.5 / jePunkt));
             if (halb > 0) {
                 const QVector<float> roh = live;
                 for (int i = von; i <= bis; ++i) {
                     const int a = qMax(von, i - halb);
                     const int b = qMin(bis, i + halb);
                     double summe = 0.0;
-                    for (int j = a; j <= b; ++j) { summe += roh[j]; }
-                    live[i] = static_cast<float>(summe / (b - a + 1));
+                    float hoechster = roh[a];
+                    for (int j = a; j <= b; ++j) {
+                        summe += roh[j];
+                        hoechster = qMax(hoechster, roh[j]);
+                    }
+                    live[i] = m_tuneTraeger
+                        ? hoechster
+                        : static_cast<float>(summe / (b - a + 1));
                 }
             }
             float spitze = -200.0f;
@@ -4672,10 +4683,15 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             // ueber der Skala (oben -91), und nur verschoben lag normale
             // Sprache (20 dB darunter) schon am unteren Rand: „oben noch
             // ausbaufaehig". Die 40 dB unter der lautesten Stelle DIESER
-            // Aussendung fuellen darum die Box vom unteren Rand bis ein
-            // Fuenftel unter oben. Die untere Grenze bleibt 15 dB ueber
-            // dem Empfangsboden, damit vor dem ersten Laut kein Rauschen
-            // aufgeblasen wird. Die IMD-Messung liest echte dBm.
+            // Aussendung fuellen darum die Box bis ein Fuenftel unter oben.
+            // Die untere Grenze bleibt 15 dB ueber dem Empfangsboden,
+            // damit vor dem ersten Laut kein Rauschen aufgeblasen wird.
+            // Die IMD-Messung liest echte dBm.
+            //
+            // 2026-11-29: „faellt total in den keller ... sollte natuerlich
+            // auf dem gleichen niveau sein wie die andere linie". Der Fusz
+            // der Box ist darum nicht mehr der untere Bildrand, sondern der
+            // Grund der gehaltenen Linie daneben (ihr unteres Fuenftel).
             constexpr float kLuftOben = 0.2f;
             constexpr float kSpanneDb = 40.0f;
             constexpr float kUeberBodenDb = 15.0f;
@@ -4684,12 +4700,21 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                      m_sendeBodenDbm + kUeberBodenDb);
             const float randUnten = m_refLevel - m_dynamicRange
                                     - m_dbmCalOffset - normalizeShiftDb();
-            const float hoehe = (1.0f - kLuftOben) * m_dynamicRange;
+            QVector<float> sortiert = m_halteSpur;
+            const auto fuenftel = sortiert.begin() + sortiert.size() / 5;
+            std::nth_element(sortiert.begin(), fuenftel, sortiert.end());
+            const float grund = qMax(randUnten, *fuenftel);
+            const float oben =
+                randUnten + (1.0f - kLuftOben) * m_dynamicRange;
+            // Auch bei hoch stehendem Grund bleibt Platz fuer das Signal.
+            constexpr float kMindestHoehe = 0.25f;
+            const float hoehe =
+                qMax(oben - grund, kMindestHoehe * m_dynamicRange);
             for (int i = von; i <= bis; ++i) {
                 const float anteil =
                     qBound(0.0f, (live[i] - unten) / kSpanneDb, 1.0f);
                 m_renderedPixels[i] =
-                    misst ? live[i] : randUnten + anteil * hoehe;
+                    misst ? live[i] : grund + anteil * hoehe;
             }
         }
     }
@@ -8322,15 +8347,14 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
         const int schritt = m_wfVorratLauf++ % runde;
         const int zurueck = schritt < n ? schritt : runde - schritt;
         const QVector<quint8>& zeile = m_wfRxVorrat.at(n - 1 - zurueck);
-        const auto [iqTief, iqHoch] =
-            txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
+        const auto [tiefHz, hochHz] = sendeBereichHz();
         const double traeger = m_vfoHz + m_txVfoOffsetHz;
         const double linksHz = m_centerHz - m_bandwidthHz * 0.5;
         const double jeSpalte = m_bandwidthHz / w;
         const int von = static_cast<int>(std::floor(
-            (traeger + qMin(iqTief, iqHoch) - linksHz) / jeSpalte));
+            (traeger + tiefHz - linksHz) / jeSpalte));
         const int bis = static_cast<int>(std::ceil(
-            (traeger + qMax(iqTief, iqHoch) - linksHz) / jeSpalte)) - 1;
+            (traeger + hochHz - linksHz) / jeSpalte)) - 1;
         for (int x = 0; x < w; ++x) {
             if (x >= von && x <= bis) { continue; }
             level[x] = zeile[x];
@@ -9904,6 +9928,22 @@ void SpectrumWidget::setTxMode(DSPMode mode)
         markOverlayDirty();
         update();
     }
+}
+
+std::pair<double, double> SpectrumWidget::sendeBereichHz() const
+{
+    const auto [iqEins, iqZwei] =
+        txAudioToIq(m_txFilterLow, m_txFilterHigh, m_txMode);
+    double tief = qMin(iqEins, iqZwei);
+    double hoch = qMax(iqEins, iqZwei);
+    // Der Abstimmtraeger des Flex steht neben dem Sendefilter, in SSB
+    // also ausserhalb der Box (2026-11-29: 0,7 W, und die Box blieb leer).
+    if (m_tuneTraeger) {
+        constexpr double kTraegerRandHz = 150.0;
+        tief = qMin(tief, -kTraegerRandHz);
+        hoch = qMax(hoch, kTraegerRandHz);
+    }
+    return {tief, hoch};
 }
 
 // ---------------------------------------------------------------------------
