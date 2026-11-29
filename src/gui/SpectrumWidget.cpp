@@ -4662,8 +4662,17 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             // Betreiber 2026-11-28: das eigene Signal lag mit -44 dBm weit
             // ueber der Skala (oben -91), und nur verschoben lag normale
             // Sprache (20 dB darunter) schon am unteren Rand: „oben noch
-            // ausbaufaehig". Die 40 dB unter der lautesten Stelle DIESER
-            // Aussendung fuellen darum die Box bis ein Fuenftel unter oben.
+            // ausbaufaehig". Die bis zu 40 dB unter der lautesten Stelle
+            // fuellen darum die Box bis ein Fuenftel unter oben.
+            //
+            // 2026-11-29, mit 1 W: „meine signale sind nach oben hin
+            // deutlich kleiner als alle anderen". Die lauteste Stelle
+            // reicht jetzt immer bis oben, auch wenn die untere Grenze
+            // die Spanne verkuerzt; und sie klingt ab, solange leiser
+            // gesprochen wird, damit ein einzelner Knack beim Tasten
+            // nicht die ganze Aussendung klein haelt. In Sendepausen
+            // bleibt sie stehen.
+            //
             // Die untere Grenze bleibt 15 dB ueber dem Empfangsboden,
             // damit vor dem ersten Laut kein Rauschen aufgeblasen wird.
             // Die IMD-Messung liest echte dBm.
@@ -4675,9 +4684,23 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
             constexpr float kLuftOben = 0.2f;
             constexpr float kSpanneDb = 40.0f;
             constexpr float kUeberBodenDb = 15.0f;
+            constexpr float kMindestSpanneDb = 10.0f;
+            constexpr float kAbklingDbJeSek = 6.0f;
+            const qint64 gipfelMs = QDateTime::currentMSecsSinceEpoch();
+            const float seitSek = m_sendeBoxGipfelMs > 0
+                ? qMin(0.5f, (gipfelMs - m_sendeBoxGipfelMs) / 1000.0f)
+                : 0.0f;
+            m_sendeBoxGipfelMs = gipfelMs;
+            if (spitze > qMax(m_sendeBoxGipfelDbm - kSpanneDb,
+                              m_sendeBodenDbm + kUeberBodenDb)) {
+                m_sendeBoxGipfelDbm -= kAbklingDbJeSek * seitSek;
+            }
             m_sendeBoxGipfelDbm = qMax(m_sendeBoxGipfelDbm, spitze);
+            m_sendeBoxHoechstDbm = qMax(m_sendeBoxHoechstDbm, spitze);
             const float unten = qMax(m_sendeBoxGipfelDbm - kSpanneDb,
                                      m_sendeBodenDbm + kUeberBodenDb);
+            const float spanne =
+                qMax(m_sendeBoxGipfelDbm - unten, kMindestSpanneDb);
             const float randUnten = m_refLevel - m_dynamicRange
                                     - m_dbmCalOffset - normalizeShiftDb();
             QVector<float> sortiert = m_halteSpur;
@@ -4692,7 +4715,7 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                 qMax(oben - grund, kMindestHoehe * m_dynamicRange);
             for (int i = von; i <= bis; ++i) {
                 const float anteil =
-                    qBound(0.0f, (live[i] - unten) / kSpanneDb, 1.0f);
+                    qBound(0.0f, (live[i] - unten) / spanne, 1.0f);
                 m_renderedPixels[i] =
                     misst ? live[i] : grund + anteil * hoehe;
             }
@@ -9657,7 +9680,16 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
     }
     m_halteSpur.clear();
     m_sendeAvenger.clear();
+    // Fuer die naechste Rueckmeldung zur Hoehe: was die Box gesehen hat.
+    if (!isTx && m_sendeBoxHoechstDbm > -200.0f) {
+        qCInfo(lcSpectrum) << "TX-Box: lauteste Stelle"
+                           << m_sendeBoxHoechstDbm << "dBm, zuletzt"
+                           << m_sendeBoxGipfelDbm << "dBm, Empfangsboden"
+                           << m_sendeBodenDbm << "dBm";
+    }
     m_sendeBoxGipfelDbm = -200.0f;
+    m_sendeBoxHoechstDbm = -200.0f;
+    m_sendeBoxGipfelMs = 0;
     m_boxVon = -1;
     m_boxBis = -1;
     if (isTx) { nimmEmpfangVonVorDemTasten(); }
