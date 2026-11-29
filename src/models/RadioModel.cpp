@@ -1049,6 +1049,9 @@ RadioModel::RadioModel(QObject* parent)
         pushFmToneFromTxSlice();
         pushTxModeAndBandpass();
         applyTxAntennaFromBoundSlice();
+        if (const SliceModel* const bound = txBoundSlice()) {
+            emit txSliceModeChanged(bound->dspMode());
+        }
         if (m_moxController) {
             if (SliceModel* const bound = txBoundSlice()) {
                 m_moxController->onModeChanged(bound->dspMode());
@@ -6161,10 +6164,13 @@ int RadioModel::addSlice(const QString& initialPanId, bool suppressAutoStreamBin
     connect(slice, &SliceModel::fmTxModeChanged, this, [this, slice](FmTxMode) {
         if (slice == txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
     });
-    connect(slice, &SliceModel::dspModeChanged, this, [this, slice](DSPMode) {
+    connect(slice, &SliceModel::dspModeChanged, this, [this, slice](DSPMode mode) {
         if (slice == txBoundSlice()) {
             pushTxFrequencyFromTxSlice();
             pushFmToneFromTxSlice();
+            // Hier und nicht in wireSliceSignals: das kehrt ohne
+            // m_connection um, am Flex also immer (2026-11-29, 80 m LSB).
+            emit txSliceModeChanged(mode);
         }
     });
     // Reverse hoert auf der Eingabe des Relais: die Empfangsfrequenz

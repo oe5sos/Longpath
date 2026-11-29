@@ -1557,8 +1557,10 @@ public slots:
 
     /// Set the DSP mode so the TX filter overlay uses the correct IQ-space
     /// sign convention (USB positive, LSB negated+swapped, AM symmetric).
-    /// Wired from SliceModel::dspModeChanged in MainWindow::wireSliceToSpectrum.
-    void setTxMode(DSPMode mode);
+    /// Wired from RadioModel::txSliceModeChanged and once at slice setup in
+    /// MainWindow::wireSliceToSpectrum.
+    void setTxMode(Longpath::DSPMode mode);
+    DSPMode txMode() const noexcept { return m_txMode; }
 
     /// Signed Hz offset added to m_vfoHz when computing the TX overlay
     /// position.  Tracks the slice's active XIT offset (xitEnabled ? xitHz : 0)
