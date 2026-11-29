@@ -45,6 +45,9 @@
 //                 alone; the rate is saved per slice and radio, and a Setup
 //                 rate change saves it on the slice -- as upstream NereusSDR
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
+//   2026-11-29 — Flex NR log line no longer claims Longpath computes the
+//                 NR when it is simply off. Martin Fischer, AI-assisted via
+//                 Anthropic Claude Code.
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
 // =================================================================
@@ -8172,8 +8175,9 @@ void RadioModel::sendeFlexNrVerfahren(NrSlot steckplatz)
             QStringLiteral("NR %1 aus").arg(k));
     }
     if (gewaehlt.isEmpty()) {
-        qCInfo(lcConnection) << "Flex: dieses Verfahren fuehrt die Maschine "
-                                "nicht — Longpath rechnet es selbst";
+        // Auch bei „NR aus" — darum sagt die Zeile nichts darueber,
+        // ob Longpath rechnet; das tut „Rechner-NR" (AudioEngine).
+        qCInfo(lcConnection) << "Flex: Rauschminderung der Maschine aus";
         return;
     }
     schickeFlexScheibenbefehl(
