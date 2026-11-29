@@ -7721,6 +7721,8 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             }
             m_flexTuneAn = false;
             m_flexTuneZweiton = false;
+            m_flexZweitonVomKnopf = false;
+            emit flexZweitonStandGeaendert();
             setConnectionState(ConnectionState::Disconnected);
         });
 
@@ -8577,6 +8579,17 @@ bool RadioModel::flexAbstimmen(bool an)
 
     m_flexConnection->sendCommand(FlexCommandWire::tuneCommand(an));
     qCInfo(lcConnection) << "Flex: Abstimmtraeger" << (an ? "an" : "aus");
+    // Hier laeuft jedes Ende durch, das wir selbst ausloesen — TUNE-
+    // Knopf wie SWR-Riegel. Erst der Traeger weg, dann der Modus.
+    if (!an && m_flexZweitonVomKnopf) {
+        m_flexZweitonVomKnopf = false;
+        flexZweitonModus(false);
+        // Der Riegel loest nur den Traeger; TUNE und MOX muessen mit.
+        // Kommt der Aufruf aus setTune(false), steht das Zeichen
+        // schon auf aus.
+        if (m_transmitModel.isTune()) { setTune(false); }
+        emit flexZweitonStandGeaendert();
+    }
     return true;
 }
 
@@ -8681,6 +8694,8 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
     // bei `apd`.
     if (object == QLatin1String("transmit")) {
         const bool vorher = flexZweitonAktiv();
+        const bool traegerWar  = m_flexTuneAn;
+        const bool zweitonWar  = m_flexTuneZweiton;
         if (kv.contains(QStringLiteral("tune"))) {
             m_flexTuneAn = kv.value(QStringLiteral("tune")) == QLatin1String("1");
         }
@@ -8694,6 +8709,17 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
                                  << "(tune" << m_flexTuneAn
                                  << ", two_tone" << m_flexTuneZweiton << ")";
             emit flexZweitonGeaendert(flexZweitonAktiv());
+        }
+        // Die Maschine hat den Traeger selbst beendet (Frontplatte,
+        // Verriegelung, Zeitgrenze): auch bei uns TUNE loesen und den
+        // vom Knopf gestellten Modus zuruecknehmen.
+        if (m_flexZweitonVomKnopf && traegerWar && !m_flexTuneAn) {
+            qCInfo(lcConnection) << "Flex-Zweiton: die Maschine hat den "
+                                    "Traeger beendet";
+            flexZweitonSenden(false);
+        } else if (traegerWar != m_flexTuneAn
+                   || zweitonWar != m_flexTuneZweiton) {
+            emit flexZweitonStandGeaendert();
         }
     }
 
@@ -8783,6 +8809,52 @@ bool RadioModel::flexZweitonModus(bool an)
     // Modus steht, gesendet wird erst mit dem Abstimmtraeger.
     qCInfo(lcConnection) << "Flex-Zweiton:" << (an ? "two_tone" : "single_tone")
                          << "gestellt — TUNE loest ihn aus, nicht dieser Befehl";
+    return true;
+}
+
+bool RadioModel::flexZweitonSenden(bool an)
+{
+    if (!istFlexVerbunden()) { return false; }
+
+    if (!an) {
+        // Aufhoeren geht immer. Erst die Marke weg, damit der Weg
+        // ueber `flexAbstimmen(false)` nicht ein zweites Mal aufraeumt;
+        // dann der Traeger, danach der Modus.
+        m_flexZweitonVomKnopf = false;
+        setTune(false);
+        // Auch ohne eigenes TUNE (an der Maschine begonnen).
+        flexAbstimmen(false);
+        flexZweitonModus(false);
+        emit flexZweitonStandGeaendert();
+        return true;
+    }
+
+    // Nur aus dem Empfang heraus: waehrend MOX laege sonst der Traeger
+    // ueber der Sprache, waehrend TUNE wuerde mitten in der Sendung
+    // umgeschaltet.
+    if (m_isTuning || m_transmitModel.isTune() || m_flexSendetGerade
+        || (m_moxController && m_moxController->isMox())) {
+        qCWarning(lcConnection)
+            << "Flex-Zweiton: nicht begonnen — es wird schon gesendet";
+        emit flexNichtGetastet(
+            tr("stop transmitting before starting the two-tone test"));
+        return false;
+    }
+
+    m_flexZweitonVomKnopf = true;
+    flexZweitonModus(true);
+    setTune(true);
+    // Abgewiesen (Verriegelung, Transverter, Bandplan, Riegel): dann
+    // ist TUNE schon wieder aus, und der Modus geht mit zurueck.
+    if (!m_transmitModel.isTune()) {
+        if (m_flexZweitonVomKnopf) {
+            m_flexZweitonVomKnopf = false;
+            flexZweitonModus(false);
+        }
+        emit flexZweitonStandGeaendert();
+        return false;
+    }
+    emit flexZweitonStandGeaendert();
     return true;
 }
 
@@ -9390,7 +9462,14 @@ void RadioModel::startFlexStreams()
                 // zurueck (siehe `FlexAbstimmRegler`). Der Riegel
                 // oben hat Vorrang: liegt die Stehwelle daneben, ist
                 // der Traeger ohnehin schon geloest.
-                if (fwdW && m_flexAbstimmtGerade) {
+                // Beim Zweiton liegt die gemessene Leistung unter der
+                // des einen Tons. Herunterregeln darf er weiter; daraus
+                // nach oben lernen nicht (2026-11-29).
+                const bool zweiton =
+                    m_flexZweitonVomKnopf || m_flexTuneZweiton;
+                if (fwdW && m_flexAbstimmtGerade
+                    && (!zweiton
+                        || *fwdW > m_flexAbstimmRegler.zielWatt())) {
                     const auto neuProzent = m_flexAbstimmRegler.messung(
                         m_flexAbstimmBand, m_flexAbstimmProzent, *fwdW);
                     if (neuProzent && *neuProzent != m_flexAbstimmProzent) {
@@ -9934,6 +10013,9 @@ void RadioModel::teardownFlexConnection()
     // die lokale Stummschaltung zurueck. Ohne das bleibt Martins
     // Station stumm, nachdem Longpath sich getrennt hat.
     if (m_flexConnection->isConnected()) {
+        // Ein vom Knopf begonnener Zweiton endet mit der Verbindung —
+        // sonst bliebe die Maschine auf Zweiton stehen.
+        if (m_flexZweitonVomKnopf) { flexZweitonSenden(false); }
         // Die Lauschscheibe zuerst: sonst legt die Maschine sie beim
         // naechsten Anmelden unter derselben Kennung wieder hin.
         if (m_flexLausch) { m_flexLausch->abbauen(); }
@@ -17747,6 +17829,15 @@ void RadioModel::setTune(bool on)
         // byte mid-TUN.  Mirrors Thetis console.cs:46665 [v2.10.3.13]
         // which reads `chkTUN.Checked` directly.
         m_transmitModel.setTune(true);
+
+        // Flex (2026-11-29): weist die Maschine den Traeger ab, nimmt
+        // der Flex-Weg das Zeichen im selben Aufruf zurueck. Dann hier
+        // aufhoeren — sonst tastete MOX darunter die Sprache.
+        if (istFlexVerbunden() && !m_transmitModel.isTune()) {
+            m_isTuning = false;
+            emit tuneRefused(QStringLiteral("The radio refused to tune."));
+            return;
+        }
 
         // Issue #177 — cancel any pending TUN-off completion.  If the user
         // double-clicks TUN (off → on within the rxReady + 100 ms settle
