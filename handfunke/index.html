@@ -265,18 +265,11 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 <div class="feld schicht rotor" id="rotorFeld" hidden>
   <div class="caps rotorKopf" id="rotorKopf"><span>Rotor</span><b id="rotorKopfGrad"></b><span class="chev" id="rotorChev">▸</span></div>
   <div class="rotorreihe">
-    <svg id="rotorScheibe" class="scheibe" viewBox="-110 -110 220 220"
-         aria-label="Rotorscheibe, antippen waehlt eine Richtung">
-      <circle class="ring" cx="0" cy="0" r="92"/>
-      <g class="striche" id="rotorStriche"></g>
-      <text class="himmel" x="0"    y="-70">N</text>
-      <text class="himmel" x="74"   y="7">O</text>
-      <text class="himmel" x="0"    y="82">S</text>
-      <text class="himmel" x="-74"  y="7">W</text>
-      <line class="nadel" id="rotorNadel" x1="0" y1="0" x2="0" y2="-82"/>
-      <line class="ziel"  id="rotorZiel"  x1="0" y1="0" x2="0" y2="-92" hidden/>
-      <circle class="nabe" cx="0" cy="0" r="5"/>
-    </svg>
+    <!-- Zifferblatt baut instrument.js kompassRund(), derselbe Kompass wie in
+         der Instrumentenzeile (Martins Wahl, 2026-11-29); app.js legt die
+         gewaehlte Richtung (rotorZiel) darueber. -->
+    <svg id="rotorScheibe" class="scheibe" viewBox="-118 -118 236 236"
+         aria-label="Rotorscheibe, antippen waehlt eine Richtung"></svg>
     <div class="rotorwerte">
       <div class="gradAn" id="rotorGrad">—</div>
       <div class="rotorMeldung" id="rotorMeldung"></div>
@@ -297,6 +290,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     <button id="rotorPeilen" class="rotorPeilen" type="button">PEILEN</button>
   </div>
   <div class="ft8Peil rotorPeil" id="rotorPeil" hidden></div>
+  <button id="rotorZu" class="rotorZu" type="button">SCHLIESSEN</button>
 </div>
 
 <div class="txrow">

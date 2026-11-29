@@ -2914,6 +2914,16 @@ let rotorTakt = null;
 // Kleiner Kompass in der Instrumentenzeile, gezeichnet wie das S-Meter.
 const kompassK = kompassRund($('rotorKlein'), 'k');
 kompassK(null);
+// Die grosse Scheibe im Rotorblatt: derselbe Kompass (2026-11-29, Martins
+// Wahl C), darueber gestrichelt die gewaehlte Richtung.
+const kompassG = kompassRund($('rotorScheibe'), 'g');
+kompassG(null);
+{
+  const z = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  z.id = 'rotorZiel'; z.setAttribute('class', 'ziel');
+  z.setAttribute('x1', '0'); z.setAttribute('y1', '0'); z.setAttribute('hidden', '');
+  $('rotorScheibe').appendChild(z);
+}
 
 function rotorStricheZeichnen() {
   const g = $('rotorStriche');
@@ -2935,13 +2945,10 @@ function rotorStricheZeichnen() {
 }
 
 function rotorZeichnen() {
-  const nadel = $('rotorNadel'), ziel = $('rotorZiel');
+  const ziel = $('rotorZiel');
   const alt = rotorStand && !rotorStand.frisch;
   if (rotorStand) {
-    const rad = rotorStand.grad * Math.PI / 180;
-    nadel.setAttribute('x2', (Math.sin(rad) * 82).toFixed(2));
-    nadel.setAttribute('y2', (-Math.cos(rad) * 82).toFixed(2));
-    nadel.classList.toggle('alt', !!alt);
+    kompassG(rotorStand.grad, !!alt);
     $('rotorGrad').textContent = `${Math.round(rotorStand.grad)}°`;
     $('rotorGrad').classList.toggle('alt', !!alt);
     // Kleiner Kompass in der Instrumentenzeile: dieselben Werte, kein zweiter Weg.
@@ -2953,8 +2960,8 @@ function rotorZeichnen() {
   if (z === null) { ziel.setAttribute('hidden', ''); }
   else {
     const rad = z * Math.PI / 180;
-    ziel.setAttribute('x2', (Math.sin(rad) * 92).toFixed(2));
-    ziel.setAttribute('y2', (-Math.cos(rad) * 92).toFixed(2));
+    ziel.setAttribute('x2', (Math.sin(rad) * 84).toFixed(2));
+    ziel.setAttribute('y2', (-Math.cos(rad) * 84).toFixed(2));
     ziel.removeAttribute('hidden');
   }
   const knopf = $('rotorDreh');
@@ -3740,7 +3747,8 @@ zeichneVersatz();
 
 // Desktop-Layout ab ca. 900 px Breite (desktop.js); darunter bleibt es bei
 // „Ein Schirm". Dieselben Elemente, anderes Raster.
-desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen });
+desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
+  spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); } });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────
 // Die Zahlen schreibt weiter die Schleife oben nach #smeter/#sbar/#rotorGrad;
@@ -3807,11 +3815,13 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen });
     if (ae.textContent !== aw) { ae.textContent = aw; }
     ae.classList.toggle('aus', aw === '—');
   }, 250);
-  // Antippen des Kompasses oeffnet die volle Rotorsteuerung (die Zeile
-  // darunter), und zwar sichtbar.
-  $('kompassBox').addEventListener('click', () => {
+  // Antippen des Kompasses oeffnet die Rotorsteuerung als Blatt
+  // (2026-11-29); SCHLIESSEN, Esc oder ein Tipp auf den Kopf schliessen es.
+  const rotorBlatt = (auf) => {
     const f = $('rotorFeld');
-    if (!f.classList.contains('offen')) { $('rotorKopf').click(); }
-    f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  });
+    if (f.classList.contains('offen') !== auf) { $('rotorKopf').click(); }
+  };
+  $('kompassBox').addEventListener('click', () => rotorBlatt(true));
+  $('rotorZu').addEventListener('click', () => rotorBlatt(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { rotorBlatt(false); } });
 }

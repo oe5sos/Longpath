@@ -45,3 +45,15 @@ Touch-Notebook bekommt sie also auch, ein schmales Mac-Fenster nicht.
 * `notebook-verbessert.png` – das bestehende Raster, Leerraum genutzt: Log nur so hoch wie seine Zeilen, darunter FT8 und **neu eine Spot-Liste** (Rufzeichen, Frequenz, Betriebsart, Quelle, Alter); rechts die Rotorscheibe offen mit Eingabe „Rufzeichen oder Locator“; Sendeleiste unter der linken Spalte.
 
 Handy: keine Änderung.
+
+## Gewählt und gebaut (29.11.)
+
+Martin: „entscheide selbst“. Gewählt: **Tablet hochkant A**, **Tablet quer A**,
+Notebook wie im Blatt, Grenzen 700 / 1200 px. Begründung: A behält am Tablet
+hochkant die Telefon-Reihenfolge (nichts Neues zu lernen) und passt auf einen
+Schirm; quer A gibt dem Bild die meiste Breite und hat keine überlaufende Leiste.
+
+Gebaut in `desktop.js` (drei Fassungen, Wechsel ohne Neuladen) und `stil.css`.
+`gebaut-handy.png`, `gebaut-tablet-hochkant.png`, `gebaut-tablet-quer.png`,
+`gebaut-notebook.png` zeigen die App gegen `attrappe.py --rotorfrei --rotorstand 255`.
+Am Notebook stimmt ein Tipp auf eine Zeile der Spot-Liste ab wie ein Tipp auf die Marke im Bild.

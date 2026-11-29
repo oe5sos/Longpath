@@ -1,33 +1,45 @@
-// Desktop-Layout der App (ab ca. 900 px Breite), 2026-11-21.
+// Die drei Fassungen der App: Handy, Tablet, Notebook (2026-11-29).
 //
-// Martins Blatt: docs/design/handfunke-entwuerfe/2026-11-21-desktop. Unter
-// 900 px bleibt „Ein Schirm" unveraendert. Hier wird NICHTS neu gebaut, nur
-// umgesetzt: dieselben Elemente (mit denselben Kennungen und Ereignishoerern)
-// wandern in ein Raster und kehren bei schmaler Breite an ihren Platz zurueck.
-// Neu sind nur die Darstellungen: SWR-Zeiger, Log-Spiegel.
-// Datenstrom, Station, Server: unveraendert.
+// Martins Blaetter: docs/design/handfunke-entwuerfe/2026-11-21-desktop (das
+// Raster) und 2026-11-29-drei-fassungen (Wahl: Tablet hochkant A, Tablet quer
+// A, Notebook verbessert). Die Grenzen:
+//
+//   Handy     unter 700 px          „Ein Schirm", unveraendert
+//   Tablet    700–1199 px hochkant  Ein Schirm, Felder zweispaltig
+//             700–1199 px quer      zwei Spalten: Bild links, Bedienung rechts
+//   Notebook  ab 1200 px            das Raster, dazu Spot-Liste
+//
+// Hier wird NICHTS neu gebaut, nur umgestellt: dieselben Elemente (mit
+// denselben Kennungen und Ereignishoerern) wandern an andere Plaetze und
+// kehren beim Wechsel an ihren Platz zurueck. Neu sind nur Darstellungen,
+// die gelesen und nie geschrieben werden: Log-Spiegel, Spot-Liste.
 
-const BREITE = '(min-width: 900px)';
+const TABLET = '(min-width: 700px)';
+const NOTEBOOK = '(min-width: 1200px)';
+const HOCH = '(orientation: portrait)';
 
-export function desktopStarten({ link, $, schrittHz, logHolen }) {
-  const mq = window.matchMedia(BREITE);
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen }) {
+  const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
-  let gitter = null, logZeilen = null, fbText = null;
+  let modus = 'handy';
+  let gebaut = [];                   // neu angelegte Huellen, beim Aufraeumen weg
+  let logZeilen = null, fbText = null, spotKoerper = null;
 
   const mk = (html) => {
     const d = document.createElement('div');
     d.innerHTML = html.trim();
     return d.firstElementChild;
   };
-  const hin = (el, ziel) => {
+  const hin = (el, ziel, vor = null) => {
     if (!el) { return; }
     if (!platz.has(el)) {
       const ph = document.createComment('dt');
       el.parentNode.insertBefore(ph, el);
       platz.set(el, ph);
     }
-    ziel.append(el);
+    ziel.insertBefore(el, vor);
   };
+  const feldVon = (id) => { const e = $(id); return e ? e.closest('.feld') : null; };
   const gruppe = (titel, ...kinder) => {
     const g = mk('<div class="dtGruppe"></div>');
     // Ueber hin(), damit die Pillen beim Zurueck auf „Ein Schirm" wieder an
@@ -37,77 +49,134 @@ export function desktopStarten({ link, $, schrittHz, logHolen }) {
     return g;
   };
 
-  function bauen() {
-    gitter = mk('<div id="dtGitter"></div>');
-    const bar = mk('<div id="dtBar"></div>');
+  function welcher() {
+    if (!mqT.matches) { return 'handy'; }
+    if (mqN.matches) { return 'notebook'; }
+    return mqH.matches ? 'tabHoch' : 'tabQuer';
+  }
+
+  // Tablet hochkant: Reihenfolge wie am Telefon, die Felder darunter in zwei
+  // Spalten (links Betriebsart/Band und Filter/Aufbereitung/AGC, rechts
+  // Schritt/RIT/XIT, AF/PWR und die Mikrofonpruefung).
+  function bauenHoch() {
+    const r = mk('<div id="tabRaster"><div class="spalte"></div><div class="spalte"></div></div>');
+    const ft8 = $('ft8Feld');
+    ft8.parentNode.insertBefore(r, ft8.nextSibling);
+    gebaut.push(r);
+    const [l, re] = r.children;
+    hin(feldVon('modes'), l);
+    hin(feldVon('filters'), l);
+    hin($('feinFeld'), re);
+    hin(document.querySelector('.sliders'), re);
+    hin(document.querySelector('.mikrow'), re);
+  }
+
+  // Das Raster (Tablet quer und Notebook): Spalten links/Mitte/rechts.
+  function bauenRaster(nb) {
+    const gitter = mk('<div id="dtGitter"></div>');
     const links = mk('<div id="dtLinks"></div>');
     const mitte = mk('<div id="dtMitte"></div>');
     const rechts = mk('<div id="dtRechts"></div>');
-    gitter.append(bar, links, mitte, rechts);
+    gebaut.push(gitter);
+    // Vorher greifen: sobald der Kopf in die (noch nicht eingehaengte) rechte
+    // Spalte wandert, findet getElementById den Knopf nicht mehr.
+    const logKnopf = $('logAuf');
 
-    bar.append(gruppe('Band', $('bands')), gruppe('Betriebsart', $('modes')),
-               gruppe('Filter', $('filters')), gruppe('Schritt', $('schritte')),
-               gruppe('NR', $('dsp')));
-
-    // Links: die Instrumentenzeile (S-Meter | SWR | Kompass), darunter das Log.
+    // Links (Notebook) bzw. unter dem Bild (Tablet): Instrumente, Log, FT8.
     const log = mk('<div class="schicht dtPnl dtLogPnl"><div class="dtLogKopf"><span class="caps">Log</span></div><div id="dtLogZeilen"></div></div>');
     logZeilen = log.querySelector('#dtLogZeilen');
     hin($('instrumente'), links);
     links.append(log);
-    // FT8-Liste unter dem Log, am Desktop immer aufgeklappt (stil.css).
     hin($('ft8Feld'), links);
-    hin($('logAuf'), log.querySelector('.dtLogKopf'));
-
     hin(document.querySelector('.scope'), mitte);
 
-    // Rechts: Kopf, Combined (Frequenz, Filterbreite, Schritt), Regler, Rotor.
+    // Rechts: Kopf, Combined (Frequenz, Filterbreite, Schritt, AGC, RIT/XIT),
+    // Regler, Mikrofon. Der Rotor ist ein Blatt (Tipp auf den Kompass).
     const comb = mk('<div class="schicht dtPnl"><div class="caps">Combined</div>' +
       '<div id="dtComb"></div>' +
-      '<div class="dtZeile"><span class="caps">Filterbreite</span><span id="dtFb" class="dtW">—</span></div>' +
-      '<div class="dtZeile"><span class="caps">Schritt</span><span id="dtSchr" class="dtW">100 Hz</span></div>' +
+      '<div class="dtZeile dtFb"><span class="caps">Filterbreite</span><span id="dtFb" class="dtW">—</span></div>' +
+      '<div class="dtZeile dtFb"><span class="caps">Schritt</span><span id="dtSchr" class="dtW">100 Hz</span></div>' +
       '<div class="dtZeile dtAgc"><span class="caps">AGC</span><span id="dtAgcW"></span></div>' +
       '<div id="dtVersatz"></div></div>');
     fbText = comb.querySelector('#dtFb');
     hin(document.querySelector('header'), rechts);
     rechts.append(comb);
     hin(document.querySelector('.vfo'), comb.querySelector('#dtComb'));
-    // AGC: die Pillen und AGC-T neben die Ueberschrift, wie die Werte darueber.
     hin($('agc'), comb.querySelector('#dtAgcW'));
     hin($('agcWert'), comb.querySelector('#dtAgcW'));
-    // RIT/XIT: dieselben Zeilen wie am Telefon, hier in „Combined" wie am Mac.
     hin($('ritZeile'), comb.querySelector('#dtVersatz'));
     hin($('xitZeile'), comb.querySelector('#dtVersatz'));
+
+    if (nb) {
+      // Notebook: Pillenleiste oben ueber die ganze Breite.
+      const bar = mk('<div id="dtBar"></div>');
+      bar.append(gruppe('Band', $('bands')), gruppe('Betriebsart', $('modes')),
+                 gruppe('Filter', $('filters')), gruppe('Schritt', $('schritte')),
+                 gruppe('NR', $('dsp')));
+      gitter.append(bar);
+      hin(logKnopf, log.querySelector('.dtLogKopf'));
+      // Spot-Liste unter FT8: dieselben spot_zeile:-Meldungen, aus denen das
+      // Bild seine Marken malt. Antippen stimmt ab wie ein Tipp auf die Marke.
+      const sp = mk('<div class="schicht dtPnl dtSpots"><div class="dtLogKopf"><span class="caps">Spots</span><span class="capsWert" id="dtSpotZahl"></span></div><div class="dtSpotListe" role="list"></div></div>');
+      spotKoerper = sp.querySelector('.dtSpotListe');
+      spotKoerper.addEventListener('click', (e) => {
+        const z = e.target.closest('.spZ');
+        if (z && z.dataset.hz) { spotWaehlen(Number(z.dataset.hz)); }
+      });
+      links.append(sp);
+    } else {
+      // Tablet quer: keine Leiste; alle Pillen als Block in der rechten Spalte,
+      // das Log hinter dem LOG-Knopf im Kopf.
+      const p = mk('<div class="schicht dtPnl tabPills"></div>');
+      for (const id of ['bands', 'modes', 'filters', 'schritte', 'dsp']) { hin($(id), p); }
+      rechts.append(p);
+    }
     hin(document.querySelector('.sliders'), rechts);
     hin($('rotorFeld'), rechts);
     hin(document.querySelector('.mikrow'), rechts);
 
+    gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
     // Sendeleiste und Fusszeile bleiben, wo sie sind (fest unten).
   }
 
   function aufraeumen() {
-    for (const [el, ph] of platz) {
+    // Rueckwaerts: was zuletzt wanderte, kommt zuerst zurueck.
+    for (const [el, ph] of [...platz].reverse()) {
       if (ph.parentNode) { ph.parentNode.replaceChild(el, ph); }
     }
     platz.clear();
-    if (gitter) { gitter.remove(); gitter = null; }
-    document.body.classList.remove('dt');
+    gebaut.forEach((g) => g.remove());
+    gebaut = [];
+    logZeilen = fbText = spotKoerper = null;
+    document.body.classList.remove('dt', 'tab', 'tabHoch', 'tabQuer', 'nb');
   }
 
   function umschalten() {
-    if (mq.matches && !gitter) {
-      document.body.classList.add('dt');
-      bauen();
+    const neu = welcher();
+    if (neu === modus) { return; }
+    aufraeumen();
+    modus = neu;
+    if (modus === 'handy') { return; }
+    if (modus === 'tabHoch') {
+      document.body.classList.add('tab', 'tabHoch');
+      bauenHoch();
+    } else {
+      document.body.classList.add('dt', modus === 'notebook' ? 'nb' : 'tab');
+      if (modus === 'tabQuer') { document.body.classList.add('tabQuer'); }
+      bauenRaster(modus === 'notebook');
       logHolen();
-    } else if (!mq.matches && gitter) {
-      aufraeumen();
     }
+    window.dispatchEvent(new Event('resize'));
   }
-  mq.addEventListener('change', umschalten);
+  for (const mq of [mqT, mqN, mqH]) { mq.addEventListener('change', umschalten); }
+
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const alter = (s) => (s < 60 ? s + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h');
 
   // Werte, die das Raster zusaetzlich zeigt. Gelesen, nie geschrieben.
   setInterval(() => {
-    if (!gitter) { return; }
+    if (!fbText && !spotKoerper) { return; }
     const f = document.querySelector('#filters .chip.on');
     // Nach dem Ziehen der Kanten passt meist keine Filterpille mehr; dann die
     // gemeldete Breite selbst.
@@ -122,11 +191,21 @@ export function desktopStarten({ link, $, schrittHz, logHolen }) {
     const quelle = document.getElementById('logListe');
     if (quelle && logZeilen) {
       const zeilen = [...quelle.children].slice(0, 8).map((k) => (k.children.length ? [...k.children].map((c) => c.textContent.trim()).filter(Boolean).join('  ') : k.textContent.trim())).filter(Boolean);
-      const neu = zeilen.length ? zeilen.map((t) => '<div class="dtLogZ">' + t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</div>').join('') : '<div class="dtKlein">noch keine Einträge</div>';
+      const neu = zeilen.length ? zeilen.map((t) => '<div class="dtLogZ">' + esc(t) + '</div>').join('') : '<div class="dtKlein">noch keine Einträge</div>';
       if (logZeilen.innerHTML !== neu) { logZeilen.innerHTML = neu; }
+    }
+    if (spotKoerper) {
+      const liste = [...spots()].sort((a, b) => a.hz - b.hz);
+      const neu = liste.length ? liste.map((z) => `<div class="spZ" role="listitem" data-hz="${z.hz}"><b>${esc(z.ruf)}</b>` +
+        `<span class="f">${(z.hz / 1e6).toFixed(4)}</span><span class="m">${esc(z.mode)}</span>` +
+        `<span class="q">${esc(z.quelle)}</span><span class="a">${alter(z.alterSek || 0)}</span></div>`).join('')
+        : '<div class="dtKlein">keine Spots im Ausschnitt</div>';
+      if (spotKoerper.innerHTML !== neu) { spotKoerper.innerHTML = neu; }
+      const n = document.getElementById('dtSpotZahl');
+      if (n) { n.textContent = liste.length ? String(liste.length) : ''; }
     }
   }, 500);
 
-  link.addEventListener('ready', () => { if (gitter) { logHolen(); } });
+  link.addEventListener('ready', () => { if (logZeilen) { logHolen(); } });
   umschalten();
 }

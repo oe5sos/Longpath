@@ -28,3 +28,12 @@ mit KURZ/LANG wie in der FT8-Liste, SCHLIESSEN. Das SWR-Zeigerinstrument entfäl
 * `rotor-blatt-iphone.png` / `rotor-blatt-notebook.png` – das Blatt nach Tipp auf den Kompass (hier mit JA1QRS gepeilt, LANG 222° vorgewählt).
 
 Gebaut wird nach Martins Wahl. PR #550 (Filterkanten in `stil.css`) bleibt unberührt.
+
+## Gewählt und gebaut (29.11.)
+
+Martin: „entscheide selbst“. Gewählt: **C** – der Kompass bekommt die meiste
+Fläche (156 pt am iPhone statt 72), das S-Meter bleibt groß, SWR · PWR · ALC
+stehen als eine Zeile. Das Blatt hat die große Scheibe jetzt im selben Stil
+wie der Kompass (`kompassRund`), Antippen wählt weiter eine Richtung
+(gestrichelt), gedreht wird mit „AUF … DREHEN“ oder KURZ/LANG. SCHLIESSEN oder
+Esc schließt. `gebaut-blatt-*.png`.
