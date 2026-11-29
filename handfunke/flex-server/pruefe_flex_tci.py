@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Pruefstand fuer flex_tci.py mit nachgestellter Flex, nur auf 127.0.0.1.
+
+    python3 pruefe_flex_tci.py [anderes/flex_tci.py]
+
+Das Argument dient der Gegenprobe gegen eine aeltere Fassung.
+"""
+import asyncio
+import base64
+import importlib.util
+import os
+import struct
+import sys
+from pathlib import Path
+
+PFAD = Path(sys.argv[1] if len(sys.argv) > 1
+            else Path(__file__).with_name("flex_tci.py"))
+spec = importlib.util.spec_from_file_location("flex_tci", PFAD)
+bruecke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bruecke)
+
+MAC = ("client 0x5AFE0001 connected local_ptt=1 "
+       "client_id=00000000-1111-2222-3333-444444444444 program=Longpath station=Shackrechner")
+fehler = []
+
+
+def pruefe(gut, was):
+    print(("  ok     " if gut else "  FEHLER ") + was)
+    if not gut:
+        fehler.append(was)
+
+
+class FalscheFlex:
+    def __init__(self, beim_anmelden=()):
+        self.beim_anmelden = beim_anmelden
+        self.befehle = []
+        self.udp_port = None
+        self.w = None
+
+    def melde(self, zeile):
+        self.w.write(f"S1A2B|{zeile}\n".encode())
+
+    async def bediene(self, r, w):
+        self.w = w
+        w.write(b"V1.4.0.0\nH1A2B\n")
+        while True:
+            z = await r.readline()
+            if not z:
+                return
+            nr, befehl = z.decode().strip()[1:].split("|", 1)
+            self.befehle.append(befehl)
+            antwort = ""
+            if befehl.startswith("display panafall create"):
+                antwort = "0x40000000,0x42000000"
+            elif befehl.startswith("slice create"):
+                antwort = "0"
+            elif befehl.startswith("stream create"):
+                antwort = "4000008"
+            elif befehl.startswith("client udpport"):
+                self.udp_port = int(befehl.split()[-1])
+            w.write(f"R{nr}|0|{antwort}\n".encode())
+            if befehl == "sub client all":
+                for m in self.beim_anmelden:
+                    self.melde(m)
+            if befehl.startswith("slice create"):
+                self.melde("slice 0 in_use=1 RF_frequency=14.074000 mode=USB "
+                           "client_handle=0x00001A2B pan=0x40000000")
+
+    def hat(self, anfang):
+        return any(b.startswith(anfang) for b in self.befehle)
+
+
+class Telefon:
+    async def verbinde(self, port):
+        self.r, self.w = await asyncio.open_connection("127.0.0.1", port)
+        self.w.write(b"GET / HTTP/1.1\r\nUpgrade: websocket\r\nSec-WebSocket-Key: "
+                     + base64.b64encode(os.urandom(16)) + b"\r\n\r\n")
+        await self.r.readuntil(b"\r\n\r\n")
+        self.texte, self.binaer, self.zu = [], [], False
+        self.aufgabe = asyncio.ensure_future(self._lies())
+
+    async def _lies(self):
+        try:
+            while True:
+                a, b = await self.r.readexactly(2)
+                n = b & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", await self.r.readexactly(2))[0]
+                d = await self.r.readexactly(n)
+                (self.texte.append(d.decode()) if a & 15 == 1
+                 else self.binaer.append(d))
+        except (asyncio.IncompleteReadError, OSError):
+            self.zu = True
+
+    def sende(self, text):
+        d, m = text.encode(), os.urandom(4)
+        self.w.write(bytes([0x81, 0x80 | len(d)]) + m
+                     + bytes(c ^ m[i % 4] for i, c in enumerate(d)))
+
+
+async def warte(bedingung, frist=6.0):
+    for _ in range(int(frist / 0.05)):
+        if bedingung():
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+def tonpaket(strom, wert):
+    nutz = struct.pack(">256f", *([wert] * 256))
+    return struct.pack(">II4sHHII I".replace(" ", ""), 0x18000000, strom,
+                       b"\x00\x00\x1c\x2d", 0x534C, 0x03E3, 0, 0, 0) + nutz
+
+
+async def fall(titel, flex, dann):
+    print(titel)
+    dienst_flex = await asyncio.start_server(flex.bediene, "127.0.0.1", 0)
+    flex_port = dienst_flex.sockets[0].getsockname()[1]
+    echt = asyncio.open_connection
+
+    async def umgeleitet(host, port, **kw):
+        return await echt(host, flex_port if port == 4992 else port, **kw)
+
+    bruecke.asyncio.open_connection = umgeleitet
+    hub = bruecke.Hub("127.0.0.1", "Pruefstand")
+    dienst = await asyncio.start_server(hub.bediene, "127.0.0.1", 0)
+    takt = asyncio.ensure_future(hub.takt())
+    telefon = Telefon()
+    try:
+        await telefon.verbinde(dienst.sockets[0].getsockname()[1])
+        await dann(flex, telefon)
+    finally:
+        takt.cancel()
+        telefon.w.close()
+        if hub.flex:
+            await hub.flex.schliesse()
+        dienst.close()
+        dienst_flex.close()
+        bruecke.asyncio.open_connection = echt
+        await asyncio.sleep(0.3)
+
+
+async def schon_da(flex, t):
+    pruefe(await warte(lambda: t.zu), "das Telefon wird abgewiesen")
+    pruefe(any("tx_err:Flex ist am Mac" in x for x in t.texte), "mit Grund")
+    pruefe(not flex.hat("client gui"), "keine Anmeldung als Bediener")
+    pruefe(not flex.hat("slice create"), "keine Scheibe angelegt")
+
+
+async def kommt_dazu(flex, t):
+    pruefe(await warte(lambda: "ready;" in t.texte), "freie Flex: verbunden")
+    flex.melde(MAC)
+    pruefe(await warte(lambda: flex.hat("slice remove 0"), 2), "eigene Scheibe entfernt")
+    pruefe(await warte(lambda: flex.hat("display panafall remove 0x40000000"), 2),
+           "eigenes Bild entfernt")
+    pruefe(await warte(lambda: t.zu, 3), "das Telefon wird getrennt")
+
+
+async def harmlose(flex, t):
+    pruefe(await warte(lambda: "ready;" in t.texte),
+           "eigene alte Sitzung und Zubehoer stoeren nicht")
+
+
+async def ton(flex, t):
+    pruefe(await warte(lambda: "ready;" in t.texte and flex.udp_port), "verbunden")
+    await asyncio.sleep(0.3)
+    t.sende("audio_stream_sample_type:int16;")
+    t.sende("audio_start:0;")
+    await asyncio.sleep(0.3)
+    udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+        asyncio.DatagramProtocol, local_addr=("127.0.0.1", 0))
+    ziel = ("127.0.0.1", flex.udp_port)
+    for _ in range(20):
+        udp.sendto(tonpaket(0x4000099, 0.5), ziel)       # fremder Strom
+    await asyncio.sleep(0.3)
+    pruefe(not t.binaer, "fremder Tonstrom wird nicht gespielt")
+    t.binaer.clear()
+    for _ in range(20):
+        udp.sendto(tonpaket(0x4000008, float("nan")), ziel)
+    for _ in range(40):
+        udp.sendto(tonpaket(0x4000008, 0.25), ziel)
+    pruefe(await warte(lambda: len(t.binaer) >= 8, 3), "Ton laeuft trotz Unzahlen")
+    werte = struct.unpack("<240h", t.binaer[-1][64:]) if t.binaer else (0,)
+    pruefe(8000 < werte[-1] < 8400, "und hat den richtigen Pegel")
+    udp.close()
+
+
+async def haupt():
+    await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
+    await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
+    eigen = ("client 0x11111111 connected client_id=%s program=Longpath station=LongpathServer"
+             % str(__import__("uuid").uuid5(__import__("uuid").NAMESPACE_DNS,
+                                            "rv.longpath.at/flex")).upper())
+    await fall("Harmlose Eintraege",
+               FalscheFlex([eigen, "client 0x22222222 connected program=Verstaerker"]),
+               harmlose)
+    await fall("Tonstrom", FalscheFlex(), ton)
+    print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
+    return 1 if fehler else 0
+
+
+sys.exit(asyncio.run(haupt()))

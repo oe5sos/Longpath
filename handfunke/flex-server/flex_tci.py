@@ -25,6 +25,10 @@ abgelehnt, und `Flex.befehl` verweigert jeden Sendebefehl.
 Die Flex wird erst angefasst, wenn ein Geraet verbunden ist, und kurz nach
 dem letzten wieder losgelassen (sonst bliebe ihr Lautsprecher stumm).
 
+Ein anderer Bediener (Longpath am Mac, SmartSDR) hat VORRANG: ist er da, wird
+nichts angelegt; kommt er dazu, wird sofort alles Eigene entfernt. Longpath
+uebernimmt naemlich jede vorhandene Scheibe, auch eine fremde (29.11.2026).
+
 Nur Standardbibliothek. Paketformate wie in Longpath (core/FlexVitaReader).
 """
 import argparse
@@ -45,6 +49,7 @@ KLASSE_FFT = 0x8003
 KLASSE_METER = 0x8002
 MIN_DBM, MAX_DBM, Y_PIXEL = -135.0, -40.0, 700
 NACHLAUF_S = 20.0
+STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
 VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
 
 ZU_TCI = {"USB": "usb", "LSB": "lsb", "CW": "cw", "AM": "am", "SAM": "sam",
@@ -76,6 +81,10 @@ def zahl(text, sonst=0.0):
         return sonst
 
 
+class Belegt(ConnectionError):
+    """Ein anderer Bediener haengt an der Flex."""
+
+
 class Flex(asyncio.DatagramProtocol):
     """Eine Bedienersitzung an der Flex."""
 
@@ -99,6 +108,11 @@ class Flex(asyncio.DatagramProtocol):
         self._fft_da = 0
         self._ton_rest = [0.0] * 6
         self.pakete = {}
+        self.hub = None
+        self.zuletzt = time.monotonic()
+        self.fremde = {}
+        self.kennung = str(uuid.uuid5(uuid.NAMESPACE_DNS,
+                                      "rv.longpath.at/flex")).upper()
 
     # -- Befehlskanal ------------------------------------------------------
 
@@ -111,16 +125,20 @@ class Flex(asyncio.DatagramProtocol):
             if self.handle is not None:
                 break
             await asyncio.sleep(0.1)
+        # Erst nachsehen, DANN anmelden: ein Bediener, der schon da ist,
+        # soll von uns gar nichts zu sehen bekommen.
+        await self.befehl("sub client all")
+        await asyncio.sleep(0.8)
+        self._pruefe_frei()
         await self.befehl("client program Longpath")
-        kennung = str(uuid.uuid5(uuid.NAMESPACE_DNS,
-                                 "rv.longpath.at/flex")).upper()
-        code, text = await self.befehl(f"client gui {kennung}")
+        code, text = await self.befehl(f"client gui {self.kennung}")
         if code != 0:
             raise ConnectionError(f"Flex lehnt die Anmeldung ab: {text}")
         await self.befehl(f"client station {self.station}")
         for was in ("slice", "pan", "meter"):
             await self.befehl(f"sub {was} all")
         await asyncio.sleep(1.5)
+        self._pruefe_frei()
         await self._sorge_fuer_scheibe()
 
         schleife = asyncio.get_running_loop()
@@ -140,9 +158,23 @@ class Flex(asyncio.DatagramProtocol):
             self.ton_strom = text.strip().replace("0x", "")
         else:
             log.warning("Tonstrom abgelehnt: %s %s", code, text)
+        self.zuletzt = time.monotonic()
         self._aufgaben.append(asyncio.ensure_future(self._lebenszeichen()))
+        self._pruefe_frei()
         log.info("Flex bereit: Scheibe %s, Bild %s, UDP %s",
                  self.slice_nr, self.pan_id, port)
+
+    def _pruefe_frei(self):
+        if self.fremde:
+            raise Belegt(", ".join(sorted(self.fremde.values())))
+
+    async def raeume(self):
+        """Alles Eigene entfernen und gehen -- ein anderer will die Flex."""
+        if self.offen and self.slice_nr is not None:
+            await self.befehl(f"slice remove {self.slice_nr}")
+        if self.offen and self.pan_id:
+            await self.befehl(f"display panafall remove {self.pan_id}")
+        await self.schliesse()
 
     async def _sorge_fuer_scheibe(self):
         def meine():
@@ -239,6 +271,9 @@ class Flex(asyncio.DatagramProtocol):
                     self.meter.setdefault(int(m[1]), {})[m[2]] = m[3]
             return
         teile = s.split()
+        if len(teile) >= 3 and teile[0] == "client":
+            self._bediener(teile)
+            return
         if len(teile) >= 2 and teile[0] == "slice" and teile[1].isdigit():
             ziel = self.scheiben.setdefault(int(teile[1]), {})
             rest = teile[2:]
@@ -251,6 +286,32 @@ class Flex(asyncio.DatagramProtocol):
             if "=" in t:
                 k, v = t.split("=", 1)
                 ziel[k] = v
+
+    def _bediener(self, teile):
+        """`client 0x.. connected client_id=.. program=.. station=..`
+
+        Nur wer eine `client_id` hat, ist ein Bediener; Zubehoer und blosse
+        Befehlsverbindungen haben keine.
+        """
+        try:
+            wer = int(teile[1], 16)
+        except ValueError:
+            return
+        if teile[2] == "disconnected":
+            self.fremde.pop(wer, None)
+            return
+        w = dict(x.split("=", 1) for x in teile[3:] if "=" in x)
+        kennung = w.get("client_id", "").upper()
+        if (teile[2] != "connected" or not kennung or wer == self.handle
+                or kennung == self.kennung):
+            return
+        neu = wer not in self.fremde
+        self.fremde[wer] = "%s %s" % (w.get("program", "?"),
+                                      w.get("station", ""))
+        # Sofort, nicht erst im naechsten Takt: der andere fragt gleich nach
+        # den vorhandenen Scheiben.
+        if neu and self.slice_nr is not None and self.hub is not None:
+            asyncio.ensure_future(self.hub.weiche(self))
 
     async def _lebenszeichen(self):
         while self.offen:
@@ -298,11 +359,14 @@ class Flex(asyncio.DatagramProtocol):
         wort0, strom = struct.unpack_from(">II", d, 0)
         if d[8:12] != b"\x00\x00\x1c\x2d":
             return
+        self.zuletzt = time.monotonic()
         klasse = struct.unpack_from(">H", d, 14)[0]
         self.pakete[klasse] = self.pakete.get(klasse, 0) + 1
         ende = len(d) - (4 if wort0 & (1 << 26) else 0)
         if klasse == KLASSE_TON:
-            self._ton(d, ende)
+            # Nur der eigene Tonstrom.
+            if self.ton_strom and strom == int(self.ton_strom, 16):
+                self._ton(d, ende)
         elif klasse == KLASSE_FFT:
             self._bild(d, strom, ende)
         elif klasse == KLASSE_METER:
@@ -319,6 +383,9 @@ class Flex(asyncio.DatagramProtocol):
             return
         w = struct.unpack_from(f">{n * 2}f", d, KOPF_VITA)
         mono = [(w[i] + w[i + 1]) * 0.5 for i in range(0, n * 2, 2)]
+        # Die Flex hat schon Unzahlen geliefert (29.11.2026). NaN faellt durch
+        # jeden Vergleich und wird so zu Stille.
+        mono = [v if -8.0 < v < 8.0 else 0.0 for v in mono]
         # 24 kHz -> 12 kHz mit einem kurzen Halbband-Tiefpass.
         x = self._ton_rest + mono
         halb = [-0.03125 * (x[i - 6] + x[i]) + 0.28125 * (x[i - 4] + x[i - 2])
@@ -603,14 +670,31 @@ class Hub:
             g.binaer(kopf + bytes(max(0, min(255, round(v + 200)))
                                   for v in werte))
 
+    async def weiche(self, f):
+        """Einem anderen Bediener Platz machen."""
+        if self.flex is not f:
+            return
+        self.flex = None
+        log.warning("anderer Bediener an der Flex (%s) -- ich gebe sie frei",
+                    ", ".join(sorted(f.fremde.values())))
+        self.allen("tx_err:Flex ist am Mac in Benutzung;")
+        await f.raeume()
+        for g in list(self.geraete):
+            g.schreiber.close()
+
     async def takt(self):
         while True:
             await asyncio.sleep(0.2)
             f = self.flex
             if f is None:
                 continue
-            if not f.offen:
-                log.warning("Verbindung zur Flex verloren")
+            # Reisst die Leitung, merkt es der Befehlskanal oft nicht: er
+            # haengt offen, waehrend nichts mehr kommt (29.11.2026).
+            still = time.monotonic() - f.zuletzt > STILLE_S
+            if not f.offen or still:
+                log.warning("Verbindung zur Flex verloren%s",
+                            " (keine Pakete mehr)" if still else "")
+                f.offen = False
                 await f.schliesse()
                 self.flex = None
                 for g in list(self.geraete):
@@ -639,6 +723,9 @@ class Hub:
                     f.hub = self
                     try:
                         await f.oeffne()
+                    except Belegt:
+                        await f.raeume()
+                        raise
                     except Exception:
                         await f.schliesse()
                         raise
@@ -646,6 +733,10 @@ class Hub:
             g.begruesse()
             lesen = g.lies()
             await lesen
+        except Belegt as e:
+            log.info("Flex belegt von %s -- Geraet abgewiesen", e)
+            g.text("tx_err:Flex ist am Mac in Benutzung;")
+            await asyncio.sleep(2)
         except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError,
                 ConnectionError) as e:
             log.info("Verbindung beendet: %s %s", type(e).__name__, e)
