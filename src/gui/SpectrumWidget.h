@@ -934,6 +934,15 @@ public:
     // des Zweiton-Tests bleibt das Bild live -- dort wird gemessen.
     void setHoldReceivePictureOnTx(bool on);
     bool holdReceivePictureOnTx() const { return m_haltBildBeimSenden; }
+    // Spektrumlinie geglaettet zeichnen (nur das Bild, nicht die Messung).
+    // Stufe 0 (aus) bis kGlaettungStufen - 1.
+    static constexpr int kGlaettungStufen = 5;
+    void setSpectrumTraceSmoothing(int stufe);
+    int  spectrumTraceSmoothing() const { return m_spurGlaettung; }
+    QVector<float> glaetteFuerBild(const QVector<float>& roh) const;
+    // Die Spitzenhaltung, wie sie gezeichnet wird: in der live
+    // gezeichneten TX-Box liegt sie auf der Linie (also unsichtbar).
+    QVector<float> spitzenFuerBild() const;
     // TX-Durchlass beim Senden wie im Empfang (2026-11-20, Betreiber:
     // „kann man als option die gruene grafik auch in der bandwith als
     // option haben?"). An: der Empfangsdurchlass bleibt in seiner Farbe
@@ -1497,6 +1506,11 @@ public slots:
     // From Thetis display.cs:1569-1593 [v2.10.3.13] Display.MOX setter.
     void setMoxOverlay(bool isTx);
 
+    // Slot fuer MoxController::moxChanging, synchron und vor dem
+    // Umschalten der Daempfung: ab hier wartet der Messversatz, wenn das
+    // Empfangsbild gehalten wird (siehe setDbmCalOffset).
+    void onMoxChanging(int rx, bool oldMox, bool newMox);
+
     // Slot fed from StepAttenuatorController::txAttenuatorOffsetDbChanged.
     // Shifts the dBm calibration display during TX-active ATT-on-TX.
     // From Thetis display.cs:4840 [v2.10.3.13].
@@ -1546,8 +1560,14 @@ public slots:
 
     /// Set the DSP mode so the TX filter overlay uses the correct IQ-space
     /// sign convention (USB positive, LSB negated+swapped, AM symmetric).
-    /// Wired from SliceModel::dspModeChanged in MainWindow::wireSliceToSpectrum.
-    void setTxMode(DSPMode mode);
+    /// Wired from RadioModel::txSliceModeChanged and once at slice setup in
+    /// MainWindow::wireSliceToSpectrum.
+    void setTxMode(Longpath::DSPMode mode);
+    DSPMode txMode() const noexcept { return m_txMode; }
+    /// TUNE laeuft: der Abstimmtraeger gehoert mit ins Live-Bild, auch
+    /// wenn er neben dem Sendefilter liegt (2026-11-29).
+    void setTuneTraeger(bool an) { m_tuneTraeger = an; }
+    bool tuneTraeger() const noexcept { return m_tuneTraeger; }
 
     /// Signed Hz offset added to m_vfoHz when computing the TX overlay
     /// position.  Tracks the slice's active XIT offset (xitEnabled ? xitHz : 0)
@@ -2803,6 +2823,43 @@ private:
     // verbatim port.
     Longpath::SpectrumAvenger m_spectrumAvenger;
     Longpath::SpectrumAvenger m_waterfallAvenger;
+    // Beim Halten des Empfangsbilds: das Bild ohne die live gezeichnete
+    // TX-Box und die Mittelung fuer die Box.
+    QVector<float> m_halteSpur;
+    Longpath::SpectrumAvenger m_sendeAvenger;
+    // Lauteste Stelle der laufenden Aussendung und der Empfangsboden
+    // davor; danach wird die Box in die Skala gelegt.
+    float m_sendeBoxGipfelDbm{-200.0f};
+    float m_sendeBoxHoechstDbm{-200.0f};   ///< nur fuers Protokoll
+    qint64 m_sendeBoxGipfelMs{0};          ///< fuer das Abklingen
+    float m_sendeBodenDbm{-200.0f};
+    // Gehaltenes Bild der vorigen Aussendung samt Ausschnitt, fuer das
+    // kurze Nachtasten (siehe setMoxOverlay).
+    QVector<float>  m_vorigesBild;
+    double m_vorigeMitteHz{0.0};
+    double m_vorigeBreiteHz{0.0};
+    // Farbstufen der letzten Empfangszeilen im Wasserfall, neueste zuletzt:
+    // sie laufen beim Senden neben der TX-Box weiter (pushWaterfallRow).
+    static constexpr int kWfVorratZeilen = 80;
+    static constexpr qint64 kWfVorratRuheMs = 2000;
+    QList<QVector<quint8>> m_wfRxVorrat;
+    double m_wfVorratMitteHz{0.0};
+    double m_wfVorratBreiteHz{0.0};
+    int m_wfVorratLauf{0};
+    void merkeEmpfangszeile(const QVector<quint8>& zeile);
+    // Beim Tasten gilt der Empfang von vor kVorlaufMs: was danach noch
+    // hereinkam, kann Umschaltstoerung sein.
+    static constexpr qint64 kVorlaufMs = 500;
+    struct Empfangsstand {
+        qint64 ms;
+        QVector<float> bild;
+        double mitteHz;
+        double breiteHz;
+    };
+    QList<Empfangsstand> m_rxVorlauf;
+    QList<qint64> m_wfRxVorratMs;   // Zeitpunkt je Zeile des Vorrats
+    void merkeEmpfangsbild();
+    void nimmEmpfangVonVorDemTasten();
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
@@ -2966,6 +3023,9 @@ private:
     // Recomputed by recomputeAverageAlphas() whenever fps or time changes.
     float       m_spectrumAverageAlpha{0.0f};
     float       m_waterfallAverageAlpha{0.0f};
+    // Zeitpunkt (ms) des letzten Spektrumrahmens, aus dem die Mittelung je
+    // eintreffendem Rahmen ihren Faktor rechnet (0 = noch keiner).
+    qint64      m_spectrumAlphaFrameMs{0};
 
     // ---- Task 2.1: Detector + Averaging split (handwave fix from 3G-8) ----
     // Ported from Thetis specHPSDR.cs:302-415 [v2.10.3.13].
@@ -3100,6 +3160,11 @@ private:
 
     // Ported from Thetis Display.RX1DisplayCalOffset (display.cs:1372).
     float       m_dbmCalOffset{0.0f};
+    // Versatz, der waehrend des Haltens eingegangen ist; nach dem Senden
+    // uebernommen (siehe setDbmCalOffset).
+    float       m_dbmCalOffsetWartet{0.0f};
+    bool        m_dbmCalOffsetWartetOffen{false};
+    bool        m_sendenAngekuendigt{false};   // aus moxChanging
 
     // ---- Phase 3G-8 commit 4: waterfall renderer state ----
 
@@ -3579,6 +3644,7 @@ private:
     //   α = exp(-1 / (fps × τ_seconds))
     // From Thetis specHPSDR.cs:351-380 [v2.10.3.13] AvTau / AvTauWF setters.
     void recomputeAverageAlphas();
+    double spurZeitSek() const;   // Mittelungszeit der Linie, je Glaettung
 
     // ---- Mouse state ----
     bool   m_draggingDbm{false};
@@ -3622,6 +3688,15 @@ private:
     bool  m_moxOverlay{false};
     // Empfangsbild beim Senden halten, siehe setHoldReceivePictureOnTx().
     bool    m_haltBildBeimSenden{false};
+    int     m_spurGlaettung{0};
+    // Punkte der live gezeichneten TX-Box, -1 ohne Box.
+    bool    m_tuneTraeger{false};
+    /// Der Bereich um den Sendetraeger, der beim Senden live gezeichnet
+    /// wird (Hz, relativ zum Traeger): das Sendefilter, beim TUNE dazu
+    /// der Traeger selbst.
+    std::pair<double, double> sendeBereichHz() const;
+    int     m_boxVon{-1};
+    int     m_boxBis{-1};
     bool    m_txDurchlassWieRx{true};
     PanColourScheme m_spektrumSchema{PanColourScheme::Standard};    // oben
     PanColourScheme m_wasserfallSchema{PanColourScheme::Standard};  // unten

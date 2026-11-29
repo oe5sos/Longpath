@@ -272,6 +272,7 @@ private:
     // Section: Overlays
     QCheckBox* m_showRxFilterToggle{nullptr};
     QCheckBox* m_showTxFilterToggle{nullptr};
+    QCheckBox* m_holdRxPictureOnTxToggle{nullptr};  // SpectrumWidget::setHoldReceivePictureOnTx
     QCheckBox* m_showRxZeroLineToggle{nullptr};
     QCheckBox* m_showTxZeroLineToggle{nullptr};
 

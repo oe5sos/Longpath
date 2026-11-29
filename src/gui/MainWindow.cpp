@@ -4511,7 +4511,36 @@ void MainWindow::wireImdOverlayForPan(SpectrumWidget* sw)
 {
     if (!sw || !m_radioModel) { return; }
 
+    // ── Auf welcher Seite des Traegers gesendet wird (2026-11-29) ────
+    //
+    // Am Geraet (80 m LSB) lag die live gezeichnete TX-Box rechts vom
+    // Traeger: der Panadapter hatte die Betriebsart nur beim Anlegen der
+    // Scheibe bekommen. Das Modell meldet jeden Wechsel der Sendescheibe
+    // und ihrer Betriebsart ueber dieses eine Signal.
+    connect(m_radioModel, &RadioModel::txSliceModeChanged,
+            sw, &SpectrumWidget::setTxMode, Qt::UniqueConnection);
+    if (const SliceModel* tx = m_radioModel->txBoundSlice()) {
+        sw->setTxMode(tx->dspMode());
+    }
+
+    // TUNE: der Abstimmtraeger gehoert mit ins Live-Bild (2026-11-29).
+    // Gelesen wird der Stand des Modells, nicht das Argument: lehnt der
+    // Flex ab, setzt ein anderer Empfaenger desselben Signals TUNE noch
+    // waehrend der Zustellung zurueck, und das alte „an" kaeme zuletzt.
+    if (!sw->property("tuneTraegerVerdrahtet").toBool()) {
+        sw->setProperty("tuneTraegerVerdrahtet", true);
+        connect(&m_radioModel->transmitModel(), &TransmitModel::tuneChanged,
+                sw, [this, sw]() {
+            sw->setTuneTraeger(m_radioModel->transmitModel().isTune());
+        });
+    }
+    sw->setTuneTraeger(m_radioModel->transmitModel().isTune());
+
     if (MoxController* mox = m_radioModel->moxController()) {
+        // Direkt, nicht eingereiht: muss vor hardwareFlipped ankommen.
+        connect(mox, &MoxController::moxChanging,
+                sw, &SpectrumWidget::onMoxChanging,
+                Qt::UniqueConnection);
         connect(mox, &MoxController::moxStateChanged,
                 sw, &SpectrumWidget::setMoxOverlay,
                 static_cast<Qt::ConnectionType>(Qt::QueuedConnection
@@ -22508,6 +22537,9 @@ void MainWindow::holeKombiInhaltZurueck(KombiApplet* feld, const QStringList& vo
         holeInsKombiFeld(feld, a, id);
         ++geholt;
     }
+    // Jeder Start (und jeder Profilwechsel, der hierher fuehrt) beginnt
+    // mit TX -- sonst stuende die zuletzt eingelegte Seite da.
+    feld->zeigeSendeseite();
     qCInfo(lcConnection) << "Kombi: " << geholt << "von" << ids.size()
                          << "gemerkten Panels zurueckgeholt";
 }

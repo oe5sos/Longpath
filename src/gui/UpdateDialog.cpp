@@ -11,6 +11,10 @@
 //   2026-10-14 -- Groesse nur zeigen, wenn sie bekannt ist; sagen, wenn
 //                 die Auskunft vom zweiten Weg kam, by Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude.
+//   2026-11-29 -- Ist nichts Neueres da: kein grauer Download-Knopf,
+//                 "You have the newest version", die Notizen als die der
+//                 eigenen Fassung beschriftet, by Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude.
 // =================================================================
 
 #include "UpdateDialog.h"
@@ -41,6 +45,13 @@ constexpr qint64 kStartupCheckIntervalSecs = 20 * 60 * 60;
 QString megabytes(qint64 bytes)
 {
     return QString::number(static_cast<double>(bytes) / (1024.0 * 1024.0), 'f', 1) + QStringLiteral(" MB");
+}
+
+QString statusStyle(bool newest)
+{
+    return newest
+        ? QStringLiteral("color: %1; font-size: 16px; font-weight: 600;").arg(Style::kGreenText)
+        : QStringLiteral("color: %1;").arg(Style::kTextSecondary);
 }
 } // namespace
 
@@ -121,8 +132,15 @@ void UpdateDialog::buildUi()
 
     m_status = new QLabel(QStringLiteral("Checking for the latest release…"), this);
     m_status->setWordWrap(true);
-    m_status->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
+    m_status->setStyleSheet(statusStyle(false));
     root->addWidget(m_status);
+
+    // Sagt, WESSEN Neuerungen darunter stehen -- sonst liest sich die
+    // Liste der eigenen Fassung wie ein angebotenes Update.
+    m_notesTitle = new QLabel(this);
+    m_notesTitle->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
+    m_notesTitle->hide();
+    root->addWidget(m_notesTitle);
 
     m_notes = new QTextBrowser(this);
     m_notes->setOpenExternalLinks(true);
@@ -170,6 +188,12 @@ void UpdateDialog::setBusy(bool busy)
     m_close->setEnabled(!busy);
 }
 
+void UpdateDialog::showAction(bool show)
+{
+    m_action->setVisible(show);
+    (show ? m_action : m_close)->setDefault(true);
+}
+
 void UpdateDialog::checkNow()
 {
     m_release.reset();
@@ -177,6 +201,9 @@ void UpdateDialog::checkNow()
     m_mode = Action::None;
     m_action->setEnabled(false);
     m_action->setText(QStringLiteral("Download and install"));
+    showAction(true);
+    m_status->setStyleSheet(statusStyle(false));
+    m_notesTitle->hide();
     m_progress->setRange(0, 0);
     m_progress->setVisible(true);
     m_status->setText(QStringLiteral("Checking for the latest release…"));
@@ -203,8 +230,20 @@ void UpdateDialog::onLatestKnown(const ReleaseInfo& release, bool newer)
 
     const QString wanted = UpdateChecker::assetNameForThisMachine(release.version);
     m_asset = release.asset(wanted);
+    showAction(newer);
+    m_status->setStyleSheet(statusStyle(!newer));
+    // Die Notizen gehoeren zur eigenen Fassung nur, wenn die Nummern
+    // gleich sind (ein Eigenbau kann schon weiter sein).
+    const bool eigene = !newer
+        && UpdateChecker::compareVersions(release.version, m_runningVersion) == 0;
+    m_notesTitle->setText(
+        eigene ? QStringLiteral("New in your version %1").arg(release.version)
+        : newer ? QStringLiteral("New in version %1").arg(release.version)
+                : QStringLiteral("Latest release %1").arg(release.version));
+    m_notesTitle->show();
     if (!newer) {
-        m_status->setText(QStringLiteral("Longpath %1 is up to date.").arg(m_runningVersion));
+        m_status->setText(QStringLiteral("You have the newest version (Longpath %1).")
+                              .arg(m_runningVersion));
         m_mode = Action::None;
         m_action->setEnabled(false);
         return;
@@ -254,6 +293,8 @@ void UpdateDialog::onLatestKnown(const ReleaseInfo& release, bool newer)
 void UpdateDialog::onCheckFailed(const QString& why)
 {
     m_progress->setVisible(false);
+    showAction(true);
+    m_status->setStyleSheet(statusStyle(false));
     m_status->setText(QStringLiteral("Could not check for updates: %1").arg(why));
     m_action->setText(QStringLiteral("Try again"));
     m_mode = Action::Retry;

@@ -360,6 +360,12 @@ if(TEST tst_kurvenpuffer_nur_wenn_gezeichnet)
     set_tests_properties(tst_kurvenpuffer_nur_wenn_gezeichnet PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+# Beim Halten des Empfangsbilds bleibt der Messversatz stehen (2026-11-28).
+longpath_add_test(tst_halten_pegelversatz)
+if(TEST tst_halten_pegelversatz)
+    set_tests_properties(tst_halten_pegelversatz PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
 longpath_add_test(tst_cal_offset_bestellt_kein_speichern)
 if(TEST tst_cal_offset_bestellt_kein_speichern)
     set_tests_properties(tst_cal_offset_bestellt_kein_speichern PROPERTIES
@@ -5649,6 +5655,11 @@ longpath_add_test(tst_tx_fenster_bleibt_im_ft8_profil)
 target_compile_definitions(tst_tx_fenster_bleibt_im_ft8_profil PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_tx_fenster_bleibt_im_ft8_profil)
+# 2026-11-29 -- Das Combined beginnt nach jedem Start mit TX.
+longpath_add_test(tst_real_kombi_beginnt_mit_tx)
+target_compile_definitions(tst_real_kombi_beginnt_mit_tx PRIVATE
+    LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+list(APPEND _longpath_grosser_schirm tst_real_kombi_beginnt_mit_tx)
 # 2026-11-17, am selben Abend: „schon wieder erscheint hier der rotor
 # mitten im bild". #473 schloss den einen Weg (detachRotorPanel); dieser
 # Stand haelt die Nachbarstellen fest -- RotorPanelBelow im Startblock,
@@ -6185,6 +6196,11 @@ if(TEST tst_real_pan_float_state)
     set_tests_properties(tst_real_pan_float_state PROPERTIES RUN_SERIAL TRUE)
 endif()
 longpath_add_test(tst_real_notch_rightclick)
+# 2026-11-29 -- TX-Box folgt der Betriebsart (echtes MainWindow, allein).
+longpath_add_test(tst_real_tx_box_folgt_betriebsart)
+if(TEST tst_real_tx_box_folgt_betriebsart)
+    set_tests_properties(tst_real_tx_box_folgt_betriebsart PROPERTIES RUN_SERIAL TRUE)
+endif()
 # ── Laeuft allein ────────────────────────────────────────────────────
 #
 # Dieser Test baut ein ECHTES MainWindow: Metal-Kontext, Netzsuche,
@@ -8689,6 +8705,10 @@ longpath_add_test(tst_flex_frequenzspur)
 # prueft beide Richtungen: der eigene Zug muss stehen, und der Zoom des
 # Betreibers (2026-10-23) muss ihn ueberleben.
 longpath_add_test(tst_flex_fensterzug)
+if(TEST tst_flex_fensterzug)
+    set_tests_properties(tst_flex_fensterzug PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
 
 # -- Der Zoom geht an die Flex (2026-11-27) ------------------------------
 # Zoomt der Betreiber, bekommt die FLEX-8400 Mitte UND Breite in einem

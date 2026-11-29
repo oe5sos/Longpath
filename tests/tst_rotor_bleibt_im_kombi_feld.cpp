@@ -343,7 +343,9 @@ private slots:
                 namen << w->objectName();
             }
         }
-        QCOMPARE(namen, (QStringList{QStringLiteral("RotorLog"), QStringLiteral("Tx"),
+        // TX steht vorn, auch wenn das Profil es dahinter fuehrt
+        // (2026-11-29).
+        QCOMPARE(namen, (QStringList{QStringLiteral("Tx"), QStringLiteral("RotorLog"),
                                      QStringLiteral("Rx")}));
         pruefeJedeSeiteLiegtInIhremFeld(QStringLiteral("nach dem Start"));
     }
@@ -357,7 +359,7 @@ private slots:
         m_profile->captureIntoCurrent();
         const QVariantMap neu = m_profile->snapshot(QStringLiteral("Neu"));
         QCOMPARE(neu.value(QStringLiteral("kombiInhalt")).toStringList(),
-                 (QStringList{QStringLiteral("RotorLog"), QStringLiteral("Tx"),
+                 (QStringList{QStringLiteral("Tx"), QStringLiteral("RotorLog"),
                               QStringLiteral("Rx")}));
         // „below" im Lauf „unten": die Form ist dort der globale
         // Schluessel, und den laesst niemand an. Entscheidend ist, dass
