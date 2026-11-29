@@ -575,7 +575,8 @@ function zeichneBedienung() {
       el.className = 'chip'; el.dataset.art = art;
       el.innerHTML = '<span class="pName"></span><span class="pWert"></span>';
       el.querySelector('.pName').textContent = art.toUpperCase();
-      el.onclick = () => dspTippen(art);
+      el.onclick = () => { if (el.dataset.lang) { delete el.dataset.lang; return; } dspTippen(art); };
+      if (art === 'sql') { langDruecken(el, () => reglerOeffnen('sql')); }
       $('dsp').appendChild(el);
     }
     for (const [m, t] of AGC_STUFEN) {
@@ -3740,6 +3741,66 @@ zeichneVersatz();
 
 // Desktop-Layout ab ca. 900 px Breite (desktop.js); darunter bleibt es bei
 // „Ein Schirm". Dieselben Elemente, anderes Raster.
+// ── Regler-Blatt: SQL-Schwelle und AGC-T (2026-11-30) ──────────────────────
+//
+// Bis hierher zeigte die App beide Werte nur an. Longpath nimmt sie ueber
+// TCI an (TciProtocol::handleSqlLevelCommand / handleAgcGainCommand), mit
+// den Grenzen aus Thetis TCIServer.cs: sql_level -140..0 dB, agc_gain
+// -20..120. Geschickt wird waehrend des Ziehens, hoechstens alle 100 ms,
+// und der Endwert beim Loslassen; angezeigt wird, was Longpath meldet.
+const REGLER = {
+  sql: { titel: 'SQL', min: -140, max: 0, einheit: ' dB',
+         lesen: () => link.st.sqlDb[state.trx],
+         senden: (v) => link.send(`sql_level:${state.trx},${v}`) },
+  agc: { titel: 'AGC T', min: -20, max: 120, einheit: '',
+         lesen: () => link.st.agcGain[state.trx],
+         senden: (v) => link.send(`agc_gain:${state.trx},${v}`) },
+};
+let reglerArt = null, reglerZuletzt = 0, reglerWartet = null;
+function reglerText(v) { return String(Math.round(v)).replace('-', '\u2212') + REGLER[reglerArt].einheit; }
+function reglerSenden(v, endgueltig) {
+  const r = REGLER[reglerArt];
+  v = Math.max(r.min, Math.min(r.max, Math.round(v)));
+  $('reglerSchieber').value = v;
+  $('reglerWert').textContent = reglerText(v);
+  clearTimeout(reglerWartet);
+  const jetzt = performance.now();
+  if (endgueltig || jetzt - reglerZuletzt >= 100) { reglerZuletzt = jetzt; r.senden(v); }
+  else { reglerWartet = setTimeout(() => { reglerZuletzt = performance.now(); r.senden(v); }, 100); }
+}
+function reglerOeffnen(art) {
+  const r = REGLER[art];
+  const v = r.lesen();
+  if (v === null || v === undefined) { return; }   // Longpath hat noch nichts gemeldet
+  reglerArt = art;
+  $('reglerTitel').textContent = r.titel;
+  const sch = $('reglerSchieber');
+  sch.min = r.min; sch.max = r.max; sch.value = Math.round(v);
+  $('reglerWert').textContent = reglerText(v);
+  $('regler').classList.add('an');
+}
+function reglerZu() { $('regler').classList.remove('an'); reglerArt = null; }
+$('reglerSchieber').addEventListener('input', (e) => reglerSenden(+e.target.value, false));
+$('reglerSchieber').addEventListener('change', (e) => reglerSenden(+e.target.value, true));
+$('reglerAb').addEventListener('click', () => reglerSenden(+$('reglerSchieber').value - 1, true));
+$('reglerAuf').addEventListener('click', () => reglerSenden(+$('reglerSchieber').value + 1, true));
+$('reglerOk').addEventListener('click', reglerZu);
+$('regler').addEventListener('click', (e) => { if (e.target === $('regler')) { reglerZu(); } });
+$('agcWert').classList.add('stellbar');
+$('agcWert').addEventListener('click', () => reglerOeffnen('agc'));
+// Lang druecken (500 ms) oder Rechtsklick; der anschliessende Klick schaltet
+// dann NICHT um (dataset.lang).
+function langDruecken(el, tun) {
+  let uhr = null;
+  el.addEventListener('pointerdown', () => {
+    uhr = setTimeout(() => { el.dataset.lang = '1'; tun(); }, 500);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+    el.addEventListener(ev, () => clearTimeout(uhr));
+  }
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(uhr); tun(); });
+}
+
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────

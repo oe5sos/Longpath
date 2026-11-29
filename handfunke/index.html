@@ -329,6 +329,20 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <span id="onAir">● on air</span>
 </footer>
 
+<!-- Regler-Blatt (2026-11-30): SQL-Schwelle und AGC-T stellen. Lang
+     druecken oder Rechtsklick auf SQL, Tipp auf den AGC-Wert. -->
+<div id="regler">
+  <div class="karte">
+    <h1 id="reglerTitel">SQL</h1>
+    <div class="wert" id="reglerWert">−30 dB</div>
+    <input id="reglerSchieber" type="range" min="-140" max="0" step="1">
+    <div class="reihe">
+      <button id="reglerAb" class="still">−</button>
+      <button id="reglerAuf" class="still">+</button>
+      <button id="reglerOk">Fertig</button>
+    </div>
+  </div>
+</div>
 <div id="qsy">
   <div class="karte">
     <h1>FREQUENZ</h1>
