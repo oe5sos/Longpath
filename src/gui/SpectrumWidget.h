@@ -2841,11 +2841,17 @@ private:
     // Gehaltenes Bild der vorigen Aussendung samt Ausschnitt, fuer das
     // kurze Nachtasten (siehe setMoxOverlay).
     QVector<float>  m_vorigesBild;
-    QVector<quint8> m_vorigeWfZeile;
     double m_vorigeMitteHz{0.0};
     double m_vorigeBreiteHz{0.0};
-    // Farbstufen der letzten Empfangszeile im Wasserfall.
-    QVector<quint8> m_wfRxStufen;
+    // Farbstufen der letzten Empfangszeilen im Wasserfall, neueste zuletzt:
+    // sie laufen beim Senden neben der TX-Box weiter (pushWaterfallRow).
+    static constexpr int kWfVorratZeilen = 80;
+    static constexpr qint64 kWfVorratRuheMs = 2000;
+    QList<QVector<quint8>> m_wfRxVorrat;
+    double m_wfVorratMitteHz{0.0};
+    double m_wfVorratBreiteHz{0.0};
+    int m_wfVorratLauf{0};
+    void merkeEmpfangszeile(const QVector<quint8>& zeile);
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
