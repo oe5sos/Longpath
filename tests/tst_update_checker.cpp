@@ -279,8 +279,48 @@ private slots:
             QCOMPARE(dlg.actionForTest()->text(), QStringLiteral("Open release page"));
         }
         dlg.showRelease(*r, false);
-        QVERIFY(!dlg.actionForTest()->isEnabled());
-        QVERIFY(dlg.statusForTest()->text().contains(QStringLiteral("up to date")));
+        QVERIFY(dlg.actionForTest()->isHidden());
+        QVERIFY(dlg.statusForTest()->text().contains(QStringLiteral("newest version")));
+    }
+
+    // Betreiber 2026-11-29, Windows-Rechner: „es sieht so aus, als der
+    // download defekt ist" -- ein grauer Download-Knopf unter einer Liste
+    // mit Neuerungen, die schon installiert waren.
+    void anUpToDateDialogShowsNoDeadDownloadButton()
+    {
+        const auto r = UpdateChecker::parseLatestRelease(kReleaseJson);
+        QVERIFY(r.has_value());
+
+        // Gleiche Nummer: kein Download-Knopf, klare Ansage, die Liste ist
+        // als „schon deine" beschriftet.
+        UpdateDialog gleich(QStringLiteral("0.6.4"));
+        gleich.showRelease(*r, false);
+        QVERIFY(gleich.actionForTest()->isHidden());
+        QVERIFY(!gleich.closeForTest()->isHidden());
+        QVERIFY(gleich.closeForTest()->isDefault());
+        QCOMPARE(gleich.statusForTest()->text(),
+                 QStringLiteral("You have the newest version (Longpath 0.6.4)."));
+        QVERIFY(!gleich.notesTitleForTest()->isHidden());
+        QCOMPARE(gleich.notesTitleForTest()->text(),
+                 QStringLiteral("New in your version 0.6.4"));
+
+        // Lokal schon weiter als das Veroeffentlichte: die Liste gehoert
+        // nicht zur laufenden Fassung.
+        UpdateDialog weiter(QStringLiteral("0.7.0"));
+        weiter.showRelease(*r, false);
+        QVERIFY(weiter.actionForTest()->isHidden());
+        QCOMPARE(weiter.notesTitleForTest()->text(),
+                 QStringLiteral("Latest release 0.6.4"));
+
+        // Kommt danach doch etwas Neueres, ist der Knopf wieder da.
+        UpdateDialog alt(QStringLiteral("0.6.3"));
+        alt.showRelease(*r, false);
+        alt.showRelease(*r, true);
+        QVERIFY(!alt.actionForTest()->isHidden());
+        QVERIFY(alt.actionForTest()->isEnabled());
+        QVERIFY(alt.actionForTest()->isDefault());
+        QCOMPARE(alt.notesTitleForTest()->text(),
+                 QStringLiteral("New in version 0.6.4"));
     }
 
     // ── Zweiter Weg ohne api.github.com (2026-10-14) ──────────────────

@@ -58,6 +58,8 @@ public:
     // Fuer Tests.
     QLabel*       statusForTest() const { return m_status; }
     QPushButton*  actionForTest() const { return m_action; }
+    QPushButton*  closeForTest() const { return m_close; }
+    QLabel*       notesTitleForTest() const { return m_notesTitle; }
     QProgressBar* progressForTest() const { return m_progress; }
     UpdateChecker* checkerForTest() const { return m_checker; }
 
@@ -69,6 +71,8 @@ signals:
 private:
     void buildUi();
     void setBusy(bool busy);
+    // Mit Knopf (etwas zu tun) oder ohne („du hast die neueste Fassung").
+    void showAction(bool show);
     void onLatestKnown(const ReleaseInfo& release, bool newer);
     void onCheckFailed(const QString& why);
     void onDownloadVerified(const QString& path);
@@ -87,6 +91,7 @@ private:
 
     QLabel*        m_versions{nullptr};
     QLabel*        m_status{nullptr};
+    QLabel*        m_notesTitle{nullptr};
     QTextBrowser*  m_notes{nullptr};
     QProgressBar*  m_progress{nullptr};
     QPushButton*   m_action{nullptr};
