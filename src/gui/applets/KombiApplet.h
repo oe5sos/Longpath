@@ -110,7 +110,7 @@ public:
     /// Wieder hergeben -- unversehrt, ohne Elternteil. Wer es bekommt,
     /// legt es zurueck in ein eigenes Feld.
     void gibFrei(QWidget* panel);
-    /// Alle hergeben; Reihenfolge wie aufgenommen.
+    /// Alle hergeben; Reihenfolge wie die Seiten (TX vorn).
     QList<QWidget*> gibAlleFrei();
 
     /// Aufgeklappt: ALLE Seiten stehen untereinander, man sieht die
@@ -135,6 +135,9 @@ public:
     /// Das Widget, das der Stapel gerade zeigt (Pruefstand).
     QWidget* aktuelleSeiteForTest() const;
     void zeigeSeite(int welche);
+    /// Die TX-Seite zeigen, falls eine im Feld liegt. Sie steht immer
+    /// vorn (nimmAuf), und jeder Start beginnt dort (2026-11-29).
+    void zeigeSendeseite();
     bool istLeer() const;
 
 signals:

@@ -161,8 +161,9 @@ private slots:
         k.nimmAuf(tx);
         const QList<QWidget*> raus = k.gibAlleFrei();
         QCOMPARE(raus.size(), 2);
-        QCOMPARE(raus.at(0), static_cast<QWidget*>(rx));
-        QCOMPARE(raus.at(1), static_cast<QWidget*>(tx));
+        // In der Reihenfolge der Seiten -- TX steht vorn (2026-11-29).
+        QCOMPARE(raus.at(0), static_cast<QWidget*>(tx));
+        QCOMPARE(raus.at(1), static_cast<QWidget*>(rx));
         QVERIFY(k.istLeer());
         delete rx;
         delete tx;
@@ -423,12 +424,13 @@ private slots:
         k.nimmAuf(dritte);
         k.setAufgeklappt(false);
 
+        // TX steht vorn, auch wenn es nach RX kam (2026-11-29).
         k.zeigeSeite(0);
         QCOMPARE(k.seite(), 0);
-        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(rx));
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
         k.zeigeSeite(1);
         QCOMPARE(k.seite(), 1);
-        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(rx));
         k.zeigeSeite(2);
         QCOMPARE(k.seite(), 2);
         QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(dritte));
@@ -464,6 +466,51 @@ private slots:
         // Und der gewoehnliche Fall bleibt: zweimal aufnehmen aendert nichts.
         k.nimmAuf(rotor);
         QCOMPARE(k.seiten().size(), 1);
+    }
+
+    // Betreiber 2026-11-29: „das TX Fenster sollte immer das erste im
+    // Combined Fenster sein, sofern ausgewaehlt ... jeder Neustart sollte
+    // dort mit TX beginnen."
+    void txStehtImmerVorne()
+    {
+        KombiApplet k(nullptr);
+        auto* rotor = new Probepanel(QStringLiteral("RotorLog"), QStringLiteral("Rotor"));
+        auto* tx = new Probepanel(QStringLiteral("Tx"), QStringLiteral("TX"));
+        auto* rx = new Probepanel(QStringLiteral("Rx"), QStringLiteral("RX"));
+
+        // Ohne TX gibt es nichts vorzuziehen.
+        k.nimmAuf(rotor);
+        k.zeigeSendeseite();
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(rotor));
+
+        // Dazugenommen rueckt TX nach vorn und ist zu sehen.
+        k.nimmAuf(tx);
+        QCOMPARE(k.seiten(), (QList<QWidget*>{tx, rotor}));
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
+
+        // Was spaeter dazukommt, steht dahinter -- und wird, wie bisher,
+        // gezeigt.
+        k.nimmAuf(rx);
+        QCOMPARE(k.seiten(), (QList<QWidget*>{tx, rotor, rx}));
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(rx));
+        QCOMPARE(k.seite(), 2);
+
+        // Zurueck zur Sendeseite (das tut der Start).
+        k.zeigeSendeseite();
+        QCOMPARE(k.aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
+        QCOMPARE(k.seite(), 0);
+
+        // So steht es auch in den Einstellungen.
+        QCOMPARE(AppSettings::instance()
+                     .value(QStringLiteral("Kombi/Inhalt")).toString(),
+                 QStringLiteral("Tx,RotorLog,Rx"));
+
+        // Aufgeklappt (RX und TX uebereinander) steht TX oben.
+        k.resize(300, 500);
+        k.show();
+        k.setAufgeklappt(true);
+        QTest::qWait(50);
+        QVERIFY(tx->mapTo(&k, QPoint(0, 0)).y() < rx->mapTo(&k, QPoint(0, 0)).y());
     }
 
     void derInhaltStehtImProfil()
@@ -671,13 +718,13 @@ private slots:
         k.nimmAuf(tx);
         k.nimmAuf(rx);
         QCOMPARE(AppSettings::instance().value(QStringLiteral("Kombi/Inhalt")).toString(),
-                 QStringLiteral("RotorLog,Tx,Rx"));
+                 QStringLiteral("Tx,RotorLog,Rx"));
 
         // Auf- und Zuklappen haengt die Seiten INNERHALB des Feldes um.
         // Das darf keine verlieren -- sonst waere die Regel zu scharf.
         k.setAufgeklappt(true);
         k.setAufgeklappt(false);
-        QCOMPARE(k.seiten(), (QList<QWidget*>{rotor, tx, rx}));
+        QCOMPARE(k.seiten(), (QList<QWidget*>{tx, rotor, rx}));
 
         // Ein fremdes Fenster nimmt den Rotor, wie ToolWindow es tut.
         QWidget fenster;

@@ -13,6 +13,9 @@
 //                 keine Seite mehr (eventFilter, ParentChange): Reiter,
 //                 Pille und gemerkter Inhalt gehen mit. Martin Fischer,
 //                 AI-assisted via Anthropic Claude.
+//   2026-11-29 — TX steht immer als erste Seite; zeigeSendeseite() fuer
+//                 den Start. Martin Fischer, AI-assisted via Anthropic
+//                 Claude.
 // =================================================================
 
 #include "gui/applets/KombiApplet.h"
@@ -37,6 +40,12 @@ namespace {
 QList<KombiApplet*> g_alle;
 QString standSchluessel(const QString& kennung) { return kennung + QStringLiteral("/Inhalt"); }
 QString seitenSchluessel(const QString& kennung) { return kennung + QStringLiteral("/Seite"); }
+
+bool istSendeseite(const QWidget* w)
+{
+    const auto* a = qobject_cast<const AppletWidget*>(w);
+    return a && a->appletId() == QLatin1String("Tx");
+}
 }  // namespace
 
 KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kennung)
@@ -237,11 +246,17 @@ void KombiApplet::nimmAuf(QWidget* panel)
         m_inhalte.removeAt(i);
         break;
     }
-    m_inhalte.append(panel);
+    // Betreiber 2026-11-29: „das TX Fenster sollte immer das erste im
+    // Combined Fenster sein, sofern ausgewaehlt. Das wird immer benoetigt."
+    if (istSendeseite(panel)) {
+        m_inhalte.prepend(panel);
+    } else {
+        m_inhalte.append(panel);
+    }
     m_stapel->addWidget(panel);   // Elternwechsel, kein Neubau
     panel->show();
     reiterNeu();
-    zeigeSeite(m_inhalte.size() - 1);
+    zeigeSeite(static_cast<int>(seiten().indexOf(panel)));
 }
 
 void KombiApplet::gibFrei(QWidget* panel)
@@ -771,6 +786,12 @@ void KombiApplet::zeigeSeite(int welche)
     AppSettings::instance().setValue(seitenSchluessel(m_kennung), QString::number(w));
     chipNachziehen();
     emit seiteGewechselt(w);
+}
+
+void KombiApplet::zeigeSendeseite()
+{
+    const QList<QWidget*> s = seiten();
+    if (!s.isEmpty() && istSendeseite(s.first())) { zeigeSeite(0); }
 }
 
 // Was drin liegt, steht als Liste von Applet-Kennungen in den
