@@ -2878,6 +2878,17 @@ private:
     QList<qint64> m_wfRxVorratMs;   // Zeitpunkt je Zeile des Vorrats
     void merkeEmpfangsbild();
     void nimmEmpfangVonVorDemTasten();
+    // Zoom, Schwenk und neue Fensterbreite beim Halten: m_bild* ist der
+    // Ausschnitt, zu dem m_renderedPixels gehoert, das Urbild das
+    // unverrechnete gehaltene Bild.
+    void passeHaltebildAn(int punkte = 0);
+    void nimmGehaltenesBild(const QVector<float>& bild);
+    double m_bildMitteHz{0.0};
+    double m_bildBreiteHz{0.0};
+    QVector<float> m_haltUrbild;
+    QVector<float> m_haltUrSpitzen;
+    double m_haltUrMitteHz{0.0};
+    double m_haltUrBreiteHz{0.0};
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
