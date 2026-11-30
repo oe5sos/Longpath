@@ -219,6 +219,48 @@ async def schon_lsb(flex, t):
            "schon beim Anmelden gerichtet")
 
 
+async def antenne(flex, t):
+    """2026-11-30: Empfangsantenne aus der App, Sendeantenne gesperrt."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    flex.melde("slice 0 ant_list=ANT1,ANT2,RX_A rxant=ANT1 txant=ANT1")
+    await asyncio.sleep(0.3)
+    t.sende("antenna_list:;")
+    pruefe(await warte(lambda: "antenna_list:ANT1|ANT2|RX_A,;" in t.texte, 2),
+           "Liste der Flex, keine Sendeliste")
+    t.sende("antenna_rx:0,rx_a;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 rxant=RX_A"), 2), "RX_A an die Flex")
+    pruefe(await warte(lambda: "antenna_ok:rx,0,RX_A;" in t.texte, 2), "bestaetigt")
+    pruefe(await warte(lambda: "antenna_ist:0,RX_A,ANT1;" in t.texte, 2), "an alle gemeldet")
+    t.sende("antenna_rx:0,ANT3;")
+    pruefe(await warte(lambda: "antenna_err:0,unbekannte antenne ANT3;" in t.texte, 2),
+           "unbekannte Antenne abgelehnt")
+    t.sende("antenna_tx:0,ANT2;")
+    pruefe(await warte(lambda: "antenna_err:0,nur empfang;" in t.texte, 2),
+           "Sendeantenne abgelehnt")
+    pruefe(not flex.hat("slice set 0 txant"), "keine Sendeantenne an die Flex")
+
+
+async def bandspeicher(flex, t):
+    """2026-11-30: Bandtaste kommt an die letzte Stelle zurueck."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    # Die Scheibe steht auf 14.074 USB (FalscheFlex beim Anlegen).
+    t.sende("band:0,40;")
+    pruefe(await warte(lambda: flex.hat("slice tune 0 7.100000"), 2), "erster Besuch: Bandmitte")
+    pruefe(await warte(lambda: flex.hat("slice set 0 mode=LSB"), 2), "mit LSB")
+    pruefe(await warte(lambda: "band_ok:0,40m;" in t.texte, 2), "bestaetigt")
+    t.sende("vfo:0,0,7185000;")
+    await asyncio.sleep(0.4)
+    flex.melde("slice 0 mode=LSB")
+    t.sende("band:0,20;")
+    pruefe(await warte(lambda: flex.hat("slice tune 0 14.074000"), 2), "zurueck auf 14.074")
+    pruefe(await warte(lambda: flex.hat("slice set 0 mode=USB"), 2), "mit USB")
+    t.sende("band:0,40;")
+    pruefe(await warte(lambda: flex.hat("slice tune 0 7.185000"), 2), "und wieder auf 7.185")
+    t.sende("band:0,99;")
+    pruefe(await warte(lambda: "band_err:0,unbekanntes band 99;" in t.texte, 2),
+           "unbekanntes Band abgelehnt")
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -231,6 +273,8 @@ async def haupt():
     await fall("Tonstrom", FalscheFlex(), ton)
     await fall("Seitenband", FalscheFlex(), seitenband)
     await fall("Gleich in LSB", FalscheFlex(anfang_mode="LSB"), schon_lsb)
+    await fall("Antenne", FalscheFlex(), antenne)
+    await fall("Bandspeicher", FalscheFlex(), bandspeicher)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 

@@ -90,6 +90,30 @@ def flex_durchlass(mode, lo, hi):
     return lo, hi
 
 
+# Bandspeicher (2026-11-30): je Band die Mitte und Betriebsart fuer den
+# ersten Besuch, danach die letzte Stelle. Grenzen IARU Region 1 wie
+# app.js BAENDER.
+BAND_ERST = {
+    "160": (1840000, "LSB"), "80": (3700000, "LSB"), "60": (5357000, "USB"),
+    "40": (7100000, "LSB"), "30": (10120000, "CW"), "20": (14200000, "USB"),
+    "17": (18120000, "USB"), "15": (21250000, "USB"), "12": (24940000, "USB"),
+    "10": (28400000, "USB"), "6": (50150000, "USB"),
+}
+BAND_GRENZEN = {
+    "160": (1810000, 2000000), "80": (3500000, 3800000), "60": (5330000, 5410000),
+    "40": (7000000, 7200000), "30": (10100000, 10150000), "20": (14000000, 14350000),
+    "17": (18068000, 18168000), "15": (21000000, 21450000), "12": (24890000, 24990000),
+    "10": (28000000, 29700000), "6": (50000000, 52000000),
+}
+
+
+def band_von(hz):
+    for n, (von, bis) in BAND_GRENZEN.items():
+        if von <= hz <= bis:
+            return n
+    return None
+
+
 def zahl(text, sonst=0.0):
     try:
         return float(text)
@@ -378,6 +402,11 @@ class Flex(asyncio.DatagramProtocol):
 
     # -- Zustand -------------------------------------------------------------
 
+    def antennen(self):
+        """Die Empfangsantennen, wie die Flex sie fuer die Scheibe nennt."""
+        roh = self.scheibe.get("ant_list", "")
+        return [n for n in roh.split(",") if n]
+
     @property
     def scheibe(self):
         return self.scheiben.get(self.slice_nr, {})
@@ -621,8 +650,63 @@ class Geraet:
             self.text("log_last_ok:0;")
         elif name == "log_qso":
             self.text("log_qso_err:am server gibt es kein logbuch;")
+        # -- Antenne (2026-11-30) -------------------------------------------
+        # Dieselben Befehle wie Longpath (TciServer, antenna_*). Die Bruecke
+        # sendet nicht: nur die EMPFANGSantenne ist umschaltbar, und nur auf
+        # Namen, die die Flex selbst nennt (ant_list).
+        elif name == "antenna_list":
+            self.text(f"antenna_list:{'|'.join(f.antennen())},;")
+        elif name == "antenna":
+            self.text(self._antenne_ist(f))
+        elif name == "antenna_rx" and nur_erste and zwei:
+            wahl = next((n for n in f.antennen() if n.lower() == zwei.lower()), None)
+            if not wahl:
+                self.text(f"antenna_err:0,unbekannte antenne {zwei};")
+            else:
+                code, _ = await f.befehl(f"slice set {nr} rxant={wahl}")
+                self.text(f"antenna_ok:rx,0,{wahl};" if code == 0
+                          else "antenna_err:0,flex lehnt ab;")
+        elif name == "antenna_tx":
+            self.text("antenna_err:0,nur empfang;")
+        # -- Bandtaste (2026-11-30) -----------------------------------------
+        elif name == "band" and nur_erste:
+            await self._band(f, nr, zwei)
         elif name in ("rotor_to", "rotor_stop"):
             self.text("rotor_err:kein rotor;")
+
+    @staticmethod
+    def _antenne_ist(f):
+        s = f.scheibe
+        return f"antenna_ist:0,{s.get('rxant', '')},{s.get('txant', '')};"
+
+    async def _band(self, f, nr, name):
+        """Bandtaste mit Bandspeicher, wie `band:` an Longpath.
+
+        Auf einem anderen Band zur letzten Stelle dort (Frequenz und
+        Betriebsart), beim ersten Besuch zur Bandmitte. Die Flex hat keinen
+        Bandstapel, den die Bruecke ansprechen koennte; der Speicher liegt
+        hier und gilt fuer alle Geraete.
+        """
+        ziel = name.lower().rstrip("m")
+        if ziel not in BAND_ERST:
+            self.text(f"band_err:0,unbekanntes band {ziel};")
+            return
+        if self.hub.gesperrt:
+            self.text("band_err:0,gesperrt;")
+            return
+        hz_jetzt = f.vfo_hz()
+        mode_jetzt = f.scheibe.get("mode", "USB")
+        hier = band_von(hz_jetzt)
+        if hier:
+            self.hub.bandspeicher[hier] = (hz_jetzt, mode_jetzt)
+        hz, mode = self.hub.bandspeicher.get(ziel, BAND_ERST[ziel])
+        if hier != ziel:
+            await f.befehl(f"slice tune {nr} {hz / 1e6:.6f} autopan=0")
+            await f.befehl(f"display pan set {f.pan_id} center={hz / 1e6:.6f}")
+            if mode != mode_jetzt:
+                await f.befehl(f"slice set {nr} mode={mode}")
+        self.text(f"band_ok:0,{ziel}m;")
+        self.hub.allen(f"band_stapel:0,{ziel}m: {hz / 1e6:.3f} {mode} · 1 of 1;")
 
     def zustand(self):
         """Was sich an der Flex geaendert hat, als TCI-Zeilen."""
@@ -644,6 +728,7 @@ class Geraet:
             "anf": f"rx_anf_enable:0,{wahr('anf')};",
             "sql": f"sql_enable:0,{wahr('squelch')};",
             "agc": f"agc_mode:0,{AGC_ZU_TCI.get(s.get('agc_mode'), 'normal')};",
+            "antenne": self._antenne_ist(f),
         }
         if self.bild_an:
             zeilen["spectrum_span"] = f"spectrum_span:0,{f.spanne_hz()};"
@@ -674,6 +759,7 @@ class Hub:
         self.flex = None
         self.geraete = set()
         self.gesperrt = False
+        self.bandspeicher = {}          # Band -> (Hz, Betriebsart der Flex)
         self._schloss = asyncio.Lock()
         self._abschied = None
 
