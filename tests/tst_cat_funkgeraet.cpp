@@ -1807,6 +1807,190 @@ private slots:
         TransverterSetup::setCurrent(TransverterSetup{});
     }
 
+    // ── VGS-1 im 590 (2026-11-30) ─────────────────────────────────────
+    //
+    // F1…F4 starten die Kanaele der VGS-1 mit PB1…PB4; der 590 tastet
+    // selbst. Dieselben Sperren wie beim USB-Weg; Ende ueber PTT, Abbruch
+    // mit PB0 + RX (kein Anlauf, Sperre waehrend, Esc, Hoechstzeit).
+    void vgs1_sperrt_spielt_und_bricht_ab()
+    {
+        RigctldDoppel doppel;
+        zielAuf(doppel.port());
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyer"), QStringLiteral("True"));
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("False"));
+        TransverterSetup::setCurrent(TransverterSetup{});
+
+        CompanionRigController rig;
+        rig.setCatBetrieb(true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.verbunden(), 20000);
+        rig.client()->setPollIntervalMs(20);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.catZustand().leistungW, 5, 20000);
+
+        WavTxSource quelle;
+        Ts590Sprache sprache(&rig, &quelle);
+        QSignalSpy hinweis(&sprache, &Ts590Sprache::hinweis);
+        QSignalSpy ende(&sprache, &Ts590Sprache::vgsZuEnde);
+
+        // VGS nicht eingestellt: nicht zustaendig, der Spieler nimmt den
+        // USB-Weg.
+        QVERIFY(!sprache.spieleVgs(0).has_value());
+
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("True"));
+        // Ohne Transverter nicht.
+        std::optional<QString> a = sprache.spieleVgs(0);
+        QVERIFY(a.has_value());
+        QVERIFY2(a->contains(QStringLiteral("transverter")), qPrintable(*a));
+        TransverterSetup t;
+        t.enabled = true;
+        t.offsetHz = 116000000;
+        t.nurEmpfang = false;
+        TransverterSetup::setCurrent(t);
+        // DRV aus: nicht -- die Leistung ginge an die KW-Buchse.
+        a = sprache.spieleVgs(0);
+        QVERIFY2(a.has_value() && a->contains(QStringLiteral("DRV")), qPrintable(a.value_or(QString())));
+        QTest::qWait(200);
+        QVERIFY2(!doppel.hatGetastet(), "vor dem Freigeben wurde etwas geschickt");
+
+        doppel.roh["AN;"] = "AN111;";
+        QTRY_COMPARE_WITH_TIMEOUT(rig.catZustand().drive, 1, 20000);
+        // F5: die VGS-1 hat nur vier Kanaele.
+        a = sprache.spieleVgs(4);
+        QVERIFY2(a.has_value() && a->contains(QStringLiteral("1–4")), qPrintable(a.value_or(QString())));
+
+        // F1 spielt Kanal 1; kein TX1, kein USB-Ton.
+        a = sprache.spieleVgs(0);
+        QVERIFY(a.has_value());
+        QVERIFY2(a->isEmpty(), qPrintable(*a));
+        QCOMPARE(sprache.vgsKanal(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB1; 0\n"), 20000);
+        QVERIFY(!doppel.befehle.contains("W TX1; 0\n"));
+        // Der 590 sendet, dann ist die Ansage vorbei: Ende ohne PB0.
+        doppel.gesendet = true;
+        QTRY_VERIFY_WITH_TIMEOUT(rig.sendet(), 20000);
+        QCOMPARE(sprache.vgsKanal(), 1);
+        doppel.gesendet = false;
+        QTRY_COMPARE_WITH_TIMEOUT(ende.count(), 1, 20000);
+        QCOMPARE(sprache.vgsKanal(), 0);
+        QCOMPARE(zaehleBefehl(doppel.befehle, "W PB0; 0\n"), 0);
+        QCOMPARE(hinweis.count(), 0);
+
+        // Kommt die Sendung nicht (leerer Kanal): nach dem Anlauf PB0 + RX.
+        sprache.setVgsAnlaufMsForTest(400);
+        a = sprache.spieleVgs(1);
+        QVERIFY(a.has_value() && a->isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(ende.count(), 2, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(zaehleBefehl(doppel.befehle, "W PB0; 0\n"), 1, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W RX; 0\n"), 20000);
+        QVERIFY(hinweis.last().value(0).toString().contains(QStringLiteral("did not start")));
+        sprache.setVgsAnlaufMsForTest(Ts590Sprache::kVgsAnlaufMs);
+
+        // DRV faellt nach dem Start: sofort PB0, mit Grund. (Waehrend der
+        // 590 sendet, fragt der Client AN nicht ab -- nur Messwerte; das
+        // gilt fuer den USB-Weg genauso. Darum hier vor der Sendung.)
+        sprache.setVgsAnlaufMsForTest(20000);
+        a = sprache.spieleVgs(2);
+        QVERIFY(a.has_value() && a->isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB3; 0\n"), 20000);
+        doppel.roh["AN;"] = "AN110;";
+        QTRY_COMPARE_WITH_TIMEOUT(ende.count(), 3, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(zaehleBefehl(doppel.befehle, "W PB0; 0\n"), 2, 20000);
+        QVERIFY(hinweis.last().value(0).toString().contains(QStringLiteral("DRV")));
+        doppel.roh["AN;"] = "AN111;";
+        QTRY_COMPARE_WITH_TIMEOUT(rig.catZustand().drive, 1, 20000);
+        sprache.setVgsAnlaufMsForTest(Ts590Sprache::kVgsAnlaufMs);
+
+        // Esc: anhalten.
+        a = sprache.spieleVgs(3);
+        QVERIFY(a.has_value() && a->isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB4; 0\n"), 20000);
+        sprache.stoppeVgs();
+        QCOMPARE(ende.count(), 4);
+        QTRY_COMPARE_WITH_TIMEOUT(zaehleBefehl(doppel.befehle, "W PB0; 0\n"), 3, 20000);
+
+        // Hoechstzeit.
+        sprache.setMaxSendenMsForTest(500);
+        a = sprache.spieleVgs(0);
+        QVERIFY(a.has_value() && a->isEmpty());
+        doppel.gesendet = true;
+        QTRY_COMPARE_WITH_TIMEOUT(ende.count(), 5, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(zaehleBefehl(doppel.befehle, "W PB0; 0\n"), 4, 20000);
+        QVERIFY(hinweis.last().value(0).toString().contains(QStringLiteral("transmitted for")));
+        doppel.gesendet = false;
+
+        // Nie getastet, nie Leistung gestellt.
+        QVERIFY(!doppel.befehle.contains("W TX1; 0\n"));
+        for (const QByteArray& b : doppel.befehle) {
+            QVERIFY2(!b.startsWith("W PC") && !b.startsWith("W EX"), b.constData());
+        }
+
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("False"));
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyer"), QStringLiteral("False"));
+        TransverterSetup::setCurrent(TransverterSetup{});
+    }
+
+    // Ueber den Spieler: F1 ohne eigene Aufnahme spielt die VGS-1, Esc
+    // haelt an, F6 sagt warum nicht.
+    void vgs1_ueber_den_spieler()
+    {
+        RigctldDoppel doppel;
+        doppel.roh["AN;"] = "AN111;";
+        zielAuf(doppel.port());
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyer"), QStringLiteral("True"));
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("True"));
+        TransverterSetup t;
+        t.enabled = true;
+        t.offsetHz = 116000000;
+        t.nurEmpfang = false;
+        t.save();
+        TransverterSetup::setCurrent(t);
+
+        const auto info = CompanionRigController::radioInfoAusEinstellungen();
+        QVERIFY(info.has_value());
+        RadioModel radio;
+        radio.setLastRadioInfoForTest(*info);
+        radio.onConnectionStateChangedForTest(ConnectionState::Connected);
+        QTRY_VERIFY_WITH_TIMEOUT(radio.companionRig()->verbunden(), 20000);
+        radio.companionRig()->client()->setPollIntervalMs(20);
+        QTRY_COMPARE_WITH_TIMEOUT(radio.companionRig()->catZustand().drive, 1, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(radio.companionRig()->catZustand().leistungW, 5, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(radio.companionRig()->modus(), QStringLiteral("USB"), 20000);
+
+        QTemporaryDir ordner;
+        radio.voiceKeyer().setFolder(ordner.path());
+        VoiceKeyerPlayer* spieler = radio.voiceKeyerPlayer();
+
+        // F6: gibt es auf der VGS-1 nicht.
+        const QString f6 = spieler->play(5);
+        QVERIFY2(f6.contains(QStringLiteral("1–4")), qPrintable(f6));
+
+        // F1 ohne eigene Aufnahme: der 590 spielt Kanal 1.
+        const QString f1 = spieler->play(0);
+        QVERIFY2(f1.isEmpty(), qPrintable(f1));
+        QVERIFY(spieler->busy());
+        QCOMPARE(spieler->activeSlot(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB1; 0\n"), 20000);
+        doppel.gesendet = true;
+        QTRY_VERIFY_WITH_TIMEOUT(radio.companionRig()->sendet(), 20000);
+        doppel.gesendet = false;
+        QTRY_VERIFY_WITH_TIMEOUT(!spieler->busy(), 20000);
+
+        // F2, dann Esc: PB0.
+        QVERIFY(spieler->play(1).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB2; 0\n"), 20000);
+        spieler->stop();
+        QVERIFY(!spieler->busy());
+        QTRY_VERIFY_WITH_TIMEOUT(doppel.befehle.contains("W PB0; 0\n"), 20000);
+        QCOMPARE(radio.ts590Sprache()->vgsKanal(), 0);
+
+        // Nie TX1, nie USB-Ton.
+        QVERIFY(!doppel.befehle.contains("W TX1; 0\n"));
+
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("False"));
+        stelleEin(QStringLiteral("CompanionRigVoiceKeyer"), QStringLiteral("False"));
+        TransverterSetup{}.save();
+        TransverterSetup::setCurrent(TransverterSetup{});
+    }
+
     void verbunden_wird_MOX_abgewiesen_und_nichts_getastet()
     {
         RigctldDoppel doppel;

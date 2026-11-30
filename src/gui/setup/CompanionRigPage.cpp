@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-11-30 — Schalter „F1…F4 aus der VGS-1 des 590";
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include "CompanionRigPage.h"
@@ -211,6 +213,24 @@ void CompanionRigPage::baueCatGruppe()
         "latest. Off: the TS-590 only transmits from its own PTT."));
     grid->addWidget(m_sprache590, row++, 0, 1, 2);
 
+    // VGS-1 im 590 (2026-11-30): F1…F4 spielt das Geraet selbst ab.
+    // Nur sinnvoll, wenn der Sprachspeicher ueber den 590 an ist.
+    m_vgs590 = new QCheckBox(
+        QStringLiteral("F1…F4 play the TS-590's own VGS-1 memories"), group);
+    m_vgs590->setObjectName(QStringLiteral("companionRigVoiceKeyerVgs1"));
+    m_vgs590->setStyleSheet(QString::fromLatin1(Style::kCheckBoxStyle));
+    m_vgs590->setChecked(
+        s2bool(s.value(QStringLiteral("CompanionRigVoiceKeyerVgs1"),
+                       QStringLiteral("False"))));
+    m_vgs590->setEnabled(m_sprache590->isChecked());
+    m_vgs590->setToolTip(QStringLiteral(
+        "Needs the VGS-1 option in the TS-590. F1…F4 start VGS-1 channels "
+        "1…4 over CAT (PB1…PB4); the rig plays and keys by itself, no USB "
+        "audio. Record the channels at the rig. Same conditions as above: "
+        "transverter set, DRV on, 5 W or less, voice mode. Stopped with Esc, "
+        "when a condition fails, or after 30 s."));
+    grid->addWidget(m_vgs590, row++, 0, 1, 2);
+
     auto* hostLabel = new QLabel(QStringLiteral("rigctld host:"), group);
     hostLabel->setStyleSheet(
         QString::fromLatin1(Style::kSecondaryLabelStyle));
@@ -267,6 +287,9 @@ void CompanionRigPage::baueCatGruppe()
     connect(m_selbstStarten, &QCheckBox::toggled,
             this, &CompanionRigPage::speichereCat);
     connect(m_sprache590, &QCheckBox::toggled,
+            this, &CompanionRigPage::speichereCat);
+    connect(m_sprache590, &QCheckBox::toggled, m_vgs590, &QWidget::setEnabled);
+    connect(m_vgs590, &QCheckBox::toggled,
             this, &CompanionRigPage::speichereCat);
     connect(m_host, &QLineEdit::editingFinished,
             this, &CompanionRigPage::speichereCat);
@@ -363,6 +386,8 @@ void CompanionRigPage::speichereCat()
                bool2s(m_selbstStarten->isChecked()));
     s.setValue(QStringLiteral("CompanionRigVoiceKeyer"),
                bool2s(m_sprache590->isChecked()));
+    s.setValue(QStringLiteral("CompanionRigVoiceKeyerVgs1"),
+               bool2s(m_vgs590->isChecked()));
     s.setValue(QStringLiteral("CompanionRigHost"), m_host->text().trimmed());
     s.setValue(QStringLiteral("CompanionRigPort"), m_port->value());
 }

@@ -48,12 +48,25 @@
 //     wurde. Die Verstaerkung wird bei jeder neu geladenen Ansage aus der
 //     GANZEN Datei bestimmt, nicht im Lauf geregelt.
 //
+// ── VGS-1 (2026-11-30) ─────────────────────────────────────────────
+//
+// Steckt im 590 die VGS-1, kann er seine Ansagen selbst abspielen
+// (Kanal 1/2 je 30 s, 3/4 je 15 s, aufgenommen am Geraet). Ist das
+// eingestellt (CompanionRigVoiceKeyerVgs1, Vorgabe aus), startet F1…F4
+// den Kanal mit `PB1;`…`PB4;` (TS-590S PC Command Reference, PB) statt
+// TX1 und USB-Ton. Der 590 tastet dann selbst; es gelten dieselben
+// Sperren wie oben. Ende: der Sender faellt ab (PTT ueber CAT). Kommt
+// er nach kVgsAnlaufMs nicht, oder faellt eine Sperre, oder nach
+// kMaxSendenMs: `PB0;` und `RX;`.
+//
 // =================================================================
 // Modification history (Longpath):
 //   2026-11-12 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
 //   2026-11-13 — Vorlauf nach TX1, Hochpass und fester Pegel je
 //                 Ansage; KI-gestuetzt ueber Anthropic Claude.
+//   2026-11-30 — F1…F4 auf die VGS-1 des 590 (PB1…PB4);
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/audio/AnsageAufbereitung.h"
@@ -65,6 +78,7 @@
 #include <QVector>
 
 #include <memory>
+#include <optional>
 
 class QAudioSink;
 class QIODevice;
@@ -88,8 +102,20 @@ public:
     // auch; 150 ms decken beides mit Reserve und fallen im Ruf nicht auf.
     static constexpr int kVorlaufMs    = 150;
 
+    // VGS-1: vier Kanaele; so lange darf der 590 nach PBn brauchen, bis
+    // er sendet, sonst wird abgebrochen.
+    static constexpr int kVgsKanaele   = 4;
+    static constexpr int kVgsAnlaufMs  = 3000;
+
     static QByteArray befehlSenden()   { return QByteArrayLiteral("W TX1; 0\n"); }
     static QByteArray befehlEmpfangen() { return QByteArrayLiteral("W RX; 0\n"); }
+    /// PB1;…PB4; spielt den Kanal, PB0; haelt an.
+    static QByteArray befehlVgs(int kanal)
+    {
+        return QByteArrayLiteral("W PB") + QByteArray::number(kanal) + QByteArrayLiteral("; 0\n");
+    }
+    /// Ist „F1…F4 aus der VGS-1" eingestellt?
+    static bool vgsEingestellt();
 
     Ts590Sprache(CompanionRigController* rig, WavTxSource* quelle,
                  QObject* parent = nullptr);
@@ -110,6 +136,15 @@ public:
     QString taste(bool an);
     bool getastet() const { return m_getastet; }
 
+    /// VGS-1: Kanal slot+1 abspielen. nullopt: nicht zustaendig (der
+    /// Spieler nimmt seinen eigenen Weg). Sonst leer bei Erfolg oder der
+    /// Grund, warum nicht.
+    std::optional<QString> spieleVgs(int slot);
+    /// Laufende VGS-1-Ansage anhalten (PB0, RX).
+    void stoppeVgs();
+    int vgsKanal() const { return m_vgsKanal; }
+    void setVgsAnlaufMsForTest(int ms) { m_vgsAnlauf.setInterval(ms); }
+
     /// Fuer den Pruefstand: statt des USB-Tongeraets hier hinein schreiben.
     void setTonZielForTest(QIODevice* ziel) { m_testZiel = ziel; }
     void setMaxSendenMsForTest(int ms) { m_hoechstens.setInterval(ms); }
@@ -121,11 +156,15 @@ signals:
     void getastetGeaendert(bool an);
     /// Ein Satz fuer den Betreiber (Sperre waehrend der Sendung, Frist).
     void hinweis(const QString& text);
+    /// Die VGS-1-Ansage ist vorbei (abgespielt, angehalten oder abgebrochen).
+    void vgsZuEnde();
 
 private:
     void pumpe();
     void pruefeWaehrendDerSendung();
     void lasLos(const QString& grund);
+    void beendeVgs(const QString& grund);
+    void vgsSendet(bool an);
 
     CompanionRigController* m_rig;
     WavTxSource*            m_quelle;
@@ -143,6 +182,10 @@ private:
     int                     m_geladen{-1};       // loadCount der Quelle
     float                   m_verstaerkung{1.0f};
     AnsageAufbereitung::Hochpass m_hochpass;
+
+    int                     m_vgsKanal{0};       // 0 = keine VGS-Ansage
+    bool                    m_vgsHatGesendet{false};
+    QTimer                  m_vgsAnlauf;
 };
 
 } // namespace Longpath

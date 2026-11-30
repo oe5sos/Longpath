@@ -34,6 +34,8 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-11-30 — Schalter „F1…F4 aus der VGS-1 des 590";
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include "gui/SetupPage.h"
@@ -118,6 +120,7 @@ private:
     QComboBox*   m_baud{nullptr};
     QCheckBox*   m_selbstStarten{nullptr};
     QCheckBox*   m_sprache590{nullptr};
+    QCheckBox*   m_vgs590{nullptr};
     QLineEdit*   m_host{nullptr};
     QSpinBox*    m_port{nullptr};
     QPushButton* m_test{nullptr};

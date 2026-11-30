@@ -10,6 +10,8 @@
 //                 KI-gestuetzt ueber Anthropic Claude.
 //   2026-11-13 — Vorlauf nach TX1, Hochpass und fester Pegel je
 //                 Ansage; KI-gestuetzt ueber Anthropic Claude.
+//   2026-11-30 — F1…F4 auf die VGS-1 des 590 (PB1…PB4);
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/Ts590Sprache.h"
@@ -60,8 +62,21 @@ Ts590Sprache::Ts590Sprache(CompanionRigController* rig, WavTxSource* quelle,
     m_hoechstens.setSingleShot(true);
     m_hoechstens.setInterval(kMaxSendenMs);
     connect(&m_hoechstens, &QTimer::timeout, this, [this]() {
-        lasLos(tr("TS-590 voice keyer: transmitted for %1 s — switched off.")
-                   .arg(m_hoechstens.interval() / 1000));
+        const QString satz = tr("TS-590 voice keyer: transmitted for %1 s — switched off.")
+                                 .arg(m_hoechstens.interval() / 1000);
+        if (m_vgsKanal > 0) {
+            beendeVgs(satz);
+        } else {
+            lasLos(satz);
+        }
+    });
+
+    m_vgsAnlauf.setSingleShot(true);
+    m_vgsAnlauf.setInterval(kVgsAnlaufMs);
+    connect(&m_vgsAnlauf, &QTimer::timeout, this, [this]() {
+        if (m_vgsKanal <= 0 || m_vgsHatGesendet) { return; }
+        beendeVgs(tr("The TS-590 did not start transmitting VGS-1 channel %1 — "
+                     "is it recorded?").arg(m_vgsKanal));
     });
 
     if (m_rig) {
@@ -71,15 +86,26 @@ Ts590Sprache::Ts590Sprache(CompanionRigController* rig, WavTxSource* quelle,
                 this, &Ts590Sprache::pruefeWaehrendDerSendung);
         connect(m_rig, &CompanionRigController::modusGeaendert,
                 this, &Ts590Sprache::pruefeWaehrendDerSendung);
+        connect(m_rig, &CompanionRigController::sendetGeaendert,
+                this, &Ts590Sprache::vgsSendet);
     }
 }
 
 Ts590Sprache::~Ts590Sprache()
 {
     // Beim Abbau nie einen Sender stehen lassen.
-    if (m_getastet && m_rig) { m_rig->stelle(befehlEmpfangen()); }
+    if (m_vgsKanal > 0 && m_rig) { m_rig->stelle(befehlVgs(0)); }
+    if ((m_getastet || m_vgsKanal > 0) && m_rig) { m_rig->stelle(befehlEmpfangen()); }
     m_pumpe.stop();
     if (m_senke) { m_senke->stop(); }
+}
+
+bool Ts590Sprache::vgsEingestellt()
+{
+    const QString v = AppSettings::instance()
+        .value(QStringLiteral("CompanionRigVoiceKeyerVgs1"), QStringLiteral("False"))
+        .toString().trimmed();
+    return v.compare(QStringLiteral("True"), Qt::CaseInsensitive) == 0;
 }
 
 bool Ts590Sprache::zustaendig() const
@@ -209,8 +235,83 @@ void Ts590Sprache::lasLos(const QString& grund)
     emit hinweis(grund);
 }
 
+std::optional<QString> Ts590Sprache::spieleVgs(int slot)
+{
+    if (!vgsEingestellt() || !zustaendig()) { return std::nullopt; }
+    if (slot < 0 || slot >= kVgsKanaele) {
+        return tr("The VGS-1 has channels 1–4 only (F1–F4).");
+    }
+    if (m_getastet) {
+        return tr("The TS-590 is already transmitting a voice message.");
+    }
+    const QString grund = sperrgrund();
+    if (!grund.isEmpty()) { return grund; }
+
+    if (m_vgsKanal > 0) {
+        // Eine Ansage loest die andere ab. Ohne PB0 wuerde der 590 die
+        // neue hinten anstellen (Wiedergabe-Warteschlange, PB P3…P5).
+        m_rig->stelle(befehlVgs(0));
+    } else if (m_rig->sendet()) {
+        return tr("The TS-590 is already transmitting — VGS-1 channel %1 not started.")
+            .arg(slot + 1);
+    }
+    m_rig->stelle(befehlVgs(slot + 1));
+    m_vgsKanal = slot + 1;
+    // Sendet er schon (Abloesung), zaehlt das Abfallen als Ende.
+    m_vgsHatGesendet = m_rig->sendet();
+    m_vgsAnlauf.start();
+    m_hoechstens.start();
+    qCInfo(lcConnection) << "TS-590 VGS-1: PB" << m_vgsKanal;
+    return QString();
+}
+
+void Ts590Sprache::stoppeVgs()
+{
+    beendeVgs(QString());
+}
+
+void Ts590Sprache::beendeVgs(const QString& grund)
+{
+    if (m_vgsKanal <= 0) { return; }
+    m_vgsAnlauf.stop();
+    m_hoechstens.stop();
+    if (m_rig) {
+        m_rig->stelle(befehlVgs(0));
+        m_rig->stelle(befehlEmpfangen());
+    }
+    m_vgsKanal = 0;
+    m_vgsHatGesendet = false;
+    if (!grund.isEmpty()) {
+        qCWarning(lcConnection) << "TS-590 VGS-1 stopped:" << grund;
+        emit hinweis(grund);
+    }
+    emit vgsZuEnde();
+}
+
+void Ts590Sprache::vgsSendet(bool an)
+{
+    if (m_vgsKanal <= 0) { return; }
+    if (an) {
+        m_vgsHatGesendet = true;
+        m_vgsAnlauf.stop();
+        return;
+    }
+    if (!m_vgsHatGesendet) { return; }
+    // Die Ansage ist zu Ende gespielt, der 590 ist von selbst auf Empfang.
+    qCInfo(lcConnection) << "TS-590 VGS-1: channel" << m_vgsKanal << "done";
+    m_hoechstens.stop();
+    m_vgsKanal = 0;
+    m_vgsHatGesendet = false;
+    emit vgsZuEnde();
+}
+
 void Ts590Sprache::pruefeWaehrendDerSendung()
 {
+    if (m_vgsKanal > 0) {
+        const QString grund = sperrgrund();
+        if (!grund.isEmpty()) { beendeVgs(grund); }
+        return;
+    }
     if (!m_getastet) { return; }
     const QString grund = sperrgrund();
     if (!grund.isEmpty()) { lasLos(grund); }
