@@ -70,6 +70,7 @@ const state = {
   audioRate: 12000,          // ausgehandelt; 48000 wäre Faktor 16 teurer
   spanneHz: 48000,           // gezeigte Bandbreite; 0 = alles
   bildHalten: false,         // Bild einfrieren, solange abgestimmt wird
+  wischZielHz: null,         // wohin der Finger gerade abstimmt (Kopfzeile)
   wischVersatzPx: 0,         // wie weit der Finger von der Mitte weg ist
   wfBoden: null,             // geglaetteter Rauschboden des Wasserfalls (dBm)
   // null = noch nicht versucht, true = 'playback' gesetzt, false = Behelf.
@@ -739,28 +740,32 @@ function zeichneKopf() {
     const c = document.querySelector('.cursor');
     if (c) {
       // Waehrend des Haltens zeigt der Strich, wohin der Finger faehrt.
+      //
+      // Hier stand am Ende ein `return` -- es verliess die GANZE Funktion,
+      // und alles darunter (Frequenzzahl, Band, Spanne) stand beim Wischen
+      // still, bis der Finger losliess (gemessen 2026-11-30).
       if (state.bildHalten) {
         const b = $('scope').getBoundingClientRect().width || 1;
         // Dieselbe Richtung wie die Frequenz oben: der Zeiger folgt dem Finger.
         const anteil = 50 + (state.wischVersatzPx / b) * 100;
         c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
         c.style.opacity = '1';
-        return;
-      }
-      const mitte = link.st.dds[state.trx];
-      const vfo   = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
-      const spanne = bildSpanneHz(0);
-      if (mitte && vfo && spanne > 0) {
-        // 0 % ist der linke Rand, 100 % der rechte; die Mitte ist 50 %.
-        const anteil = 50 + ((vfo - mitte) / spanne) * 100;
-        // Am Rand stehenbleiben statt aus dem Bild zu laufen: ausserhalb
-        // waere er unsichtbar, und dann waere nicht zu sehen, dass die
-        // Frequenz den Ausschnitt verlassen hat.
-        c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
-        c.style.opacity = (anteil < 0 || anteil > 100) ? '0.35' : '1';
       } else {
-        c.style.left = '50%';
-        c.style.opacity = '1';
+        const mitte = link.st.dds[state.trx];
+        const vfo   = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
+        const spanne = bildSpanneHz(0);
+        if (mitte && vfo && spanne > 0) {
+          // 0 % ist der linke Rand, 100 % der rechte; die Mitte ist 50 %.
+          const anteil = 50 + ((vfo - mitte) / spanne) * 100;
+          // Am Rand stehenbleiben statt aus dem Bild zu laufen: ausserhalb
+          // waere er unsichtbar, und dann waere nicht zu sehen, dass die
+          // Frequenz den Ausschnitt verlassen hat.
+          c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
+          c.style.opacity = (anteil < 0 || anteil > 100) ? '0.35' : '1';
+        } else {
+          c.style.left = '50%';
+          c.style.opacity = '1';
+        }
       }
     }
   }
@@ -771,9 +776,14 @@ function zeichneKopf() {
     sp.textContent = hz ? (hz >= 1000 ? Math.round(hz / 1000) + ' kHz' : hz + ' Hz') : '';
   }
 
-  const [mhz, khz, hz] = hzText(s.vfo[state.trx][0]);
+  // Waehrend des Wischens die ZIELfrequenz, nicht die gemeldete (2026-11-30).
+  // Die Meldung kommt erst nach Drosselung und Rundweg zurueck -- ueber rv
+  // spuerbar spaeter --, und dann laeuft die Zahl dem Finger hinterher.
+  const kopfHz = (state.bildHalten && state.wischZielHz) ? state.wischZielHz
+                                                         : s.vfo[state.trx][0];
+  const [mhz, khz, hz] = hzText(kopfHz);
   $('hz').innerHTML = `${mhz}<span class="khz">${khz}</span><span class="dez">${hz}</span>`;
-  $('band').textContent = bandFuer(s.vfo[state.trx][0]);
+  $('band').textContent = bandFuer(kopfHz);
 
   // ── Das S-Meter darf nicht weiterzeigen, wenn niemand mehr misst ───────
   //
@@ -1954,8 +1964,12 @@ $('scope').addEventListener('pointermove', (e) => {
   // beim Umbau die alte Richtung stehen lassen.
   const neu = Math.round((wischHz + weg * proPixel) / raster) * raster;
   wischZiel = neu;
+  state.wischZielHz = neu;
   // Wie weit der Strich vom Bildmittelpunkt weg ist, in Bildpunkten.
   state.wischVersatzPx = weg;
+  // Strich und Zahl folgen dem Finger SOFORT, nicht erst der naechsten
+  // Meldung von Longpath (2026-11-30).
+  zeichneKopf();
   const jetzt = performance.now();
   if (jetzt - wischLetzt < kWischAbstandMs) return;
   wischLetzt = jetzt;
@@ -2807,7 +2821,7 @@ $('scope').addEventListener('pointerup', (e) => {
   }
   wischVon = null; wischAktiv = false; wischZiel = null;
   state.bildHalten = false;
-  state.wischVersatzPx = 0;
+  state.wischVersatzPx = 0; state.wischZielHz = null;
 });
 // Abbruch raeumt GENAU SO AUF wie ein Loslassen.
 //
@@ -2821,7 +2835,7 @@ $('scope').addEventListener('pointerup', (e) => {
 // funkgeraet gefunden". Es war nie das Funkgeraet — es war diese Zeile.
 $('scope').addEventListener('pointercancel', () => {
   wischVon = null; wischAktiv = false; wischZiel = null;
-  state.bildHalten = false; state.wischVersatzPx = 0;
+  state.bildHalten = false; state.wischVersatzPx = 0; state.wischZielHz = null;
   zeiger.clear(); kneifVon = 0;
 });
 
@@ -2830,7 +2844,7 @@ $('scope').addEventListener('pointercancel', () => {
 // Bild ist der eine Zustand, aus dem der Bediener nicht von selbst herausfindet.
 setInterval(() => {
   if (state.bildHalten && zeiger.size === 0 && wischVon === null) {
-    state.bildHalten = false; state.wischVersatzPx = 0;
+    state.bildHalten = false; state.wischVersatzPx = 0; state.wischZielHz = null;
   }
 }, 1000);
 

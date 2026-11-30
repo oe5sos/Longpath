@@ -34,7 +34,11 @@
 html,body{width:100%;height:100vh;height:100dvh}
 body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
      overflow-x:hidden;overflow-y:auto}
-.scope{position:relative;touch-action:none}
+/* pan-y (2026-11-30, vorher none): waagrecht gehoert der Finger dem
+   Abstimmen, senkrecht der Seite. Mit none fing das Bild -- am iPhone fast
+   ein Drittel der Hoehe -- jeden Wisch ab: wer dort zum Scrollen ansetzte,
+   stimmte stattdessen ab, und die Seite stand. */
+.scope{position:relative;touch-action:pan-y}
 .scope canvas{width:100%;height:auto}
 /* Abstimmstrich in der Mitte — dort sitzt die Empfangsfrequenz.
    Der Kopf leuchtet leise, wie alles Anfassbare in dieser Gestaltung: er
