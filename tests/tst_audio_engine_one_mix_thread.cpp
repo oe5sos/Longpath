@@ -23,6 +23,7 @@
 #include "core/IAudioBus.h"
 #include "core/audio/MasterMixer.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 #include "fakes/FakeAudioBus.h"
 
@@ -196,6 +197,62 @@ private slots:
         QCOMPARE(h->engine->masterMixForTest().producingSliceCount(), 0);
         QCOMPARE(h->engine->antiVoxMixForTest().producingSliceCount(), 0);
         h->engine->setMixThreadContext(nullptr);
+    }
+
+    // 2026-11-30: auch der Mithoerton kommt nicht mehr vom Sende-Faden in
+    // den Mischer; der Misch-Thread holt ihn ab.
+    void theMonitorIsPutIntoTheMixByTheMixThread()
+    {
+        auto h = makeHarness();
+        h->engine->setTxMonitorEnabled(true);
+        const std::vector<float> mono(64, 0.5f);
+        h->engine->txMonitorBlockReady(mono.data(), 64);
+
+        std::vector<float> out(128, 0.0f);
+        QCOMPARE(h->engine->masterMixForTest().tryDrain(out.data(), 64), 0);
+        h->engine->takeMonitorBlocksForTest();
+        QCOMPARE(h->engine->masterMixForTest().tryDrain(out.data(), 64), 64);
+    }
+
+    // Der Misch-Thread liest die Scheibe nicht selbst: Stummschalten und
+    // Entfernen muessen trotzdem sofort wirken.
+    void muteAndRemovalReachTheMixThread()
+    {
+        auto h = makeHarness();
+        QCOMPARE(h->radio->addSlice(), 0);
+        const int second = h->radio->addSlice(QString(), true);
+        QCOMPARE(second, 1);
+        float peak = 0.0f;
+        connect(h->engine, &AudioEngine::antiVoxBlockReady, h->engine,
+                [&peak](const float* d, int frames) {
+                    for (int i = 0; i < frames * 2; ++i) {
+                        peak = std::max(peak, std::abs(d[i]));
+                    }
+                },
+                Qt::DirectConnection);
+        const std::vector<float> block(2 * 512, 0.25f);
+        const auto run = [&](int sliceId) {
+            h->drains.store(0);
+            for (int i = 0; i < 6; ++i) {
+                h->engine->rxBlockReady(sliceId, block.data(), 512);
+            }
+            peak = 0.0f;
+            h->engine->rxBlockReady(sliceId, block.data(), 512);
+        };
+
+        run(0);
+        QVERIFY(peak > 0.1f);
+        h->radio->sliceById(0)->setMuted(true);
+        run(0);
+        QCOMPARE(peak, 0.0f);
+        h->radio->sliceById(0)->setMuted(false);
+        run(0);
+        QVERIFY(peak > 0.1f);
+
+        h->radio->removeSlice(second);
+        QVERIFY(h->radio->sliceById(second) == nullptr);
+        run(second);
+        QCOMPARE(h->drains.load(), 0);
     }
 
     // Eine Kiwi-Scheibe jenseits dessen, was das Funkgeraet traegt, findet
