@@ -736,6 +736,59 @@ private slots:
         QVERIFY2(bild.value(160) > grund + 10.0f, "das Signal steigt nicht");
     }
 
+    // 3l ─────────────────────────────────────────────────────────────────
+    // 2026-11-30: „schoen waere es, wenn der sendebereich im panadapter, von
+    // unten bis zu den spitzen in der farbe orange waere ... dass das voll
+    // aussieht".
+    void sendebereichIstUnterDerLinieOrangeGefuellt()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setPanFillEnabled(false);          // gilt auch ohne Kurvenfuellung
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);        // Punkte 50 bis 249
+        fuettern(w, QVector<float>(kBins, 1e-10f));
+
+        auto male = [&]() {
+            QImage bild(800, 400, QImage::Format_ARGB32);
+            bild.fill(Qt::black);
+            QPainter p(&bild);
+            w.paintSpectrumForTest(p, bild.rect());
+            return bild;
+        };
+        auto orange = [](const QColor& c) {
+            return c.red() > 120 && c.red() > c.blue() + 70
+                && c.green() < c.red();
+        };
+
+        const QImage empfang = male();
+        QVERIFY(!orange(empfang.pixelColor(150, 396)));
+
+        w.setMoxOverlay(true);
+        QVector<float> stimme(kBins, 1e-14f);
+        for (int b = 150; b < 260; ++b) { stimme[b] = 1e-5f; }
+        for (int i = 0; i < 3; ++i) { fuettern(w, stimme); }
+        const QImage senden = male();
+        // Ganz unten und mitten in der Box: gefuellt, auch ueber dem Fusz.
+        QVERIFY2(orange(senden.pixelColor(160, 396)),
+                 qPrintable(senden.pixelColor(160, 396).name()));
+        QVERIFY(orange(senden.pixelColor(60, 396)));
+        // Neben der Box und ueber der Spitze: nichts.
+        QVERIFY(!orange(senden.pixelColor(600, 396)));
+        QVERIFY(!orange(senden.pixelColor(30, 396)));
+        QVERIFY(!orange(senden.pixelColor(160, 2)));
+
+        const QString ziel = qEnvironmentVariable("LONGPATH_BLATT_DIR");
+        if (!ziel.isEmpty()) {
+            QVERIFY(senden.save(ziel + QStringLiteral("/tx-flaeche.png")));
+        }
+
+        w.setMoxOverlay(false);
+        fuettern(w, QVector<float>(kBins, 1e-10f));
+        QVERIFY(!orange(male().pixelColor(160, 396)));
+    }
+
     // 3j ─────────────────────────────────────────────────────────────────
     // 2026-11-29, FLEX-8400 mit 1 W: „meine signale sind nach oben hin
     // deutlich kleiner als alle anderen". Die lauteste Stelle reicht immer
