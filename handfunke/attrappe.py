@@ -92,6 +92,28 @@ if '--rotorstand' in sys.argv:
         ROTOR['ist'] = ROTOR['ziel'] = float(sys.argv[_i + 1]) % 360
 
 
+# ── Die Antenne (2026-11-29) ───────────────────────────────────────────
+# Wie `antenna:` in TciServer.cpp. Die Listen sind die einer Flex 8400
+# (ant_list / tx_ant_list); --antennen-hpsdr nimmt stattdessen die eines
+# OpenHPSDR-Geraets mit Alex (ANT1-3 + Empfangsbuchsen).
+# --ohne-antenne: ein aelteres Longpath, das den Befehl nicht kennt und
+# schweigt -- so laesst sich der leise Hinweis der App pruefen.
+OHNE_ANTENNE = '--ohne-antenne' in sys.argv
+if '--antennen-hpsdr' in sys.argv:
+    ANT_RX = ['ANT1', 'ANT2', 'ANT3', 'EXT1', 'EXT2', 'XVTR']
+    ANT_TX = ['ANT1', 'ANT2', 'ANT3']
+else:
+    ANT_RX = ['ANT1', 'ANT2', 'RX_A', 'RX_B', 'XVTA', 'XVTB']
+    ANT_TX = ['ANT1', 'ANT2', 'XVTA', 'XVTB']
+ANTENNE = {'rx': 'ANT1', 'tx': 'ANT1'}
+# Alle offenen Verbindungen: eine Aenderung hoeren alle, wie am Server.
+VERBINDUNGEN = []
+
+
+def _antenne_ist():
+    return f'antenna_ist:0,{ANTENNE["rx"]},{ANTENNE["tx"]};'
+
+
 def _rotor_nachziehen():
     """Zieht die gemeldete Stellung dem Ziel nach, 6 Grad je Sekunde --
     etwa so schnell wie ein echter Rotor."""
@@ -485,6 +507,39 @@ class Verbindung(threading.Thread):
                     f'{band},{mode},{rs},{re_};')
             print(f'  {self.addr[1]}: log_last {n} -> {len(liste)} Zeilen')
             self.sende_text(f'log_last_ok:{len(liste)};')
+        elif name.startswith('antenna') and OHNE_ANTENNE:
+            # Ein aelteres Longpath kennt den Befehl nicht und schweigt.
+            print(f'  {self.addr[1]}: {name} (--ohne-antenne: keine Antwort)')
+        elif name == 'antenna_list':
+            self.sende_text(f'antenna_list:{"|".join(ANT_RX)},{"|".join(ANT_TX)};')
+        elif name == 'antenna':
+            trx = args[0] if args and args[0] else '0'
+            if trx != '0':
+                self.sende_text(f'antenna_err:{trx},kein empfaenger;')
+            else:
+                self.sende_text(_antenne_ist())
+        elif name in ('antenna_rx', 'antenna_tx'):
+            # NICHT gutmuetiger als der echte Server: nur Namen aus der
+            # Liste, und die Sendeantenne nicht waehrend des Sendens.
+            senden = name == 'antenna_tx'
+            trx = args[0] if args and args[0] else '0'
+            wunsch = args[1] if len(args) > 1 else ''
+            liste = ANT_TX if senden else ANT_RX
+            treffer = [n for n in liste if n.lower() == wunsch.lower()]
+            if trx != '0':
+                self.sende_text(f'antenna_err:{trx},kein empfaenger;')
+            elif not treffer:
+                print(f'  {self.addr[1]}: {name} ABGELEHNT ({wunsch!r})')
+                self.sende_text(f'antenna_err:{trx},unbekannte antenne {wunsch};')
+            elif senden and self.sendet:
+                print(f'  {self.addr[1]}: {name} ABGELEHNT (es wird gesendet)')
+                self.sende_text(f'antenna_err:{trx},senden laeuft;')
+            else:
+                ANTENNE['tx' if senden else 'rx'] = treffer[0]
+                print(f'  {self.addr[1]}: {name} -> {treffer[0]}')
+                self.sende_text(f'antenna_ok:{"tx" if senden else "rx"},{trx},{treffer[0]};')
+                for v in list(VERBINDUNGEN):
+                    v.sende_text(_antenne_ist())
         elif name in ('rotor', 'rotor_to', 'rotor_stop'):
             # Ein Rotor aus Pappe. Er dreht nicht wirklich, aber er zieht
             # seine gemeldete Stellung langsam nach -- sonst liesse sich am
@@ -862,6 +917,8 @@ class Verbindung(threading.Thread):
             time.sleep((IQ_BLOCK // 2) / IQ_RATE)
 
         print(f'Client {self.addr[1]} weg')
+        if self in VERBINDUNGEN:
+            VERBINDUNGEN.remove(self)
         self.sock.close()
 
 
@@ -892,7 +949,9 @@ def main():
     try:
         while True:
             sock, addr = srv.accept()
-            Verbindung(sock, addr).start()
+            v = Verbindung(sock, addr)
+            VERBINDUNGEN.append(v)
+            v.start()
     except KeyboardInterrupt:
         pass
     finally:

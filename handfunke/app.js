@@ -15,6 +15,8 @@ import { Sendetasten, SENDEN, TUNE, ablehnText } from './sendetaste.js';
 import { Zeichenbremse } from './ton-vorrang.js';
 import { bildIstAlt } from './aufwachen.js';
 import { desktopStarten } from './desktop.js';
+import { listeLesen, istLesen, pillenText, fehlerText as antFehlerText,
+         ALT_HINWEIS, WARTE_MS as ANT_WARTE_MS } from './antenne.js';
 import { zeiger as zeigerBauen, sEinheiten, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
 import { standLesen, zustandText, fehlerText as rotorFehlerText,
          peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung as RotorSicherung,
@@ -3194,6 +3196,150 @@ $('rotorStop').addEventListener('click', () => {
 // haeufiger zu fragen kostet nur Leitung.
 rotorTakt = setInterval(rotorHolen, 2000);
 link.addEventListener('ready', () => setTimeout(rotorHolen, 500));
+
+// ── Die Antenne (2026-11-29, Entwurf A) ───────────────────────────────────
+//
+// Eine Pille zeigt RX und TX; ein Tipp oeffnet die Auswahl mit beiden
+// Reihen. Angeboten wird NUR, was Longpath als Liste des Geraets meldet
+// (`antenna_list:`) -- die Flex hat kein ANT3, und eine Seite, die es
+// trotzdem anbietet, verspricht etwas, das der Draht nicht tut. Geschaltet
+// wird erst mit der Bestaetigung `antenna_ist:`, nicht beim Tippen: die
+// Pille zeigt, was Longpath sagt, nicht was hier gewuenscht wurde.
+const ant = { liste: null, stand: null, alt: false, warte: null, offen: false };
+
+function antSendet() { return link.ready && (link.st.mox || link.st.tune); }
+
+function antZeigen() {
+  const da = !!(ant.liste && (ant.liste.rx.length || ant.liste.tx.length));
+  const sichtbar = da || ant.alt;
+  $('antZeile').hidden = !sichtbar;
+  $('antCaps').hidden = !sichtbar;
+  const pille = $('antPille');
+  if (ant.alt) {
+    pille.textContent = 'ANT —';
+    pille.classList.add('tot');
+    pille.disabled = true;
+    $('antHinweis').textContent = ALT_HINWEIS;
+  } else {
+    pille.classList.remove('tot');
+    pille.disabled = !da;
+    $('antHinweis').textContent = '';
+    // Namen kommen vom Server: als Text einsetzen, nie als HTML.
+    const t = pillenText(ant.stand);
+    pille.textContent = '';
+    const teil = (klein, name) => {
+      if (klein) { const k = document.createElement('small'); k.textContent = klein; pille.append(k); }
+      pille.append(document.createTextNode(name));
+    };
+    if (t.tx) { teil('RX', t.rx); teil('TX', t.tx); } else { teil('', t.rx); }
+  }
+  pille.classList.toggle('on', ant.offen);
+  if (!da && ant.offen) { antZu(); }
+  if (ant.offen) { antBlattFuellen(); }
+}
+
+function antBlattFuellen() {
+  const reihe = (ziel, liste, an, senden) => {
+    const el = $(ziel);
+    el.innerHTML = '';
+    for (const n of liste) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (n === an ? ' on' : '');
+      b.textContent = n;
+      b.addEventListener('click', () => antWaehlen(senden, n));
+      el.append(b);
+    }
+  };
+  const st = ant.stand || {};
+  reihe('antRx', ant.liste.rx, st.rx, false);
+  reihe('antTx', ant.liste.tx, st.tx, true);
+  $('antTx').hidden = $('antTxCaps').hidden = !ant.liste.tx.length;
+  // Beim Senden schaltet Longpath die Sendeantenne nicht um. Die Reihe
+  // bleibt sichtbar (man soll sehen, worueber gesendet wird), ist aber
+  // gedaempft und schickt nichts.
+  const sperre = antSendet();
+  $('antTx').classList.toggle('antGesperrt', sperre);
+  if (sperre) {
+    $('antMeldung').textContent = antFehlerText('senden laeuft');
+  } else if ($('antMeldung').dataset.sperre === '1') {
+    $('antMeldung').textContent = '';
+  }
+  $('antMeldung').dataset.sperre = sperre ? '1' : '';
+  $('antGeraet').textContent = link.st.device || '';
+}
+
+function antAuf() {
+  if (!ant.liste) { return; }
+  ant.offen = true;
+  $('antMeldung').textContent = '';
+  $('antBlatt').hidden = false;
+  $('antSchleier').hidden = document.body.classList.contains('dt');
+  if (document.body.classList.contains('dt')) {
+    // Am Desktop unter der Pille, rechtsbuendig an ihr.
+    const r = $('antPille').getBoundingClientRect();
+    const b = $('antBlatt');
+    b.style.top = (r.bottom + window.scrollY + 8) + 'px';
+    b.style.left = Math.max(8, r.right + window.scrollX - 330) + 'px';
+  } else {
+    $('antBlatt').style.top = $('antBlatt').style.left = '';
+  }
+  antZeigen();
+}
+
+function antZu() {
+  ant.offen = false;
+  $('antBlatt').hidden = true;
+  $('antSchleier').hidden = true;
+  $('antPille').classList.remove('on');
+}
+
+function antWaehlen(senden, name) {
+  if (!link.ready) { $('antMeldung').textContent = 'keine Verbindung — nicht umgeschaltet'; return; }
+  if (senden && antSendet()) { return; }
+  link.send(`antenna_${senden ? 'tx' : 'rx'}:${state.trx},${name}`);
+  $('antMeldung').textContent = '';
+}
+
+function antHolen() {
+  if (!link.ready) { return; }
+  link.send('antenna_list:');
+  link.send(`antenna:${state.trx}`);
+  // Ein aelteres Longpath kennt den Befehl nicht und schweigt. Dann ein
+  // leiser Hinweis -- kein Fehler, der Bediener hat nichts falsch gemacht.
+  clearTimeout(ant.warte);
+  ant.warte = setTimeout(() => {
+    if (!ant.liste) { ant.alt = true; antZeigen(); }
+  }, ANT_WARTE_MS);
+}
+
+link.addEventListener('antliste', (e) => {
+  ant.liste = listeLesen((e.detail || {}).args || []);
+  ant.alt = false;
+  antZeigen();
+});
+link.addEventListener('antist', (e) => {
+  const st = istLesen((e.detail || {}).args || []);
+  if (!st || st.trx !== state.trx) { return; }
+  ant.stand = st;
+  antZeigen();
+});
+link.addEventListener('antok', () => { $('antMeldung').textContent = ''; });
+link.addEventListener('antfehler', (e) => {
+  $('antMeldung').textContent = antFehlerText((e.detail || {}).text || '');
+  if (!ant.offen && ant.liste) { antAuf(); }
+});
+link.addEventListener('state', () => { if (ant.offen) { antBlattFuellen(); } });
+link.addEventListener('ready', () => setTimeout(antHolen, 300));
+$('antPille').addEventListener('click', () => { if (ant.offen) { antZu(); } else { antAuf(); } });
+$('antSchleier').addEventListener('click', antZu);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ant.offen) { antZu(); } });
+// Am Desktop schliesst ein Klick daneben.
+document.addEventListener('pointerdown', (e) => {
+  if (!ant.offen || !document.body.classList.contains('dt')) { return; }
+  if ($('antBlatt').contains(e.target) || $('antPille').contains(e.target)) { return; }
+  antZu();
+});
 
 // ── Zurueck aus dem Hintergrund (2026-10-05) ──────────────────────────────
 //

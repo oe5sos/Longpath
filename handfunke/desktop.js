@@ -212,6 +212,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       rechts.append(p);
     }
     hin(document.querySelector('.sliders'), rechts);
+    // Antenne (2026-11-29): als Zeile in „Combined", die Leiste oben ist voll.
+    const ant = mk('<div class="dtZeile dtAnt"><span class="caps">Antenne</span></div>');
+    comb.insertBefore(ant, comb.querySelector('#dtVersatz'));
+    hin($('antZeile'), ant);
     hin($('rotorFeld'), rechts);
     hin(document.querySelector('.mikrow'), rechts);
 

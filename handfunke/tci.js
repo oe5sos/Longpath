@@ -281,6 +281,12 @@ export class TciLink extends EventTarget {
       // ausschliesslich ueber rotor_to.
       case 'rotor_peilung':     this._emit('peilung', { args }); break;
       case 'rotor_peilung_err': this._emit('peilungfehler', { args }); break;
+      // Die Antenne (2026-11-29, Longpath-eigen). Durchgereicht, nicht
+      // gedeutet -- das macht antenne.js.
+      case 'antenna_list':    this._emit('antliste', { args }); break;
+      case 'antenna_ist':     this._emit('antist', { args }); break;
+      case 'antenna_ok':      this._emit('antok', { args }); break;
+      case 'antenna_err':     this._emit('antfehler', { text: args.slice(1).join(',') }); break;
       // Ein abgelehnter Sendewunsch, mit Grund. Bis zum 2026-10-04 kam
       // hier gar nichts, und ein stummes Nein ist auf einer
       // Fernbedienung nicht von einem Defekt zu unterscheiden.

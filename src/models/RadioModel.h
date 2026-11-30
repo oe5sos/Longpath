@@ -3174,6 +3174,15 @@ signals:
     /// `anf=` trägt — auch dann, wenn jemand an der Maschine selbst
     /// oder in SmartSDR geschaltet hat.
     void flexSliceNoiseChanged(bool nr, bool nb, bool anf);
+    /// Was die Maschine über die Antennen ihrer Hauptscheibe meldet
+    /// (`rxant=` / `txant=` im Scheibenschub). Leer heisst: dieser
+    /// Schub nannte die Antenne nicht (2026-11-29).
+    void flexSliceAntenneGemeldet(const QString& rxAntenne,
+                                  const QString& txAntenne);
+    /// Die Liste der Antennen, die das Gerät hat, hat sich geändert
+    /// (Flex: `ant_list=` / `tx_ant_list=`; sonst neues Gerät).
+    /// Der TCI-Server meldet sie dann an alle Clients (2026-11-29).
+    void antennenListeGeaendert();
     // Die Maschine hat Longpath als GUI-Client angenommen.
     void flexGuiClientRegistered(const QString& guiClientId);
     // Fertiger FFT-Rahmen in dBm, und die Wasserfallzeile (roh, ein
@@ -3933,6 +3942,20 @@ public:
     /// zwei Wahrheiten.
     void setFlexSliceMode(DSPMode mode);
 
+    /// Antenne der Flex-Scheibe stellen (`slice set <n> rxant=|txant=`).
+    /// Ohne Scheibennummer oder Verbindung passiert nichts.
+    void setFlexSliceAntenna(const QString& antenna, bool senden);
+
+    /// Die Antennen, die das Gerät WIRKLICH hat (2026-11-29, TCI
+    /// `antenna_list:` für die App). An der Flex die Liste, die sie
+    /// selbst meldet (`ant_list=` für Empfang, `tx_ant_list=` für
+    /// Senden) — dort gibt es meist nur ANT1, ANT2 und die RX-Buchsen,
+    /// kein ANT3/ANT4. An einem OpenHPSDR-Gerät dieselbe Rechnung wie
+    /// das Aufklappfeld im Panadapter (BoardCapabilities + SKU, siehe
+    /// core/AntennaLabels.h). Leer heisst: keine Umschaltung bekannt —
+    /// und das ist eine Auskunft, kein Fehler.
+    QStringList verfuegbareAntennen(bool senden) const;
+
     /// Die Filterflanken der Flex-Scheibe stellen (Hertz, bezogen auf
     /// die Traegerfrequenz — genau wie `filter_lo`/`filter_hi` im
     /// Scheibenzustand).
@@ -4189,6 +4212,9 @@ public:
     {
         verarbeiteFlexZustandszeile(object, kvs);
     }
+    /// Die Nummer der Hauptscheibe setzen, wie sie sonst aus
+    /// „slice list" kommt (Antennen-Prüfstand, 2026-11-29).
+    void setzeFlexSliceIdForTest(const QString& id) { m_flexSliceId = id; }
 #endif
 
     /// Den Sendetonstrom anlegen lassen. Die Antwort traegt die
@@ -4257,6 +4283,12 @@ private:
     // Fassung schrieb 50 hin und stellte beim Trennen eine 1 zurueck,
     // die dort nie gestanden hatte.
     QString              m_flexSliceId;           // „0"
+    // Was die Flex an Antennen meldet (`ant_list=` / `tx_ant_list=`).
+    // `m_flexAntennenGemeldet` unterscheidet „nie gemeldet" von „leer"
+    // (HAUSSTIL Regel 7). Beim Trennen vergessen.
+    QStringList          m_flexRxAntennen;
+    QStringList          m_flexTxAntennen;
+    bool                 m_flexAntennenGemeldet{false};
     QString              m_flexAudioLevelWas;
     QString              m_flexAudioMuteWas;
     QString              m_flexMuteLocalWas;
