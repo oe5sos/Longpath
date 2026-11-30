@@ -4112,10 +4112,18 @@ const REGLER = {
          lesen: () => link.st.agcGain[state.trx],
          senden: (v) => link.send(`agc_gain:${state.trx},${v}`) },
 };
+// An der Flex (2026-11-30): sql_level und agc_gain sind dort die Regler der
+// Flex selbst, squelch_level und agc_threshold, je 0..100 -- keine dB (so
+// reicht sie auch AetherSDR durch). Erkannt an der Geraetemeldung.
+const istFlex = () => /^FLEX/i.test(link.st.device || '');
+function reglerBereich(art) {
+  const r = REGLER[art];
+  return istFlex() ? { ...r, min: 0, max: 100, einheit: '' } : r;
+}
 let reglerArt = null, reglerZuletzt = 0, reglerWartet = null;
-function reglerText(v) { return String(Math.round(v)).replace('-', '\u2212') + REGLER[reglerArt].einheit; }
+function reglerText(v) { return String(Math.round(v)).replace('-', '\u2212') + reglerBereich(reglerArt).einheit; }
 function reglerSenden(v, endgueltig) {
-  const r = REGLER[reglerArt];
+  const r = reglerBereich(reglerArt);
   v = Math.max(r.min, Math.min(r.max, Math.round(v)));
   $('reglerSchieber').value = v;
   $('reglerWert').textContent = reglerText(v);
@@ -4125,7 +4133,7 @@ function reglerSenden(v, endgueltig) {
   else { reglerWartet = setTimeout(() => { reglerZuletzt = performance.now(); r.senden(v); }, 100); }
 }
 function reglerOeffnen(art) {
-  const r = REGLER[art];
+  const r = reglerBereich(art);
   const v = r.lesen();
   if (v === null || v === undefined) { return; }   // Longpath hat noch nichts gemeldet
   reglerArt = art;
