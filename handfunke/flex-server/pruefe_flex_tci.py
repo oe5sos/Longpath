@@ -292,6 +292,28 @@ async def sql_agc(flex, t):
            "dB-Wert von Longpath wird auf 0 begrenzt, nicht durchgereicht")
 
 
+async def speicher(flex, t):
+    """2026-11-30: Speicherplaetze der Flex in der App, Abruf auf UNSERE Scheibe."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    flex.melde("memory 3 owner=OE5SOS group= freq=7.155000 name=OE\x7fRunde mode=LSB")
+    flex.melde("memory 7 owner=OE5SOS group= freq=14.074000 name=FT8 mode=DIGU")
+    flex.melde("memory 9 owner=x group= freq=21.000000 name=alt mode=USB")
+    flex.melde("memory 9 removed")
+    await asyncio.sleep(0.3)
+    t.sende("memory_list:;")
+    pruefe(await warte(lambda: "memory_list_ok:2;" in t.texte, 2), "zwei Plaetze, der geloeschte fehlt")
+    pruefe("memory_zeile:3,7155000,lsb,OE Runde;" in t.texte, "Name mit Leerzeichen, Frequenz in Hz")
+    pruefe("memory_zeile:7,14074000,digu,FT8;" in t.texte, "Betriebsart in TCI-Schreibweise")
+    t.sende("memory_recall:0,3;")
+    pruefe(await warte(lambda: flex.hat("slice tune 0 7.155000"), 2), "eigene Scheibe abgestimmt")
+    pruefe(await warte(lambda: flex.hat("slice set 0 mode=LSB"), 2), "Betriebsart gesetzt")
+    pruefe(not flex.hat("memory apply"), "kein memory apply (das traefe die aktive Scheibe)")
+    pruefe(await warte(lambda: "memory_recall_ok:3;" in t.texte, 2), "bestaetigt")
+    t.sende("memory_recall:0,9;")
+    pruefe(await warte(lambda: "memory_err:kein speicher 9;" in t.texte, 2), "geloeschter Platz abgelehnt")
+    pruefe(flex.hat("sub memories all"), "Speicher abonniert")
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -308,6 +330,7 @@ async def haupt():
     await fall("Bandspeicher", FalscheFlex(), bandspeicher)
     await fall("Bandspeicher nach Neustart", FalscheFlex(), speicher_ueberlebt)
     await fall("SQL und AGC", FalscheFlex(), sql_agc)
+    await fall("Speicherkanaele", FalscheFlex(), speicher)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 

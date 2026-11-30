@@ -163,6 +163,7 @@ class Flex(asyncio.DatagramProtocol):
         self.station = station
         self.handle = None
         self.scheiben, self.pans, self.meter = {}, {}, {}
+        self.speicher = {}             # Speicherplatz -> Felder (memory <nr> ...)
         self.slice_nr = None
         self.pan_id = None
         self.ton_strom = None
@@ -206,7 +207,7 @@ class Flex(asyncio.DatagramProtocol):
         if code != 0:
             raise ConnectionError(f"Flex lehnt die Anmeldung ab: {text}")
         await self.befehl(f"client station {self.station}")
-        for was in ("slice", "pan", "meter"):
+        for was in ("slice", "pan", "meter", "memories"):
             await self.befehl(f"sub {was} all")
         await asyncio.sleep(1.5)
         self._pruefe_frei()
@@ -356,6 +357,16 @@ class Flex(asyncio.DatagramProtocol):
         elif len(teile) >= 3 and teile[:2] == ["display", "pan"]:
             ziel = self.pans.setdefault(teile[2], {})
             rest = teile[3:]
+        elif len(teile) >= 2 and teile[0] == "memory" and teile[1].isdigit():
+            # Speicherplaetze der Flex (2026-11-30), Format nach AetherSDR
+            # MemoryWireCodec: `memory <nr> freq=.. mode=.. name=..`,
+            # `memory <nr> removed` beim Loeschen; Leerzeichen als 0x7f.
+            nr = int(teile[1])
+            if "removed" in teile[2:]:
+                self.speicher.pop(nr, None)
+                return
+            ziel = self.speicher.setdefault(nr, {})
+            rest = teile[2:]
         else:
             return
         for t in rest:
@@ -707,6 +718,41 @@ class Geraet:
                           else "antenna_err:0,flex lehnt ab;")
         elif name == "antenna_tx":
             self.text("antenna_err:0,nur empfang;")
+        # -- Speicherkanaele (2026-11-30) ------------------------------------
+        #     memory_list:;          -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
+        #                               memory_list_ok:<anzahl>;
+        #     memory_recall:0,<nr>;  -> memory_recall_ok:<nr>; / memory_err:<grund>;
+        # Der Abruf stimmt die EIGENE Scheibe nach Frequenz und Betriebsart
+        # des Speichers ab: `memory apply` der Flex wirkt auf die aktive
+        # Scheibe (AetherSDR RadioModel.cpp), und die muss nicht unsere sein.
+        elif name == "memory_list":
+            plaetze = sorted(f.speicher.items())
+            n = 0
+            for nr, w in plaetze:
+                hz = int(round(zahl(w.get("freq")) * 1e6))
+                if hz <= 0:
+                    continue
+                name_ = w.get("name", "").replace("\x7f", " ")
+                name_ = name_.replace(",", " ").replace(";", " ").strip()[:32]
+                mode = ZU_TCI.get(w.get("mode", ""), w.get("mode", "").lower())
+                self.text(f"memory_zeile:{nr},{hz},{mode},{name_};")
+                n += 1
+            self.text(f"memory_list_ok:{n};")
+        elif name == "memory_recall" and nur_erste and zwei.isdigit():
+            w = f.speicher.get(int(zwei))
+            hz = int(round(zahl(w.get("freq")) * 1e6)) if w else 0
+            if not w or hz <= 0:
+                self.text(f"memory_err:kein speicher {zwei};")
+            elif self.hub.gesperrt:
+                self.text("memory_err:gesperrt;")
+            else:
+                await f.befehl(f"slice tune {nr} {hz / 1e6:.6f} autopan=0")
+                if abs(hz - f.mitte_hz()) > 0.4 * f.spanne_hz():
+                    await f.befehl(f"display pan set {f.pan_id} center={hz / 1e6:.6f}")
+                mode = w.get("mode", "")
+                if mode and mode != f.scheibe.get("mode"):
+                    await f.befehl(f"slice set {nr} mode={mode}")
+                self.text(f"memory_recall_ok:{zwei};")
         # -- Bandtaste (2026-11-30) -----------------------------------------
         elif name == "band" and nur_erste:
             await self._band(f, nr, zwei)
