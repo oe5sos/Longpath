@@ -109,7 +109,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     fbText = comb.querySelector('#dtFb');
     hin(document.querySelector('header'), rechts);
     rechts.append(comb);
-    hin(document.querySelector('.vfo'), comb.querySelector('#dtComb'));
+    if (nb) {
+      // Wie Longpath (2026-11-30): die Frequenz steht im Panadapter-Kopf,
+      // nicht im Combined-Panel. Kopfleiste „PANADAPTER · Mitte" darueber.
+      const kopf = mk('<div id="dtPanKopf" class="dtKopf"><span class="dtPunkt"></span>' +
+        '<span class="caps">Panadapter · <span id="dtPanHz">—</span></span></div>');
+      mitte.insertBefore(kopf, mitte.firstChild);
+      gebaut.push(kopf);
+      hin(document.querySelector('.vfo'), mitte, kopf.nextSibling);
+      const titel = comb.querySelector('.caps');
+      titel.classList.add('dtKopf');
+      titel.innerHTML = '<span>Combined</span><span class="dtReiter an">RX</span>';
+    } else {
+      hin(document.querySelector('.vfo'), comb.querySelector('#dtComb'));
+    }
     hin($('agc'), comb.querySelector('#dtAgcW'));
     hin($('agcWert'), comb.querySelector('#dtAgcW'));
     hin($('ritZeile'), comb.querySelector('#dtVersatz'));
@@ -218,6 +231,12 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     const fbNeu = f ? f.textContent.trim()
       : breite ? (breite >= 1000 ? (breite / 1000).toFixed(2).replace(/0$/, '') + 'k' : breite + ' Hz') : '—';
     if (fbText && fbText.textContent !== fbNeu) { fbText.textContent = fbNeu; }
+    const ph = document.getElementById('dtPanHz');
+    if (ph) {
+      const d = link.st.dds && link.st.dds[0];
+      const t = d ? (d / 1e6).toFixed(6) + ' MHz' : '—';
+      if (ph.textContent !== t) { ph.textContent = t; }
+    }
     const s = document.getElementById('dtSchr');
     if (s) { const hz = schrittHz(); s.textContent = hz === 1000 ? '1 kHz' : hz + ' Hz'; }
     // Log spiegeln: die Zeilen der Logliste, ohne eigene Abfrage-Logik.
