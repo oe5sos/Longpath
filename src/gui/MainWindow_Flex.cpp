@@ -58,6 +58,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-18 — Original for Longpath by Martin Fischer, AI-assisted
 //                 via Anthropic Claude (Cowork).
 //   2026-11-11 — Der Sprachspeicher als Quelle der Sendepumpe (F1…F10
@@ -449,9 +451,14 @@ void MainWindow::wireFlex()
                  gewaehlt == NrSlot::NR4 || gewaehlt == NrSlot::MNR);
 
             if (AudioEngine* ae = m_radioModel->audioEngine()) {
+                // NR3 hat einen eigenen Anteil (⚙/Rechtsklick), die
+                // anderen laufen ganz. Fest 1.0 verschluckte bei NR3
+                // schwache Signale samt Rauschen (2026-11-30).
+                const float anteil = gewaehlt == NrSlot::NR3
+                    ? float(s->nr3Strength()) / 100.0f : 1.0f;
                 ae->setExternalAudioNr(s->sliceIndex(),
                                        eigenesVerfahren ? gewaehlt : NrSlot::Off,
-                                       1.0f);
+                                       anteil);
                 ae->setExternalAudioNrTuning(
                     s->sliceIndex(),
                     static_cast<int>(s->nr2GainMethod()),
@@ -495,6 +502,16 @@ void MainWindow::wireFlex()
         for (const auto& c : m_flexNrTuningBand) { disconnect(c); }
         m_flexNrTuningBand.clear();
         m_flexNrTuningBand
+            // NR3-Anteil: rein am Rechner, an die Maschine geht dafuer
+            // nichts -- sonst feuerte jeder Reglerschritt Befehle.
+            << connect(ziel, &SliceModel::nr3StrengthChanged, this, [this, ziel](int prozent) {
+                   if (m_shuttingDown || !m_radioModel) { return; }
+                   if (ziel->activeNr() != NrSlot::NR3) { return; }
+                   if (AudioEngine* ae = m_radioModel->audioEngine()) {
+                       ae->setExternalAudioNr(ziel->sliceIndex(), NrSlot::NR3,
+                                              float(prozent) / 100.0f);
+                   }
+               })
             << connect(ziel, &SliceModel::nr2GainMethodChanged, this, [rauschHinaus](Longpath::EmnrGainMethod) { rauschHinaus(); })
             << connect(ziel, &SliceModel::nr2NpeMethodChanged,  this, [rauschHinaus](Longpath::EmnrNpeMethod)  { rauschHinaus(); })
             << connect(ziel, &SliceModel::nr2AeFilterChanged,   this, [rauschHinaus](bool) { rauschHinaus(); })

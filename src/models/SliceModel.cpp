@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -1510,6 +1512,14 @@ void SliceModel::setFlexNrLevel(int stufe)
     emit flexNrLevelChanged(s);
 }
 
+void SliceModel::setNr3Strength(int prozent)
+{
+    const int s = qBound(0, prozent, 100);
+    if (m_nr3Strength == s) { return; }
+    m_nr3Strength = s;
+    emit nr3StrengthChanged(s);
+}
+
 // Und dasselbe fuer die automatische Kerbe: am Flex heisst sie
 // `anf_level` und ist wie die Minderung eine Zahl von 0 bis 100.
 // Unsere eigenen ANF-Werte (Abgriffe, Verzoegerung, Verstaerkung,
@@ -2969,6 +2979,7 @@ void SliceModel::saveToSettings(Band band)
     // NR3
     s.setValue(sp + QStringLiteral("Nr3Position"),     static_cast<int>(m_nr3Position));
     s.setValue(sp + QStringLiteral("Nr3UseDefaultGain"), boolStr(m_nr3UseDefaultGain));
+    s.setValue(sp + QStringLiteral("Nr3Strength"),     m_nr3Strength);
     // NR4
     s.setValue(sp + QStringLiteral("Nr4Reduction"),    m_nr4Reduction);
     s.setValue(sp + QStringLiteral("Nr4Smoothing"),    m_nr4Smoothing);
@@ -3324,6 +3335,9 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     // NR3
     if (s.contains(sp + QStringLiteral("Nr3Position"))) {
         setNr3Position(static_cast<Longpath::NrPosition>(s.value(sp + QStringLiteral("Nr3Position")).toInt()));
+    }
+    if (s.contains(sp + QStringLiteral("Nr3Strength"))) {
+        setNr3Strength(s.value(sp + QStringLiteral("Nr3Strength")).toInt());
     }
     if (s.contains(sp + QStringLiteral("Nr3UseDefaultGain"))) {
         setNr3UseDefaultGain(s.value(sp + QStringLiteral("Nr3UseDefaultGain")).toString() == QLatin1String("True"));
