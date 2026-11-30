@@ -22,6 +22,7 @@
 #include <QtTest>
 
 #include <QSignalSpy>
+#include <QElapsedTimer>
 #include <QUdpSocket>
 
 #include "core/FlexVitaStream.h"
@@ -127,6 +128,53 @@ private slots:
 
         strom.stop();
         QVERIFY(!strom.isRunning());
+    }
+
+    void derRueckwegWirdOffenGehalten()
+    {
+        // AetherSDR 2a6ee37ec (#6704): ein einziges Byte an 4992 reicht
+        // einer Firewall nicht, die eingehendes UDP nur als Antwort
+        // durchlaesst — die Stroeme kommen von 4993. Also muss von
+        // DERSELBEN Buchse wiederholt ein Byte an den Quellport der
+        // Maschine gehen. Der Horcher spielt diesen Port.
+        QUdpSocket maschine;
+        QVERIFY(maschine.bind(QHostAddress::LocalHost, 0));
+
+        FlexVitaStream strom;
+        strom.setOffenhalten(maschine.localPort(), 40);
+        const quint16 port = strom.start(QHostAddress::LocalHost);
+        QVERIFY(port != 0);
+
+        int gesehen = 0;
+        QElapsedTimer uhr;
+        uhr.start();
+        while (gesehen < 3 && uhr.elapsed() < 3000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            while (maschine.hasPendingDatagrams()) {
+                QHostAddress von;
+                quint16 vonPort = 0;
+                QByteArray d(maschine.pendingDatagramSize(), '\0');
+                maschine.readDatagram(d.data(), d.size(), &von, &vonPort);
+                QCOMPARE(d.size(), 1);          // ein Byte, kein VITA
+                QCOMPARE(vonPort, port);        // von der Empfangsbuchse
+                ++gesehen;
+            }
+        }
+        // Eines sofort beim Start, die weiteren im Takt — ein einzelnes
+        // waere die alte Fassung.
+        QVERIFY2(gesehen >= 3, "der Takt laeuft nicht");
+        QVERIFY(strom.offenhaltenGesendet() >= 3);
+
+        strom.stop();
+        const qint64 beimHalt = strom.offenhaltenGesendet();
+        QTest::qWait(150);
+        QCOMPARE(strom.offenhaltenGesendet(), beimHalt);   // Takt steht
+    }
+
+    void imBetriebGehtDasByteAnDenQuellportDerMaschine()
+    {
+        QCOMPARE(FlexVitaStream::kVitaQuellPort, quint16(4993));
+        QVERIFY(FlexVitaStream::kOffenhaltenMs <= 10000);
     }
 
     void ohneGeraeteadresseWirdNichtGebunden()
