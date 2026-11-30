@@ -945,29 +945,6 @@ void TciServer::hookSliceBroadcasts()
         return;
     }
 
-    // Bandstapel (2026-11-30): wohin ein Banddruck gefuehrt hat, etwa
-    // „40m: 7.185 LSB, 5 of 6" -- am Mac ein Hinweis, in der App dieselbe
-    // Zeile. An alle, denn auch ein Druck am Mac veraendert, was die App
-    // zeigt.
-    if (BandStackController* stapel = m_model->bandStack()) {
-        connect(stapel, &BandStackController::recalled, this,
-                [this](int sliceId, const QString& bericht) {
-            if (!m_protocol || bericht.isEmpty() || !m_model) { return; }
-            const QList<SliceModel*> sl = m_model->slices();
-            for (int i = 0; i < sl.size(); ++i) {
-                if (sl.at(i) && sl.at(i)->sliceIndex() == sliceId) {
-                    m_protocol->enqueueLocalBroadcast(
-                        QStringLiteral("band_stapel:%1,%2;")
-                            .arg(i).arg(TciFeld::sicher(
-                            // Das Komma trennt bei TCI die Felder.
-                            QString(bericht).replace(QStringLiteral(", "),
-                                                     QStringLiteral(" · ")), 120)));
-                    return;
-                }
-            }
-        });
-    }
-
     // Wire each existing slice.  Idempotent: wireSliceForBroadcast skips
     // slices already in m_broadcastWiredSlices.
     const auto existingSlices = m_model->slices();
@@ -1462,6 +1439,29 @@ void TciServer::hookGlobalBroadcasts()
 {
     if (!m_model || !m_protocol || m_globalBroadcastsWired) {
         return;
+    }
+
+    // Bandstapel (2026-11-30): wohin ein Banddruck gefuehrt hat, etwa
+    // „40m: 7.185 LSB, 5 of 6" -- am Mac ein Hinweis, in der App dieselbe
+    // Zeile. An alle, denn auch ein Druck am Mac veraendert, was die App
+    // zeigt.
+    if (BandStackController* stapel = m_model->bandStack()) {
+        connect(stapel, &BandStackController::recalled, this,
+                [this](int sliceId, const QString& bericht) {
+            if (!m_protocol || bericht.isEmpty() || !m_model) { return; }
+            const QList<SliceModel*> sl = m_model->slices();
+            for (int i = 0; i < sl.size(); ++i) {
+                if (sl.at(i) && sl.at(i)->sliceIndex() == sliceId) {
+                    m_protocol->enqueueLocalBroadcast(
+                        QStringLiteral("band_stapel:%1,%2;")
+                            .arg(i).arg(TciFeld::sicher(
+                            // Das Komma trennt bei TCI die Felder.
+                            QString(bericht).replace(QStringLiteral(", "),
+                                                     QStringLiteral(" · ")), 120)));
+                    return;
+                }
+            }
+        });
     }
 
     // ── MOX (trx: line) ────────────────────────────────────────────────────
@@ -1974,6 +1974,13 @@ void TciServer::stop()
     if (m_model) {
         QObject::disconnect(m_model, nullptr, this, nullptr);
         m_iqTapConnected = false;  // P2.3: reset so start() can reconnect
+        // Der Stapelhorcher (2026-11-30) haengt am BandStackController,
+        // nicht am Modell -- die Zeile darueber trennt ihn NICHT, und
+        // hookGlobalBroadcasts haengte ihn beim naechsten start() ein
+        // zweites Mal an.
+        if (BandStackController* stapel = m_model->bandStack()) {
+            QObject::disconnect(stapel, &BandStackController::recalled, this, nullptr);
+        }
         // Review P2 #5 fix (2026-05-22): the wholesale disconnect above
         // severs hookGlobalBroadcasts' MOX / TUN / MON / volume / sample-rate
         // / connection-state subscribers (all rooted on m_model and its

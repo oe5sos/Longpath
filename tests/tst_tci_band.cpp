@@ -222,6 +222,27 @@ private slots:
         QVERIFY2(warteAuf(a, zeile), qPrintable(alle(a)));
         QVERIFY2(warteAuf(b, zeile), qPrintable(alle(b)));
     }
+
+    // stop()/start() darf den Stapelhorcher nicht doppelt anhaengen.
+    void nachNeustartNichtDoppelt()
+    {
+        RadioModel model;
+        model.addSlice();
+        TciServer server(&model);
+        QVERIFY(starte(server));
+        server.stop();
+        QVERIFY(server.start(0));
+        server.setTreatAllClientsAsRemoteForTest(true);
+        Client c;
+        QVERIFY2(verbinde(server, c), "Aufbau gescheitert");
+
+        const int id = model.slices().at(0)->sliceIndex();
+        emit model.bandStack()->recalled(id, QStringLiteral("20m: 14.250 USB, 1 of 1"));
+        const QString zeile = QStringLiteral("band_stapel:0,20m: 14.250 USB · 1 of 1;");
+        QVERIFY2(warteAuf(c, zeile), qPrintable(alle(c)));
+        QTest::qWait(300);
+        QCOMPARE(int(c.zeilen.count(zeile)), 1);
+    }
 };
 
 QTEST_MAIN(TestTciBand)
