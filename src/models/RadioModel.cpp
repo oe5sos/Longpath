@@ -7704,10 +7704,10 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
                 qCWarning(lcConnection)
                     << "Flex: Verbindung war beim Senden abgerissen --"
                     << "loese Traeger und Taste";
-                m_flexConnection->sendCommand(
-                    FlexCommandWire::tuneCommand(false));
-                m_flexConnection->sendCommand(
-                    FlexCommandWire::xmitCommand(false));
+                // Ueber die beiden Sendewege selbst: es gibt nur zwei
+                // (tst_swr_riegel::jederSendewegFragtDenRiegel).
+                flexAbstimmen(false);
+                flexTasten(false);
                 if (m_flexNachAbrissEinTon) { flexZweitonModus(false); }
                 m_flexNachAbrissLoesen = false;
                 m_flexNachAbrissEinTon = false;
