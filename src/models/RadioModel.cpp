@@ -72,6 +72,9 @@
 //                 is the TS-590 itself (CAT rig) or Transverter/MainRadio
 //                 is set. Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-11-30 — Voice keyer F1…F4 through the TS-590's VGS-1
+//                 (playOnRadio/stopOnRadio hooks). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1052,6 +1055,14 @@ RadioModel::RadioModel(QObject* parent)
                        || (m_companionRig && m_companionRig->sendet());
             }
             return m_moxController != nullptr && m_moxController->isMox();
+        };
+        // VGS-1 im 590 (2026-11-30): F1…F4 spielt das Geraet selbst.
+        hooks.playOnRadio = [this](int slot) -> std::optional<QString> {
+            if (!m_ts590Sprache) { return std::nullopt; }
+            return m_ts590Sprache->spieleVgs(slot);
+        };
+        hooks.stopOnRadio = [this]() {
+            if (m_ts590Sprache) { m_ts590Sprache->stoppeVgs(); }
         };
         hooks.txWorker = [this]() { return m_txWorker.get(); };
         // Aufnahme an der Flex: kein Sendefaden, aber der Mikrofon-
@@ -2266,6 +2277,8 @@ RadioModel::RadioModel(QObject* parent)
             m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::onKeyedChanged);
     connect(m_ts590Sprache.get(), &Ts590Sprache::hinweis,
             m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::notice);
+    connect(m_ts590Sprache.get(), &Ts590Sprache::vgsZuEnde,
+            m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::onRadioPlaybackFinished);
     // Transverter-Einstellung geaendert (Versatz, Fenster, RX-Verstaerkung):
     // der Pegelversatz kann sich damit aendern (2026-11-08).
     connect(m_companionRig.get(), &CompanionRigController::versatzGeaendert,
