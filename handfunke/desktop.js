@@ -90,6 +90,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     // Spalte wandert, findet getElementById den Knopf nicht mehr.
     const logKnopf = $('logAuf');
     const kompass = $('kompassBox');
+    const memFeld = $('memFeld');
     const swrTitel = document.querySelector('#swrBox .kopf .caps');
 
     // Links (Notebook) bzw. unter dem Bild (Tablet): Instrumente, Log, FT8.
@@ -195,14 +196,21 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       hin(kompass, rl);
       rl.append(log);
       const titel = comb.querySelector('.dtKopf');
+      // Speicherkanaele als dritter Reiter (2026-11-30): in der linken
+      // Spalte drueckten sie FT8 und Spots auf je eine Zeile zusammen.
+      const mr = mk('<div id="dtSpeicher"></div>');
+      comb.append(mr);
+      hin(memFeld, mr);
       titel.innerHTML = '<span>Combined</span>' +
         '<button class="dtReiter" data-reiter="rl">Rotor / Log</button>' +
+        '<button class="dtReiter" data-reiter="mem">Speicher</button>' +
         '<button class="dtReiter an" data-reiter="rx">RX</button>';
       titel.addEventListener('click', (e) => {
         const b = e.target.closest('.dtReiter');
         if (!b) { return; }
         titel.querySelectorAll('.dtReiter').forEach((k) => k.classList.toggle('an', k === b));
         comb.classList.toggle('zeigtRl', b.dataset.reiter === 'rl');
+        comb.classList.toggle('zeigtMem', b.dataset.reiter === 'mem');
       });
     } else {
       // Tablet quer: keine Leiste; alle Pillen als Block in der rechten Spalte,

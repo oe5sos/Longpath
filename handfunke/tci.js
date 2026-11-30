@@ -297,6 +297,11 @@ export class TciLink extends EventTarget {
       case 'band_ok':         this._emit('bandok', { args }); break;
       case 'band_err':        this._emit('bandfehler', { text: args.slice(1).join(',') }); break;
       case 'band_stapel':     this._emit('bandstapel', { text: args.slice(1).join(',') }); break;
+      // Speicherkanaele (2026-11-30): Zeile fuer Zeile, dann der Abschluss.
+      case 'memory_zeile':     this._emit('memzeile', { args }); break;
+      case 'memory_list_ok':   this._emit('memende', { anzahl: int(0) }); break;
+      case 'memory_recall_ok': this._emit('memok', { nr: int(0) }); break;
+      case 'memory_err':       this._emit('memfehler', { text: args.join(',') }); break;
       case 'tx_err':          this._emit('txfehler', { text: args[0] || '' }); break;
       // Der Server bestaetigt eine geglueckte Anmeldung und schickt erst
       // danach den Init-Burst. Bei falschem Token schweigt er und trennt nach

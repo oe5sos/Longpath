@@ -195,6 +195,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <div class="ft8Liste" id="ft8Liste" role="list"></div>
 </div>
 
+<!-- Speicherkanaele (2026-11-30): die Speicher des Geraets (an der Flex ihre
+     eigenen, ueber die Bruecke). Unsichtbar, solange keiner gemeldet ist;
+     ein Tipp auf eine Zeile ruft ihn ab (memory_recall:). -->
+<div class="feld schicht" id="memFeld" hidden>
+  <div class="caps ft8Kopf" id="memKopf"><span>Speicher</span><b id="memAnzahl"></b><span class="chev" id="memChev">▸</span></div>
+  <div class="ft8Liste" id="memListe" role="list"></div>
+  <div class="memMeldung" id="memMeldung"></div>
+</div>
+
 <!-- Betriebsart und Band gehoeren zusammen (was hoere ich, und wo) — darum
      ein Panel. app.js fuellt unveraendert #modes und #bands. -->
 <div class="feld schicht">

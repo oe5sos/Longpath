@@ -2348,6 +2348,53 @@ const kFt8Hervor = 20000;
 function ft8MarkiertIst(ruf) {
   return !!(ft8Markiert && ft8Markiert.ruf === ruf && performance.now() < ft8Markiert.bis);
 }
+// ── Speicherkanaele (2026-11-30) ───────────────────────────────────────────
+// Die Speicher des Geraets. An der Flex sind es ihre eigenen (die Bruecke
+// liest `memory <nr> …` und stimmt beim Abruf die eigene Scheibe ab); ein
+// Longpath ohne memory_list: schweigt, dann bleibt das Feld unsichtbar.
+const mem = { zeilen: [], sammeln: [], gewaehlt: null };
+function memHolen() { if (link.ready) { mem.sammeln = []; link.send('memory_list:'); } }
+link.addEventListener('ready', () => setTimeout(memHolen, 1200));
+link.addEventListener('memzeile', (e) => {
+  const a = (e.detail || {}).args || [];
+  const nr = parseInt(a[0], 10), hz = parseInt(a[1], 10);
+  if (Number.isFinite(nr) && hz > 0) {
+    mem.sammeln.push({ nr, hz, mode: a[2] || '', name: a.slice(3).join(',') });
+  }
+});
+link.addEventListener('memende', () => { mem.zeilen = mem.sammeln; mem.sammeln = []; zeichneMem(); });
+link.addEventListener('memok', (e) => {
+  mem.gewaehlt = (e.detail || {}).nr; $('memMeldung').textContent = ''; zeichneMem();
+});
+link.addEventListener('memfehler', (e) => {
+  $('memMeldung').textContent = 'Speicher: ' + (((e.detail || {}).text) || 'abgelehnt');
+});
+const memOffen = () => { try { return localStorage.getItem('handfunke.memoffen') === '1'; } catch (e) { return false; } };
+$('memKopf').addEventListener('click', () => {
+  const offen = !$('memFeld').classList.contains('offen');
+  try { localStorage.setItem('handfunke.memoffen', offen ? '1' : '0'); } catch (e) {}
+  if (offen) { memHolen(); }
+  zeichneMem();
+});
+$('memListe').addEventListener('click', (e) => {
+  const z = e.target.closest('.memZ');
+  if (!z || !link.ready) { return; }
+  if (vfoGesperrt()) { sperreAnstossen(); return; }
+  link.send(`memory_recall:${state.trx},${z.dataset.nr}`);
+});
+function zeichneMem() {
+  const feld = $('memFeld');
+  feld.hidden = mem.zeilen.length === 0;
+  feld.classList.toggle('offen', memOffen());
+  $('memAnzahl').textContent = mem.zeilen.length ? String(mem.zeilen.length) : '';
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('memListe').innerHTML = mem.zeilen.map((z) =>
+    `<div class="memZ${z.nr === mem.gewaehlt ? ' an' : ''}" role="listitem" data-nr="${z.nr}">` +
+    `<span class="memNr">${z.nr}</span><b>${esc(z.name || '—')}</b>` +
+    `<span class="memF">${(z.hz / 1e6).toFixed(4)}</span><span class="memM">${esc(z.mode.toUpperCase())}</span></div>`
+  ).join('');
+}
+
 const ft8Offen = () => { try { return localStorage.getItem('handfunke.ft8offen') === '1'; } catch (e) { return false; } };
 $('ft8Kopf').addEventListener('click', () => {
   const offen = !$('ft8Feld').classList.contains('offen');

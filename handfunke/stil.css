@@ -1177,3 +1177,31 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.dt .dtAnt .antHinweis{font-size:11px}
   body.dt .dtAnt:has(#antZeile[hidden]){display:none}
 }
+
+/* Speicherkanaele (2026-11-30), gebaut wie das FT8-Feld. */
+#memFeld .ft8Kopf{display:flex;align-items:center;gap:10px;cursor:pointer;margin:0}
+#memFeld .ft8Kopf b{font:600 var(--f-small)/1 var(--mono);color:var(--orT);letter-spacing:0;white-space:nowrap}
+#memFeld .chev{margin-left:auto;color:#6b6b71}
+#memFeld:not(.offen) .ft8Liste,#memFeld:not(.offen) .memMeldung{display:none}
+#memFeld.offen .chev{transform:rotate(90deg)}
+.memZ{display:grid;grid-template-columns:30px 1fr 96px 46px;align-items:center;gap:6px;
+  height:34px;padding:0 8px;border-radius:7px;cursor:pointer;
+  font:var(--f-small)/1 var(--mono);color:#a6a6ac;-webkit-tap-highlight-color:transparent}
+.memZ + .memZ{border-top:1px solid #141417}
+.memZ .memNr{color:#6b6b71;font-size:var(--f-caption)}
+.memZ b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memZ .memF{text-align:right;color:var(--orT)}
+.memZ .memM{text-align:right;color:#6b6b71;font-size:var(--f-caption)}
+.memZ.an{background:rgba(240,168,44,.14)}
+.memMeldung{margin-top:6px;font:var(--f-caption)/1.3 var(--mono);color:var(--orT);min-height:0}
+/* Speicher am Notebook (2026-11-30): eigener Reiter im Combined-Panel,
+   offen und rollbar, ohne Auf-/Zuklappen. */
+@media (min-width: 900px){
+  body.nb #dtSpeicher{display:none}
+  body.nb .dtPnl.zeigtMem > :not(.dtKopf):not(#dtSpeicher){display:none}
+  body.nb .dtPnl.zeigtMem #dtSpeicher{display:block}
+  body.dt #dtSpeicher #memFeld:not([hidden]){display:block;margin:0;padding:0;border:0;background:none;box-shadow:none}
+  body.dt #memFeld .ft8Kopf,body.dt #memFeld .chev{display:none}
+  body.dt #memFeld .ft8Liste{display:block;max-height:320px;overflow-y:auto}
+  body.dt #memFeld .memMeldung{display:block}
+}
