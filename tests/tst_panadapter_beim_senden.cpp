@@ -1218,6 +1218,39 @@ private slots:
         }
     }
 
+    // Die Delle eines Notch steckt schon im gehaltenen Bild. Im Nachlauf
+    // wurde sie bei jedem Rahmen noch einmal hineingerechnet, und beim
+    // Tasten galt ein Bild ganz ohne Delle (2026-11-30).
+    void notchDelleBleibtBeimHaltenEinfach()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);       // Notch ausserhalb der Box
+        SpectrumWidget::NotchMarker n;
+        n.id = 1;
+        n.freqMhz = (kMitteHz + 800.0) / 1e6;
+        n.widthHz = 200.0;
+        w.setNotchMarkers({n});
+        w.setNotchGlobalEnabled(true);
+        w.setVisualNotchEnabled(true);
+        fuettern(w, empfang(900));
+        QTest::qWait(600);
+        fuettern(w, empfang(900));
+        const QVector<float> mitDelle = w.renderedPixels();
+        QVERIFY(mitDelle[600] < mitDelle[100] - 3.0f);
+
+        w.setMoxOverlay(true);
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
+        fuettern(w, sendeflaeche());
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
+        w.setMoxOverlay(false);
+        for (int i = 0; i < 3; ++i) { fuettern(w, sendeflaeche()); }
+        QVERIFY(w.haeltEmpfangsbild());
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
+    }
+
     // 5 ──────────────────────────────────────────────────────────────────
     void zweitonTestBleibtLive()
     {

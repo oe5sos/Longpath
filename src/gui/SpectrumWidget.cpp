@@ -4391,7 +4391,6 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                 false,
                                 0.0,
                                 m_renderedPixels);
-        merkeEmpfangsbild();
     } else if (!m_halteSpur.isEmpty()
                && m_halteSpur.size() == m_renderedPixels.size()) {
         // Die live gezeichnete TX-Box vom letzten Rahmen wieder
@@ -4486,11 +4485,17 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // the dent (display.cs:5269, :5280, :5337 [v2.10.3.15]) and so are still
     // fed from m_renderedPixels below.  Do NOT "protect" them: that would be
     // a divergence, not a fix.
-    if (visualNotchWillDent()) {
-        m_undentedPixels = m_renderedPixels;
-        applyVisualNotchDent(m_renderedPixels);
-    } else if (!m_undentedPixels.isEmpty()) {
-        m_undentedPixels.clear();
+    // Beim Halten nicht: die Delle steckt schon im gehaltenen Bild und
+    // wuerde sonst bei jedem Rahmen tiefer.
+    if (!spurHalten) {
+        if (visualNotchWillDent()) {
+            m_undentedPixels = m_renderedPixels;
+            applyVisualNotchDent(m_renderedPixels);
+        } else if (!m_undentedPixels.isEmpty()) {
+            m_undentedPixels.clear();
+        }
+        // Erst hier: das gemerkte Bild ist das, das zu sehen war.
+        merkeEmpfangsbild();
     }
 
     // --- Waterfall plane: own detector + avenger -> m_wfRenderedPixels ---
