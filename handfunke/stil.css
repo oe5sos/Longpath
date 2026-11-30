@@ -1088,3 +1088,25 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.nb .dtPnl.zeigtRl #dtRotorLog{display:flex;flex-direction:column;gap:8px}
   body.nb #dtRotorLog #kompassBox svg{max-width:200px}
 }
+
+/* Kopf- und Fusszeile am Notebook wie Longpath (2026-11-30). */
+@media (min-width: 900px){
+  body.nb #dtGitter{grid-template-rows:auto auto 1fr}
+  body.nb #dtGitter > header{grid-column:1 / 4;height:30px;margin:0;padding:0 12px;
+    background:#0c0c0e;border:1px solid #1f1f23;border-radius:8px;display:flex;align-items:center;gap:12px}
+  body.nb .dtKopfMitte{display:flex;align-items:center;gap:16px;margin:0 auto;font-family:var(--mono)}
+  body.nb .dtMarke{font:600 14px/1 -apple-system,system-ui,sans-serif;color:#5f8fcf;letter-spacing:.02em}
+  body.nb .dtGeraet{font-size:11px;color:#c8ccd2;letter-spacing:.06em}
+  body.nb .dtUhr{font-size:12px;color:#e6e6ea}
+  body.nb footer .dtZustaende{display:flex;gap:14px;margin-right:16px}
+  body.nb footer .dtZustaende b{font:600 13px/1 var(--mono);color:#3a3a40;letter-spacing:.08em}
+  body.nb footer .dtZustaende b.an{color:var(--or,#f0a82c)}
+  body.nb footer .dtTci{margin-left:auto;margin-right:14px;font-size:10px;color:#6b6b71;letter-spacing:.1em}
+  body.nb footer .dtTci b{color:#6b6b71}
+  body.nb footer .dtTci b.an{color:#4caf7a}
+}
+@media (min-width: 900px){
+  body.nb #dtGitter > header{grid-row:1}
+  body.nb #dtBar{grid-row:2}
+  body.nb #dtLinks,body.nb #dtMitte,body.nb #dtRechts{grid-row:3}
+}

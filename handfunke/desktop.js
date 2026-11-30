@@ -109,7 +109,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       '<div class="dtZeile dtAgc"><span class="caps">AGC</span><span id="dtAgcW"></span></div>' +
       '<div id="dtVersatz"></div></div>');
     fbText = comb.querySelector('#dtFb');
-    hin(document.querySelector('header'), rechts);
+    const kopfzeile = document.querySelector('header');
+    if (!nb) { hin(kopfzeile, rechts); }
     rechts.append(comb);
     if (nb) {
       // Wie Longpath (2026-11-30): die Frequenz steht im Panadapter-Kopf,
@@ -154,6 +155,21 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       beob.observe(bar, { childList: true, subtree: true });
       zweiZeilen();
       gebaut.push({ remove: () => beob.disconnect() });
+      // Kopfzeile ueber die ganze Breite wie in Longpath (2026-11-30): Name,
+      // Geraet, UTC-Uhr; LOG und TON bleiben rechts.
+      hin(kopfzeile, gitter);
+      const zusatz = mk('<span class="dtKopfMitte"><span class="dtMarke">Longpath</span>' +
+        '<span class="dtGeraet" id="dtGeraet"></span><span class="dtUhr" id="dtUhr"></span></span>');
+      kopfzeile.insertBefore(zusatz, kopfzeile.querySelector('.spacer'));
+      gebaut.push(zusatz);
+      // Fusszeile wie in Longpath: links die Zustaende, rechts TCI.
+      const fuss = document.querySelector('footer');
+      const fl = mk('<span class="dtZustaende"><b id="dtMox">MOX</b><b id="dtTune">TUNE</b>' +
+        '<b id="dtLock">LOCK</b></span>');
+      const fr = mk('<span class="dtTci">TCI <b id="dtTciW">—</b></span>');
+      fuss.insertBefore(fl, fuss.firstChild);
+      fuss.insertBefore(fr, $('onAir'));
+      gebaut.push(fl, fr);
       gitter.append(bar);
       hin(logKnopf, log.querySelector('.dtLogKopf'));
       // Spot-Liste unter FT8: dieselben spot_zeile:-Meldungen, aus denen das
@@ -256,6 +272,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     const fbNeu = f ? f.textContent.trim()
       : breite ? (breite >= 1000 ? (breite / 1000).toFixed(2).replace(/0$/, '') + 'k' : breite + ' Hz') : '—';
     if (fbText && fbText.textContent !== fbNeu) { fbText.textContent = fbNeu; }
+    const uhr = document.getElementById('dtUhr');
+    if (uhr) {
+      const t = new Date().toISOString().slice(11, 19) + ' UTC';
+      if (uhr.textContent !== t) { uhr.textContent = t; }
+      const g = document.getElementById('dtGeraet');
+      const geraet = link.st.device || '';
+      if (g.textContent !== geraet) { g.textContent = geraet; }
+      const an = (id, w) => { const e = document.getElementById(id); if (e) { e.classList.toggle('an', !!w); } };
+      an('dtMox', link.st.mox); an('dtTune', link.st.tune);
+      an('dtLock', link.st.lock && link.st.lock[0]);
+      const tw = document.getElementById('dtTciW');
+      const tt = link.ready ? 'On' : 'Off';
+      if (tw && tw.textContent !== tt) { tw.textContent = tt; tw.classList.toggle('an', link.ready); }
+    }
     const ph = document.getElementById('dtPanHz');
     if (ph) {
       const d = link.st.dds && link.st.dds[0];
