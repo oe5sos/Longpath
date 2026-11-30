@@ -109,8 +109,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen }) {
   setInterval(() => {
     if (!gitter) { return; }
     const f = document.querySelector('#filters .chip.on');
-    // Nach dem Ziehen der Kanten passt meist keine Filterpille mehr; dann die
-    // gemeldete Breite selbst.
+    // Passt keine Filterpille (am Mac frei gezogen), dann die gemeldete
+    // Breite selbst.
     const fl = (link.st.filter && link.st.filter[0]) || [];
     const breite = Math.abs((fl[1] || 0) - (fl[0] || 0));
     const fbNeu = f ? f.textContent.trim()
