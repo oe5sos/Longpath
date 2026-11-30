@@ -1008,8 +1008,17 @@ function wasserfallSchieben(dHz) {
  *  Aenderung, ganz gleich woher sie kam. */
 let letzteMitteHz = null;
 function mitteVerfolgen() {
+  // Die BILDmitte (dds:), nicht die Abstimmfrequenz (2026-11-30). Bei
+  // Longpath ist das dasselbe -- es fuehrt die Mitte der Abstimmung nach.
+  // Die Flex nicht: ihre Mitte steht, und die Bruecke rueckt sie nur ab und
+  // zu nach. Mit der Abstimmfrequenz schob die App den Wasserfall bei jedem
+  // Schritt, obwohl das Bild stand, und schnitt ihn bei groesseren Spruengen
+  // ganz ab. Betreiber: „sobald ich ein bisschen nach rechts und links drehe
+  // verschwindet immer kurz das bild". Ohne dds: bleibt es bei der
+  // Abstimmfrequenz.
   const v = link.st.vfo[state.trx];
-  const jetzt = v ? v[0] : null;
+  const d = link.st.dds ? link.st.dds[state.trx] : null;
+  const jetzt = d || (v ? v[0] : null);
   if (jetzt === null) { return; }
   if (letzteMitteHz === null) { letzteMitteHz = jetzt; return; }
   if (jetzt === letzteMitteHz) { return; }
