@@ -18,6 +18,10 @@ PFAD = Path(sys.argv[1] if len(sys.argv) > 1
 spec = importlib.util.spec_from_file_location("flex_tci", PFAD)
 bruecke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bruecke)
+# Der Bandspeicher schreibt in eine Datei; im Pruefstand eine eigene.
+import tempfile
+SPEICHER = os.path.join(tempfile.mkdtemp(), "bandspeicher.json")
+bruecke.BANDSPEICHER_DATEI = SPEICHER
 
 MAC = ("client 0x5AFE0001 connected local_ptt=1 "
        "client_id=00000000-1111-2222-3333-444444444444 program=Longpath station=Shackrechner")
@@ -261,6 +265,33 @@ async def bandspeicher(flex, t):
            "unbekanntes Band abgelehnt")
 
 
+async def speicher_ueberlebt(flex, t):
+    """2026-11-30: der Bandspeicher steht nach dem Neustart noch da."""
+    import json as _j
+    pruefe(os.path.exists(SPEICHER), "Bandspeicher-Datei geschrieben")
+    try:
+        inhalt = _j.load(open(SPEICHER))
+    except Exception:
+        inhalt = {}
+    pruefe(inhalt.get("40") == [7185000, "LSB"], "40 m: 7.185 LSB in der Datei")
+    neu = bruecke.Hub("127.0.0.1", "Pruefstand")
+    pruefe(neu.bandspeicher.get("40") == (7185000, "LSB"), "neue Bruecke findet ihn wieder")
+
+
+async def sql_agc(flex, t):
+    """2026-11-30: SQL-Schwelle und AGC-T wie AetherSDR (Flex 0..100)."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    t.sende("sql_level:0,35;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 squelch_level=35"), 2), "SQL an die Flex")
+    pruefe(await warte(lambda: "sql_level:0,35;" in t.texte, 2), "SQL zurueckgemeldet")
+    t.sende("agc_gain:0,140;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 agc_threshold=100"), 2),
+           "AGC-T an die Flex, auf 100 begrenzt")
+    t.sende("sql_level:0,-80;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 squelch_level=0"), 2),
+           "dB-Wert von Longpath wird auf 0 begrenzt, nicht durchgereicht")
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -275,6 +306,8 @@ async def haupt():
     await fall("Gleich in LSB", FalscheFlex(anfang_mode="LSB"), schon_lsb)
     await fall("Antenne", FalscheFlex(), antenne)
     await fall("Bandspeicher", FalscheFlex(), bandspeicher)
+    await fall("Bandspeicher nach Neustart", FalscheFlex(), speicher_ueberlebt)
+    await fall("SQL und AGC", FalscheFlex(), sql_agc)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 

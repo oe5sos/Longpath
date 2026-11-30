@@ -33,6 +33,8 @@ Nur Standardbibliothek. Paketformate wie in Longpath (core/FlexVitaReader).
 """
 import argparse
 import asyncio
+import json
+import os
 import base64
 import hashlib
 import logging
@@ -105,6 +107,34 @@ BAND_GRENZEN = {
     "17": (18068000, 18168000), "15": (21000000, 21450000), "12": (24890000, 24990000),
     "10": (28000000, 29700000), "6": (50000000, 52000000),
 }
+
+
+BANDSPEICHER_DATEI = os.environ.get(
+    "LONGPATH_BANDSPEICHER", "/var/lib/longpath-flex/bandspeicher.json")
+
+
+def bandspeicher_laden(pfad=None):
+    pfad = pfad or BANDSPEICHER_DATEI
+    try:
+        with open(pfad, encoding="utf-8") as d:
+            roh = json.load(d)
+        return {k: (int(v[0]), str(v[1])) for k, v in roh.items()
+                if k in BAND_ERST and isinstance(v, list) and len(v) == 2}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def bandspeicher_sichern(speicher, pfad=None):
+    """Erst in eine Nebendatei, dann umbenennen: ein Abbruch mitten im
+    Schreiben laesst die alte Fassung stehen statt einer halben."""
+    pfad = pfad or BANDSPEICHER_DATEI
+    try:
+        neu = pfad + ".neu"
+        with open(neu, "w", encoding="utf-8") as d:
+            json.dump({k: list(v) for k, v in speicher.items()}, d)
+        os.replace(neu, pfad)
+    except OSError as e:
+        log.warning("Bandspeicher nicht gesichert: %s", e)
 
 
 def band_von(hz):
@@ -638,6 +668,15 @@ class Geraet:
             await f.befehl(f"slice set {nr} anf={int(an)}")
         elif name == "sql_enable" and nur_erste and zwei:
             await f.befehl(f"slice set {nr} squelch={int(an)}")
+        # SQL-Schwelle und AGC-T (2026-11-30). Wie AetherSDR (TciProtocol.cpp
+        # cmdSqlLevel/cmdAgcGain @d58e2b8a9): der TCI-Wert ist der Wert der
+        # Flex, squelch_level und agc_threshold, je 0..100 -- keine dB.
+        elif name == "sql_level" and nur_erste and zwei:
+            wert = max(0, min(100, int(round(zahl(zwei)))))
+            await f.befehl(f"slice set {nr} squelch_level={wert}")
+        elif name == "agc_gain" and nur_erste and zwei:
+            wert = max(0, min(100, int(round(zahl(zwei)))))
+            await f.befehl(f"slice set {nr} agc_threshold={wert}")
         elif name == "agc_mode" and nur_erste and zwei.lower() in AGC_ZU_FLEX:
             await f.befehl(f"slice set {nr} "
                            f"agc_mode={AGC_ZU_FLEX[zwei.lower()]}")
@@ -699,6 +738,7 @@ class Geraet:
         hier = band_von(hz_jetzt)
         if hier:
             self.hub.bandspeicher[hier] = (hz_jetzt, mode_jetzt)
+            bandspeicher_sichern(self.hub.bandspeicher)
         hz, mode = self.hub.bandspeicher.get(ziel, BAND_ERST[ziel])
         if hier != ziel:
             await f.befehl(f"slice tune {nr} {hz / 1e6:.6f} autopan=0")
@@ -727,6 +767,8 @@ class Geraet:
             "nr": f"rx_nr_enable:0,{wahr('nr')};",
             "anf": f"rx_anf_enable:0,{wahr('anf')};",
             "sql": f"sql_enable:0,{wahr('squelch')};",
+            "sql_level": "sql_level:0,%d;" % zahl(s.get("squelch_level"), 20),
+            "agc_gain": "agc_gain:0,%d;" % zahl(s.get("agc_threshold"), 65),
             "agc": f"agc_mode:0,{AGC_ZU_TCI.get(s.get('agc_mode'), 'normal')};",
             "antenne": self._antenne_ist(f),
         }
@@ -759,7 +801,9 @@ class Hub:
         self.flex = None
         self.geraete = set()
         self.gesperrt = False
-        self.bandspeicher = {}          # Band -> (Hz, Betriebsart der Flex)
+        # Band -> (Hz, Betriebsart der Flex). Liegt in einer Datei, damit ein
+        # Neustart des Dienstes ihn nicht loescht (2026-11-30).
+        self.bandspeicher = bandspeicher_laden()
         self._schloss = asyncio.Lock()
         self._abschied = None
 
