@@ -701,8 +701,14 @@ private slots:
         auto closeGuard = qScopeGuard([&]{ mw->close(); });
         KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
         clearProfiles(mgr);
-        mw->adoptPickedKiwiForTest(QStringLiteral("127.0.0.1:131"), QStringLiteral("Weg"));
-        const QString id = mgr->profileIdForEndpoint(QStringLiteral("127.0.0.1:131"));
+        // Ein Server, der annimmt und schweigt: auf einem Anschluss ohne
+        // Gegenstelle kam der Fehler manchmal vor der Pruefung "verbindet".
+        QTcpServer stumm;
+        QVERIFY(stumm.listen(QHostAddress::LocalHost, 0));
+        const QString ziel =
+            QStringLiteral("127.0.0.1:%1").arg(stumm.serverPort());
+        mw->adoptPickedKiwiForTest(ziel, QStringLiteral("Weg"));
+        const QString id = mgr->profileIdForEndpoint(ziel);
         auto* strip = mw->kiwiWaterfallPanelForTest()->stripForTest(id);
         QVERIFY(strip);
         KiwiLostOverlay* inWindow = strip->lostOverlayForTest();
