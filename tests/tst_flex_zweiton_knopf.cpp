@@ -393,6 +393,63 @@ private slots:
         QTRY_VERIFY(!s.zwei->isChecked());
     }
 
+    // 2026-11-30 (Fehlerdurchsicht): MOX aus beendete an der Flex weder
+    // TUNE noch den Zweiton -- `xmit 0` haelt keinen Abstimmtraeger an.
+    void moxAusBeendetDenTraeger_data()
+    {
+        QTest::addColumn<bool>("zweiton");
+        QTest::addColumn<bool>("ueberKnopf");
+        QTest::newRow("TUNE, MOX-Knopf") << false << true;
+        QTest::newRow("2-Tone, MOX-Knopf") << true << true;
+        // Taste und "Hold to talk" gehen ueber RadioModel::setMox.
+        QTest::newRow("TUNE, Taste") << false << false;
+        QTest::newRow("2-Tone, Taste") << true << false;
+    }
+
+    void moxAusBeendetDenTraeger()
+    {
+        QFETCH(bool, zweiton);
+        QFETCH(bool, ueberKnopf);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QPushButton* mox = nullptr;
+        const auto knoepfe = s.applet->findChildren<QPushButton*>();
+        for (QPushButton* b : knoepfe) {
+            if (b->accessibleName() == QStringLiteral("MOX transmit")) { mox = b; }
+        }
+        QVERIFY(mox);
+
+        (zweiton ? s.zwei : s.tune)->click();
+        QTRY_VERIFY(s.radio.stelle(kAn) >= 0);
+        QTRY_VERIFY(s.model->moxController()->isMox());
+        QTRY_VERIFY(mox->isChecked());
+        const int ab = int(s.radio.befehle.size());
+
+        if (ueberKnopf) {
+            mox->click();
+        } else {
+            s.model->setMox(false);
+        }
+        QTRY_VERIFY(s.radio.stelle(kAus, ab) >= 0);
+        if (zweiton) { QTRY_VERIFY(s.radio.stelle(kEin, ab) >= 0); }
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.tune->isChecked());
+        QTRY_VERIFY(!s.zwei->isChecked());
+        QTest::qWait(300);
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);        // kein neuer Traeger
+        QVERIFY(!s.model->moxController()->isMox());
+
+        // Danach geht TUNE wieder ganz normal.
+        const int neu = int(s.radio.befehle.size());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAn, neu) >= 0);
+        QTest::qWait(200);
+        QCOMPARE(s.radio.stelle(kAus, neu), -1);
+        QVERIFY(s.tune->isChecked());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAus, neu) >= 0);
+    }
+
     // Der Haken im Setup zeigt den GESTELLTEN Modus: nach TUNE aus
     // bleibt er stehen, denn die Maschine bleibt auf Zweiton.
     void setupHakenBleibtNachTune()

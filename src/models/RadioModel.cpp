@@ -1134,6 +1134,39 @@ RadioModel::RadioModel(QObject* parent)
         }
     });
 
+    // MOX aus beendet an der Flex auch TUNE und den Zweiton (2026-11-30).
+    //
+    // Die Flex macht ihren Abstimmtraeger selbst: `xmit 0` haelt ihn nicht
+    // an, nur `transmit tune 0`, und den schickte erst das Loesen von TUNE.
+    // Wer mit MOX aufhoeren wollte, sendete weiter. setTune(false) geht den
+    // Weg des TUNE-Knopfs und nimmt den Zweiton mit.
+    //
+    // From Thetis console.cs:29660-29679 [v2.10.3.15] (chkMOX_Click), the
+    // unchecked branch:
+    //   _manual_mox = false;
+    //   if (chkTUN.Checked)
+    //       chkTUN.Checked = false;
+    //   if (chk2TONE.Checked) //MW0LGE_21a
+    //       chk2TONE.Checked = false;
+    // Upstream acts on the operator's click only; here every release of the
+    // transmitter counts (button, key, hold to talk), and only for a Flex.
+    //
+    // Queued: hardwareFlipped fires inside setMox(). Our own TUNE release
+    // passes through here as well; by then isTune() is already false.
+    connect(m_moxController, &MoxController::hardwareFlipped, this,
+            [this](bool transmit) {
+        if (transmit || !istFlexVerbunden() || !m_transmitModel.isTune()) {
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this]() {
+            if (m_transmitModel.isTune()) {
+                qCInfo(lcConnection)
+                    << "Flex: MOX aus -- Abstimmtraeger mit beendet";
+                setTune(false);
+            }
+        }, Qt::QueuedConnection);
+    });
+
     // Phase 3M-4 Task 17 chunk A — wire MOX state into ReceiverManager so
     // the per-board codec re-emits PsDdcConfig on TX/RX transitions.  The
     // codec output flow is:
