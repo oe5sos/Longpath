@@ -2907,8 +2907,7 @@ void MainWindow::bringAppletToFront(const QString& id)
         if (id == QLatin1String("WinChannelStrip") && m_stripWindow) {
             m_stripWindow->show();
             fitIntoAvailableScreen(m_stripWindow);
-            m_stripWindow->raise();
-            m_stripWindow->activateWindow();
+            holeKanalzugNachVorne("eingeschaltet");
             qCInfo(lcContainer).nospace()
                 << "bringAppletToFront(" << id << "): own dialog";
             return;
@@ -2966,14 +2965,24 @@ void MainWindow::bringAppletToFront(const QString& id)
 // er soll das Feld holen und keine halb verdeckte Taste ausloesen.
 bool MainWindow::klickHoltNachVorne(QWidget* ziel)
 {
+    // NSFloatingWindowLevel: die Ebene der Paletten unter macOS.
+    constexpr int kSchwebeEbene = 3;
     if (!ziel || m_shuttingDown) { return false; }
     QWidget* fenster = ziel->window();
     if (fenster != this) {
         // Der Kanalzug ist ein Dialog, kein Qt::Tool -- liegt aber auf
         // derselben Ebene wie die Paletten (AuxiliaryWindowLeveler) und
         // blieb nach einem Profilwechsel hinter ihnen, auch beim Klick.
-        if (fenster->windowType() == Qt::Tool
-            || fenster == static_cast<QWidget*>(m_stripWindow.data())) {
+        if (fenster == static_cast<QWidget*>(m_stripWindow.data())) {
+            // Liegt er nicht auf der Ebene der Paletten, kommt raise()
+            // nicht ueber sie: dann die Ebene mit nachsetzen.
+            const int ebene = fensterEbene(fenster);
+            if (ebene >= 0 && ebene < kSchwebeEbene) {
+                holeKanalzugNachVorne("Klick");
+            } else {
+                fenster->raise();
+            }
+        } else if (fenster->windowType() == Qt::Tool) {
             fenster->raise();
         }
         return false;
@@ -20983,8 +20992,31 @@ void MainWindow::openChannelStrip()
     QTimer::singleShot(0, m_stripWindow.data(), [w = m_stripWindow.data()]() {
         fitIntoAvailableScreen(w);
     });
+    holeKanalzugNachVorne("geoeffnet");
+}
+
+// ── Der Kanalzug nach vorne, mit Protokoll (2026-11-30) ─────────────
+//
+// Betreiber: „kanalzug bleibt nach vergroeszern im hintergrund und kommt
+// nicht nach vorne". Nicht jedes Mal, und das Protokoll sagte nur, dass
+// geholt wurde. Vermutet, nicht gemessen: er verliert die schwebende
+// Ebene, die der AuxiliaryWindowLeveler nur beim Zeigen setzt. Darum
+// wird sie hier nachgesetzt, und beide Werte stehen im Protokoll.
+void MainWindow::holeKanalzugNachVorne(const char* anlass)
+{
+    if (!m_stripWindow) { return; }
+    const bool aktiv =
+        QGuiApplication::applicationState() == Qt::ApplicationActive;
+    const int vorher = fensterEbene(m_stripWindow);
+    if (aktiv) { setPaletteWindowLevel(m_stripWindow, true); }
     m_stripWindow->raise();
     m_stripWindow->activateWindow();
+    qCInfo(lcContainer).nospace()
+        << "Kanalzug nach vorne (" << anlass << "): Ebene " << vorher
+        << " -> " << fensterEbene(m_stripWindow) << ", App aktiv " << aktiv
+        << ", Zustand " << int(m_stripWindow->windowState())
+        << ", Lage " << m_stripWindow->frameGeometry()
+        << ", sichtbar " << m_stripWindow->isVisible();
 }
 
 void MainWindow::openUpdateDialog()

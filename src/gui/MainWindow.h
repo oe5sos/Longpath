@@ -1505,6 +1505,9 @@ private:
     void bringAppletToFront(const QString& id);
     /// Ein Mausdruck irgendwo im Programm. Wahr heisst: geschluckt.
     bool klickHoltNachVorne(QWidget* ziel);
+    /// Den Kanalzug heben, seine Fensterebene nachsetzen und beides
+    /// protokollieren (2026-11-30).
+    void holeKanalzugNachVorne(const char* anlass);
     /// Das CAT-Feld nach dem Verbinden zeigen. Geht es dabei neu als eigenes
     /// Fenster auf, kommt es auf einen freien Platz, wenn es einen gibt.
     void zeigeCatRigFeld();
