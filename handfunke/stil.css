@@ -184,7 +184,14 @@ header .rate{font-size:var(--f-caption);color:var(--text-inactive)}
 .vfo .hz .dez{color:var(--text-scale);font-size:var(--f-reading)}
 .vfo .unit{font-size:var(--f-small);color:var(--text3)}
 .vfo .spacer{flex:1}
-.vfo .b{font-size:var(--f-small);font-family:var(--mono);color:var(--measured)}
+.vfo .b{font-size:var(--f-small);font-family:var(--mono);color:var(--measured);
+  white-space:nowrap}
+/* Kopfzeile am iPhone (2026-11-30): ab 10 MHz („14.250.000") brachen
+   „20 m" und „48 kHz" auf zwei Zeilen. Gemessen bei 375 pt mit „192 kHz":
+   mit 8 px Abstand und 16 px Rand 13 pt zu breit, mit 5/12 bleibt 1 pt. */
+@media (max-width: 430px){
+  .vfo{gap:5px;padding-left:12px;padding-right:12px}
+}
 
 /* ── Panadapter + Wasserfall ────────────────────────────────────────────── */
 .scope{
