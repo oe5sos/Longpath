@@ -135,14 +135,8 @@ void MainWindow::wireKiwiOwnSignal()
     // Tempo aus dem Zahnrad: auch der Kiwi selbst muss so oft liefern.
     connect(m_kiwiStrip, &KiwiOwnSignalStrip::speedChanged, this,
             [this](int rate) {
-        if (!m_kiwiSdrManager
-            || !m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
-            return;
-        }
-        const auto p = m_kiwiSdrManager->profile(m_kiwiOwnProfileId);
-        m_kiwiSdrManager->setProfileWaterfallDisplayRange(
-            m_kiwiOwnProfileId, p.waterfallMinDbm, p.waterfallMaxDbm,
-            p.waterfallAutoScale, rate);
+        if (!m_kiwiOwnSignalOn) { return; }
+        setKiwiProfileRate(m_kiwiOwnProfileId, rate);
         sendKiwiOwnSignalTracking();
     });
     connect(m_kiwiStrip, &KiwiOwnSignalStrip::zoomRequested, this,
@@ -261,6 +255,19 @@ void MainWindow::wireKiwiOwnSignal()
     // Gemerkter Kiwi der letzten Sitzung. Der Modus selbst startet nie
     // von allein: er haengt an einer Verbindung zu einem fremden Server.
     const QString saved = AppSettings::instance().value(kKeyProfile).toString();
+    // Das Tempo am Kiwi stellt nur "Mein Signal", und beim Start ist es aus.
+    // Ein stehengebliebenes "Slow" bremste sonst das Fenster KIWI
+    // WASSERFAELLE; einmal werden dafuer alle Kiwis zurueckgesetzt.
+    setKiwiProfileRate(saved, 0);
+    if (AppSettings::instance()
+            .value(QStringLiteral("KiwiOwnSignal/RateCleared")).toString()
+        != QStringLiteral("True")) {
+        for (const auto& p : m_kiwiSdrManager->profiles()) {
+            setKiwiProfileRate(p.id, 0);
+        }
+        AppSettings::instance().setValue(
+            QStringLiteral("KiwiOwnSignal/RateCleared"), QStringLiteral("True"));
+    }
     if (!saved.isEmpty() && m_kiwiSdrManager->hasProfile(saved)) {
         const QString la = AppSettings::instance().value("KiwiOwnSignal/Lat", "").toString();
         const QString lo = AppSettings::instance().value("KiwiOwnSignal/Lon", "").toString();
@@ -270,6 +277,16 @@ void MainWindow::wireKiwiOwnSignal()
         setKiwiOwnSignalProfile(
             saved, AppSettings::instance().value(kKeyKm, "-1").toDouble());
     }
+}
+
+void MainWindow::setKiwiProfileRate(const QString& profileId, int rate)
+{
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
+    const auto p = m_kiwiSdrManager->profile(profileId);
+    if (p.waterfallRate == rate) { return; }
+    m_kiwiSdrManager->setProfileWaterfallDisplayRange(
+        profileId, p.waterfallMinDbm, p.waterfallMaxDbm, p.waterfallAutoScale,
+        rate);
 }
 
 void MainWindow::setKiwiOwnSignalProfile(const QString& profileId, double km)
@@ -387,6 +404,7 @@ void MainWindow::setKiwiOwnSignal(bool on)
             stopKiwiRecording();
         }
         if (m_kiwiSdrApplet) { m_kiwiSdrApplet->setOwnSignalActive(false); }
+        setKiwiProfileRate(m_kiwiOwnProfileId, 0);
         // Der Kiwi folgt wieder seiner eigenen Scheibe, die Sendesperre
         // wieder dem Profil.
         const int sliceId =
@@ -429,6 +447,8 @@ void MainWindow::setKiwiOwnSignal(bool on)
     m_kiwiStrip->setDistanceKm(m_kiwiOwnKm);
     m_kiwiStrip->show();
     if (m_kiwiSdrApplet) { m_kiwiSdrApplet->setOwnSignalActive(true); }
+    // Auch ein neu gewaehlter Kiwi bekommt das am Streifen gewaehlte Tempo.
+    setKiwiProfileRate(m_kiwiOwnProfileId, m_kiwiStrip->serverRate());
 
     // Sendefrequenz, Panadapter-Achse und Tastenzustand verfolgen.
     const auto sync = [this]() { syncKiwiOwnSignal(); };

@@ -1703,6 +1703,7 @@ private:
     void wireKiwiOwnSignal();
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
+    void setKiwiProfileRate(const QString& profileId, int rate);
     void chooseOtherKiwi();
     void adoptPickedKiwi(const QString& endpoint, const QString& name, double km,
                          bool hasPos, double lat, double lon);
