@@ -1899,6 +1899,30 @@ reglerBinden('afTrack', (p) => {
 });
 reglerBinden('pwrTrack', (p) => link.send(`drive:${state.trx},${p}`));
 
+// ── Lautsprecher der Station (2026-11-30) ───────────────────────────────────
+// AF oben regelt nur das Telefon. Dieser Knopf schaltet am Mac den
+// Hauptausgang stumm -- derselbe Schalter wie der Lautsprecherknopf dort.
+// Der Ton zur App zweigt in Longpath VOR diesem Schalter ab und laeuft
+// weiter. Gezeigt wird nur, was Longpath meldet (`mute:`); bis zur ersten
+// Meldung ist der Zustand unbekannt, dann bleibt der Knopf ruhig.
+$('stationLs').addEventListener('click', () => {
+  const stumm = link.st.stationStumm === true;
+  link.send(`mute:${stumm ? 'false' : 'true'}`);
+});
+function stationLsZeichnen() {
+  const el = $('stationLs');
+  const stumm = link.st.stationStumm === true;
+  if (el.classList.contains('stumm') !== stumm) {
+    el.classList.toggle('stumm', stumm);
+    el.setAttribute('aria-label', stumm ? 'Lautsprecher der Station wieder einschalten'
+                                        : 'Lautsprecher der Station stummschalten');
+  }
+}
+link.addEventListener('state', stationLsZeichnen);
+// Beim Verbinden einmal fragen: im Anmeldeschwall steht `mute:` nicht
+// verlaesslich.
+link.addEventListener('ready', () => link.send('mute'));
+
 // ── Abstimmen durch Wischen im Spektrum ─────────────────────────────────────
 // Eine Wischbewegung verschiebt die Frequenz um so viele Hertz, wie sie
 // Bildpunkte zuruecklegt — bezogen auf die tatsaechliche Abtastrate.

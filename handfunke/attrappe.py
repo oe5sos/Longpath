@@ -230,6 +230,9 @@ def papp_band(hz):
     return None
 
 
+STATION_STUMM = [False]
+
+
 INIT_BURST = [
     'protocol:Longpath-Attrappe,2.0;',
     'device:Attrappe;',
@@ -758,6 +761,13 @@ class Verbindung(threading.Thread):
             self.sende_text(f'dds:{trx},{hz};')
             self.sende_text(f'band_stapel:{trx},{ziel}m: {hz/1e6:.3f} {mode.upper()} · 1 of 1;')
             print(f'  {self.addr[1]}: band {ziel} -> {hz} {mode}')
+        elif name == 'mute':
+            # Der Lautsprecher der Station (2026-11-30): Longpath legt
+            # `mute:` auf den Hauptausgang am Mac. Gesetzt und abgefragt.
+            if args and args[0].lower() in ('true', 'false'):
+                STATION_STUMM[0] = args[0].lower() == 'true'
+            self.sende_text(f'mute:{"true" if STATION_STUMM[0] else "false"};')
+            print(f'  {self.addr[1]}: Station stumm = {STATION_STUMM[0]}')
         elif name in ('drive', 'tune_drive', 'vfo', 'modulation',
                       'rx_filter_band', 'trx', 'tune',
                       'rit_enable', 'xit_enable', 'rit_offset', 'xit_offset',

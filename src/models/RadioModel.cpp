@@ -18475,8 +18475,15 @@ bool RadioModel::lock(int rx) const
 }
 
 // ── Mute ────────────────────────────────────────────────────────────────────
-void RadioModel::setGlobalMute(bool on) { m_tciGlobalMute = on; }
-bool RadioModel::globalMute() const     { return m_tciGlobalMute; }
+void RadioModel::setGlobalMute(bool on)
+{
+    m_tciGlobalMute = on;
+    if (m_audioEngine) { m_audioEngine->setMasterMuted(on); }
+}
+bool RadioModel::globalMute() const
+{
+    return m_audioEngine ? m_audioEngine->masterMuted() : m_tciGlobalMute;
+}
 void RadioModel::setRxMute(int rx, bool on)
 {
     if (auto* s = sliceById(rx)) { s->setMuted(on); }
