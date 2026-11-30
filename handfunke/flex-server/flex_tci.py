@@ -180,6 +180,11 @@ class Flex(asyncio.DatagramProtocol):
         self._pruefe_frei()
         log.info("Flex bereit: Scheibe %s, Bild %s, UDP %s",
                  self.slice_nr, self.pan_id, port)
+        # Der erste Statusbericht der Scheibe kommt, BEVOR slice_nr bekannt
+        # ist -- _status richtet dann nichts. Darum hier einmal nachsehen
+        # (2026-11-30, am Geraet: LSB mit 100..2800 blieb stehen).
+        if self.scheibe:
+            self._durchlass_richten(self.scheibe)
 
     def _pruefe_frei(self):
         if self.fremde:

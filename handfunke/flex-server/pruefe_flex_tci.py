@@ -31,8 +31,9 @@ def pruefe(gut, was):
 
 
 class FalscheFlex:
-    def __init__(self, beim_anmelden=()):
+    def __init__(self, beim_anmelden=(), anfang_mode="USB"):
         self.beim_anmelden = beim_anmelden
+        self.anfang_mode = anfang_mode
         self.befehle = []
         self.udp_port = None
         self.w = None
@@ -63,7 +64,8 @@ class FalscheFlex:
                 for m in self.beim_anmelden:
                     self.melde(m)
             if befehl.startswith("slice create"):
-                self.melde("slice 0 in_use=1 RF_frequency=14.074000 mode=USB "
+                self.melde("slice 0 in_use=1 RF_frequency=14.074000 "
+                           f"mode={self.anfang_mode} filter_lo=100 filter_hi=2800 "
                            "client_handle=0x00001A2B pan=0x40000000")
 
     def hat(self, anfang):
@@ -209,6 +211,14 @@ async def seitenband(flex, t):
            "ein richtiger Filter wird nicht nochmals gestellt")
 
 
+async def schon_lsb(flex, t):
+    """Die Flex legt die Scheibe gleich in LSB mit 100..2800 an (am Geraet
+    2026-11-30): der erste Status kommt vor der Scheibennummer."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    pruefe(await warte(lambda: flex.hat("filt 0 -2800 -100"), 2),
+           "schon beim Anmelden gerichtet")
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -220,6 +230,7 @@ async def haupt():
                harmlose)
     await fall("Tonstrom", FalscheFlex(), ton)
     await fall("Seitenband", FalscheFlex(), seitenband)
+    await fall("Gleich in LSB", FalscheFlex(anfang_mode="LSB"), schon_lsb)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 
