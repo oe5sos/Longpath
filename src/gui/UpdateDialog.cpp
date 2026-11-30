@@ -50,7 +50,7 @@ QString megabytes(qint64 bytes)
 QString statusStyle(bool newest)
 {
     return newest
-        ? QStringLiteral("color: %1; font-size: 15px; font-weight: 600;").arg(Style::kGreenText)
+        ? QStringLiteral("color: %1; font-size: 16px; font-weight: 600;").arg(Style::kGreenText)
         : QStringLiteral("color: %1;").arg(Style::kTextSecondary);
 }
 } // namespace
