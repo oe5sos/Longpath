@@ -195,10 +195,6 @@ namespace Longpath {
 
 namespace {
 
-// Deckung der orangen Sendeflaeche, oben an der Linie und unten.
-constexpr float kTxFuellOben  = 0.85f;
-constexpr float kTxFuellUnten = 0.65f;
-
 // ── Die Bandbreite ueber Wasserfall und 3D-Flaeche ───────────────────
 //
 // Hell, nicht tuerkis. Die Benutzerfarbe der Saeule (m_rxFilterColor,
@@ -5478,29 +5474,6 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& specRect)
         }
     }
 
-    // Beim Senden: der Sendebereich voll in Orange, unabhaengig von der
-    // Kurvenfuellung (siehe sendeFuellPunkte).
-    const auto [txVon, txBis] = sendeFuellPunkte(n);
-    if (txVon >= 0) {
-        const qreal boden = specRect.bottom() - bandPlanStripHeight() + 1;
-        QPainterPath flaeche;
-        flaeche.moveTo(points[txVon].x(), boden);
-        qreal oben = boden;
-        for (int j = txVon; j <= txBis; ++j) {
-            flaeche.lineTo(points[j]);
-            oben = qMin(oben, points[j].y());
-        }
-        flaeche.lineTo(points[txBis].x(), boden);
-        flaeche.closeSubpath();
-        QLinearGradient verlauf(QPointF(0, oben), QPointF(0, boden));
-        QColor farbe = m_txFilterColor;
-        farbe.setAlphaF(kTxFuellOben);
-        verlauf.setColorAt(0.0, farbe);
-        farbe.setAlphaF(kTxFuellUnten);
-        verlauf.setColorAt(1.0, farbe);
-        p.fillPath(flaeche, QBrush(verlauf));
-    }
-
     // Legacy per-pixel peak hold trace, drawn underneath the live trace.
     if (m_peakHoldEnabled && m_pxPeakHold.size() == n) {
         const QVector<float> spitzen = spitzenFuerBild();
@@ -10111,30 +10084,6 @@ void SpectrumWidget::setTxMode(DSPMode mode)
         markOverlayDirty();
         update();
     }
-}
-
-// ── Der Sendebereich voll in Orange (2026-11-30) ─────────────────────
-//
-// Betreiber: „schoen waere es, wenn der sendebereich im panadapter, also von
-// unten bis zu den spitzen in der farbe orange waere, sprich das das voll
-// aussieht". Die Farbe ist die des Sendefilters, nur dicht statt gehaucht.
-std::pair<int, int> SpectrumWidget::sendeFuellPunkte(int punkte) const
-{
-    const bool misst = m_testingIMD && m_showIMDMeasurements;
-    if (!m_moxOverlay || misst || punkte < 2 || m_bandwidthHz <= 0.0
-        || m_vfoHz <= 0.0) {
-        return {-1, -1};
-    }
-    const auto [tiefHz, hochHz] = sendeBereichHz();
-    const double traeger = m_vfoHz + m_txVfoOffsetHz;
-    const double linksHz = m_centerHz - m_bandwidthHz * 0.5;
-    const double jePunkt = m_bandwidthHz / punkte;
-    const int von = qMax(0, static_cast<int>(std::floor(
-        (traeger + tiefHz - linksHz) / jePunkt)));
-    const int bis = qMin(punkte - 1, static_cast<int>(std::ceil(
-        (traeger + hochHz - linksHz) / jePunkt)) - 1);
-    if (bis < von) { return {-1, -1}; }
-    return {von, bis};
 }
 
 std::pair<double, double> SpectrumWidget::sendeBereichHz() const
@@ -15177,7 +15126,6 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             lineVerts[k + 11] = st.a2;
         };
 
-        const auto [txVon, txBis] = sendeFuellPunkte(n);
         for (int j = 0; j < n; ++j) {
             float x = (n > 1) ? 2.0f * j / (n - 1) - 1.0f : 0.0f;
             float t = qBound(0.0f, ((spur[j] + cal) - minDbm) / range, 1.0f);
@@ -15273,25 +15221,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             fillVerts[fi + 9]  = cg;
             fillVerts[fi + 10] = cb2;
             fillVerts[fi + 11] = 0.0f;
-
-            // Beim Senden: der Sendebereich voll in Orange. Ohne
-            // Kurvenfuellung bleibt der Rest durchsichtig.
-            if (txVon >= 0) {
-                if (j >= txVon && j <= txBis) {
-                    for (int ecke : {fi, fi + 6}) {
-                        fillVerts[ecke + 2] = m_txFilterColor.redF();
-                        fillVerts[ecke + 3] = m_txFilterColor.greenF();
-                        fillVerts[ecke + 4] = m_txFilterColor.blueF();
-                    }
-                    fillVerts[fi + 5]  = kTxFuellOben;
-                    fillVerts[fi + 7]  = yFloor;
-                    fillVerts[fi + 11] = kTxFuellUnten;
-                } else if (!m_panFill) {
-                    fillVerts[fi + 5] = 0.0f;
-                }
-            }
         }
-        m_fuellungImBild = m_panFill || txVon >= 0;
 
         // ── Nur fuellen, was in diesem Bild auch gezeichnet wird ─────
         //
@@ -15309,8 +15239,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // wuchsen ueber die ganze Sitzung und wurden erst beim Beenden
         // abgeraeumt. Dasselbe fuer die Fuellung, wenn sie aus ist.
         const KurvenPuffer puffer = kurvenPufferFuellen(
-            m_renderMode, m_fftFillPipeline && m_fftLinePipeline,
-            m_fuellungImBild,
+            m_renderMode, m_fftFillPipeline && m_fftLinePipeline, m_panFill,
             m_peakHoldEnabled && m_pxPeakHold.size() == m_renderedPixels.size());
         if (puffer.linie) {
             batch->updateDynamicBuffer(m_fftLineVbo, 0,
@@ -15580,8 +15509,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         QRhiViewport specVp(specVpX, specVpY, specVpW, specVpH);
 
         // Fill pass — Phase 3G-8 commit 10: skip when fill is disabled.
-        // Beim Senden auch ohne Kurvenfuellung: die orange Sendeflaeche.
-        if (m_fuellungImBild) {
+        if (m_panFill) {
             cb->setGraphicsPipeline(m_fftFillPipeline);
             cb->setShaderResources(m_fftSrb);
             cb->setViewport(specVp);
