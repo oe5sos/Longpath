@@ -2396,6 +2396,24 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Die Bandtaste aus der App (2026-11-30) ──────────────────────────────────
+# tst_tci_band: `band:<trx>,<band>;` geht den Weg der Bandtaste am Mac
+#   (Bandstapel) statt einer festen Bandmitte; nur echte Baender, Sperre
+#   meldet sich, ohne Oberflaeche steht die Scheibe danach WIRKLICH auf dem
+#   Band, `band_stapel:` an alle.
+longpath_add_test(tst_tci_band)
+# ── Die Antenne aus der App wechseln (2026-11-29) ───────────────────────────
+# tst_tci_antenne: `antenna:`/`antenna_list:`/`antenna_rx:`/`antenna_tx:`.
+#   Nur Antennen, die das Geraet hat (Flex: ihre eigene `ant_list=`), die
+#   Sendeantenne schaltet beim Senden NICHT um, jede Aenderung hoeren alle
+#   Clients, ohne Anmeldung nichts, und die OpenHPSDR-Liste ist die des
+#   Panadapter-Aufklappfelds.
+longpath_add_test(tst_tci_antenne)
+# ── Den Lautsprecher der Station aus der App stummschalten (2026-11-30) ─────
+# tst_tci_stumm: `mute:` schaltet AudioEngine::setMasterMuted (Thetis MUT =
+#   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
+#   an alle, nach stop()/start() nicht doppelt.
+longpath_add_test(tst_tci_stumm)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;

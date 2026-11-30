@@ -1280,6 +1280,22 @@ void MainWindow::wireFlex()
     // `m_flexApplyingRemoteState` hält den Hinweg an, solange wir den
     // Zustand der Maschine übernehmen; sonst käme unser eigenes Echo
     // als neuer Befehl zurück.
+    // Rueckweg der Antenne (2026-11-29): was die Maschine geschaltet
+    // hat, steht danach auch in der Scheibe -- und damit in der
+    // Kopfleiste, im RX-Panel und bei `antenna_ist:` am Telefon. Unter
+    // der Wache, sonst ginge die gemeldete Antenne als Befehl zurueck.
+    // Ein leeres Feld heisst: dieser Schub nannte sie nicht.
+    connect(m_radioModel, &RadioModel::flexSliceAntenneGemeldet, this,
+            [this](const QString& rx, const QString& tx) {
+        if (m_shuttingDown) { return; }
+        SliceModel* slice = flexControllableSlice();
+        if (!slice) { return; }
+        m_flexApplyingRemoteState = true;
+        if (!rx.isEmpty()) { slice->setRxAntenna(rx); }
+        if (!tx.isEmpty()) { slice->setTxAntenna(tx); }
+        m_flexApplyingRemoteState = false;
+    });
+
     connect(m_radioModel, &RadioModel::flexSliceNoiseChanged, this,
             [this](bool nr, bool nb, bool anf) {
         if (m_shuttingDown) { return; }

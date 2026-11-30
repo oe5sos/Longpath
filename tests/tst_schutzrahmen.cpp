@@ -297,13 +297,25 @@ private slots:
     // Fenster wird gleich nach show() auf die Leiste gesetzt, und
     // niemand ruft etwas -- der Nachlauf des Aufbaus muss es von selbst
     // herunterholen.
-    void nachDemAufbauRaeumtErVonSelbstAb()
+    // Umbenannt und festgezogen am 2026-11-30 (hiess
+    // nachDemAufbauRaeumtErVonSelbstAb). Er fiel in der CI immer wieder um
+    // (#553, #561): was den Schweber herausholte, war laut dem Kommentar
+    // unten ein ZUFAELLIG ins Wartefenster fallender Nachlauf nach einer
+    // Groessenaenderung beim Start. Kam der vor dem Schweber, holte ihn
+    // nichts mehr heraus. Jetzt wartet der Lauf auf Ruhe (wie der Nachbar
+    // einSchwebendesFensterAufDerLeisteWirdHERUNTERGEHOLT) und loest die
+    // Groessenaenderung selbst aus -- er prueft damit immer, was er laut
+    // eigenem Kommentar ohnehin nur pruefte: das Nachziehen.
+    void nachEinerGroessenaenderungRaeumtErAuf()
     {
         QStandardPaths::setTestModeEnabled(true);
         MainWindow mw;
         mw.resize(1600, 1000);
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw, 20000));
+        QVERIFY2(warteBisDasHauptfensterSteht(&mw),
+                 "das Hauptfenster kam nicht zur Ruhe");
+        QTRY_VERIFY_WITH_TIMEOUT(!eigeneBewegungLebt(), 20000);
 
         const QList<QRect> sperren = mw.schutzrahmen();
         QCOMPARE(sperren.size(), 2);
@@ -318,7 +330,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             schweber->frameGeometry().intersects(oben), 5000);
 
-        // Ab hier NICHTS mehr aufrufen -- das ist der ganze Punkt.
+        // Der Ausloeser, der bisher nur zufaellig kam: eine Groessenaenderung
+        // des Hauptfensters (resizeEvent -> schutzrahmenNachziehen).
+        mw.resize(mw.width(), mw.height() - 1);
         QTRY_VERIFY_WITH_TIMEOUT(
             !schweber->frameGeometry().intersects(oben), 8000);
 
