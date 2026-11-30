@@ -348,6 +348,11 @@ KontinentUhrWidget::KontinentUhrWidget(QWidget* parent)
     setObjectName(QStringLiteral("kontinentUhr"));
     setMouseTracking(true);
     m_takt->setSingleShot(true);
+    // Genau, nicht grob: einen groben Takt darf Qt um bis zu 5 % schieben,
+    // bei einer Minute also um drei Sekunden -- der Zeiger sprang dann
+    // neben der Uhr, und der Pruefstand sah 60186 ms statt hoechstens
+    // 60050 (2026-11-30).
+    m_takt->setTimerType(Qt::PreciseTimer);
     connect(m_takt, &QTimer::timeout, this, [this]() {
         update();
         stelleTakt();
@@ -366,11 +371,12 @@ QDateTime KontinentUhrWidget::jetzt() const
 }
 
 // Zur naechsten vollen Minute, dann wieder -- der Zeiger springt mit
-// der Uhr, nicht eine Minute versetzt zum Oeffnen des Bilds.
+// der Uhr, nicht eine Minute versetzt zum Oeffnen des Bilds. Kurz vor
+// dem Minutenwechsel geoeffnet sind das nur 51 ms.
 void KontinentUhrWidget::stelleTakt()
 {
     if (!isVisible()) { return; }
-    const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    const qint64 ms = jetzt().toMSecsSinceEpoch();
     m_takt->start(int(60000 - ms % 60000) + 50);
 }
 

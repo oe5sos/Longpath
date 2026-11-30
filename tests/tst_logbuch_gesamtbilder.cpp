@@ -252,9 +252,41 @@ private slots:
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
         QVERIFY(w.takt()->isActive());
-        QVERIFY(w.takt()->remainingTime() > 0 && w.takt()->remainingTime() <= 60050);
+        // 0 heisst „faellig, noch nicht abgearbeitet" -- auch das ist ein
+        // laufender Takt. Hier stand `> 0`: wer kurz vor dem
+        // Minutenwechsel oeffnete, bekam 51 ms, und war das Fenster auf
+        // einem langsamen CI-Rechner erst danach zu sehen, fiel der Lauf
+        // (#547, macOS 1/2, 29.11.).
+        QVERIFY(w.takt()->remainingTime() >= 0 && w.takt()->remainingTime() <= 60050);
         w.hide();
         QVERIFY(!w.takt()->isActive());
+    }
+
+    // Derselbe Fall mit gestellter Uhr, damit er JEDES Mal kommt: eine
+    // Millisekunde vor der vollen Minute geoeffnet, dann laenger nichts
+    // abgearbeitet als der Takt dauert.
+    void kontinentUhrTaktKurzVorDerMinute()
+    {
+        KontinentUhrWidget w;
+        w.resize(600, 660);
+        w.setJetztFuerTest(QDateTime(QDate(2026, 11, 10), QTime(18, 24, 59, 999), QTimeZone::UTC));
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
+        QVERIFY(w.takt()->isActive());
+        QTest::qSleep(150);                       // faellig, aber nicht abgearbeitet
+        QVERIFY(w.takt()->isActive());
+        QVERIFY2(w.takt()->remainingTime() >= 0, qPrintable(QString::number(w.takt()->remainingTime())));
+        // Abgearbeitet: der Zeiger zieht nach, und der Takt steht wieder.
+        QTRY_VERIFY_WITH_TIMEOUT(w.takt()->remainingTime() > 0, 2000);
+        QVERIFY(w.takt()->isActive());
+
+        // Zur vollen Minute geoeffnet: eine ganze Minute bis zum Takt.
+        w.hide();
+        w.setJetztFuerTest(QDateTime(QDate(2026, 11, 10), QTime(18, 25), QTimeZone::UTC));
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
+        QVERIFY2(w.takt()->remainingTime() > 59000 && w.takt()->remainingTime() <= 60050,
+                 qPrintable(QString::number(w.takt()->remainingTime())));
     }
 
     // ── 4  DXCC-Wand ────────────────────────────────────────────────
