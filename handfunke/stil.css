@@ -1145,6 +1145,8 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
 /* Stehwelle so gross wie das S-Meter (2026-11-30, Bild vom MacBook). */
 @media (min-width: 900px){
   body.nb #instrumente #swrBox #swrSvg{width:100%;max-width:190px;margin:2px auto 0}
+}
+
 /* ═══ Antenne (2026-11-29, Entwurf A) ═══════════════════════════════════════
    Eine Pille mit RX und TX; ein Tipp oeffnet die Auswahl. Aktiv ist gelb wie
    jede Auswahl (.chip.on), kein Rot, kein Auswahl-Blau. Gesperrt (beim
