@@ -10171,7 +10171,8 @@ std::pair<int,int> SpectrumWidget::txAudioToIq(int audioLow, int audioHigh,
 {
     // LSB family: bandpass sits below the carrier — negate and swap.
     auto isLsbFamily = [](DSPMode m) {
-        return m == DSPMode::LSB || m == DSPMode::DIGL || m == DSPMode::CWL;
+        return m == DSPMode::LSB || m == DSPMode::DIGL || m == DSPMode::CWL
+            || m == DSPMode::RADE_L;
     };
     // Symmetric modes: equal sidebands around the carrier.
     auto isSymmetric = [](DSPMode m) {

@@ -1193,6 +1193,31 @@ private slots:
         QVERIFY(weit[n * 9 / 10] < weit[x2]);
     }
 
+    // RADE hat wie SSB ein oberes und ein unteres Seitenband; die TX-Box
+    // lag bei RADE_L ueber dem Traeger (2026-11-30).
+    void radeUntenLiegtUnterDemTraeger()
+    {
+        for (const auto& [mode, unten] :
+             {std::pair{DSPMode::RADE_L, true}, {DSPMode::RADE_U, false}}) {
+            SpectrumWidget w;
+            einrichten(w);
+            w.setVfoFrequency(kMitteHz);
+            w.setHoldReceivePictureOnTx(true);
+            w.setDbmRange(-140.0f, -40.0f);
+            fuettern(w, empfang(900));
+            const float grund = w.renderedPixels()[0];
+            w.setTxMode(mode);
+            w.setTxFilterRange(650, 1450);
+            w.setMoxOverlay(true);
+            fuettern(w, sendeflaeche());
+            // 4 Hz je Punkt, Traeger bei Punkt 400: unten 38..237,
+            // oben 562..761.
+            const QVector<float> bild = w.renderedPixels();
+            QCOMPARE(bild[140] > grund + 20.0f, unten);
+            QCOMPARE(bild[660] > grund + 20.0f, !unten);
+        }
+    }
+
     // 5 ──────────────────────────────────────────────────────────────────
     void zweitonTestBleibtLive()
     {
