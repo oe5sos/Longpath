@@ -305,6 +305,101 @@ private slots:
         QCOMPARE(asm1.framesRestarted(), 1);   // der erste war unfertig
     }
 
+    // ─── Nachzuegler (AetherSDR adc4e4a9f, #6886) ───────────────────
+
+    void einNachzueglerVerwirftDenLaufendenRahmenNicht()
+    {
+        // Rahmen 7 ist halb da, dann kommt verspaetet die zweite Haelfte
+        // von Rahmen 6. Frueher begann der Zusammenbau mit ihr von vorn,
+        // und Rahmen 7 war verloren.
+        QByteArray a7 = fftPaket(G::kFftKopfA, G::kFftBinsA16, 670, 100);
+        a7[39] = char(7);
+        const QByteArray b6 = fftPaket(G::kFftKopfB, "", 354, 200);
+        QByteArray b7 = b6;
+        b7[39] = char(7);
+
+        FlexFftAssembler asm1;
+        QVERIFY(!asm1.feed(a7).has_value());
+        QVERIFY(!asm1.feed(b6).has_value());     // Nachzuegler
+        QCOMPARE(asm1.packetsLate(), 1);
+        QCOMPARE(asm1.framesStarted(), 1);
+        QCOMPARE(asm1.framesRestarted(), 0);
+
+        const auto rahmen = asm1.feed(b7);
+        QVERIFY(rahmen.has_value());             // Rahmen 7 kommt ganz an
+        QCOMPARE(rahmen->frameIndex, 7u);
+        QCOMPARE(rahmen->bins.at(0), quint16(15));
+        QCOMPARE(rahmen->bins.at(1023), quint16(200));
+    }
+
+    void einWeitZurueckliegenderZaehlerIstEinNeuerRahmen()
+    {
+        // Mehr als acht zurueck ist kein Nachzuegler, sondern ein
+        // Zaehler, der neu begonnen hat — sonst bliebe das Bild stehen.
+        QByteArray a100 = fftPaket(G::kFftKopfA, G::kFftBinsA16, 670, 100);
+        a100[39] = char(100);
+        const QByteArray a6 = fftPaket(G::kFftKopfA, G::kFftBinsA16, 670, 100);
+
+        FlexFftAssembler asm1;
+        asm1.feed(a100);
+        QVERIFY(!asm1.feed(a6).has_value());
+        QCOMPARE(asm1.packetsLate(), 0);
+        QCOMPARE(asm1.framesStarted(), 2);
+    }
+
+    void derNachzueglerGiltUeberDenUeberlaufHinweg()
+    {
+        QVERIFY(FlexVita::istNachzuegler(6, 7));
+        QVERIFY(FlexVita::istNachzuegler(0xFFFFFFFFu, 0));   // 2^32-1 vor 0
+        QVERIFY(!FlexVita::istNachzuegler(0, 0xFFFFFFFFu));  // 0 folgt darauf
+        QVERIFY(!FlexVita::istNachzuegler(7, 7));
+        QVERIFY(!FlexVita::istNachzuegler(8, 7));
+        QVERIFY(FlexVita::istNachzuegler(92, 100));
+        QVERIFY(!FlexVita::istNachzuegler(91, 100));
+    }
+
+    void dasErstePaketIstNieEinNachzuegler()
+    {
+        // Ein frischer Zusammenbauer steht auf Zaehler 0; ein erstes
+        // Paket mit 0xFFFFFFFE laege rechnerisch "zwei zurueck".
+        QByteArray a = fftPaket(G::kFftKopfA, G::kFftBinsA16, 670, 100);
+        a[36] = char(0xFF); a[37] = char(0xFF);
+        a[38] = char(0xFF); a[39] = char(0xFE);
+        FlexFftAssembler asm1;
+        asm1.feed(a);
+        QCOMPARE(asm1.packetsLate(), 0);
+        QCOMPARE(asm1.framesStarted(), 1);
+    }
+
+    void eineVerspaeteteKachelVerwirftDieLaufendeZeileNicht()
+    {
+        const char* koepfe[4] = {G::kKachelKopf0, G::kKachelKopf1,
+                                 G::kKachelKopf2, G::kKachelKopf3};
+        const int breiten[4] = {658, 658, 658, 486};
+
+        FlexTileAssembler asm1;
+        // Zeile 5 (Zeitcode 4 -> 5) beginnt ...
+        QByteArray k0 = kachelPaket(koepfe[0], G::kKachelWerte0_16, 658, 11000);
+        k0[28 + 27] = char(5);
+        QVERIFY(!asm1.feed(k0).has_value());
+        // ... dann kommt verspaetet eine Kachel der Zeile 4.
+        QVERIFY(!asm1.feed(kachelPaket(koepfe[3], nullptr, 486, 9)).has_value());
+        QCOMPARE(asm1.packetsLate(), 1);
+        QCOMPARE(asm1.rowsRestarted(), 0);
+
+        std::optional<FlexTileAssembler::Row> zeile;
+        for (int i = 1; i < 4; ++i) {
+            QByteArray k = kachelPaket(koepfe[i], nullptr, breiten[i],
+                                       quint16(11000 + i));
+            k[28 + 27] = char(5);
+            zeile = asm1.feed(k);
+        }
+        QVERIFY(zeile.has_value());
+        QCOMPARE(zeile->timecode, 5u);
+        QCOMPARE(zeile->values.at(1974), quint16(11003));
+        QCOMPARE(asm1.rowsCompleted(), 1);
+    }
+
     void zweiStroemeStoerenSichNicht()
     {
         const QByteArray a = fftPaket(G::kFftKopfA, G::kFftBinsA16, 670, 100);

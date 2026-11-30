@@ -92,6 +92,33 @@ public:
     // Port-Anmeldung per Null-Byte).
     static constexpr quint16 kRadioPort = 4992;
 
+    // ── Den Rueckweg offen halten (2026-11-30) ───────────────────────
+    //
+    // Die Maschine schickt ihre VITA-Pakete im LAN VON Port 4993
+    // (gemessen am 2026-11-29 durch den Tunnel; AetherSDR an FLEX-8400
+    // und -8600, Firmware 4.3.16). Eine Firewall, die eingehendes UDP
+    // nur als Antwort durchlaesst (Windows, ufw, firewalld, ein NAT
+    // dazwischen), kennt aber nur unser eines Byte an 4992 — fuer sie
+    // sind die Stroeme von 4993 ungebetener Verkehr: TCP steht, und es
+    // kommen weder Bild noch Ton noch Messwerte.
+    //
+    // Darum geht beim Start und dann alle fuenf Sekunden ein Byte von
+    // DERSELBEN Buchse an Maschine:4993. Die Maschine verwirft es; die
+    // Firewall sieht einen ausgehenden Fluss und laesst die Gegenrichtung
+    // durch. Fuenf Sekunden liegen unter jeder ueblichen UDP-Haltezeit
+    // (30 s und mehr).
+    //
+    // From AetherSDR src/core/backends/flex/PanadapterStream.cpp
+    // [@2a6ee37ec] (#6704).
+    static constexpr quint16 kVitaQuellPort   = 4993;
+    static constexpr int     kOffenhaltenMs   = 5000;
+
+    /// Nur fuer Pruefstaende, VOR `start()`: anderer Zielport, kuerzerer
+    /// Takt. Im Betrieb gelten die Konstanten oben.
+    void setOffenhalten(quint16 port, int taktMs);
+    /// Wie viele Offenhalte-Bytes hinausgingen. Nur zum Ablesen.
+    qint64 offenhaltenGesendet() const { return m_offenhaltenGesendet; }
+
     explicit FlexVitaStream(QObject* parent = nullptr);
 
     // Bindet einen eigenen UDP-Port und schickt das Null-Byte an die
@@ -271,6 +298,7 @@ private slots:
 
 private:
     void berichteKlassen();
+    void halteOffen();
 
     void handleDatagram(const QByteArray& datagram);
 
@@ -365,6 +393,10 @@ private:
     qint64 m_verlorenGemeldet{0};
 
     QTimer m_bericht;
+    QTimer  m_offenhalten;
+    quint16 m_offenhaltenPort{kVitaQuellPort};
+    qint64  m_offenhaltenGesendet{0};
+    bool    m_offenhaltenGewarnt{false};
     qint64 m_zuletztGemeldet{-1};
     qint64 m_fftRahmen{0};
     qint64 m_wasserfallZeilen{0};

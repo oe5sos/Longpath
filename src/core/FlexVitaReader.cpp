@@ -448,6 +448,14 @@ FlexFftAssembler::feed(const QByteArray& datagram)
 
     Partial& p = m_partial[h.streamId];
 
+    // Nachzuegler eines schon abgeloesten Rahmens faellt weg, statt den
+    // laufenden Rahmen zu verwerfen (FlexVita::istNachzuegler).
+    if (p.totalBins > 0
+        && FlexVita::istNachzuegler(s.frameIndex, p.frameIndex)) {
+        ++m_packetsLate;
+        return std::nullopt;
+    }
+
     const bool neuerRahmen =
         s.frameIndex != p.frameIndex || s.totalBins != p.totalBins;
     if (neuerRahmen) {
@@ -517,6 +525,16 @@ FlexTileAssembler::feed(const QByteArray& datagram)
     // wiederverwendet, den Puffer zu klein — und der Schreiblauf unten
     // ginge mit fremdgewaehlten Bytes darueber hinaus
     // (GHSA-7gvg-x594-pprq).
+    //
+    // Davor: der Nachzuegler einer schon abgeloesten Zeile faellt weg.
+    // Der Zeitcode zaehlt je Zeile um eins, wie der Rahmenzaehler der
+    // FFT (AetherSDR adc4e4a9f: 1410 von 1410 Schritten an einer
+    // FLEX-8600).
+    if (p.totalBins > 0
+        && FlexVita::istNachzuegler(s.timecode, p.timecode)) {
+        ++m_packetsLate;
+        return std::nullopt;
+    }
     if (s.timecode != p.timecode
         || static_cast<int>(s.totalBinsInFrame) != p.totalBins) {
         if (p.totalBins > 0 && !p.coverage.isComplete()) {

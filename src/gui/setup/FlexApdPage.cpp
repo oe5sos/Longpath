@@ -331,8 +331,16 @@ void FlexApdPage::refreshFromRadio()
         teile << tr("%1 MHz").arg(apd.frequenzMhz(), 0, 'f', 3);
     }
     teile << tr("%1 % power").arg(apd.leistungProzent());
-    teile << (apd.kurveTraegt() ? tr("learned curve in circuit")
-                                : tr("nothing learned yet"));
+    if (apd.lauf()) {
+        // Ab SmartSDR 4.3 sagt die Maschine selbst, wo sie steht —
+        // „nothing learned yet" waere bei TRAINING oder FAULT falsch.
+        teile << (apd.kurveTraegt()
+                      ? tr("learned curve in circuit (%1)").arg(apd.laufName())
+                      : tr("APD state: %1").arg(apd.laufName()));
+    } else {
+        teile << (apd.kurveTraegt() ? tr("learned curve in circuit")
+                                    : tr("nothing learned yet"));
+    }
     m_messwerte->setText(teile.join(QStringLiteral(" · ")));
 
     rebuildSamplerRows();

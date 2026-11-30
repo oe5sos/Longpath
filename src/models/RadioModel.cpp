@@ -7634,6 +7634,22 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
                 this, [this](const QString& id) {
             setConnectionState(ConnectionState::Connected);
             emit flexGuiClientRegistered(id);
+            // Die Paketgroesse VOR den Stroemen nennen — siehe
+            // FlexNetzMtu in FlexRadioConnection.h. Ohne Tailnet und ohne
+            // gesetzten Wert geht wie bisher nichts hinaus.
+            {
+                const bool tailnet = FlexNetzMtu::ueberTailnet(
+                    m_lastRadioInfo.address, m_flexConnection->localAddress());
+                const int gespeichert = AppSettings::instance()
+                    .value(QStringLiteral("FlexNetzMtu"), 0).toInt();
+                if (const auto mtu = FlexNetzMtu::zuNennen(gespeichert, tailnet)) {
+                    qCInfo(lcConnection)
+                        << "Flex: Paketgroesse" << *mtu << "verlangt"
+                        << (tailnet ? "(Weg ueber ein Tailnet)"
+                                    : "(Einstellung FlexNetzMtu)");
+                    m_flexConnection->sendCommand(FlexNetzMtu::befehl(*mtu));
+                }
+            }
             startFlexStreams();
         });
 
@@ -8786,6 +8802,8 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
             << "Flex-APD: " << (m_flexApd.eingeschaltet() ? "ein" : "aus")
             << ", einstellbar " << m_flexApd.einstellbar()
             << ", Kurve traegt " << m_flexApd.kurveTraegt()
+            << ", Lauf " << (m_flexApd.lauf() ? m_flexApd.laufName()
+                                              : QStringLiteral("—"))
             << ", Antenne " << (ant.isEmpty() ? QStringLiteral("—") : ant)
             // „INVALID" ist das Wort der Maschine fuer „keiner
             // gewaehlt" — hier steht dafuer derselbe Strich wie fuer
