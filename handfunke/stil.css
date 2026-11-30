@@ -1110,3 +1110,8 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.nb #dtBar{grid-row:2}
   body.nb #dtLinks,body.nb #dtMitte,body.nb #dtRechts{grid-row:3}
 }
+
+/* Stehwelle so gross wie das S-Meter (2026-11-30, Bild vom MacBook). */
+@media (min-width: 900px){
+  body.nb #instrumente #swrBox #swrSvg{width:100%;max-width:190px;margin:2px auto 0}
+}

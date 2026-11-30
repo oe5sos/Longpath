@@ -1243,7 +1243,8 @@ function zeichneBild() {
                     ['+10', -63], ['+20', -53], ['+40', -33]];
     for (const [t, db] of marken) {
       const yy = y(db);
-      if (yy > 8 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
+      // Oben rechts liegt der Schrittkasten (gut 40 px): dort keine Marke.
+      if (yy > 46 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
     }
     panCtx.textAlign = 'left';
     frequenzSkala(W, H, SKALA);
@@ -1417,7 +1418,15 @@ function zeichneBild() {
     // Farbe bekommt, steht von Anfang an der Rauschboden da (die Rampe).
     if (wfLeer) {
       wfLeer = false;
-      wfCtx.drawImage(wf, 0, 0, wf.width, 1, 0, 1, wf.width, wf.height - 1);
+      if (nb) {
+        // Notebook wie Longpath (2026-11-30): leer (schwarz) anfangen. Die
+        // erste Zeile ueber den ganzen Puffer zu strecken ergab an der Flex
+        // (12 Bilder/s) eine Minute lang senkrechte Streifen, die aussahen
+        // wie Signale.
+        wfCtx.fillStyle = '#000'; wfCtx.fillRect(0, 1, wf.width, wf.height - 1);
+      } else {
+        wfCtx.drawImage(wf, 0, 0, wf.width, 1, 0, 1, wf.width, wf.height - 1);
+      }
     }
     wfDreck = true;
   }
