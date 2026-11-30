@@ -47,6 +47,9 @@
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-11-30 -- Flex: statuses of slices and panadapters that belong to
+//                 another client (client_handle) are dropped. Martin
+//                 Fischer (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -7289,6 +7292,19 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::statusReceived,
                 this, [this](const QString& object,
                              const QMap<QString, QString>& kv) {
+            // ── Fremde Scheiben und Panadapter (2026-11-30) ─────
+            //
+            // Mit `sub slice all` kommen die Meldungen ALLER Bediener
+            // an der Maschine. Was nachweislich einem anderen gehoert
+            // (Server-Bruecke fuer die iPhone-App, SmartSDR, Maestro),
+            // stellt hier nichts: keinen VFO, keine Hauptscheibe, keinen
+            // Panadapter, keine Rauschknoepfe. Am 29.11. hielt Longpath
+            // die Scheibe 0 der Bruecke fuer die eigene -- „hoere
+            // Signale, die nicht da sein sollen".
+            if (m_flexConnection && m_flexConnection->gehoertAnderem(object)) {
+                return;
+            }
+
             // ── Die Lauschscheibe zuerst (2026-11-19) ───────────
             //
             // Alles darunter hielt bisher JEDE Scheibenmeldung fuer
