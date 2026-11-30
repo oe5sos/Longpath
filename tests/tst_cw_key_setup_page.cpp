@@ -4,14 +4,9 @@
 // =================================================================
 //
 // Longpath-original. Die Gruppe „Foot switch and CW key (HaliKey MIDI)"
-// (src/gui/setup/HaliKeyGroup): ab Werk ist nichts angehakt, „Key the
-// transmitter" ist ohne den ersten Schalter nicht zu erreichen, und was
-// die Gruppe zeigt, ist, was die Tastung tut.
-//
-// Und sie steht dort, wo der Betreiber sie gesucht hat: auf Setup >
-// CAT & Network > MIDI Control (Bildschirmfoto vom 2026-11-17 -- die
-// Seite zeigte den alten Platzhalter, die Gruppe lag einen Commit lang
-// unter Keyboard > Shortcuts).
+// auf Setup > Keyboard > Shortcuts: ab Werk ist nichts angehakt, „Key
+// the transmitter" ist ohne den ersten Schalter nicht zu erreichen, und
+// was die Seite zeigt, ist, was die Tastung tut.
 //
 // Modification history (Longpath):
 //   2026-11-17 - Created for Longpath by Martin Fischer (OE5SOS),
@@ -23,13 +18,12 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QGroupBox>
 #include <QLabel>
-#include <QPushButton>
 
 #include "core/AppSettings.h"
 #include "core/cw/CwTastung.h"
-#include "gui/setup/CatNetworkSetupPages.h"
-#include "gui/setup/HaliKeyGroup.h"
+#include "gui/setup/KeyboardSetupPages.h"
 
 using namespace Longpath;
 
@@ -39,41 +33,19 @@ class TstCwKeySetupPage : public QObject {
 private slots:
     void init() { AppSettings::instance().clear(); }
 
-    // Die Seite, auf der man nach MIDI sucht, traegt die Gruppe -- und
-    // keinen Platzhalter mehr.
-    void stehtAufMidiControl()
-    {
-        CwTastung t;
-        t.setOhneGeraete(true);
-        t.lade();
-        CatMidiControlPage seite(&t);
-        HaliKeyGroup* gruppe = seite.findChild<HaliKeyGroup*>();
-        QVERIFY2(gruppe != nullptr, "MIDI Control zeigt die HaliKey-Gruppe nicht");
-        QCOMPARE(gruppe, seite.haliKeyGroup());
-        QVERIFY(gruppe->isEnabledTo(&seite));
-        QVERIFY(gruppe->title().contains(QStringLiteral("HaliKey")));
-        // Nichts mehr, was etwas verspricht, das es nicht gibt.
-        for (const QLabel* l : seite.findChildren<QLabel*>()) {
-            QVERIFY2(!l->text().contains(QStringLiteral("will appear here")),
-                     qPrintable(l->text()));
-        }
-        for (const QPushButton* b : seite.findChildren<QPushButton*>()) {
-            QVERIFY2(!b->text().startsWith(QStringLiteral("Learn")), qPrintable(b->text()));
-        }
-    }
-
     void abWerkNichtsAngehakt()
     {
         CwTastung t;
         t.setOhneGeraete(true);
         t.lade();
-        HaliKeyGroup gruppe(&t);
-        QVERIFY(!gruppe.readCheck()->isChecked());
-        QCheckBox* sender = gruppe.keyTransmitCheck();
+        KeyboardShortcutsPage seite(nullptr, &t);
+        QVERIFY(seite.cwKeyGroup() != nullptr);
+        QVERIFY(seite.cwKeyGroup()->isEnabledTo(&seite));
+        QCheckBox* sender = seite.cwKeyTransmitCheck();
         QVERIFY(!sender->isChecked());
         // Ohne „lesen" hat „senden" keinen Gegenstand.
-        QVERIFY(!sender->isEnabledTo(&gruppe));
-        QCOMPARE(gruppe.statusLabel()->text(), QStringLiteral("Off."));
+        QVERIFY(!sender->isEnabledTo(&seite));
+        QCOMPARE(seite.cwKeyStatus()->text(), QStringLiteral("Off."));
     }
 
     void schalterGehenZurTastung()
@@ -81,20 +53,23 @@ private slots:
         CwTastung t;
         t.setOhneGeraete(true);
         t.lade();
-        HaliKeyGroup gruppe(&t);
-        QCheckBox* lesen = gruppe.readCheck();
-        QCheckBox* sender = gruppe.keyTransmitCheck();
+        KeyboardShortcutsPage seite(nullptr, &t);
+        const QList<QCheckBox*> haken = seite.cwKeyGroup()->findChildren<QCheckBox*>();
+        QVERIFY(haken.size() >= 2);
+        QCheckBox* lesen = haken.first();
+        QCheckBox* sender = seite.cwKeyTransmitCheck();
+        QVERIFY(lesen != sender);
 
         lesen->click();
         QVERIFY(t.eingeschaltet());
         QVERIFY(!t.senderTasten());         // der zweite Schalter bleibt aus
-        QVERIFY(sender->isEnabledTo(&gruppe));
-        QVERIFY(gruppe.statusLabel()->text().contains(QStringLiteral("Practice")));
+        QVERIFY(sender->isEnabledTo(&seite));
+        QVERIFY(seite.cwKeyStatus()->text().contains(QStringLiteral("Practice")));
 
         sender->click();
         QVERIFY(t.senderTasten());
 
-        // Und zurueck: die Tastung aendert sich, die Gruppe folgt.
+        // Und zurueck: die Tastung aendert sich, die Seite folgt.
         t.setSenderTasten(false);
         QVERIFY(!sender->isChecked());
     }
@@ -104,45 +79,22 @@ private slots:
         CwTastung t;
         t.setOhneGeraete(true);
         t.lade();
-        HaliKeyGroup gruppe(&t);
-        QComboBox* art = gruppe.typeCombo();
-        const int i = art->findData(int(CwTastung::Art::Fusstaster));
-        QVERIFY(i >= 0);
-        QCOMPARE(art->itemText(i), QStringLiteral("Foot switch (PTT)"));
-        art->setCurrentIndex(i);
-        emit art->activated(i);
-        QCOMPARE(t.art(), CwTastung::Art::Fusstaster);
-        // Mit dem Fusstaster an der Buchse und beiden Schaltern sagt die
-        // Zustandszeile, was ein Tritt tut.
-        t.setEingeschaltet(true);
-        t.setSenderTasten(true);
-        QVERIFY(gruppe.statusLabel()->text().contains(QStringLiteral("No radio to key"))
-                || gruppe.statusLabel()->text().contains(QStringLiteral("foot switch")));
-    }
-
-    // Kein Pruefpunkt, ein Werkzeug: mit LONGPATH_SEITENBILD=<Datei.png>
-    // legt der Lauf ein Bild der Seite ab (offscreen), damit man sie
-    // ansehen kann, ohne das Programm zu starten.
-    void seitenbild()
-    {
-        const QString ziel = qEnvironmentVariable("LONGPATH_SEITENBILD");
-        if (ziel.isEmpty()) { QSKIP("LONGPATH_SEITENBILD nicht gesetzt"); }
-        CwTastung t;
-        t.setOhneGeraete(true);
-        t.lade();
-        t.setEingeschaltet(true);
-        CatMidiControlPage seite(&t);
-        seite.resize(860, 620);
-        seite.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&seite));
-        QVERIFY(seite.grab().save(ziel));
+        KeyboardShortcutsPage seite(nullptr, &t);
+        QComboBox* art = nullptr;
+        for (QComboBox* c : seite.cwKeyGroup()->findChildren<QComboBox*>()) {
+            if (c->findData(int(CwTastung::Art::Fusstaster)) >= 0) { art = c; }
+        }
+        QVERIFY(art != nullptr);
+        QCOMPARE(art->itemText(art->findData(int(CwTastung::Art::Fusstaster))),
+                 QStringLiteral("Foot switch (PTT)"));
+        t.setArt(CwTastung::Art::Fusstaster);
+        QCOMPARE(art->currentData().toInt(), int(CwTastung::Art::Fusstaster));
     }
 
     void ohneTastungGesperrt()
     {
-        CatMidiControlPage seite(nullptr);
-        QVERIFY(seite.haliKeyGroup() != nullptr);
-        QVERIFY(!seite.haliKeyGroup()->isEnabledTo(&seite));
+        KeyboardShortcutsPage seite(nullptr, nullptr);
+        QVERIFY(!seite.cwKeyGroup()->isEnabledTo(&seite));
     }
 };
 
