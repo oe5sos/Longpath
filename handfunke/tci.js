@@ -87,6 +87,7 @@ export class TciLink extends EventTarget {
       agcMode: [null, null], agcGain: [null, null],
       drive: null, tuneDrive: null,
       volume: null,              // dB, global
+      stationStumm: null,        // Hauptausgang am Mac stumm? null = unbekannt
       rxVolume: [null, null],
       dds: [null, null],           // Mitte des Spektrumbildes je Empfaenger
     smeter: [null, null],
@@ -333,6 +334,9 @@ export class TciLink extends EventTarget {
       case 'tune_drive':  s.tuneDrive = int(1); break;
 
       case 'volume':      s.volume = num(0); break;
+      // Hauptausgang der Station stumm (2026-11-30): Longpath legt TCI
+      // `mute:` auf den Lautsprecherknopf am Mac (Thetis MUT).
+      case 'mute':        s.stationStumm = bool(0); break;
       case 'rx_volume':   { const t = int(0); if (t !== null) s.rxVolume[t] = num(2); break; }
 
       // Bestaetigung des Spektrum-Abonnements. Longpath schickt sie mit

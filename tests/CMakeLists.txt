@@ -2393,6 +2393,11 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Den Lautsprecher der Station aus der App stummschalten (2026-11-30) ─────
+# tst_tci_stumm: `mute:` schaltet AudioEngine::setMasterMuted (Thetis MUT =
+#   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
+#   an alle, nach stop()/start() nicht doppelt.
+longpath_add_test(tst_tci_stumm)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;

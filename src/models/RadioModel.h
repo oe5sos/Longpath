@@ -2578,9 +2578,17 @@ public slots:
     Q_INVOKABLE void setLock(int rx, bool locked);
     Q_INVOKABLE bool lock(int rx) const;
 
-    // Mute — routes to SliceModel::muted (per-slice) and a new RadioModel
-    // member m_globalMute (global).  Global mute is broadcast-only state;
-    // when global mute is on, all slices' audio is suppressed downstream.
+    // Mute — routes to SliceModel::muted (per-slice) and, for the global
+    // `mute:`, to the master mute of the speakers (AudioEngine::
+    // setMasterMuted, the speaker button of the main output).
+    //
+    // 2026-11-30: global mute was a flag nobody read (m_tciGlobalMute), so
+    // `mute:true;` from the App changed nothing audible. Thetis `MUT`
+    // (console.cs chkMUT_CheckedChanged [v2.10.3.15]) sets Audio.MuteRX1 --
+    // the local monitor, not the streams to other programs. setMasterMuted
+    // is exactly that: it gates the speakers push only; VAX and the TCI
+    // audio tap (RxChannel::audioFrameReady) run on, so the App keeps its
+    // sound while the shack speaker is silent.
     Q_INVOKABLE void setGlobalMute(bool on);
     Q_INVOKABLE bool globalMute() const;
     Q_INVOKABLE void setRxMute(int rx, bool on);

@@ -1440,6 +1440,19 @@ void TciServer::hookGlobalBroadcasts()
         return;
     }
 
+    // Hauptausgang stumm (2026-11-30): wer am Mac den Lautsprecherknopf
+    // drueckt, muss es auch in der App sehen. Thetis meldet MUT-Wechsel
+    // ueber MuteChangedHandlers -> sendMute (TCIServer.cs:2158-2162
+    // [v2.10.3.13]) an alle Clients; hier dasselbe Format. Kam der Wechsel
+    // aus einem TCI-Befehl, meldet ihn TciProtocol schon (m_imBefehl).
+    if (AudioEngine* ton = m_model->audioEngine()) {
+        connect(ton, &AudioEngine::masterMutedChanged, this, [this](bool stumm) {
+            if (!m_protocol || m_imBefehl) { return; }
+            m_protocol->enqueueLocalBroadcast(QStringLiteral("mute:%1;")
+                .arg(stumm ? QStringLiteral("true") : QStringLiteral("false")));
+        });
+    }
+
     // ── MOX (trx: line) ────────────────────────────────────────────────────
     // Source: Thetis MoxChangeHandlers at TCIServer.cs:6727 [v2.10.3.15]
     // routed to OnMoxChangeHandler -> sendMOX.  MoxController is the
@@ -1950,6 +1963,12 @@ void TciServer::stop()
     if (m_model) {
         QObject::disconnect(m_model, nullptr, this, nullptr);
         m_iqTapConnected = false;  // P2.3: reset so start() can reconnect
+        // Der Stummhorcher (2026-11-30) haengt an der AudioEngine, nicht am
+        // Modell -- die Zeile darueber trennt ihn NICHT, und hookGlobal-
+        // Broadcasts haengte ihn beim naechsten start() ein zweites Mal an.
+        if (AudioEngine* ton = m_model->audioEngine()) {
+            QObject::disconnect(ton, &AudioEngine::masterMutedChanged, this, nullptr);
+        }
         // Review P2 #5 fix (2026-05-22): the wholesale disconnect above
         // severs hookGlobalBroadcasts' MOX / TUN / MON / volume / sample-rate
         // / connection-state subscribers (all rooted on m_model and its
@@ -4225,7 +4244,12 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
     // sendTextMessage directly. The drain timer pumps frames from the queue
     // in priority order. Coalescing (Thetis m_outboundCoalescedFrames at
     // TCIServer.cs:769-774 [v2.10.3.13]) lands in Phase 15.
+    // Waehrend ein Befehl laeuft, meldet TciProtocol selbst, was er
+    // geaendert hat (m_pendingNotifications). Der Stummschalter-Horcher in
+    // hookGlobalBroadcasts schweigt dann, sonst kaeme `mute:` doppelt.
+    m_imBefehl = true;
     const QString response = m_protocol->handleCommand(msg);
+    m_imBefehl = false;
     if (!response.isEmpty()) {
         session->sendQueue.push(TciSendQueue::Priority::Control, response);
     }

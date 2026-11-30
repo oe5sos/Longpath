@@ -706,6 +706,7 @@ private:
     // Siehe setTreatAllClientsAsRemoteForTest(). Ab Werk false; im laufenden
     // Programm wird das nie gesetzt.
     bool m_alleAlsNetzFuerTest{false};
+    bool m_imBefehl{false};  // siehe onTextMessageReceived, Stummmeldung
 
     // ── Sperre gegen Durchprobieren (2026-10-01) ────────────────────────────
     //
