@@ -75,6 +75,21 @@ input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:d
 #qsy{position:fixed;inset:0;z-index:10;display:none;align-items:center;
   justify-content:center;padding:22px;background:rgba(6,6,8,.72)}
 #qsy.an{display:flex}
+/* Regler-Blatt (2026-11-30) — dieselbe Karte wie #qsy */
+#regler{position:fixed;inset:0;z-index:10;display:none;align-items:center;
+  justify-content:center;padding:22px;background:rgba(6,6,8,.72)}
+#regler.an{display:flex}
+#regler .karte{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;
+  padding:18px;border-radius:15px;background:var(--panel);border:1px solid var(--line)}
+#regler h1{font-size:var(--f-sub);font-weight:600;letter-spacing:.07em;color:var(--title)}
+#regler .wert{font:600 22px/1 var(--mono);color:var(--orT);text-align:center}
+#regler input[type=range]{width:100%;height:44px;accent-color:var(--or)}
+#regler .reihe{display:flex;gap:9px}
+#regler button{flex:1;height:46px;border-radius:11px;font:600 14px/1 inherit;
+  letter-spacing:.06em;color:#14100a;background:var(--accent);border:0;cursor:pointer}
+#regler button.still{flex:0 0 56px;font-size:20px;color:var(--text2);background:transparent;
+  border:1px solid var(--line)}
+#agcWert.stellbar{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 #qsy .karte{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;
   padding:18px;border-radius:15px;background:var(--panel);border:1px solid var(--line)}
 #qsy h1{font-size:var(--f-sub);font-weight:600;letter-spacing:.07em;color:var(--title)}
