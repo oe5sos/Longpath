@@ -8,6 +8,11 @@
 //   Tablet    700–1199 px hochkant  Ein Schirm, Felder zweispaltig
 //             700–1199 px quer      zwei Spalten: Bild links, Bedienung rechts
 //   Notebook  ab 1200 px            das Raster, dazu Spot-Liste
+//   Handy quer  hoechstens 500 px hoch, quer: nur das Bild, ganzer Schirm
+//             (2026-11-30, Betreiber: „bei querformat der ganze bildschirm,
+//             sprich größerer panadapter“). Geht VOR Tablet: ein iPhone quer
+//             ist 844 breit und fiel sonst in Tablet quer, mit dem Bild als
+//             Streifen und der Bedienung rechts abgeschnitten.
 //
 // Hier wird NICHTS neu gebaut, nur umgestellt: dieselben Elemente (mit
 // denselben Kennungen und Ereignishoerern) wandern an andere Plaetze und
@@ -17,9 +22,11 @@
 const TABLET = '(min-width: 700px)';
 const NOTEBOOK = '(min-width: 1200px)';
 const HOCH = '(orientation: portrait)';
+const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 
 export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
+  const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
   let modus = 'handy';
   let gebaut = [];                   // neu angelegte Huellen, beim Aufraeumen weg
@@ -50,6 +57,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   };
 
   function welcher() {
+    if (mqQ.matches) { return 'handyQuer'; }
     if (!mqT.matches) { return 'handy'; }
     if (mqN.matches) { return 'notebook'; }
     return mqH.matches ? 'tabHoch' : 'tabQuer';
@@ -149,7 +157,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     gebaut.forEach((g) => g.remove());
     gebaut = [];
     logZeilen = fbText = spotKoerper = null;
-    document.body.classList.remove('dt', 'tab', 'tabHoch', 'tabQuer', 'nb');
+    document.body.classList.remove('dt', 'tab', 'tabHoch', 'tabQuer', 'nb', 'hq');
   }
 
   function umschalten() {
@@ -158,6 +166,13 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     aufraeumen();
     modus = neu;
     if (modus === 'handy') { return; }
+    if (modus === 'handyQuer') {
+      // Nichts wandert: dieselbe Seite, alles ausser Kopf, Frequenz und Bild
+      // ausgeblendet (stil.css, body.hq). Hochkant ist alles wieder da.
+      document.body.classList.add('hq');
+      window.dispatchEvent(new Event('resize'));
+      return;
+    }
     if (modus === 'tabHoch') {
       document.body.classList.add('tab', 'tabHoch');
       bauenHoch();
@@ -169,7 +184,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     }
     window.dispatchEvent(new Event('resize'));
   }
-  for (const mq of [mqT, mqN, mqH]) { mq.addEventListener('change', umschalten); }
+  for (const mq of [mqT, mqN, mqH, mqQ]) { mq.addEventListener('change', umschalten); }
 
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const alter = (s) => (s < 60 ? s + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h');
