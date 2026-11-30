@@ -315,7 +315,10 @@ void HotKeyDispatcher::execute(const HotKeyAction& action, SliceModel* slice)
 {
     // Der Sprachspeicher zuerst: Senden, Aufnehmen und Stopp gehen an
     // dieselbe Stelle, gleich welcher Geltungsbereich darunter steht.
-    if (action.id.startsWith(QLatin1String("voice."))) {
+    // RTTY F11/F12 (2026-11-30) nehmen denselben Weg: in RTTY leitet
+    // runVoiceAction alle F-Tasten an das RTTY-Fenster.
+    if (action.id.startsWith(QLatin1String("voice."))
+        || action.id.startsWith(QLatin1String("rtty."))) {
         m_targets->runVoiceAction(action.id);
         return;
     }

@@ -8825,6 +8825,22 @@ void MainWindow::populateDefaultMeter()
     m_rttyDecoderApplet = new RttyDecoderApplet(m_radioModel, nullptr);
     panel->addApplet(m_rttyDecoderApplet);
     m_rttyDecoderApplet->setVisible(false);
+    // RTTY-Contest (2026-11-30): ein fertiger Kontakt geht denselben Weg
+    // wie einer aus dem FT8-Fenster oder aus WSJT-X -- das Panel
+    // entscheidet ueber Doppelt-Regel, Datei und Hochladen. Ein
+    // angeklicktes Rufzeichen folgt der Rotor/Log-Karte wie der
+    // FT8-Partner (ohne Fokus, ohne zu drehen, ohne neues Fenster).
+    connect(m_rttyDecoderApplet, &RttyDecoderApplet::qsoFertig, this,
+            [this](const LogEntry& e) {
+        if (RotorLogbookPanel* p = ensureRotorPanel()) {
+            p->logExternalQso(e);
+        }
+    });
+    connect(m_rttyDecoderApplet, &RttyDecoderApplet::rufzeichenGewaehlt, this,
+            [this](const QString& call) {
+        if (call.isEmpty() || !m_rotorPanel) { return; }
+        m_rotorPanel->folgeFt8Partner(call);
+    });
 
     // CwDecoderApplet (2026-09-21) -- visible only when the active slice's
     // mode is DSPMode::CWL or DSPMode::CWU. Same wiring as the RTTY one.

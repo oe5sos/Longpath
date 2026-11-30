@@ -553,6 +553,7 @@ set(CORE_SOURCES
     src/core/AcomConnection.cpp
     src/core/CwDecoder.cpp
     src/core/DigiFrequenzen.cpp
+    src/core/RttyMakros.cpp
     src/core/Ft8Decoder.cpp
     src/core/Ft8Rufzeichen.cpp
     src/core/Ft8Subtract.cpp

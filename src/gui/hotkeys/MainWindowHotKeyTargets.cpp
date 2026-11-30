@@ -21,6 +21,9 @@
 #include "core/MoxController.h"
 #include "core/WdspTypes.h"
 #include "core/audio/VoiceKeyerPlayer.h"
+#include "gui/applets/AppletVisibilityController.h"
+#include "gui/applets/RttyDecoderApplet.h"
+#include "core/RttyMakros.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/MainWindow.h"
@@ -218,6 +221,10 @@ bool MainWindowHotKeyTargets::takesKey(const QString& id) const
     // Esc stoppt nur, wenn etwas laeuft. Sonst bleibt Esc, was es war --
     // ein Dialog oder ein Ausklappfeld darf sich weiter damit schliessen.
     if (id == QLatin1String("voice.stop")) {
+        // Esc stoppt auch eine laufende RTTY-Aussendung (2026-11-30).
+        if (RttyDecoderApplet* r = rttyFenster(); r != nullptr && r->sendetGerade()) {
+            return true;
+        }
         RadioModel* const m = model();
         return m != nullptr && m->voiceKeyerPlayer() != nullptr && m->voiceKeyerPlayer()->busy();
     }
@@ -301,8 +308,44 @@ QString MainWindowHotKeyTargets::keyTextFor(const QString& id) const
     return native.isEmpty() ? keys.first() : native;
 }
 
+RttyDecoderApplet* MainWindowHotKeyTargets::rttyFenster() const
+{
+    // ── Wann die F-Tasten RTTY sprechen (2026-11-30) ─────────────────
+    //
+    // Wie N1MM: die F-Tasten senden die Texte der Betriebsart, in der man
+    // steht. RTTY ist DIGL (MainWindow::rebindRttyRadeAvailability) --
+    // und das RTTY-Fenster muss wirklich da sein. Ohne diese Weiche
+    // schickte F1 in RTTY eine SPRACHansage ueber den Sender.
+    RadioModel* const m = model();
+    SliceModel* const s = m != nullptr ? m->activeSlice() : nullptr;
+    if (s == nullptr || s->dspMode() != DSPMode::DIGL) { return nullptr; }
+    if (m_window->m_appletVis == nullptr
+        || !m_window->m_appletVis->isEffectivelyVisible(QStringLiteral("RttyDecoder"))) {
+        return nullptr;
+    }
+    return m_window->m_rttyDecoderApplet;
+}
+
 void MainWindowHotKeyTargets::runVoiceAction(const QString& id)
 {
+    // ── RTTY zuerst (2026-11-30) ────────────────────────────────────
+    if (RttyDecoderApplet* r = rttyFenster(); r != nullptr && !m_window->m_shuttingDown) {
+        if (id == QLatin1String("voice.stop")) {
+            if (r->sendetGerade()) { r->abbrechen(); return; }
+        } else if (id.startsWith(QLatin1String("voice.msg"))
+                   || id.startsWith(QLatin1String("rtty.msg"))) {
+            const int n = id.startsWith(QLatin1String("rtty.msg"))
+                              ? id.mid(8).toInt()
+                              : HotKeyActionList::voiceSlotOf(id) + 1;
+            if (n >= 1 && n <= RttyMakros::kAnzahl) { r->sendeMakro(n - 1); }
+            return;
+        }
+        // voice.recN: Aufnehmen bleibt beim Sprachspeicher.
+    }
+    if (id.startsWith(QLatin1String("rtty."))) {
+        toast(QStringLiteral("F11 and F12 send RTTY messages — switch to RTTY first."));
+        return;
+    }
     RadioModel* const m = model();
     VoiceKeyerPlayer* const player = m != nullptr ? m->voiceKeyerPlayer() : nullptr;
     if (player == nullptr || m_window->m_shuttingDown) {
