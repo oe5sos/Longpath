@@ -1030,3 +1030,8 @@ body.hq #wf{flex:1;height:auto;min-height:0}
 /* Der Platzhalter fuer die feste Sendeleiste (body::after, 104 px) faellt
    weg: die Leiste ist im Querformat ausgeblendet. */
 body.hq::after{display:none}
+
+/* FT8 nur auf Tablet und Notebook (2026-11-30, Betreiber: „ft8 usw, nur
+   tablett und mac book"). Am Handy ist die Zeile weg; die Liste selbst
+   laeuft weiter und steht auf dem groesseren Schirm. */
+body:not(.tab):not(.dt) #ft8Feld{display:none}
