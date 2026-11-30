@@ -3,7 +3,7 @@
   "short_name": "Handfunke",
   "start_url": "./index.html",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#08080a",
   "theme_color": "#08080a",
   "icons": [
