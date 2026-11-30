@@ -31,6 +31,9 @@ window.__link = link;
 const BAENDER = [
   { n: '160', von: 1810000,  bis: 2000000,  mitte: 1840000 },
   { n: '80',  von: 3500000,  bis: 3800000,  mitte: 3700000 },
+  // 60 m: Grenzen wie Longpath (src/models/Band.cpp:89, 5330–5410 kHz),
+  // Mitte auf der FT8-Frequenz 5357 kHz, dort ist am meisten los.
+  { n: '60',  von: 5330000,  bis: 5410000,  mitte: 5357000 },
   { n: '40',  von: 7000000,  bis: 7200000,  mitte: 7100000 },
   { n: '30',  von: 10100000, bis: 10150000, mitte: 10120000 },
   { n: '20',  von: 14000000, bis: 14350000, mitte: 14200000 },
@@ -494,48 +497,85 @@ function dspTippen(art) {
   link.send(`${cmd}:${t},${an ? 'false' : 'true'}`);
 }
 
+// „…" am Telefon: klappt eine Pillenreihe auf alle Eintraege auf, ein
+// zweiter Tipp (oder eine Wahl) klappt sie wieder zu.
+const BREIT_MQ = window.matchMedia('(min-width: 900px)');
+BREIT_MQ.addEventListener('change', () => { letzteModi = ''; $('bands').dataset.schl = ''; zeichneBedienung(); });
+function mehrPille(offen, umschalten) {
+  const el = document.createElement('div');
+  el.className = 'chip more' + (offen ? ' offen' : '');
+  el.textContent = offen ? '‹' : '…';
+  el.setAttribute('aria-label', offen ? 'Weniger' : 'Alle');
+  el.onclick = umschalten;
+  return el;
+}
+
 function zeichneBedienung() {
   const s = link.st;
 
   // Betriebsarten — die Liste kommt vom Server (modulations_list), nicht
   // von mir. Sonst zeigt die Seite Betriebsarten, die das Geraet nicht hat.
-  const modi = (s.modes.length ? s.modes : ['lsb','usb','cw','digu','am']).slice(0, 5);
-  const modiSchl = modi.join(',') + '|' + s.mode[state.trx];
+  // Am Telefon fuenf, „…" klappt alle auf (2026-11-29, vorher war „…" tot
+  // und DIGU/FM/CW unerreichbar); am Notebook stehen immer alle da.
+  const breit = BREIT_MQ.matches;
+  const alleModi = s.modes.length ? s.modes : ['lsb','usb','cw','digu','am'];
+  const modiOffen = breit || state.alleModi;
+  // Zugeklappt muss die aktive Betriebsart sichtbar bleiben: liegt sie
+  // hinter den ersten fuenf, nimmt sie den fuenften Platz.
+  const aktivM = (s.mode[state.trx] || '').toLowerCase();
+  let modi = modiOffen ? alleModi : alleModi.slice(0, 5);
+  if (!modiOffen && aktivM && !modi.some(m => m.toLowerCase() === aktivM)) {
+    const treffer = alleModi.find(m => m.toLowerCase() === aktivM);
+    if (treffer) { modi = modi.slice(0, 4).concat(treffer); }
+  }
+  const modiSchl = modi.join(',') + '|' + s.mode[state.trx] + '|' + modiOffen + breit;
   if (modiSchl !== letzteModi) {
     letzteModi = modiSchl;
     $('modes').innerHTML = '';
+    $('modes').classList.toggle('alle', modiOffen && !breit);
     modi.forEach(m => {
       const el = document.createElement('div');
       el.className = 'chip' + (m.toLowerCase() === (s.mode[state.trx] || '').toLowerCase() ? ' on' : '');
       el.textContent = m.toUpperCase();
-      el.onclick = () => link.send(`modulation:${state.trx},${m.toLowerCase()}`);
+      el.onclick = () => {
+        link.send(`modulation:${state.trx},${m.toLowerCase()}`);
+        if (state.alleModi) { state.alleModi = false; letzteModi = ''; zeichneBedienung(); }
+      };
       $('modes').appendChild(el);
     });
-    const mehr = document.createElement('div');
-    mehr.className = 'chip more'; mehr.textContent = '…';
-    $('modes').appendChild(mehr);
+    if (!breit && alleModi.length > 5) {
+      $('modes').appendChild(mehrPille(state.alleModi, () => {
+        state.alleModi = !state.alleModi; letzteModi = ''; zeichneBedienung();
+      }));
+    }
   }
 
-  // Baender — fuenf um das aktuelle herum, damit der Daumen nicht sucht.
+  // Baender — am Telefon fuenf um das aktuelle herum, damit der Daumen
+  // nicht sucht; „…" klappt alle auf. Am Notebook stehen immer alle da.
   const hz = s.vfo[state.trx][0];
   const idx = Math.max(0, BAENDER.findIndex(b => hz >= b.von && hz <= b.bis));
+  const baenderOffen = breit || state.alleBaender;
   const von = Math.min(Math.max(0, idx - 2), BAENDER.length - 5);
-  const sicht = BAENDER.slice(von, von + 5);
-  const bandSchl = sicht.map(b => b.n).join(',') + '|' + idx;
+  const sicht = baenderOffen ? BAENDER : BAENDER.slice(von, von + 5);
+  const bandSchl = sicht.map(b => b.n).join(',') + '|' + idx + '|' + baenderOffen + breit;
   if (bandSchl !== $('bands').dataset.schl) {
     $('bands').dataset.schl = bandSchl;
     $('bands').innerHTML = '';
+    $('bands').classList.toggle('alle', baenderOffen && !breit);
     sicht.forEach(b => {
       const el = document.createElement('div');
       el.className = 'chip' + (hz >= b.von && hz <= b.bis ? ' on' : '');
       el.textContent = b.n;
       el.onclick = () => { if (!vfoSenden(b.mitte)) { return; }
-        wasserfallSchnitt(); letzteMitteHz = b.mitte; };
+        wasserfallSchnitt(); letzteMitteHz = b.mitte;
+        if (state.alleBaender) { state.alleBaender = false; $('bands').dataset.schl = ''; zeichneBedienung(); } };
       $('bands').appendChild(el);
     });
-    const mehr = document.createElement('div');
-    mehr.className = 'chip more'; mehr.textContent = '…';
-    $('bands').appendChild(mehr);
+    if (!breit) {
+      $('bands').appendChild(mehrPille(state.alleBaender, () => {
+        state.alleBaender = !state.alleBaender; $('bands').dataset.schl = ''; zeichneBedienung();
+      }));
+    }
   }
 
   // Filter — die Breiten haengen an der Betriebsart.
@@ -557,9 +597,9 @@ function zeichneBedienung() {
       };
       $('filters').appendChild(el);
     });
-    const mehr = document.createElement('div');
-    mehr.className = 'chip more'; mehr.textContent = '…';
-    $('filters').appendChild(mehr);
+    // Kein „…" mehr: weitere Breiten kennt die Seite nicht, und eine Pille,
+    // die nichts tut, war genau der Fehler (2026-11-29). Feiner geht es
+    // mit den Filterkanten im Panadapter.
   }
 
   // Aufbereitung und AGC (2026-11-25) — Pillen wie am Mac: an = orange

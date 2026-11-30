@@ -226,6 +226,12 @@ header .rate{font-size:var(--f-caption);color:var(--text-inactive)}
   box-shadow:inset 0 2px 5px rgba(0,0,0,.85),0 0 0 1px rgba(85,85,94,.35);
 }
 .chip.more{flex:0 0 38px;color:var(--text3)}
+/* „…" aufgeklappt (2026-11-29): alle Eintraege in Zeilen zu fuenf, die
+   Pillen behalten Hoehe und Treffer; „‹" klappt wieder zu. */
+.chips.alle{flex-wrap:wrap;row-gap:8px}
+.chips.alle .chip{flex:0 0 calc((100% - 4 * 6px - 44px) / 5)}
+.chips.alle .chip.more{flex:0 0 38px;margin-left:auto}
+.chip.more.offen{color:var(--text2)}
 /* Zustandsschalter bleiben leise — quietCheckedStyle: im Feld darf genau
    EINE Stelle kraeftig sein, und das ist die Sendetaste. */
 .chip.quiet.on{background:var(--badge-info);border-color:var(--accent);
@@ -665,6 +671,10 @@ footer #onAir.an{color:var(--tx-border)}
   .dtGruppe{display:flex;gap:6px;align-items:center}
   .dtGruppe + .dtGruppe{border-left:1px solid #1f1f23;padding-left:12px}
   #dtBar .chips{display:flex;gap:6px;flex-wrap:nowrap}
+  /* Seit alle Betriebsarten und Baender dastehen (2026-11-29), passt die
+     Leiste bei 1440 px nicht mehr in eine Zeile: sie bricht in eine zweite
+     um, wie die Kopfleiste am Mac (zwei Zeilen), statt rechts abzuschneiden. */
+  #dtBar{flex-wrap:wrap;row-gap:8px}
   #dtBar .chip{height:28px;padding:0 10px;font-size:12px;flex:none;min-width:0}
   #dtLinks,#dtRechts{display:flex;flex-direction:column;gap:10px;min-height:0;grid-row:2}
   #dtLinks{grid-column:1}
@@ -797,7 +807,9 @@ footer #onAir.an{color:var(--tx-border)}
 .capsZeile{display:flex;justify-content:space-between;align-items:baseline}
 .capsWert{font:600 var(--f-caption)/1 var(--mono);letter-spacing:.04em;color:var(--orT)}
 @media (min-width: 700px){
-  /* Die „…"-Pillen tun nichts; am Desktop machen sie Platz fuer AGC. */
+  /* Am Notebook gibt es kein „…": dort stehen alle Betriebsarten und
+     Baender immer da (app.js, BREIT_MQ). Ab 700 px auch die AGC-Regeln
+     fuer Tablet quer. */
   #dtBar .chip.more{display:none}
   #dtAgcW{display:flex;align-items:center;gap:8px}
   #dtAgcW .chips{gap:4px}
