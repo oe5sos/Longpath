@@ -822,6 +822,12 @@ footer #onAir.an{color:var(--tx-border)}
   padding:3px 7px;border-radius:7px;background:rgba(10,12,16,.82);border:1px solid #2c2c31;
   font:600 11px/1 var(--mono);color:var(--orT);white-space:nowrap;pointer-events:none}
 .kantenWert.an{display:block}
+.bandStapel{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:4;
+  padding:4px 9px;border-radius:7px;background:rgba(10,12,16,.82);border:1px solid #2c2c31;
+  font:600 11px/1 var(--mono);color:var(--text2);white-space:nowrap;pointer-events:none;
+  opacity:0;transition:opacity .25s}
+.bandStapel.an{opacity:1}
+.bandStapel.warn{color:var(--orT)}
 /* Knopf und Schild im Panadapter halten (der ist am Desktop 230 px hoch) */
 @media (min-width: 900px){
   body.dt .kante::after{top:150px}

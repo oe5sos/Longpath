@@ -529,8 +529,7 @@ function zeichneBedienung() {
       const el = document.createElement('div');
       el.className = 'chip' + (hz >= b.von && hz <= b.bis ? ' on' : '');
       el.textContent = b.n;
-      el.onclick = () => { if (!vfoSenden(b.mitte)) { return; }
-        wasserfallSchnitt(); letzteMitteHz = b.mitte; };
+      el.onclick = () => { if (!bandDruecken(b)) { return; } };
       $('bands').appendChild(el);
     });
     const mehr = document.createElement('div');
@@ -2005,6 +2004,51 @@ function sperreAnstossen() {
   const m = $('sperrMarke');
   m.classList.remove('stoss'); void m.offsetWidth; m.classList.add('stoss');
 }
+// ── Die Bandtaste (2026-11-30) ──────────────────────────────────────
+// Ein Druck geht als `band:` an Longpath und dort durch den Bandstapel wie
+// die Taste am Mac: auf einem anderen Band zur letzten Stelle samt
+// Betriebsart, auf demselben Band zum naechsten Eintrag. Bisher ging hier
+// eine feste Bandmitte als `vfo:` hinaus, und Longpath vergass, wo man war.
+//
+// Ein Longpath ohne `band:` schweigt dazu. Dann nach 800 ms die alte
+// Bandmitte -- und ab da gleich, bis zur naechsten Verbindung.
+let bandTaste = null;            // null = unbekannt, true/false = gesehen
+let bandWarten = null;
+function bandDruecken(b) {
+  if (vfoGesperrt()) { sperreAnstossen(); return false; }
+  const mitte = () => { vfoSenden(b.mitte); wasserfallSchnitt(); letzteMitteHz = b.mitte; };
+  if (bandTaste === false) { mitte(); return true; }
+  link.send(`band:${state.trx},${b.n}`);
+  clearTimeout(bandWarten);
+  if (bandTaste === null) {
+    bandWarten = setTimeout(() => { bandTaste = false; mitte(); }, 800);
+  }
+  return true;
+}
+let bandStapelUhr = null;
+function bandStapelZeigen(text, warn) {
+  const el = $('bandStapel');
+  if (!el || !text) { return; }
+  el.textContent = text;
+  el.classList.toggle('warn', !!warn);
+  el.classList.add('an');
+  clearTimeout(bandStapelUhr);
+  bandStapelUhr = setTimeout(() => el.classList.remove('an'), 2500);
+}
+// Jede Verbindung kann ein anderes Longpath sein.
+link.addEventListener('ready', () => { bandTaste = null; });
+link.addEventListener('bandok', () => { bandTaste = true; clearTimeout(bandWarten); });
+link.addEventListener('bandfehler', (e) => {
+  bandTaste = true; clearTimeout(bandWarten);
+  const t = ((e.detail || {}).text || '').trim();
+  bandStapelZeigen(t === 'gesperrt' ? 'LOCK — Band bleibt' : t, true);
+});
+link.addEventListener('bandstapel', (e) => {
+  // Den Wasserfall schneidet mitteVerfolgen() selbst: ein Sprung ueber das
+  // ganze Bild ist dort ein Schnitt.
+  bandStapelZeigen(((e.detail || {}).text || '').trim(), false);
+});
+
 function vfoSenden(hz) {
   if (vfoGesperrt()) { sperreAnstossen(); return false; }
   link.send(`vfo:${state.trx},0,${hz}`);

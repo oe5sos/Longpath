@@ -42,6 +42,7 @@
 #include "TciSensorManager.h"
 #include "LogCategories.h"
 #include "models/RadioModel.h"
+#include "models/bandstack/BandStackController.h"  // band: (2026-11-30)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
@@ -942,6 +943,29 @@ void TciServer::hookSliceBroadcasts()
 {
     if (!m_model || !m_protocol) {
         return;
+    }
+
+    // Bandstapel (2026-11-30): wohin ein Banddruck gefuehrt hat, etwa
+    // „40m: 7.185 LSB, 5 of 6" -- am Mac ein Hinweis, in der App dieselbe
+    // Zeile. An alle, denn auch ein Druck am Mac veraendert, was die App
+    // zeigt.
+    if (BandStackController* stapel = m_model->bandStack()) {
+        connect(stapel, &BandStackController::recalled, this,
+                [this](int sliceId, const QString& bericht) {
+            if (!m_protocol || bericht.isEmpty() || !m_model) { return; }
+            const QList<SliceModel*> sl = m_model->slices();
+            for (int i = 0; i < sl.size(); ++i) {
+                if (sl.at(i) && sl.at(i)->sliceIndex() == sliceId) {
+                    m_protocol->enqueueLocalBroadcast(
+                        QStringLiteral("band_stapel:%1,%2;")
+                            .arg(i).arg(TciFeld::sicher(
+                            // Das Komma trennt bei TCI die Felder.
+                            QString(bericht).replace(QStringLiteral(", "),
+                                                     QStringLiteral(" · ")), 120)));
+                    return;
+                }
+            }
+        });
     }
 
     // Wire each existing slice.  Idempotent: wireSliceForBroadcast skips
@@ -3379,6 +3403,90 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                 .arg(x.alterSek));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
+                return;
+            }
+        }
+
+        // ── Die Bandtaste (2026-11-30, Longpath-eigen, fuer die App) ───────
+        //
+        //     band:<trx>,<band>;   -> band_ok:<trx>,<band>;
+        //                          oder band_err:<trx>,<grund>;
+        //
+        // `<band>` wie auf der Taste: 160, 80, 60, 40 ... 6, mit oder ohne
+        // `m`. Ein Druck geht durch den BANDSTAPEL wie am Mac: auf einem
+        // anderen Band zur letzten Stelle dort (Frequenz, Betriebsart,
+        // Filter), auf demselben Band zum naechsten Eintrag. Bisher
+        // schickte die App eine feste Bandmitte als `vfo:` und ging damit
+        // an allem vorbei, was Longpath sich je Band merkt.
+        //
+        // Wohin es gefuehrt hat, sagen die `vfo:`/`modulation:`-Meldungen,
+        // die ohnehin an alle gehen, und `band_stapel:` (unten, aus
+        // BandStackController::recalled). `band_ok` heisst nur:
+        // angenommen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("band:"), Qt::CaseInsensitive)) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+
+                const QStringList felder =
+                    t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = true;
+                const QString trxText = felder.value(0).trimmed();
+                const int trx = trxText.isEmpty() ? 0 : trxText.toInt(&ok);
+                const int trxZahl = ok ? trx : 0;
+                const QList<SliceModel*> sl =
+                    m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe =
+                    (ok && trx >= 0 && trx < TciProtocol::kExposedReceiverCount
+                     && trx < sl.size()) ? sl.at(trx) : nullptr;
+                if (!scheibe) {
+                    antwort(QStringLiteral("band_err:%1,kein empfaenger;").arg(trxZahl));
+                    return;
+                }
+
+                QString name = TciFeld::sicher(felder.value(1).trimmed());
+                if (name.endsWith(QLatin1Char('m'), Qt::CaseInsensitive)) { name.chop(1); }
+                const Band band = bandFromName(name);
+                // bandFromName gibt fuer Unbekanntes GEN zurueck -- nur
+                // Amateurbaender mit Grenzen sind eine Taste.
+                double lo = 0.0, hi = 0.0;
+                if (name.isEmpty() || !bandRangeHz(band, lo, hi)) {
+                    antwort(QStringLiteral("band_err:%1,unbekanntes band %2;")
+                                .arg(trx).arg(name));
+                    return;
+                }
+                // Die Sperre sagt es hier selbst: am Mac zeigt
+                // onBandButtonClicked einen Hinweis, den die App nie sieht.
+                if (scheibe->locked()) {
+                    antwort(QStringLiteral("band_err:%1,gesperrt;").arg(trx));
+                    return;
+                }
+
+                const int sliceId = scheibe->sliceIndex();
+                qCInfo(lcTci) << "TciServer: Bandtaste" << bandLabel(band)
+                              << "Scheibe" << sliceId << "von" << session->peer;
+                if (m_bandTaste) {
+                    m_bandTaste(sliceId, band);
+                } else {
+                    BandStackController* stapel = m_model->bandStack();
+                    QString grund;
+                    if (stapel && stapel->isReady()) {
+                        if (!stapel->press(sliceId, band, BandStackDirection::Next, {}, &grund)) {
+                            antwort(QStringLiteral("band_err:%1,%2;")
+                                        .arg(trx).arg(TciFeld::sicher(grund, 120)));
+                            return;
+                        }
+                    } else if (m_model->activeSlice() == scheibe) {
+                        m_model->onBandButtonClicked(band);
+                    } else {
+                        antwort(QStringLiteral("band_err:%1,nicht die aktive scheibe;").arg(trx));
+                        return;
+                    }
+                }
+                antwort(QStringLiteral("band_ok:%1,%2;").arg(trx).arg(bandKeyName(band)));
                 return;
             }
         }

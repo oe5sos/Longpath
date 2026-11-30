@@ -46,9 +46,11 @@
 #include <QSet>
 #include <QVector>
 #include <array>
+#include <functional>
 #include <memory>
 
 #include "TciClientSession.h"
+#include "models/Band.h"
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
@@ -228,6 +230,15 @@ public:
     // remoteTxAllowed(). An Martins Station hängt eine Antenne; die Naht, die
     // den Sender schützt, gehört unter Beobachtung.
     void setTreatAllClientsAsRemoteForTest(bool on) { m_alleAlsNetzFuerTest = on; }
+
+    // Die Bandtaste aus der Ferne (`band:`, 2026-11-30). MainWindow setzt
+    // hier seinen eigenen Weg ein (bandUmschalten -- Bandstapel, Digi,
+    // Bandplan), damit ein Druck in der App GENAU das tut, was die Taste am
+    // Mac tut. Ohne Oberflaeche (Pruefstand, Station ohne Fenster) faellt
+    // der Server auf den Bandstapel und RadioModel::onBandButtonClicked
+    // zurueck.
+    using BandTaste = std::function<void(int sliceId, Longpath::Band band)>;
+    void setBandTaste(BandTaste taste) { m_bandTaste = std::move(taste); }
 
 signals:
     // Emitted after the server begins listening.  port is the actual bound port
@@ -706,6 +717,7 @@ private:
     // Siehe setTreatAllClientsAsRemoteForTest(). Ab Werk false; im laufenden
     // Programm wird das nie gesetzt.
     bool m_alleAlsNetzFuerTest{false};
+    BandTaste m_bandTaste;  // siehe setBandTaste()
 
     // ── Sperre gegen Durchprobieren (2026-10-01) ────────────────────────────
     //
