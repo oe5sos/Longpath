@@ -1,6 +1,8 @@
 // =================================================================
 // tests/tst_tci_stumm.cpp  (Longpath)
 // =================================================================
+// no-port-check: Pruefstand, kein Port -- nennt Thetis console.cs nur, um
+//   das nachgewiesene Verhalten (MUT = Audio.MuteRX1) zu begruenden.
 //
 // `mute:` aus der App schaltet den Lautsprecher der Station stumm
 // (2026-11-30).
