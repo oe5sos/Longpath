@@ -3225,6 +3225,9 @@ longpath_add_test(tst_tx_applet_apd)
 # 2-Tone-Knopf an der Flex (2026-11-29): stellt den Zweiton der Maschine
 # und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
 longpath_add_test(tst_flex_zweiton_knopf)
+# Jeder Fall baut ein Hauptfenster samt falscher Flex auf: knapp eine
+# Minute, auf einem belasteten Rechner mehr.
+set_tests_properties(tst_flex_zweiton_knopf PROPERTIES TIMEOUT 300)
 
 # NR3 am Rechner an der Flex (2026-11-30): eigener Anteil, erreicht den
 # Rechenzweig; die Maschine bekommt dafuer keinen Befehl.

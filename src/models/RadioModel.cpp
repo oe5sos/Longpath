@@ -7698,6 +7698,20 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::guiClientRegistered,
                 this, [this](const QString& id) {
             setConnectionState(ConnectionState::Connected);
+            // Vor allem anderen: ob die Maschine die abgerissene Sendung
+            // selbst beendet hat, wissen wir nicht.
+            if (m_flexNachAbrissLoesen && m_flexConnection) {
+                qCWarning(lcConnection)
+                    << "Flex: Verbindung war beim Senden abgerissen --"
+                    << "loese Traeger und Taste";
+                m_flexConnection->sendCommand(
+                    FlexCommandWire::tuneCommand(false));
+                m_flexConnection->sendCommand(
+                    FlexCommandWire::xmitCommand(false));
+                if (m_flexNachAbrissEinTon) { flexZweitonModus(false); }
+                m_flexNachAbrissLoesen = false;
+                m_flexNachAbrissEinTon = false;
+            }
             emit flexGuiClientRegistered(id);
             startFlexStreams();
         });
@@ -7741,6 +7755,15 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
             // Der Kanal ist weg: nichts mehr senden, nur vergessen.
+            // Wurde dabei gesendet, merken: das Ende ging nicht mehr hinaus.
+            if (!m_connection
+                && (m_flexAbstimmtGerade || m_flexGetastet
+                    || m_transmitModel.isTune()
+                    || (m_moxController && m_moxController->isMox()))) {
+                m_flexNachAbrissLoesen = true;
+                m_flexNachAbrissEinTon =
+                    m_flexNachAbrissEinTon || m_flexZweitonVomKnopf;
+            }
             if (m_flexLausch) { m_flexLausch->vergiss(); }
             // Auch der Sendetonstrom: die Maschine raeumt ihn mit der
             // Sitzung ab, das naechste Verbinden muss einen neuen anlegen
@@ -7759,6 +7782,7 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             m_flexTuneZweiton = false;
             m_flexZweitonVomKnopf = false;
             emit flexZweitonStandGeaendert();
+            flexSendezustandBeenden(false);
             setConnectionState(ConnectionState::Disconnected);
         });
 
@@ -10040,6 +10064,46 @@ void RadioModel::applyFlexAudioSetup()
                          << oderStrich(m_flexMuteLocalWas);
 }
 
+// Das Ende der Verbindung beendet auch das Senden (2026-11-30).
+//
+// Vorher blieben TUNE und MOX im Programm an, "die Flex sendet gerade" blieb
+// stehen (2-Tone abgewiesen, Auto-SQL still, Kiwis stumm), und beim
+// absichtlichen Trennen ging weder `transmit tune 0` noch `xmit 0` hinaus.
+//
+// From Thetis console.cs:27418-27422 [v2.10.3.15] (chkPower_CheckedChanged,
+// power off):
+//   chkMOX.Checked = false;
+//   chkTUN.Checked = false;
+//   chk2TONE.Checked = false;  // MW0LGE_21a
+void RadioModel::flexSendezustandBeenden(bool kanalSteht)
+{
+    // Meldet sich der Flex-Kanal erst ab, wenn schon ein anderes Geraet
+    // verbunden ist, gehoert der Sendezustand nicht mehr ihm.
+    if (!kanalSteht && m_connection) { return; }
+    if (kanalSteht) {
+        // Unmittelbar an die Maschine, nicht ueber die Oberflaeche: beim
+        // Beenden des Programms hoert die schon nicht mehr zu.
+        if (m_flexAbstimmtGerade || m_transmitModel.isTune()) {
+            flexAbstimmen(false);
+        }
+        if (m_flexGetastet) { flexTasten(false); }
+    }
+    if (m_transmitModel.isTune()) { setTune(false); }
+    // Den Nachlauf von TUNE nicht abwarten (beim Beenden kommt er nie).
+    completeTuneOff();
+    if (m_moxController && m_moxController->isMox()) {
+        m_moxController->setMox(false);
+    }
+    m_flexAbstimmtGerade = false;
+    m_flexGetastet = false;
+    m_flexVerriegelungsLage.clear();
+    if (m_flexSendetGerade) {
+        m_flexSendetGerade = false;
+        m_radioStatus.setMeasuredSwr(std::nullopt);
+        emit flexSendetGeaendert(false);
+    }
+}
+
 void RadioModel::teardownFlexConnection()
 {
     if (!m_flexConnection) {
@@ -10053,6 +10117,8 @@ void RadioModel::teardownFlexConnection()
         // Ein vom Knopf begonnener Zweiton endet mit der Verbindung —
         // sonst bliebe die Maschine auf Zweiton stehen.
         if (m_flexZweitonVomKnopf) { flexZweitonSenden(false); }
+        // Wer beim Trennen noch sendet, loest zuerst (2026-11-30).
+        flexSendezustandBeenden(true);
         // Die Lauschscheibe zuerst: sonst legt die Maschine sie beim
         // naechsten Anmelden unter derselben Kennung wieder hin.
         if (m_flexLausch) { m_flexLausch->abbauen(); }

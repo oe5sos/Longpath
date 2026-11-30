@@ -78,6 +78,16 @@ public:
         meldeSendezustand();
     }
 
+    /// Die Leitung reisst: ohne Abschied, mitten in allem.
+    void reisstAb()
+    {
+        if (m_client) {
+            m_client->abort();
+            m_client = nullptr;
+        }
+        m_puffer.clear();
+    }
+
     /// Stelle des ersten Befehls `b` ab `ab`, sonst -1.
     int stelle(const QString& b, int ab = 0) const
     {
@@ -194,6 +204,48 @@ struct Stand
             }
             return false;
         }, 15000);
+    }
+
+    /// Noch einmal an dieselbe Maschine.
+    void verbindeNeu()
+    {
+        RadioInfo info;
+        info.protocol   = ProtocolVersion::Flex;
+        info.boardType  = HPSDRHW::Flex8400;
+        info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
+        info.macAddress = QStringLiteral("00:1C:2D:05:34:28");
+        info.address    = QHostAddress(QHostAddress::LocalHost);
+        info.port       = radio.port();
+        model->connectToRadio(info);
+    }
+
+    QPushButton* moxKnopf() const
+    {
+        const auto knoepfe = applet->findChildren<QPushButton*>();
+        for (QPushButton* b : knoepfe) {
+            if (b->accessibleName() == QStringLiteral("MOX transmit")) { return b; }
+        }
+        return nullptr;
+    }
+
+    /// Senden auf die verlangte Art beginnen und warten, bis es laeuft.
+    bool sende(const QString& art)
+    {
+        QPushButton* knopf = art == QStringLiteral("MOX") ? moxKnopf()
+                             : art == QStringLiteral("TUNE") ? tune : zwei;
+        if (!knopf) { return false; }
+        knopf->click();
+        const QString erwartet = art == QStringLiteral("MOX") ? kTaste : kAn;
+        if (!QTest::qWaitFor([this, erwartet] {
+                return radio.stelle(erwartet) >= 0
+                    && model->moxController()->isMox();
+            }, 5000)) {
+            return false;
+        }
+        radio.zustand(QStringLiteral("interlock state=TRANSMITTING reason= "
+                                     "tx_allowed=1"));
+        return QTest::qWaitFor([this] { return model->flexSendetGerade(); },
+                               5000);
     }
 
     ~Stand()
@@ -448,6 +500,87 @@ private slots:
         QVERIFY(s.tune->isChecked());
         s.tune->click();
         QTRY_VERIFY(s.radio.stelle(kAus, neu) >= 0);
+    }
+
+    // 2026-11-30 (Fehlerdurchsicht): riss die Verbindung beim Senden,
+    // blieb das Programm auf „sendet“, und nach dem Neuverbinden konnte
+    // TUNE zwei Toene senden.
+    void abrissRaeumtDenSendezustandAuf_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("2-Tone") << QStringLiteral("2-Tone");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void abrissRaeumtDenSendezustandAuf()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(art));
+
+        s.radio.reisstAb();
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.model->flexSendetGerade());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+        QVERIFY(!s.zwei->isChecked());
+
+        // Beim Wiedersehen wird nachgeholt, was nicht mehr hinausging.
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu();
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(kAus, ab) >= 0, 15000);
+        QTRY_VERIFY(s.radio.stelle(QStringLiteral("xmit 0"), ab) >= 0);
+        if (art == QStringLiteral("2-Tone")) {
+            QTRY_VERIFY(s.radio.stelle(kEin, ab) >= 0);
+        }
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+    }
+
+    // Absichtlich trennen waehrend des Sendens: erst loesen, dann gehen.
+    void trennenBeimSendenLoestZuerst_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void trennenBeimSendenLoestZuerst()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(art));
+        const int ab = int(s.radio.befehle.size());
+
+        s.model->disconnectFromRadio();
+        const QString ende = art == QStringLiteral("MOX")
+                                 ? QStringLiteral("xmit 0") : kAus;
+        QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QVERIFY(!s.model->transmitModel().isTune());
+        QVERIFY(!s.model->flexSendetGerade());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+    }
+
+    // Wer nicht sendet, bekommt beim Neuverbinden nichts Zusaetzliches.
+    void abrissImEmpfangHoltNichtsNach()
+    {
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.reisstAb();
+        QTest::qWait(300);
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu();
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(QStringLiteral("slice list"), ab) >= 0,
+                                 15000);
+        QTest::qWait(800);
+        QCOMPARE(s.radio.stelle(kAus, ab), -1);
+        QCOMPARE(s.radio.stelle(QStringLiteral("xmit 0"), ab), -1);
     }
 
     // Der Haken im Setup zeigt den GESTELLTEN Modus: nach TUNE aus

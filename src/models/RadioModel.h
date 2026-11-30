@@ -4361,6 +4361,13 @@ private:
     /// Der laufende Zweiton wurde vom Knopf „2-Tone“ begonnen; dann
     /// nimmt das Ende des Traegers auch den Modus zurueck.
     bool m_flexZweitonVomKnopf{false};
+    // Riss die Verbindung beim Senden, wird beim Wiedersehen nachgeholt,
+    // was nicht mehr hinausging (2026-11-30).
+    bool m_flexNachAbrissLoesen{false};
+    bool m_flexNachAbrissEinTon{false};
+    /// Beim Trennen: alles, was noch „sendet“ heisst, beenden. Steht der
+    /// Kanal, gehen `transmit tune 0` und `xmit 0` zuerst hinaus.
+    void flexSendezustandBeenden(bool kanalSteht);
     // Je Band, was die Maschine als rfpower fuehrt (Bandname -> Wert),
     // und die zuletzt gemeldeten Werte der Sendeebene -- nur, um
     // Aenderungen einmal ins Protokoll zu schreiben.
