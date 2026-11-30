@@ -1,0 +1,11 @@
+[Unit]
+Description=Longpath: Ausfaelle der Standortleitung zur Flex mitschreiben
+After=network-online.target wg-quick@wg-flex.service
+
+[Service]
+ExecStart=/bin/sh /opt/longpath-flex/leitung.sh 172.30.30.12 /var/log/longpath-leitung.log
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
