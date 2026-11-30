@@ -9505,6 +9505,15 @@ void RadioModel::startFlexStreams()
                         // (CLAUDE.local.md).
                         flexTasten(false);
                         flexAbstimmen(false);
+                        // Die Knoepfe gehen mit (2026-11-30): sonst stand
+                        // die Bedienung auf "sendet", bis jemand von Hand
+                        // loeste. Nach diesem Aufruf, nicht darin.
+                        QMetaObject::invokeMethod(this, [this]() {
+                            if (m_transmitModel.isTune()) { setTune(false); }
+                            if (m_moxController && m_moxController->isMox()) {
+                                m_moxController->setMox(false);
+                            }
+                        }, Qt::QueuedConnection);
                         emit flexSwrGesperrt(float(*swrFuerDenRiegel),
                                              m_flexSwrRiegel.grenze());
                         emit flexNichtGetastet(
@@ -14159,7 +14168,13 @@ void RadioModel::installBandPlanMoxCheck()
         const TransverterSetup& trv = TransverterSetup::current();
         const auto zfHz = static_cast<std::int64_t>(slice->frequency());
         const auto freqHz = static_cast<std::int64_t>(trv.rfFrequencyHz(zfHz));
-        const DSPMode mode = slice->dspMode();
+        DSPMode mode = slice->dspMode();
+        // TUNE sendet in CW den Traeger im Seitenband (setTune tauscht die
+        // Betriebsart); die Vorab-Pruefung steht vor diesem Tausch.
+        if (m_tuneVorabPruefung) {
+            if (mode == DSPMode::CWL) { mode = DSPMode::LSB; }
+            if (mode == DSPMode::CWU) { mode = DSPMode::USB; }
+        }
         const Band txBand = bandFromFrequency(static_cast<double>(freqHz));
 
         if (choice.configured) {
@@ -17914,6 +17929,20 @@ void RadioModel::setTune(bool on)
                 << ", Tonmaschine " << (m_audioEngine != nullptr);
             emit tuneRefused(QStringLiteral("Power must be on to enable Tune."));
             return;
+        }
+
+        // An der Flex geht mit dem naechsten Schritt `transmit tune 1`
+        // hinaus (tuneChanged), die Sperren des MoxControllers (Taste
+        // verriegelt, Verstaerker-Verriegelung, eine eingehaengte
+        // Pruefung) kaemen erst danach. Darum hier zuerst (2026-11-30).
+        if (istFlexVerbunden() && m_moxController) {
+            m_tuneVorabPruefung = true;
+            const bool darf = m_moxController->txRequestAllowed();
+            m_tuneVorabPruefung = false;
+            if (!darf) {
+                emit tuneRefused(QStringLiteral("Transmit is not allowed here."));
+                return;
+            }
         }
 
         // 3M-1a G.4 fixup: set m_isTuning EARLY, matching Thetis console.cs:30010

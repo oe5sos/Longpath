@@ -389,6 +389,12 @@ public slots:
     // is in MoxController.cpp in the setTune(false) body comment.
     void setTune(bool on);
 
+public:
+    /// Die Pruefungen, die setMox(true) machen wird, ohne zu tasten. Ein
+    /// Nein meldet sich wie dort (moxRejected bzw. denied).
+    bool txRequestAllowed();
+public slots:
+
     // setVoxEnabled: engage/disengage VOX with voice-family mode-gate.
     //
     // From Thetis CMSetTXAVoxRun (cmaster.cs:1039-1052 [v2.10.3.13]):

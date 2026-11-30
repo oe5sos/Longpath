@@ -27,13 +27,20 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
+#include <cmath>
+
 #include "core/AppSettings.h"
 #include "core/FlexRadioDiscovery.h"
+#include "core/FlexVitaReader.h"
+#include "core/FlexVitaStream.h"
+#include "flex_vita_golden.h"
 #include "core/MoxController.h"
+#include "core/TxInterlockPolicy.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
 #include "gui/setup/TestTwoTonePage.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
 using namespace Longpath;
@@ -156,6 +163,23 @@ private:
     bool        m_tune{false};
     bool        m_zweiton{false};
 };
+
+/// Ein Messwertpaket (Klasse 0x8002), Kopf wie in tst_flex_vita_reader.
+QByteArray messwerte(const QVector<QPair<quint16, qint16>>& paare)
+{
+    QByteArray p = QByteArray::fromHex(
+        LongpathTest::FlexVitaGolden::kFftKopfA).left(FlexVita::kHeaderBytes);
+    p[14] = static_cast<char>(0x80);
+    p[15] = static_cast<char>(0x02);
+    for (const auto& pa : paare) {
+        const quint16 roh = static_cast<quint16>(pa.second);
+        p.append(static_cast<char>((pa.first >> 8) & 0xFF));
+        p.append(static_cast<char>(pa.first & 0xFF));
+        p.append(static_cast<char>((roh >> 8) & 0xFF));
+        p.append(static_cast<char>(roh & 0xFF));
+    }
+    return p;
+}
 
 const QString kZwei  = QStringLiteral("transmit set tune_mode=two_tone");
 const QString kEin   = QStringLiteral("transmit set tune_mode=single_tone");
@@ -581,6 +605,106 @@ private slots:
         QTest::qWait(800);
         QCOMPARE(s.radio.stelle(kAus, ab), -1);
         QCOMPARE(s.radio.stelle(QStringLiteral("xmit 0"), ab), -1);
+    }
+
+    // 2026-11-30 (Fehlerdurchsicht): der SWR-Riegel loeste an der Maschine,
+    // TUNE und MOX blieben im Programm an.
+    void riegelBruchLoestAuchDieKnoepfe_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void riegelBruchLoestAuchDieKnoepfe()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.zustand(QStringLiteral(
+            "meter 1.src=TX-#1.num=1#1.nam=FWDPWR#1.unit=dBm#"
+            "2.src=TX-#2.num=2#2.nam=SWR#2.unit=SWR#"));
+        QVERIFY(s.sende(art));
+        auto* strom = s.model->findChild<FlexVitaStream*>();
+        QVERIFY(strom);
+        const int ab = int(s.radio.befehle.size());
+        // 10 W voraus (40 dBm) bei Stehwelle 5, beides mal 128.
+        const QByteArray schlecht = messwerte({{1, 40 * 128}, {2, 5 * 128}});
+        for (int i = 0; i < 40 && s.model->moxController()->isMox(); ++i) {
+            strom->ingestDatagramForTesting(schlecht);
+            QTest::qWait(50);
+        }
+        const QString ende = art == QStringLiteral("MOX")
+                                 ? QStringLiteral("xmit 0") : kAus;
+        QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+    }
+
+    // TUNE ging an der Flex hinaus, BEVOR die Sperren des MoxControllers
+    // gefragt waren; das Nein kam erst danach. Die Bandplan-Pruefung ist an
+    // der Flex heute gar nicht eingehaengt -- sie wird hier eingesetzt, um
+    // die Reihenfolge auch fuer sie festzuhalten.
+    void eineSperreHaeltTuneVorDemSendenAuf_data()
+    {
+        QTest::addColumn<QString>("sperre");
+        QTest::addColumn<bool>("zweiton");
+        QTest::newRow("Verstaerker, TUNE") << QStringLiteral("amp") << false;
+        QTest::newRow("Verstaerker, 2-Tone") << QStringLiteral("amp") << true;
+        QTest::newRow("Bandplan, TUNE") << QStringLiteral("band") << false;
+        QTest::newRow("Bandplan, 2-Tone") << QStringLiteral("band") << true;
+    }
+
+    void eineSperreHaeltTuneVorDemSendenAuf()
+    {
+        QFETCH(QString, sperre);
+        QFETCH(bool, zweiton);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        const bool band = sperre == QStringLiteral("band");
+        if (band) {
+            s.model->installBandPlanMoxCheckForTest();
+            s.radio.zustand(QStringLiteral("slice 0 RF_frequency=13.500000"));
+            QTRY_VERIFY(s.model->activeSlice()
+                        && std::abs(s.model->activeSlice()->frequency() - 13.5e6) < 10.0);
+        } else {
+            s.model->txInterlockPolicy()->setMode(TxInterlockPolicy::Block);
+            s.model->moxController()->onAmpStateChanged(true, false);
+        }
+        const int ab = int(s.radio.befehle.size());
+
+        (zweiton ? s.zwei : s.tune)->click();
+        QTest::qWait(500);
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+        QVERIFY(!s.model->transmitModel().isTune());
+        QVERIFY(!s.model->moxController()->isMox());
+        QVERIFY(!s.tune->isChecked());
+        QVERIFY(!s.zwei->isChecked());
+        if (zweiton) {
+            QVERIFY(s.radio.befehle.lastIndexOf(kEin)
+                    >= s.radio.befehle.lastIndexOf(kZwei));
+        }
+
+        // Ohne Sperre geht TUNE wie immer -- im Bandplan auch in CW.
+        if (band) {
+            s.radio.zustand(QStringLiteral(
+                "slice 0 RF_frequency=14.030000 mode=CW"));
+            QTRY_VERIFY(std::abs(s.model->activeSlice()->frequency() - 14.03e6) < 10.0);
+        } else {
+            s.model->moxController()->onAmpStateChanged(true, true);
+        }
+        const int neu = int(s.radio.befehle.size());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAn, neu) >= 0);
+        QTest::qWait(200);
+        QVERIFY(s.tune->isChecked());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAus, neu) >= 0);
     }
 
     // Der Haken im Setup zeigt den GESTELLTEN Modus: nach TUNE aus
