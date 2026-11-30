@@ -185,6 +185,30 @@ async def ton(flex, t):
     udp.close()
 
 
+async def seitenband(flex, t):
+    """2026-11-30: LSB mit 100..2800 an der Flex = oberes Seitenband."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    # Die Scheibe steht noch in USB: dort bleibt der Filter, wie er kommt.
+    t.sende("rx_filter_band:0,100,2800;")
+    pruefe(await warte(lambda: flex.hat("filt 0 100 2800"), 2), "USB: 100..2800 bleibt")
+    # Die Flex meldet LSB -- mit dem alten, positiven Filter. Er wird
+    # selbst gerichtet.
+    flex.melde("slice 0 mode=LSB filter_lo=100 filter_hi=2800")
+    pruefe(await warte(lambda: flex.hat("filt 0 -2800 -100"), 2),
+           "LSB mit positivem Filter wird gerichtet")
+    flex.melde("slice 0 mode=LSB filter_lo=-2800 filter_hi=-100")
+    await asyncio.sleep(0.3)
+    zahl_vorher = sum(b.startswith("filt") for b in flex.befehle)
+    # Die App schickt die 2.4k-Pille in LSB so, wie sie es Longpath schickt.
+    t.sende("rx_filter_band:0,100,2500;")
+    pruefe(await warte(lambda: flex.hat("filt 0 -2500 -100"), 2),
+           "LSB-Pille aus der App kommt gespiegelt an")
+    flex.melde("slice 0 mode=LSB filter_lo=-2500 filter_hi=-100")
+    await asyncio.sleep(0.4)
+    pruefe(sum(b.startswith("filt") for b in flex.befehle) == zahl_vorher + 1,
+           "ein richtiger Filter wird nicht nochmals gestellt")
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -195,6 +219,7 @@ async def haupt():
                FalscheFlex([eigen, "client 0x22222222 connected program=Verstaerker"]),
                harmlose)
     await fall("Tonstrom", FalscheFlex(), ton)
+    await fall("Seitenband", FalscheFlex(), seitenband)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 

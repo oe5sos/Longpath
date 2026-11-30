@@ -74,6 +74,22 @@ def mulaw(x):
 MULAW = bytes(mulaw(i if i < 32768 else i - 65536) for i in range(65536))
 
 
+# Betriebsarten, deren Durchlass UNTER der Traegerfrequenz liegt. Die Flex
+# will ihn dort negativ (LSB: filter_lo=-2800 filter_hi=-100). Die App
+# schickt Sprachfilter aber wie an Longpath positiv ("100,2800" -- Longpath
+# spiegelt selbst). Ungespiegelt durchgereicht stand die Flex am 2026-11-30
+# auf LSB mit 100..2800: man hoerte das obere Seitenband in LSB, alles da,
+# nichts verstaendlich ("als wäre die betriebsart falsch").
+UNTEN = {"LSB", "DIGL"}
+
+
+def flex_durchlass(mode, lo, hi):
+    """Durchlass so, wie die Flex ihn fuer `mode` erwartet."""
+    if (mode or "").upper() in UNTEN and lo >= 0 and hi > 0:
+        return -hi, -lo
+    return lo, hi
+
+
 def zahl(text, sonst=0.0):
     try:
         return float(text)
@@ -98,6 +114,7 @@ class Flex(asyncio.DatagramProtocol):
         self.ton_strom = None
         self.smeter_dbm = None
         self.offen = False
+        self._richtet = False          # ein filt zum Richten ist unterwegs
         self._nr = 0
         self._warten = {}
         self._aufgaben = []
@@ -286,6 +303,29 @@ class Flex(asyncio.DatagramProtocol):
             if "=" in t:
                 k, v = t.split("=", 1)
                 ziel[k] = v
+        if ziel is self.scheiben.get(self.slice_nr):
+            self._durchlass_richten(ziel)
+
+    def _durchlass_richten(self, sch):
+        """Ein Durchlass auf der falschen Seite wird selbst gerichtet.
+
+        Steht die eigene Scheibe in LSB/DIGL mit positivem Filter -- aus der
+        Zeit vor flex_durchlass(), oder weil die Flex ihn beim Wechsel der
+        Betriebsart so mitnimmt --, dann einmal gespiegelt setzen.
+        """
+        lo = int(zahl(sch.get("filter_lo"), -1))
+        hi = int(zahl(sch.get("filter_hi"), -1))
+        neu = flex_durchlass(sch.get("mode"), lo, hi)
+        if neu == (lo, hi) or self._richtet or not self.offen:
+            return
+        self._richtet = True
+
+        async def richten():
+            try:
+                await self.befehl(f"filt {self.slice_nr} {neu[0]} {neu[1]}")
+            finally:
+                self._richtet = False
+        asyncio.get_event_loop().create_task(richten())
 
     def _bediener(self, teile):
         """`client 0x.. connected client_id=.. program=.. station=..`
@@ -546,6 +586,7 @@ class Geraet:
             await f.befehl(f"slice set {nr} mode={ZU_FLEX[zwei.lower()]}")
         elif name == "rx_filter_band" and nur_erste and len(a) >= 3:
             lo, hi = int(zahl(a[1])), int(zahl(a[2]))
+            lo, hi = flex_durchlass(f.scheibe.get("mode"), lo, hi)
             if -12000 <= lo < hi <= 12000:
                 await f.befehl(f"filt {nr} {lo} {hi}")
         elif name == "lock" and nur_erste and zwei:
