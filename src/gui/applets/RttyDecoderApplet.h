@@ -162,6 +162,9 @@ private:
 
     QMetaObject::Connection m_markHzConn;
     QMetaObject::Connection m_shiftHzConn;
+    // Die Betriebsart entscheidet, welcher Ton Mark ist (2026-11-30,
+    // SliceModel::rttyToene): ein Wechsel DIGU <-> DIGL dreht ihn um.
+    QMetaObject::Connection m_modeConn;
 
     // Row 1 -- status
     QLabel* m_lockCapsule{nullptr};
