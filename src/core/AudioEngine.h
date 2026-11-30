@@ -709,6 +709,8 @@ public:
                                   int nr4Scaling);
     /// Den Zweig einer Scheibe vergessen (Scheibe weg, Quelle weg).
     void removeExternalAudioNr(int sliceId);
+    /// Fuer Pruefstaende: Anteil des Zweigs dieser Scheibe, -1 ohne Zweig.
+    float externalAudioNrAmountForTest(int sliceId) const;
 
     /// Den Rauschzweig auf einen fertigen 48-kHz-Block anwenden.
     /// Gemeinsam fuer Flex und Kiwi; ohne gewaehltes Verfahren ein
