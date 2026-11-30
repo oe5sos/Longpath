@@ -1168,6 +1168,14 @@ void RxApplet::buildUi()
         root->addLayout(m_ovlRow);
     }
 
+    // Der freie Platz gehoert ganz nach unten. Ohne diesen Platzhalter
+    // verteilt Qt die Resthoehe auf die Zeilen: die Regler standen ueber
+    // das ganze Feld verstreut (Betreiber 2026-11-30, „hatten wir bereits
+    // anders gebaut"). Er sitzt hier und nicht in den Spalten -- in der
+    // linken schob er untereinander die Regler von der Betriebsart weg
+    // (der Anlass vom 2026-11-26).
+    root->addStretch(1);
+
     // ── Tooltips ──────────────────────────────────────────────────────────
     // Longpath native — no Thetis per-slice badge equivalent
     m_sliceBadge->setToolTip(QStringLiteral("Slice identifier"));
