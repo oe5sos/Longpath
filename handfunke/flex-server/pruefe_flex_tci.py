@@ -314,6 +314,63 @@ async def speicher(flex, t):
     pruefe(flex.hat("sub memories all"), "Speicher abonniert")
 
 
+def opus_pakete(wert, anzahl):
+    """1-kHz-Ton, Spitze `wert`, als Opus-Pakete wie die Flex sie schickt
+    (24 kHz stereo, 10-ms-Rahmen, AetherSDR OpusCodec.h)."""
+    import ctypes, math
+    lib = None
+    for pfad in bruecke.OpusDekoder._kandidaten():
+        try:
+            lib = ctypes.CDLL(pfad); break
+        except OSError:
+            continue
+    lib.opus_encoder_create.restype = ctypes.c_void_p
+    lib.opus_encoder_create.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.c_int,
+                                        ctypes.POINTER(ctypes.c_int)]
+    lib.opus_encode_float.restype = ctypes.c_int32
+    lib.opus_encode_float.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
+                                      ctypes.c_int, ctypes.c_char_p, ctypes.c_int32]
+    f = ctypes.c_int(0)
+    enc = lib.opus_encoder_create(24000, 2, 2049, ctypes.byref(f))   # AUDIO
+    pakete, t = [], 0
+    for _ in range(anzahl):
+        rahmen = (ctypes.c_float * 480)()
+        for i in range(240):
+            v = wert * math.sin(2 * math.pi * 1000 * t / 24000)
+            rahmen[2 * i] = rahmen[2 * i + 1] = v
+            t += 1
+        aus = ctypes.create_string_buffer(4000)
+        n = lib.opus_encode_float(enc, rahmen, 240, aus, 4000)
+        nutz = aus.raw[:n]
+        kopf = struct.pack(">II4sHHII I".replace(" ", ""), 0x18000000, 0x4000008,
+                           b"\x00\x00\x1c\x2d", 0x534C, 0x8005, 0, 0, 0)
+        pakete.append(kopf + nutz)
+    return pakete
+
+
+async def opus_ton(flex, t):
+    """2026-11-30: Flex-Ton als Opus -- ~100 statt ~1600 kbit/s."""
+    if not bruecke.OpusDekoder().bereit:
+        pruefe(True, "keine libopus hier -- Fall uebersprungen")
+        return
+    pruefe(await warte(lambda: "ready;" in t.texte and flex.udp_port), "verbunden")
+    pruefe(flex.hat("stream create type=remote_audio_rx compression=opus"), "Opus angefordert")
+    await asyncio.sleep(0.3)
+    t.sende("audio_stream_sample_type:int16;")
+    t.sende("audio_start:0;")
+    await asyncio.sleep(0.3)
+    udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+        asyncio.DatagramProtocol, local_addr=("127.0.0.1", 0))
+    for p in opus_pakete(0.25, 60):
+        udp.sendto(p, ("127.0.0.1", flex.udp_port))
+        await asyncio.sleep(0.002)
+    pruefe(await warte(lambda: len(t.binaer) >= 10, 3), "Ton kommt am Geraet an")
+    werte = [w for b in t.binaer[-6:] for w in struct.unpack(f"<{(len(b) - 64) // 2}h", b[64:])]
+    spitze = max(abs(w) for w in werte) if werte else 0
+    pruefe(5500 < spitze < 10500, f"Pegel stimmt (Spitze {spitze}, erwartet ~8200)")
+    udp.close()
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -331,6 +388,7 @@ async def haupt():
     await fall("Bandspeicher nach Neustart", FalscheFlex(), speicher_ueberlebt)
     await fall("SQL und AGC", FalscheFlex(), sql_agc)
     await fall("Speicherkanaele", FalscheFlex(), speicher)
+    await fall("Opus-Ton", FalscheFlex(), opus_ton)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 

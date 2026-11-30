@@ -36,6 +36,9 @@ import asyncio
 import json
 import os
 import base64
+import ctypes
+import ctypes.util
+import glob
 import hashlib
 import logging
 import re
@@ -47,9 +50,12 @@ log = logging.getLogger("flex-tci")
 
 KOPF_VITA = 28
 KLASSE_TON = 0x03E3
+KLASSE_OPUS = 0x8005      # Opus-Ton (AetherSDR PanadapterStream PCC_OPUS)
 KLASSE_FFT = 0x8003
 KLASSE_METER = 0x8002
 MIN_DBM, MAX_DBM, Y_PIXEL = -135.0, -40.0, 700
+# Opus fuer den Flex-Ton (2026-11-30); LONGPATH_OPUS=0 schaltet zurueck.
+OPUS_ERLAUBT = os.environ.get("LONGPATH_OPUS", "1") != "0"
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
 VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
@@ -144,6 +150,67 @@ def band_von(hz):
     return None
 
 
+class OpusDekoder:
+    """libopus ueber ctypes (2026-11-30): der Flex-Ton als Opus statt
+    unkomprimiert -- rund 100 statt 1600 kbit/s ueber die Standortleitung.
+
+    Flex-Format nach AetherSDR OpusCodec.h @d58e2b8a9: 24 kHz, stereo,
+    10-ms-Rahmen; ein VITA-Paket der Klasse 0x8005 traegt hinter dem Kopf
+    genau ein Opus-Paket (PanadapterStream::decodeOpusAudio).
+
+    Gefunden wird libopus ueber LONGPATH_LIBOPUS, die PyAV-Bibliotheken
+    der Station am Server, das System oder Homebrew. Gibt es keine, ist
+    `bereit` falsch und die Bruecke bleibt beim unkomprimierten Ton.
+    """
+    RATE, KANAELE, MAX_RAHMEN = 24000, 2, 5760
+
+    def __init__(self):
+        self.bereit = False
+        self._lib = self._dec = None
+        for pfad in self._kandidaten():
+            try:
+                lib = ctypes.CDLL(pfad)
+                lib.opus_decoder_create.restype = ctypes.c_void_p
+                lib.opus_decoder_create.argtypes = [
+                    ctypes.c_int32, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+                lib.opus_decode_float.restype = ctypes.c_int
+                lib.opus_decode_float.argtypes = [
+                    ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32,
+                    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int]
+                fehler = ctypes.c_int(0)
+                dec = lib.opus_decoder_create(self.RATE, self.KANAELE, ctypes.byref(fehler))
+                if dec and fehler.value == 0:
+                    self._lib, self._dec, self.bereit = lib, dec, True
+                    self._puffer = (ctypes.c_float * (self.MAX_RAHMEN * self.KANAELE))()
+                    log.info("Opus: %s", pfad)
+                    return
+            except OSError:
+                continue
+
+    @staticmethod
+    def _kandidaten():
+        k = []
+        if os.environ.get("LONGPATH_LIBOPUS"):
+            k.append(os.environ["LONGPATH_LIBOPUS"])
+        k += sorted(glob.glob("/opt/longpath-flex/venv/lib/python3*/site-packages/av.libs/libopus*.so*"))
+        f = ctypes.util.find_library("opus")
+        if f:
+            k.append(f)
+        k += ["/opt/homebrew/lib/libopus.0.dylib", "libopus.so.0"]
+        return k
+
+    def mono(self, paket):
+        """Ein Opus-Paket -> Mono-Werte (24 kHz, float). Leer bei Fehler."""
+        if not self.bereit or not paket:
+            return []
+        n = self._lib.opus_decode_float(self._dec, paket, len(paket),
+                                        self._puffer, self.MAX_RAHMEN, 0)
+        if n <= 0:
+            return []
+        b = self._puffer
+        return [(b[2 * i] + b[2 * i + 1]) * 0.5 for i in range(n)]
+
+
 def zahl(text, sonst=0.0):
     try:
         return float(text)
@@ -224,8 +291,13 @@ class Flex(asyncio.DatagramProtocol):
         await self.befehl(f"display pan set {self.pan_id} "
                           f"min_dbm={MIN_DBM:.0f} max_dbm={MAX_DBM:.0f}")
         await self.befehl(f"display pan set {self.pan_id} fps=12")
+        # Opus, wenn die Bruecke ihn dekodieren kann (2026-11-30): ~100 statt
+        # ~1600 kbit/s ueber die wacklige Standortleitung.
+        self._opus = OpusDekoder() if OPUS_ERLAUBT else None
+        art = "opus" if self._opus and self._opus.bereit else "none"
         code, text = await self.befehl(
-            "stream create type=remote_audio_rx compression=none")
+            f"stream create type=remote_audio_rx compression={art}")
+        log.info("Tonstrom: %s", art)
         if code == 0:
             self.ton_strom = text.strip().replace("0x", "")
         else:
@@ -482,6 +554,10 @@ class Flex(asyncio.DatagramProtocol):
             # Nur der eigene Tonstrom.
             if self.ton_strom and strom == int(self.ton_strom, 16):
                 self._ton(d, ende)
+        elif klasse == KLASSE_OPUS:
+            if (self.ton_strom and strom == int(self.ton_strom, 16)
+                    and getattr(self, "_opus", None)):
+                self._ton_weiter(self._opus.mono(bytes(d[KOPF_VITA:ende])))
         elif klasse == KLASSE_FFT:
             self._bild(d, strom, ende)
         elif klasse == KLASSE_METER:
@@ -498,6 +574,11 @@ class Flex(asyncio.DatagramProtocol):
             return
         w = struct.unpack_from(f">{n * 2}f", d, KOPF_VITA)
         mono = [(w[i] + w[i + 1]) * 0.5 for i in range(0, n * 2, 2)]
+        self._ton_weiter(mono)
+
+    def _ton_weiter(self, mono):
+        if not mono:
+            return
         # Die Flex hat schon Unzahlen geliefert (29.11.2026). NaN faellt durch
         # jeden Vergleich und wird so zu Stille.
         mono = [v if -8.0 < v < 8.0 else 0.0 for v in mono]
