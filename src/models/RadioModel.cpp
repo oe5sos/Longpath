@@ -303,8 +303,6 @@ warren@wpratt.com
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
-#include "core/cw/CwTastung.h"
-#include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
 #include "core/RadioConnection.h"
 #include "core/RadioConnectionTeardown.h"
@@ -957,21 +955,6 @@ RadioModel::RadioModel(QObject* parent)
     // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
-
-    // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
-    //
-    // Die Tastung kennt das Geraet nur durch das Tastziel; das Ende des
-    // Sendens erfaehrt sie von MoxController -- egal, wer es ausgeloest
-    // hat (MOX-Knopf, Stehwelle, Verbindungsende). Ab Werk ist sie aus,
-    // und „den Sender tasten" ist ein zweiter Schalter.
-    m_cwTastziel = std::make_unique<FlexCwTastziel>(this);
-    m_cwTastung = std::make_unique<CwTastung>();
-    m_cwTastung->setZiel(m_cwTastziel.get());
-    m_cwTastung->lade();
-    connect(m_moxController, &MoxController::moxStateChanged, m_cwTastung.get(),
-            [this](bool an) {
-                if (!an && m_cwTastung) { m_cwTastung->sendenBeendet(); }
-            });
     {
         VoiceKeyerPlayer::Hooks hooks;
         hooks.routeToVoiceKeyer = [this]() {
@@ -2672,16 +2655,8 @@ RadioModel::RadioModel(QObject* parent)
     m_bandStack = new BandStackController(this);
 }
 
-bool RadioModel::cwTastwegOffen() const
-{
-    return m_cwTastung != nullptr && m_cwTastung->eingeschaltet()
-           && m_cwTastung->senderTasten() && istFlexVerbunden();
-}
-
 RadioModel::~RadioModel()
 {
-    // Taste hoch und Ziel weg, solange das Geraet noch steht.
-    if (m_cwTastung) { m_cwTastung->trenneZiel(); }
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
@@ -8325,7 +8300,6 @@ QString RadioModel::flexSwrBandKennung() const
 bool RadioModel::flexTasten(bool tasten)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) {
-        m_flexGetastet = false;
         if (tasten) {
             qCWarning(lcConnection) << "Flex: nicht getastet — keine Verbindung";
             emit flexNichtGetastet(tr("no connection to the radio"));
@@ -8436,7 +8410,6 @@ bool RadioModel::flexTasten(bool tasten)
     }
 
     m_flexConnection->sendCommand(FlexCommandWire::xmitCommand(tasten));
-    m_flexGetastet = tasten;
     qCInfo(lcConnection) << "Flex:" << (tasten ? "getastet" : "geloest");
     return true;
 }
@@ -14067,8 +14040,7 @@ void RadioModel::installBandPlanMoxCheck()
             return m_bandPlan.checkMoxAllowed(choice.region, freqHz, mode,
                                               txBand, txBand,
                                               /*preventDifferentBand=*/false,
-                                              /*extended=*/false,
-                                              /*cwKeyedOutside=*/cwTastwegOffen());
+                                              /*extended=*/false);
         }
 
         // Nobody has said where this station is. Allow only what every
@@ -14079,8 +14051,7 @@ void RadioModel::installBandPlanMoxCheck()
             const auto verdict =
                 m_bandPlan.checkMoxAllowed(r, freqHz, mode, txBand, txBand,
                                            /*preventDifferentBand=*/false,
-                                           /*extended=*/false,
-                                           /*cwKeyedOutside=*/cwTastwegOffen());
+                                           /*extended=*/false);
             if (!verdict.ok) {
                 return {false,
                         QStringLiteral("Keine Region eingestellt "
