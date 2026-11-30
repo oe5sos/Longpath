@@ -6086,6 +6086,10 @@ void MainWindow::buildUI()
     connect(m_commandBar, &CommandBar::digimodusGewaehlt, this, [this]() {
         aufDigiStellen(m_letzterDigiModus);
     });
+    // RTTY (2026-11-30): die Pille neben FT8/FT4/FT2 und DIGL.
+    connect(m_commandBar, &CommandBar::rttyRequested, this, [this]() {
+        aufRttyStellen();
+    });
     auto* centre = new QWidget(this);
 
     // Profilschiene: seit dem 2026-10-06 WAAGRECHT in der Kommandoleiste,
@@ -16657,9 +16661,11 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // CW decoder: the two CW modes, nothing else (2026-09-21).
         m_appletVis->setAvailable(QStringLiteral("CwDecoder"),
                                   mode == DSPMode::CWL || mode == DSPMode::CWU);
-        // FT8/FT4 liegen in den Datenmodi -- beiden, nicht nur DIGL:
-        // FT8 wird ueblicherweise in USB/DIGU gehoert, und wer DIGL
-        // stellt, soll den Dekoder nicht verlieren.
+        // FT8/FT4 liegen in DIGU. Bis 2026-11-30 auch in DIGL („wer
+        // DIGL stellt, soll den Dekoder nicht verlieren") -- seit es
+        // die RTTY-Pille gibt, ist DIGL RTTY, und zwei Dekoderfenster
+        // auf derselben Scheibe, von denen eines beim Bandwechsel auf
+        // FT8 zurueckreisst, waren genau der Weg, RTTY zu verlieren.
         // Seit 2026-11-11 die EINE Regel in Ft8Applet::istFt8Modus --
         // dieselbe, nach der ein Klick auf der QSO-Karte anrufen darf.
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"),
@@ -17693,14 +17699,37 @@ void MainWindow::bandUmschalten(Band band)
     // wer sich von Hand ein paar hundert Hertz danebenstellt, faellt
     // aus `stehtSchonDort` heraus, hat das Fenster aber offen.
     const DSPMode modusVorher = slice->dspMode();
-    const bool imDigi = (modusVorher == DSPMode::DIGU
-                         || modusVorher == DSPMode::DIGL);
+    // Nur DIGU: DIGL ist seit dem 2026-11-30 RTTY und hat seinen
+    // eigenen Nachzug (rttyLief unten). Mit DIGL hier riss ein
+    // Bandwechsel mitten im RTTY-Betrieb auf FT8 um.
+    const bool imDigi = (modusVorher == DSPMode::DIGU);
     const bool fensterOffen =
         m_appletVis
         && m_appletVis->isEffectivelyVisible(QStringLiteral("Ft8Decoder"));
     const bool aufAnrufstelle = DigiFrequenzen::stehtSchonDort(
         qint64(slice->frequency()), m_letzterDigiModus);
     const bool digiLief = imDigi && (fensterOffen || aufAnrufstelle);
+
+    // ── Lief RTTY? (2026-11-30) ──────────────────────────────────────
+    //
+    // Dieselbe Frage fuer DIGL. Hier genuegt das Fenster: RTTY hat
+    // keine Anrufstelle, an der man es sonst erkennen koennte. Danach
+    // bringt das Bandgedaechtnis womoeglich USB oder LSB mit -- dann
+    // wird RTTY wiederhergestellt, auf der Frequenz, die das neue Band
+    // liefert.
+    const bool rttyLief =
+        modusVorher == DSPMode::DIGL && m_appletVis
+        && m_appletVis->isEffectivelyVisible(QStringLiteral("RttyDecoder"));
+    const auto rttyNachziehen = [this, rttyLief]() {
+        if (!rttyLief || !m_radioModel) { return; }
+        SliceModel* s = m_radioModel->activeSlice();
+        if (!s || s->dspMode() == DSPMode::DIGL) { return; }
+        qCInfo(lcContainer).noquote()
+            << "Bandwechsel — RTTY lief, stelle DIGL wieder her.";
+        s_bandwechselOhneProfil = true;
+        aufRttyStellen();
+        s_bandwechselOhneProfil = false;
+    };
 
     const Band bandVorher = bandFromFrequency(slice->frequency());
 
@@ -17742,11 +17771,13 @@ void MainWindow::bandUmschalten(Band band)
             if (!erledigt && !grund.isEmpty()) {
                 showToast(grund, ToastSeverity::Warning, 3000);
             }
+            rttyNachziehen();
             return;
         }
     }
 
     m_radioModel->onBandButtonClicked(band);
+    rttyNachziehen();
 
     if (!digiLief) { return; }
 
@@ -18123,6 +18154,72 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
 
 // Das Profil zur Betriebsart holen und aktivieren, falls eines passt.
 //
+void MainWindow::aufRttyStellen()
+{
+    // ── RTTY in einem Griff (2026-11-30) ─────────────────────────────
+    //
+    // Betreiber: „FT4, FT8 und RTTY als Digital zusammenfassen". FT8 und
+    // FT4 haben diesen Griff seit #294; RTTY lag seit #257/#260/#268
+    // fertig im Baum -- Dekoder, Sender, Fenster --, war aber von der
+    // Leiste aus nicht zu erreichen: DIGL warf aufDigiStellen() sofort
+    // auf DIGU zurueck, und dort ist das RTTY-Fenster nicht verfuegbar.
+    //
+    // Wie aufDigiStellen MELDET diese Stelle, was sie tut.
+    SliceModel* slice = m_radioModel ? m_radioModel->activeSlice() : nullptr;
+    if (!slice) {
+        qCWarning(lcContainer).noquote()
+            << "RTTY verlangt, aber es gibt keine aktive Scheibe —"
+            << "nichts gestellt.";
+        return;
+    }
+
+    // 1. Betriebsart DIGL. Davon haengt das RTTY-Fenster ab
+    //    (rebindRttyRadeAvailability), und in DIGL ist der tiefere Ton
+    //    Mark -- so fahren es MMTTY und fldigi.
+    if (slice->dspMode() != DSPMode::DIGL) {
+        slice->setDspMode(DSPMode::DIGL);
+    }
+
+    // 2. Der Durchlass um Mark und Space. Erst NACH der Betriebsart:
+    //    der Moduswechsel bringt das gemerkte Filter des Modus mit, und
+    //    das darf diese Zeile nicht ueberschreiben, sondern umgekehrt.
+    const auto [tief, hoch] = SliceModel::rttyDurchlass(
+        DSPMode::DIGL, slice->rttyMarkHz(), slice->rttyShiftHz());
+    if (slice->filterLow() != tief || slice->filterHigh() != hoch) {
+        slice->setFilter(tief, hoch);
+    }
+    const SliceModel::RttyToene t = SliceModel::rttyToene(
+        DSPMode::DIGL, slice->rttyMarkHz(), slice->rttyShiftHz());
+    qCInfo(lcContainer).noquote()
+        << "RTTY — Scheibe" << slice->sliceIndex() << "DIGL auf"
+        << QString::number(slice->frequency() / 1e6, 'f', 6) << "MHz,"
+        << "Mark" << t.markHz << "Hz, Space" << t.spaceHz << "Hz,"
+        << "Durchlass" << tief << ".." << hoch << "Hz.";
+
+    // 3. Das Fenster -- sichtbar und vorne, wie bei FT8 (Begruendung
+    //    dort: setVisible steigt aus, wenn der gemerkte Zustand schon
+    //    „an" sagt, und „sichtbar" ist nicht „vor Augen").
+    if (m_appletVis) {
+        m_appletVis->ensureVisible(QStringLiteral("RttyDecoder"));
+    }
+    bringAppletToFront(QStringLiteral("RttyDecoder"));
+
+    // 4. PureSignal aus -- derselbe Grund wie bei FT8: Frequenzumtastung
+    //    mit KONSTANTER Huellkurve, aus der PureSignal keine Kennlinie
+    //    lernen kann. Wieder ein schaltet niemand automatisch.
+    if (m_radioModel) {
+        if (PureSignal* ps = m_radioModel->pureSignal()) {
+            if (ps->isAutoCalEnabled()) {
+                ps->forceAutoCalDisable();
+            }
+        }
+    }
+
+    // 5. Ein an DIGL gebundenes Layoutprofil, falls es eines gibt --
+    //    derselbe Weg wie bei FT8, ohne Digimodus.
+    profilNachstellen(std::nullopt);
+}
+
 // Getrennt von `aufDigiStellen`, weil der Bandwechsel dieselbe Frage
 // stellt und dieselbe Antwort braucht -- zwei Kopien dieser sieben
 // Zeilen waeren genau die Art Dopplung, die auseinanderlaeuft.

@@ -110,6 +110,13 @@ signals:
     /// Siehe die Begruendung bei pushModeToModel().
     void digimodusGewaehlt();
 
+    /// RTTY gewaehlt (2026-11-30): die RTTY-Pille neben FT8/FT4/FT2
+    /// oder DIGL in der Modusreihe. Betriebsart DIGL, Durchlass um
+    /// Mark/Space und das RTTY-Fenster stellt das Hauptfenster
+    /// (MainWindow::aufRttyStellen) -- RTTY ist die DIGL-Unterart,
+    /// derselbe Grundsatz wie beim Verfuegbarkeitstor des Fensters.
+    void rttyRequested();
+
 public:
     /// ANT3 und ANT4 nur, wenn das Gerät sie führt. Ist die Liste leer
     /// (noch keine Antwort), bleibt alles an.

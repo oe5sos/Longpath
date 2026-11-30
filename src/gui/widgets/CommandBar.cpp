@@ -804,7 +804,14 @@ void CommandBar::aktualisiereDigiLampe()
     // Jetzt sagt die Lampe, was der Dekoder tut -- danach richtet
     // sich, was ankommt. Wo die Scheibe steht, sagt die Skala.
     const DSPMode m = m_slice->dspMode();
-    const bool datenmodus = (m == DSPMode::DIGU || m == DSPMode::DIGL);
+    // DIGL ist RTTY (2026-11-30): FT8/FT4/FT2 stellt der Griff immer
+    // auf DIGU, und die RTTY-Pille auf DIGL. Das RTTY-Fenster haengt
+    // an derselben Regel (MainWindow::rebindRttyRadeAvailability).
+    if (m == DSPMode::DIGL) {
+        setActive(*g, QStringLiteral("RTTY"));
+        return;
+    }
+    const bool datenmodus = (m == DSPMode::DIGU);
     QString label;
     if (datenmodus) {
         using DigiFrequenzen::Digimodus;
@@ -858,6 +865,16 @@ void CommandBar::buildDigiGroup(QHBoxLayout* row)
         QPushButton* b = addPill(g, eintrag.first);
         connect(b, &QPushButton::clicked, this,
                 [this, modus = eintrag.second]() { emit digiRequested(modus); });
+    }
+    // RTTY daneben (2026-11-30). Betreiber: „FT4, FT8 und RTTY als
+    // Digital zusammenfassen". Dieselbe Pille, dieselbe Zeile; der
+    // Unterschied liegt nur dahinter -- DIGL statt DIGU, das
+    // RTTY-Fenster statt des FT8-Fensters, und keine Anrufstelle:
+    // RTTY hat keine feste, die Skala bleibt, wo sie steht.
+    {
+        QPushButton* b = addPill(g, QStringLiteral("RTTY"));
+        connect(b, &QPushButton::clicked, this,
+                [this]() { emit rttyRequested(); });
     }
 
     if (!mode || !mode->box) { return; }
@@ -1586,10 +1603,15 @@ void CommandBar::pushModeToModel(DSPMode m)
     // und welches Fenster, weiss das Hauptfenster
     // (MainWindow::aufDigiStellen) -- die Leiste kennt weder Baender
     // noch Applets.
-    const bool digimodus = (m == DSPMode::DIGU || m == DSPMode::DIGL);
+    //
+    // DIGL ist seit dem 2026-11-30 ein Druck auf RTTY: bis dahin warf
+    // aufDigiStellen() die Scheibe sofort auf DIGU zurueck, und RTTY --
+    // das nur in DIGL lebt -- war von der Leiste aus nicht zu erreichen.
+    const bool digimodus = (m == DSPMode::DIGU);
 
     if (m_slice) { m_slice->setDspMode(m); }
     if (digimodus) { emit digimodusGewaehlt(); }
+    if (m == DSPMode::DIGL) { emit rttyRequested(); }
     // Nicht selbst umschalten: das Modell meldet die Änderung zurück,
     // und wenn es sie ablehnt, soll die Leiste den alten Zustand
     // zeigen und nicht den gewünschten. Ein Knopf, der immer angeht,
