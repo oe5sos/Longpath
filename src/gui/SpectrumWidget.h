@@ -994,6 +994,10 @@ public:
     // Bremse wird nur im eingestellten Zeilenabstand geschrieben (gemittelt
     // wird weiter jede Kachel).
     void setForeignRowThrottle(bool on) { m_fremdeZeilenGebremst = on; }
+    void paintSpectrumForTest(QPainter& p, const QRect& specRect)
+    {
+        drawSpectrum(p, specRect);
+    }
     void paintTxOverlayForTest(QPainter& p, const QRect& specRect)
     {
         drawTxFilterOverlay(p, specRect);
@@ -3717,10 +3721,15 @@ private:
     int     m_spurGlaettung{0};
     // Punkte der live gezeichneten TX-Box, -1 ohne Box.
     bool    m_tuneTraeger{false};
+    bool    m_fuellungImBild{false};   ///< GPU: Fuellpuffer in diesem Bild gueltig
     /// Der Bereich um den Sendetraeger, der beim Senden live gezeichnet
     /// wird (Hz, relativ zum Traeger): das Sendefilter, beim TUNE dazu
     /// der Traeger selbst.
     std::pair<double, double> sendeBereichHz() const;
+    /// Die Bildpunkte [von, bis], deren Flaeche unter der Linie beim Senden
+    /// orange gefuellt wird; {-1, -1} ausserhalb einer Aussendung und
+    /// waehrend der IMD-Messung.
+    std::pair<int, int> sendeFuellPunkte(int punkte) const;
     int     m_boxVon{-1};
     int     m_boxBis{-1};
     bool    m_txDurchlassWieRx{true};

@@ -3226,6 +3226,10 @@ longpath_add_test(tst_tx_applet_apd)
 # und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
 longpath_add_test(tst_flex_zweiton_knopf)
 
+# NR3 am Rechner an der Flex (2026-11-30): eigener Anteil, erreicht den
+# Rechenzweig; die Maschine bekommt dafuer keinen Befehl.
+longpath_add_test(tst_flex_nr3_staerke)
+
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
 # (relocated from TxApplet J.1 per JJ feedback 2026-04-28):
