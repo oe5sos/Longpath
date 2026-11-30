@@ -178,7 +178,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   setInterval(() => {
     if (!fbText && !spotKoerper) { return; }
     const f = document.querySelector('#filters .chip.on');
-    // Nach dem Ziehen der Kanten passt meist keine Filterpille mehr; dann die
+    // Stellt der Mac eine Breite ohne passende Pille ein, steht hier die
     // gemeldete Breite selbst.
     const fl = (link.st.filter && link.st.filter[0]) || [];
     const breite = Math.abs((fl[1] || 0) - (fl[0] || 0));
