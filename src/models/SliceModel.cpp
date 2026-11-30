@@ -2371,6 +2371,37 @@ void SliceModel::setRttyShiftHz(int hz)
     }
 }
 
+// Siehe den Kopf in SliceModel.h. Longpath-eigen, kein Port: Thetis
+// fuehrt die beiden Toene nur fuer sein Spitzenfilter (radio.cs
+// rx_dolly_freq0/freq1) und dekodiert selbst nicht.
+SliceModel::RttyToene SliceModel::rttyToene(DSPMode mode,
+                                            int markEinstellungHz,
+                                            int shiftHz)
+{
+    const int oben  = markEinstellungHz;
+    const int unten = markEinstellungHz - shiftHz;
+    if (mode == DSPMode::DIGL) {
+        // Unteres Seitenband: der tiefere Ton ist die hoehere Frequenz.
+        return {unten, oben};
+    }
+    return {oben, unten};
+}
+
+std::pair<int, int> SliceModel::rttyDurchlass(DSPMode mode,
+                                              int markEinstellungHz,
+                                              int shiftHz)
+{
+    // 100 Hz Rand um BEIDE Toene. Die alte Formel in RadioModel
+    // (mark ± shift/2 ± 100) lag um Mark statt um die Mitte der beiden
+    // und liess Space mit 15 Hz Rand am Filterrand stehen.
+    constexpr int kRandHz = 100;
+    const int tief = markEinstellungHz - shiftHz - kRandHz;
+    const int hoch = markEinstellungHz + kRandHz;
+    if (mode == DSPMode::DIGL) { return {-hoch, -tief}; }
+    if (mode == DSPMode::DIGU) { return {tief, hoch}; }
+    return {0, 0};
+}
+
 // ---------------------------------------------------------------------------
 // Per-mode default filter presets
 // ---------------------------------------------------------------------------

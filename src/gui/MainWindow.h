@@ -108,6 +108,13 @@ class RadioModel;
 /// Defined in core/strip/StripChain.h; der Sendeton-Kanalzug sitzt seit
 /// dem 2026-10-31 auch im Flex-Weg und wird hier nur als Zeiger gehalten.
 class StripChain;
+/// Die erzeugten Sendequellen (core/Ft8Tx.h, core/RttyTx.h,
+/// core/audio/VoiceKeyerPlayer.h) und AudioEngine -- nur als Zeiger in
+/// `flexSendetonHolen`.
+class Ft8TxSource;
+class RttyTxSource;
+class VoiceKeyerPlayer;
+class AudioEngine;
 /// Defined in gui/WindowPlacement.h; nur als Zeiger gehalten
 /// (m_aufbauBewegung), damit dieser Kopf keinen weiteren Kopf zieht.
 class EigeneBewegung;
@@ -356,6 +363,41 @@ public:
                                           float faktor,
                                           StripChain* kette,
                                           float grenze);
+
+    /// Woher die Flex-Sendepumpe ihren Ton holt (2026-11-30).
+    ///
+    /// Herausgezogen aus demselben Grund wie `flexMikrofonblock`: bis
+    /// heute kannte die Pumpe FT8, Sprachspeicher und Mikrofon. Der
+    /// RTTY-Ton entsteht in `RttyTxSource` und lief beim eigenen
+    /// Funkgeraet ueber den Mikrofon-Router -- den die Flex nicht hat.
+    /// An der Flex ging bei RTTY-Senden also das MIKROFON hinaus.
+    ///
+    /// Vorrang: was gerade erzeugt wird, vor dem Mikrofon -- FT8, dann
+    /// RTTY, dann eine laufende Ansage, sonst die Buchse. Ohne
+    /// AudioEngine kommt fuer das Mikrofon nichts (Prueffall).
+    enum class FlexSendeQuelle { Ft8, Rtty, Ansage, Mikrofon };
+    struct FlexSendeton {
+        int proben{0};
+        FlexSendeQuelle quelle{FlexSendeQuelle::Mikrofon};
+        /// Ein fertig moduliertes Datensignal mit konstanter
+        /// Huellkurve: kein Kanalzug, fester Pegel (siehe Pumpe).
+        bool datenSignal() const
+        {
+            return quelle == FlexSendeQuelle::Ft8
+                || quelle == FlexSendeQuelle::Rtty;
+        }
+    };
+    static FlexSendeton flexSendetonHolen(Ft8TxSource* ft8,
+                                          RttyTxSource* rtty,
+                                          VoiceKeyerPlayer* ansage,
+                                          AudioEngine* ae,
+                                          float* ziel, int anzahl);
+
+    /// Der Faktor, mit dem ein Datensignal vor die Flex geht: so, dass
+    /// seine Spitze bei −3 dBFS liegt (gemessen am 2026-10-30, siehe
+    /// die Pumpe). FT8 kommt mit Vollaussteuerung, RTTY mit 0,5
+    /// (RttyTx.cpp) -- derselbe Endpegel braucht also zwei Faktoren.
+    static float flexDatenFaktor(FlexSendeQuelle quelle);
     /// Die Kommandoleiste, damit ein Lauf ihre Knoepfe wirklich
     /// druecken kann statt die Wirkung nachzubauen.
     class CommandBar* commandBarForTest() const { return m_commandBar; }
@@ -368,6 +410,8 @@ public:
     /// schon oeffentlich, und ein Paar darum kippte am 2026-10-21
     /// alles dahinter auf privat (sieben rote CI-Laeufe).
     class Ft8Applet* ft8AppletForTest() const { return m_ft8Applet; }
+    /// Das RTTY-Fenster, fuer den Pruefstand (2026-11-30).
+    class RttyDecoderApplet* rttyAppletForTest() const { return m_rttyDecoderApplet; }
     class Ft8PlaetzeApplet* ft8PlaetzeAppletForTest() const
     { return m_ft8PlaetzeApplet; }
     /// Ein Durchgang der Plaetze-Automatik, ohne das Prueflauf-Tor
@@ -457,6 +501,16 @@ public:
     /// kippte am 2026-10-21 alles DAHINTER auf privat und brach sieben
     /// CI-Laeufe (`appletIsRegisteredForTest` war ploetzlich privat).
     void aufDigiStellen(Longpath::DigiFrequenzen::Digimodus modus);
+
+    /// Das Geraet auf RTTY herrichten -- derselbe Griff (2026-11-30).
+    ///
+    /// Betriebsart DIGL (RTTY ist die DIGL-Unterart, daran haengt das
+    /// RTTY-Fenster), Durchlass um Mark und Space mit dem Vorzeichen
+    /// des Seitenbands (SliceModel::rttyDurchlass), RTTY-Fenster auf
+    /// und nach vorne, PureSignal aus wie bei FT8 (konstante
+    /// Huellkurve). Die Skala bleibt stehen: RTTY hat keine
+    /// Anrufstelle wie FT8, sondern wird im Bandsegment gesucht.
+    void aufRttyStellen();
 
     /// Band umschalten -- und den Digi-Betrieb dabei nicht verlieren.
     ///

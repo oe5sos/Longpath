@@ -221,9 +221,12 @@ void RttyDecoderApplet::buildUI()
     m_reverseBtn = blueToggle(QStringLiteral("REV"), 50);
     m_reverseBtn->setCheckable(true);
     m_reverseBtn->setToolTip(QStringLiteral(
-        "Umgekehrte Polaritaet: Space liegt ueber statt unter Mark."));
-    connect(m_reverseBtn, &QPushButton::toggled, this, [this](bool on) {
-        if (m_decoder) { m_decoder->setReversePolarity(on); }
+        "Umgekehrte Polaritaet: Mark und Space vertauscht -- fuer eine "
+        "Gegenstation, die verkehrt herum sendet. Gilt nur dem Empfang."));
+    connect(m_reverseBtn, &QPushButton::toggled, this, [this](bool) {
+        // Nicht mehr direkt an den Dekoder: REV dreht die Lage um, die
+        // das Seitenband vorgibt (siehe applyMarkShiftFromSlice).
+        applyMarkShiftFromSlice();
         saveSettings();
     });
     ctrlRow->addWidget(m_reverseBtn);
@@ -305,7 +308,15 @@ void RttyDecoderApplet::sendeText(const QString& text)
         if (m_sendeStatus) { m_sendeStatus->setText(tr("nothing to send")); }
         return;
     }
-    if (!m_model || !m_model->rttyTxSource() || !m_model->micRouter()) {
+    // ── Der Mikrofon-Router ist NICHT Bedingung (2026-11-30) ─────────
+    //
+    // Wortgleich der Befund von Ft8Applet (2026-10-28): der Router
+    // gehoert zum eigenen WDSP-Sendekanal, die Flex hat keinen. Mit ihm
+    // als Bedingung brach jeder RTTY-Sendeversuch an der Flex hier ab.
+    // Gebraucht wird nur die Tonquelle; abgeholt wird sie beim eigenen
+    // Geraet vom Router, an der Flex von der Sendepumpe
+    // (MainWindow_Flex.cpp).
+    if (!m_model || !m_model->rttyTxSource()) {
         if (m_sendeStatus) { m_sendeStatus->setText(tr("no transmit path")); }
         return;
     }
@@ -320,17 +331,25 @@ void RttyDecoderApplet::sendeText(const QString& text)
                                  kBaudRates[m_baudCombo->currentIndex()])
                            : 45.45f;
 
+    // Gesendet wird immer normgerecht (Mark = hoehere Frequenz), REV
+    // gilt nur dem Empfang. Welcher Ton das ist, sagt das Seitenband.
+    const SliceModel::RttyToene toene = SliceModel::rttyToene(
+        m_slice ? m_slice->dspMode() : DSPMode::DIGL, markHz, shiftHz);
+
     RttyTxSource* quelle = m_model->rttyTxSource();
-    if (!quelle->vorbereiten(sauber, markHz, shiftHz, baud)) {
+    if (!quelle->vorbereitenToene(sauber, toene.markHz, toene.spaceHz, baud)) {
         if (m_sendeStatus) {
             m_sendeStatus->setText(tr("cannot send “%1”").arg(sauber));
         }
         return;
     }
 
-    auto* router = m_model->micRouter();
-    m_quelleVorher = static_cast<int>(router->activeSource());
-    router->setActiveSource(MicSource::Rtty);
+    // Erst den Weg legen, dann tasten. Ohne Router (Flex) entfaellt das
+    // Umlegen -- dort holt die Sendepumpe die Proben direkt.
+    if (auto* router = m_model->micRouter()) {
+        m_quelleVorher = static_cast<int>(router->activeSource());
+        router->setActiveSource(MicSource::Rtty);
+    }
     quelle->starten();
 
     // ── Wenn der Bandplan nein sagt, nicht weitermachen ──────────────
@@ -454,6 +473,7 @@ void RttyDecoderApplet::setSlice(SliceModel* slice)
 
     disconnect(m_markHzConn);
     disconnect(m_shiftHzConn);
+    disconnect(m_modeConn);
     m_slice = slice;
 
     if (m_slice) {
@@ -461,6 +481,8 @@ void RttyDecoderApplet::setSlice(SliceModel* slice)
                                this, [this](int) { applyMarkShiftFromSlice(); });
         m_shiftHzConn = connect(m_slice, &SliceModel::rttyShiftHzChanged,
                                 this, [this](int) { applyMarkShiftFromSlice(); });
+        m_modeConn = connect(m_slice, &SliceModel::dspModeChanged,
+                             this, [this](DSPMode) { applyMarkShiftFromSlice(); });
     }
     applyMarkShiftFromSlice();
     updateAudioTap();
@@ -474,11 +496,27 @@ void RttyDecoderApplet::applyMarkShiftFromSlice()
     }
     const int mark  = m_slice->rttyMarkHz();
     const int shift = m_slice->rttyShiftHz();
-    m_markShiftInfo->setText(QStringLiteral("Mark %1 Hz · Shift %2 Hz")
-                                  .arg(mark).arg(shift));
+
+    // ── Welcher Ton Mark ist, sagt das Seitenband (2026-11-30) ───────
+    //
+    // In DIGL ist Mark der TIEFERE Ton (siehe SliceModel::rttyToene);
+    // bis heute nahm der Dekoder dort 2295 als Mark und las jedes
+    // fremde Signal umgepolt. REV dreht die so bestimmte Lage noch
+    // einmal um -- fuer die Gegenstation, die selbst verkehrt herum
+    // sendet.
+    const SliceModel::RttyToene t =
+        SliceModel::rttyToene(m_slice->dspMode(), mark, shift);
+    const bool rev = m_reverseBtn && m_reverseBtn->isChecked();
+    const int markTon  = rev ? t.spaceHz : t.markHz;
+    const int spaceTon = rev ? t.markHz : t.spaceHz;
+    m_markShiftInfo->setText(QStringLiteral("Mark %1 Hz · Space %2 Hz")
+                                  .arg(markTon).arg(spaceTon));
     if (m_decoder) {
-        m_decoder->setMarkFreqHz(mark);
+        // Der Dekoder kennt Mark, Shift und „Space oben": Space liegt
+        // oben, wenn der Space-Ton der hoehere ist.
+        m_decoder->setMarkFreqHz(markTon);
         m_decoder->setShiftHz(shift);
+        m_decoder->setReversePolarity(spaceTon > markTon);
     }
 }
 

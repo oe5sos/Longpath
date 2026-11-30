@@ -6075,6 +6075,10 @@ longpath_add_test(tst_digi_frequenzen)
 # herrichtet -- Modus, Anrufstelle, Filter, Fenster. Mit Fenster,
 # darum nicht APPLESS.
 longpath_add_test(tst_digi_in_einem_griff)
+# 2026-11-30: RTTY in einem Griff -- die Pille neben FT8/FT4/FT2
+# fahren (DIGL, Durchlass, Fenster), die Polaritaet in DIGL, und der
+# Flex-Sendeweg (Quelle angelegt, Pumpe holt RTTY, kein Router noetig).
+longpath_add_test(tst_rtty_knopf)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.

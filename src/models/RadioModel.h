@@ -1383,6 +1383,12 @@ public:
     // ueberhaupt nicht.
     void stelleFt8SenderBereit();
 
+    /// Dasselbe fuer RTTY (2026-11-30). Bis heute entstand die Quelle
+    /// nur im WDSP-Aufbau; an der Flex blieb sie null, und
+    /// `RttyDecoderApplet::sendeText()` meldete „no transmit path".
+    /// Still, bis jemand sendet; getastet wird hier nichts.
+    void stelleRttySenderBereit();
+
     /// Der eigene RTTY-Sender, oder null vor dem Verbinden
     /// (2026-10-16). Siehe core/RttyTx.h.
     RttyTxSource* rttyTxSource() const { return m_rttyTxSource.get(); }
