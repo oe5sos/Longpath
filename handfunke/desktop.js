@@ -89,6 +89,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     // Vorher greifen: sobald der Kopf in die (noch nicht eingehaengte) rechte
     // Spalte wandert, findet getElementById den Knopf nicht mehr.
     const logKnopf = $('logAuf');
+    const kompass = $('kompassBox');
+    const swrTitel = document.querySelector('#swrBox .kopf .caps');
 
     // Links (Notebook) bzw. unter dem Bild (Tablet): Instrumente, Log, FT8.
     const log = mk('<div class="schicht dtPnl dtLogPnl"><div class="dtLogKopf"><span class="caps">Log</span></div><div id="dtLogZeilen"></div></div>');
@@ -163,6 +165,29 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         if (z && z.dataset.hz) { spotWaehlen(Number(z.dataset.hz)); }
       });
       links.append(sp);
+
+      // Linke Spalte und Combined wie Longpath (2026-11-30): links nur die
+      // Zeigerinstrumente (STEHWELLE ueber S-METER) samt FT8 und Spots;
+      // Rotor und Log wandern in den Reiter „Rotor / Log" des Combined-Panels.
+      if (swrTitel) {
+        const alt = swrTitel.textContent;
+        swrTitel.textContent = 'Stehwelle';
+        gebaut.push({ remove: () => { swrTitel.textContent = alt; } });
+      }
+      const rl = mk('<div id="dtRotorLog"></div>');
+      comb.append(rl);
+      hin(kompass, rl);
+      rl.append(log);
+      const titel = comb.querySelector('.dtKopf');
+      titel.innerHTML = '<span>Combined</span>' +
+        '<button class="dtReiter" data-reiter="rl">Rotor / Log</button>' +
+        '<button class="dtReiter an" data-reiter="rx">RX</button>';
+      titel.addEventListener('click', (e) => {
+        const b = e.target.closest('.dtReiter');
+        if (!b) { return; }
+        titel.querySelectorAll('.dtReiter').forEach((k) => k.classList.toggle('an', k === b));
+        comb.classList.toggle('zeigtRl', b.dataset.reiter === 'rl');
+      });
     } else {
       // Tablet quer: keine Leiste; alle Pillen als Block in der rechten Spalte,
       // das Log hinter dem LOG-Knopf im Kopf.
