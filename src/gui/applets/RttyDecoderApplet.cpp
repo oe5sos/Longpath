@@ -220,9 +220,10 @@ void RttyDecoderApplet::buildUI()
 
     m_reverseBtn = blueToggle(QStringLiteral("REV"), 50);
     m_reverseBtn->setCheckable(true);
-    m_reverseBtn->setToolTip(QStringLiteral(
-        "Umgekehrte Polaritaet: Mark und Space vertauscht -- fuer eine "
-        "Gegenstation, die verkehrt herum sendet. Gilt nur dem Empfang."));
+    // Englisch wie die ganze Oberflaeche (tst_oberflaeche_englisch).
+    m_reverseBtn->setToolTip(tr(
+        "Reverse polarity: swaps mark and space, for a station that "
+        "transmits upside down. Receive only — transmitting stays standard."));
     connect(m_reverseBtn, &QPushButton::toggled, this, [this](bool) {
         // Nicht mehr direkt an den Dekoder: REV dreht die Lage um, die
         // das Seitenband vorgibt (siehe applyMarkShiftFromSlice).
