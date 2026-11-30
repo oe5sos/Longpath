@@ -909,6 +909,15 @@ const STOPS_LONGPATH = [[0,[0,6,70]],[.22,[0,24,140]],[.42,[0,90,225]],[.58,[0,1
                         [.74,[30,222,100]],[.90,[222,232,40]],[1,[255,255,232]]];
 const STOPS_BLAU     = STOPS_LONGPATH;
 const STOPS = WASSERFALL_BLAU ? STOPS_BLAU : STOPS_LONGPATH;
+// Notebook wie Longpath am Mac (2026-11-30, Betreiber: die App am MacBook
+// „sieht grafisch anders aus"). Martins Longpath steht auf
+// DisplayWfColorScheme=0 = WfColorScheme::Default, die Stufen aus
+// SpectrumWidget.cpp kDefaultStops (nach AetherSDR): schwarz, dunkelblau,
+// blau, cyan, gruen, gelb, rot. Handy und Tablet behalten ihre Rampe.
+const STOPS_NB = [[0,[0,0,0]],[.15,[0,0,128]],[.30,[0,64,255]],[.45,[0,200,255]],
+                  [.60,[0,220,0]],[.80,[255,255,0]],[1,[255,0,0]]];
+let rampeStops = STOPS;
+const istNb = () => document.body.classList.contains('nb');
 
 // Flaechen aus EINER Quelle: die Panadapter-Flaeche steht im Stilblatt
 // (--pan-bg, von data-wasserfall geschaltet), der leere Wasserfall ist der
@@ -919,9 +928,10 @@ const PAN_BG = getComputedStyle(document.documentElement)
 const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
 function rampe(t) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  for (let i = 1; i < STOPS.length; i++) {
-    if (t <= STOPS[i][0]) {
-      const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i], k = (t - a) / (b - a);
+  const S = rampeStops;
+  for (let i = 1; i < S.length; i++) {
+    if (t <= S[i][0]) {
+      const [a, ca] = S[i - 1], [b, cb] = S[i], k = (t - a) / (b - a);
       return [ca[0] + (cb[0]-ca[0])*k, ca[1] + (cb[1]-ca[1])*k, ca[2] + (cb[2]-ca[2])*k];
     }
   }
@@ -1062,8 +1072,36 @@ link.addEventListener('iq', (e) => {
   hatSpektrum = true;
 });
 
+/** Frequenzskala unter dem Spektrum (Notebook, wie Longpath). */
+function frequenzSkala(W, y0, h) {
+  const mitte = link.st.dds[state.trx];
+  const spanne = bildSpanneHz(0);
+  panCtx.fillStyle = '#0d1014'; panCtx.fillRect(0, y0, W, h);
+  panCtx.fillStyle = 'rgba(138,143,150,.25)'; panCtx.fillRect(0, y0, W, 1);
+  if (!mitte || !(spanne > 0)) { return; }
+  const schritte = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
+  const schritt = schritte.find((st) => spanne / st <= 9) || 100000;
+  const von = mitte - spanne / 2;
+  panCtx.font = '10px ui-monospace,Menlo,monospace';
+  panCtx.textAlign = 'center';
+  for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
+    const x = Math.round((f - von) / spanne * W) + .5;
+    panCtx.fillStyle = 'rgba(138,143,150,.45)'; panCtx.fillRect(x, y0 + 1, 1, 4);
+    const dez = schritt < 1000 ? 4 : 3;
+    panCtx.fillStyle = '#c8ccd2';
+    if (x > 20 && x < W - 20) { panCtx.fillText((f / 1e6).toFixed(dez), x, y0 + h - 4); }
+  }
+  panCtx.textAlign = 'left';
+}
+
 function zeichneBild() {
-  const W = panBreite, H = panHoehe;
+  const W = panBreite;
+  // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
+  // Kurve endet darueber.
+  const nb = istNb();
+  rampeStops = nb ? STOPS_NB : STOPS;
+  const SKALA = nb ? 18 : 0;
+  const H = panHoehe - SKALA;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
 
   // Ohne Gerät kommt kein I/Q. Das muss dastehen, statt dass der Bediener
@@ -1179,11 +1217,14 @@ function zeichneBild() {
     }
   }
 
-  const g = panCtx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(0,150,255,.62)'); g.addColorStop(1, 'rgba(0,70,190,.28)');
-  panCtx.beginPath(); panCtx.moveTo(0, H);
-  for (let x = 0; x < W; x++) panCtx.lineTo(x, y(spitze[x]));
-  panCtx.lineTo(W, H); panCtx.closePath(); panCtx.fillStyle = g; panCtx.fill();
+  // Notebook ohne Fuellung: Martins Longpath hat DisplayPanFill=False.
+  if (!nb) {
+    const g = panCtx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(0,150,255,.62)'); g.addColorStop(1, 'rgba(0,70,190,.28)');
+    panCtx.beginPath(); panCtx.moveTo(0, H);
+    for (let x = 0; x < W; x++) panCtx.lineTo(x, y(spitze[x]));
+    panCtx.lineTo(W, H); panCtx.closePath(); panCtx.fillStyle = g; panCtx.fill();
+  }
 
   panCtx.beginPath();
   for (let x = 0; x < W; x++) {
@@ -1191,12 +1232,26 @@ function zeichneBild() {
     x ? panCtx.lineTo(x, yy) : panCtx.moveTo(x, yy);
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
-  panCtx.strokeStyle = '#8fd8ff'; panCtx.lineWidth = 1; panCtx.stroke();
+  // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
+  panCtx.strokeStyle = nb ? '#c2924f' : '#8fd8ff'; panCtx.lineWidth = 1; panCtx.stroke();
 
   panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
-  for (let i = 0; i <= 3; i++) {
-    const db = Math.round(hi - (hi - lo) * i / 3);
-    panCtx.fillText(String(db), 3, 10 + i * (H - 14) / 3);
+  if (nb) {
+    // S-Skala rechts wie in Longpath: S9 = -73 dBm, 6 dB je S-Stufe.
+    panCtx.textAlign = 'right';
+    const marken = [['S1', -121], ['S3', -109], ['S5', -97], ['S7', -85], ['S9', -73],
+                    ['+10', -63], ['+20', -53], ['+40', -33]];
+    for (const [t, db] of marken) {
+      const yy = y(db);
+      if (yy > 8 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
+    }
+    panCtx.textAlign = 'left';
+    frequenzSkala(W, H, SKALA);
+  } else {
+    for (let i = 0; i <= 3; i++) {
+      const db = Math.round(hi - (hi - lo) * i / 3);
+      panCtx.fillText(String(db), 3, 10 + i * (H - 14) / 3);
+    }
   }
 
   // ── Spots ───────────────────────────────────────────────────────────────

@@ -1035,3 +1035,11 @@ body.hq::after{display:none}
    tablett und mac book"). Am Handy ist die Zeile weg; die Liste selbst
    laeuft weiter und steht auf dem groesseren Schirm. */
 body:not(.tab):not(.dt) #ft8Feld{display:none}
+
+/* Notebook wie Longpath (2026-11-30): Durchlass in kRxFilterOverlayFill
+   rgba(0,180,216,80) -- 80/255 = .31. */
+body.nb .durchlass{background:rgba(0,180,216,.31)}
+/* Spektrum groesser als Wasserfall, wie Longpath am Mac (dort etwa 55:45). */
+@media (min-width: 900px){
+  body.nb #dtMitte #pan{flex:0 0 55%;height:auto}
+}
