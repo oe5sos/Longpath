@@ -112,14 +112,26 @@ RttyTxSource::RttyTxSource(int micRateHz)
 bool RttyTxSource::vorbereiten(const QString& text, int markHz,
                                int shiftHz, float baud)
 {
+    if (shiftHz <= 0) {
+        abbrechen();
+        m_text.clear();
+        m_proben.clear();
+        return false;
+    }
+    return vorbereitenToene(text, markHz, markHz - shiftHz, baud);
+}
+
+bool RttyTxSource::vorbereitenToene(const QString& text, int markHz,
+                                    int spaceHz, float baud)
+{
     abbrechen();
     m_text.clear();
     m_proben.clear();
 
     if (text.trimmed().isEmpty()) { return false; }
-    if (markHz <= 0 || shiftHz <= 0 || baud <= 0.0f) { return false; }
-    const int spaceHz = markHz - shiftHz;
-    if (spaceHz <= 0) { return false; }
+    if (markHz <= 0 || spaceHz <= 0 || markHz == spaceHz || baud <= 0.0f) {
+        return false;
+    }
 
     const QVector<int> zeichen = nachBaudot(text);
     if (zeichen.isEmpty()) { return false; }

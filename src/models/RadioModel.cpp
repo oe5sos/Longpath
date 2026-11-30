@@ -7844,6 +7844,18 @@ void RadioModel::stelleFt8SenderBereit()
     }
 }
 
+void RadioModel::stelleRttySenderBereit()
+{
+    if (!m_rttyTxSource) {
+        m_rttyTxSource = std::make_unique<RttyTxSource>(48000);
+    }
+    // Wie beim FT8-Sender: am Router nur, wenn es ihn gibt. An der
+    // Flex holt die Sendepumpe die Proben direkt aus der Quelle.
+    if (m_compositeMicRouter) {
+        m_compositeMicRouter->setRttySource(m_rttyTxSource.get());
+    }
+}
+
 void RadioModel::zieheFlexPanadapterAuf(double hz)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
@@ -15698,11 +15710,17 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
     //
     // Full dolly-filter support (SetRXAmpeakFilFreq wiring) is deferred to a later
     // phase when the ampeak API is added to RxChannel.
+    //
+    // Longpath 2026-11-30: der Durchlass kommt jetzt aus
+    // SliceModel::rttyDurchlass. Hier stand er ohne Vorzeichen -- in
+    // DIGL, der Betriebsart fuer RTTY, setzte eine Mark-Aenderung damit
+    // das Filter ins OBERE Seitenband (an der Flex wörtlich so als
+    // `filt`), und das Signal war weg. Ausserhalb von DIGL/DIGU fasst
+    // eine Mark-Aenderung das Filter nicht mehr an.
     auto updateRttyFilter = [slice]() {
-        const int mark  = slice->rttyMarkHz();
-        const int shift = slice->rttyShiftHz();
-        const int low   = mark - shift / 2 - 100;
-        const int high  = mark + shift / 2 + 100;
+        const auto [low, high] = SliceModel::rttyDurchlass(
+            slice->dspMode(), slice->rttyMarkHz(), slice->rttyShiftHz());
+        if (low == high) { return; }
         slice->setFilter(low, high);
     };
     connect(slice, &SliceModel::rttyMarkHzChanged,  this, updateRttyFilter);

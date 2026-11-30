@@ -3215,7 +3215,9 @@ QString Ft8Applet::nimmFundAn(const QString& zeile)
 
 bool Ft8Applet::istFt8Modus(DSPMode modus)
 {
-    return modus == DSPMode::DIGU || modus == DSPMode::DIGL;
+    // Nur DIGU seit 2026-11-30: DIGL ist RTTY (die RTTY-Pille der
+    // Leiste). Der FT8-Griff stellt ohnehin immer DIGU.
+    return modus == DSPMode::DIGU;
 }
 
 QString Ft8Applet::kartenSperre() const

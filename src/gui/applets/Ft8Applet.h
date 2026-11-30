@@ -321,8 +321,9 @@ public:
     /// Klick dort, der stumm nichts tut, saehe aus wie ein Fehler.
     QString kartenSperre() const;
 
-    /// FT8/FT4 liegen in den Datenmodi -- beiden. Die EINE Regel fuer
-    /// die Sichtbarkeit des Fensters (MainWindow) und fuer kartenSperre().
+    /// FT8/FT4 liegen in DIGU (bis 2026-11-30 auch DIGL; DIGL ist jetzt
+    /// RTTY). Die EINE Regel fuer die Sichtbarkeit des Fensters
+    /// (MainWindow) und fuer kartenSperre().
     static bool istFt8Modus(DSPMode modus);
 
     /// Das Band, unter dem ein QSO auf `hz` ins Logbuch ginge (mit
