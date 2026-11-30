@@ -284,6 +284,12 @@ export class TciLink extends EventTarget {
       // Ein abgelehnter Sendewunsch, mit Grund. Bis zum 2026-10-04 kam
       // hier gar nichts, und ein stummes Nein ist auf einer
       // Fernbedienung nicht von einem Defekt zu unterscheiden.
+      // Die Bandtaste (2026-11-30): band_ok heisst nur „angenommen", wohin es
+      // ging, sagen vfo:/modulation:. band_stapel: ist die Zeile, die der
+      // Mac als Hinweis zeigt („40m: 7.185 LSB · 5 of 6").
+      case 'band_ok':         this._emit('bandok', { args }); break;
+      case 'band_err':        this._emit('bandfehler', { text: args.slice(1).join(',') }); break;
+      case 'band_stapel':     this._emit('bandstapel', { text: args.slice(1).join(',') }); break;
       case 'tx_err':          this._emit('txfehler', { text: args[0] || '' }); break;
       // Der Server bestaetigt eine geglueckte Anmeldung und schickt erst
       // danach den Init-Burst. Bei falschem Token schweigt er und trennt nach

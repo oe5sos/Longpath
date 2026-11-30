@@ -840,6 +840,12 @@ footer #onAir.an{color:var(--tx-border)}
 }
 
 
+.bandStapel{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:4;
+  padding:4px 9px;border-radius:7px;background:rgba(10,12,16,.82);border:1px solid #2c2c31;
+  font:600 11px/1 var(--mono);color:var(--text2);white-space:nowrap;pointer-events:none;
+  opacity:0;transition:opacity .25s}
+.bandStapel.an{opacity:1}
+.bandStapel.warn{color:var(--orT)}
 
 
 /* ═══ Sendeleistung unter dem SWR (2026-11-25) ═══════════════════════════════

@@ -183,6 +183,31 @@ def _grosskreis(von, nach):
     return grad, 6371 * c
 
 
+# Fuer `band:` (2026-11-30): was die Attrappe gerade eingestellt hat, und
+# je Band die letzte Stelle. Die Mitten wie BAENDER in app.js.
+STAND = {'hz': 14074000, 'mode': 'usb'}
+PAPP_BAENDER = {
+    '160': (1840000, 'lsb'), '80': (3700000, 'lsb'), '60': (5357000, 'usb'),
+    '40': (7100000, 'lsb'), '30': (10120000, 'cw'), '20': (14200000, 'usb'),
+    '17': (18120000, 'usb'), '15': (21250000, 'usb'), '12': (24940000, 'usb'),
+    '10': (28400000, 'usb'), '6': (50150000, 'usb'),
+}
+PAPP_GRENZEN = {
+    '160': (1810000, 2000000), '80': (3500000, 3800000), '60': (5330000, 5410000),
+    '40': (7000000, 7200000), '30': (10100000, 10150000), '20': (14000000, 14350000),
+    '17': (18068000, 18168000), '15': (21000000, 21450000), '12': (24890000, 24990000),
+    '10': (28000000, 29700000), '6': (50000000, 52000000),
+}
+PAPP_STAPEL = {}
+
+
+def papp_band(hz):
+    for n, (von, bis) in PAPP_GRENZEN.items():
+        if von <= hz <= bis:
+            return n
+    return None
+
+
 INIT_BURST = [
     'protocol:Longpath-Attrappe,2.0;',
     'device:Attrappe;',
@@ -657,6 +682,27 @@ class Verbindung(threading.Thread):
         elif name == 'spectrum_stop':
             self.spec_an = False
             self.sende_text(f'spectrum_stop:{args[0]};')
+        elif name == 'band':
+            # Ein Bandstapel aus Pappe (2026-11-30): je Band die letzte
+            # Stelle samt Betriebsart, wie Longpath ihn fuehrt. Ohne ihn
+            # liesse sich am Telefon nicht sehen, ob die App zurueckkommt.
+            trx = args[0] if args else '0'
+            ziel = (args[1] if len(args) > 1 else '').lower().rstrip('m')
+            if ziel not in PAPP_BAENDER:
+                self.sende_text(f'band_err:{trx},unbekanntes band {ziel};')
+                return
+            hier = papp_band(STAND['hz'])
+            if hier:
+                PAPP_STAPEL[hier] = (STAND['hz'], STAND['mode'])
+            hz, mode = PAPP_STAPEL.get(ziel, PAPP_BAENDER[ziel])
+            STAND['hz'], STAND['mode'] = hz, mode
+            self.mitte_hz = hz
+            self.sende_text(f'band_ok:{trx},{ziel}m;')
+            self.sende_text(f'vfo:{trx},0,{hz};')
+            self.sende_text(f'modulation:{trx},{mode};')
+            self.sende_text(f'dds:{trx},{hz};')
+            self.sende_text(f'band_stapel:{trx},{ziel}m: {hz/1e6:.3f} {mode.upper()} · 1 of 1;')
+            print(f'  {self.addr[1]}: band {ziel} -> {hz} {mode}')
         elif name in ('drive', 'tune_drive', 'vfo', 'modulation',
                       'rx_filter_band', 'trx', 'tune',
                       'rit_enable', 'xit_enable', 'rit_offset', 'xit_offset',
@@ -666,6 +712,8 @@ class Verbindung(threading.Thread):
             # damit der Client seinen Zustand NUR vom Server bekommt.
             if len(args) >= 2:
                 self.sende_text(f'{name}:{",".join(args)};')
+            if name == 'modulation' and len(args) >= 2:
+                STAND['mode'] = args[1].lower()
             # Beim Abstimmen wandert die Bildmitte mit, solange die neue
             # Frequenz nicht mehr ins alte Fenster passt. Die Attrappe macht
             # es sich einfach und zieht die Mitte immer nach: so pruefen
@@ -677,6 +725,7 @@ class Verbindung(threading.Thread):
                 try:
                     trx = int(args[0]); kanal = int(args[1]); hz = int(args[2])
                     if kanal == 0:
+                        STAND['hz'] = hz
                         self.mitte_hz = hz
                         self.sende_text(f'dds:{trx},{hz};')
                 except ValueError:

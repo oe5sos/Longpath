@@ -2393,6 +2393,12 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Die Bandtaste aus der App (2026-11-30) ──────────────────────────────────
+# tst_tci_band: `band:<trx>,<band>;` geht den Weg der Bandtaste am Mac
+#   (Bandstapel) statt einer festen Bandmitte; nur echte Baender, Sperre
+#   meldet sich, ohne Oberflaeche steht die Scheibe danach WIRKLICH auf dem
+#   Band, `band_stapel:` an alle.
+longpath_add_test(tst_tci_band)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;
