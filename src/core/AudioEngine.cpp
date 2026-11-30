@@ -2839,6 +2839,12 @@ void AudioEngine::setExternalAudioNrTuning(int sliceId, int nr2Gain, int nr2Npe,
                        nr4Rescale, nr4PostThresh, nr4Scaling);
 }
 
+float AudioEngine::externalAudioNrAmountForTest(int sliceId) const
+{
+    const auto it = m_externalAudioNr.find(sliceId);
+    return it == m_externalAudioNr.end() ? -1.0f : it->second->amount();
+}
+
 void AudioEngine::removeExternalAudioNr(int sliceId)
 {
     m_externalAudioNr.erase(sliceId);
