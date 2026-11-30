@@ -2044,6 +2044,55 @@ function feinschritt(d) {
   // neue Frequenz bestaetigt. Zweimal schieben hiesse doppelt schieben.
 }
 $('feinAb').addEventListener('click', () => feinschritt(-kFeinHz));
+
+// ── Mausrad und Pfeiltasten am Notebook (2026-11-30) ─────────────────────────
+//
+// Wie Longpath am Mac (SpectrumWidget::wheelEvent / wheelStepsFor /
+// snapTuneHz): Rad ueber dem Bild = ein Abstimmschritt, auf das Raster des
+// Schritts gerastet; Ctrl/Cmd+Rad = Zoom (Rad hoch = enger). Trackpad-Pixel
+// werden zu Schritten je 15 px gesammelt, hoechstens ein Schritt je 50 ms,
+// seitliches Wischen zaehlt nicht. LOCK sperrt beides (vfoSenden).
+function rastSchritt(hz, schritt, n) {
+  // snapTuneHz: erst aufs Raster, ein angebrochener Schritt nach unten zaehlt.
+  if (schritt <= 0) { return hz; }
+  const f = Math.round(hz);
+  let t = Math.trunc(f / schritt);
+  if (n < 0 && f % schritt !== 0) { n++; }
+  return (t + n) * schritt;
+}
+function rastAbstimmen(n) {
+  const v = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
+  if (!v || !n) { return; }
+  vfoSenden(Math.max(rastSchritt(v, kFeinHz, n), 100000));
+}
+let radPixel = 0, radZuletzt = 0;
+$('scope').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; }
+  let n = 0;
+  if (e.deltaMode === 0) {             // Pixel (Trackpad, die meisten Maeuse)
+    radPixel += -e.deltaY;
+    n = Math.trunc(radPixel / 15);
+    radPixel -= n * 15;
+  } else {                             // Zeilen/Seiten: ein Schritt je Ereignis
+    n = e.deltaY < 0 ? 1 : (e.deltaY > 0 ? -1 : 0);
+  }
+  n = Math.max(-1, Math.min(1, n));
+  if (!n) { return; }
+  const jetzt = performance.now();
+  if (jetzt - radZuletzt < 50) { return; }
+  radZuletzt = jetzt;
+  if (e.ctrlKey || e.metaKey) { spanneStufe(n > 0 ? -1 : +1); return; }
+  rastAbstimmen(n);
+}, { passive: false });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') { return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) { return; }
+  e.preventDefault();
+  rastAbstimmen(e.key === 'ArrowRight' ? 1 : -1);
+});
 $('feinAuf').addEventListener('click', () => feinschritt(+kFeinHz));
 // Die Tasten liegen IM Bild. Ohne das hier begaenne jeder Druck zugleich
 // einen Abstimmwisch darunter, und das Bild fröre fuer die Dauer ein.
