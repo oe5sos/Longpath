@@ -135,6 +135,7 @@
 #include "core/CatRigBruecke.h"
 #include "core/CompanionRigController.h"
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QMap>
 #include <QSet>     // Phase 3F: panBypassState takes PanadapterApplet::associatedSlices
@@ -4366,6 +4367,9 @@ private:
     bool m_tuneVorabPruefung{false};
     bool m_flexNachAbrissLoesen{false};
     bool m_flexNachAbrissEinTon{false};
+    QString m_flexNachAbrissMac;
+    QElapsedTimer m_flexNachAbrissUhr;
+    static constexpr qint64 kFlexNachholenMs = 5 * 60 * 1000;
     /// Beim Trennen: alles, was noch „sendet“ heisst, beenden. Steht der
     /// Kanal, gehen `transmit tune 0` und `xmit 0` zuerst hinaus.
     void flexSendezustandBeenden(bool kanalSteht);

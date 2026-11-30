@@ -7700,6 +7700,15 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             setConnectionState(ConnectionState::Connected);
             // Vor allem anderen: ob die Maschine die abgerissene Sendung
             // selbst beendet hat, wissen wir nicht.
+            // Nur an derselben Maschine und nur zeitnah: spaeter kann dort
+            // laengst jemand anderes senden.
+            if (m_flexNachAbrissLoesen
+                && (m_flexNachAbrissMac != m_lastRadioInfo.macAddress
+                    || !m_flexNachAbrissUhr.isValid()
+                    || m_flexNachAbrissUhr.elapsed() > kFlexNachholenMs)) {
+                m_flexNachAbrissLoesen = false;
+                m_flexNachAbrissEinTon = false;
+            }
             if (m_flexNachAbrissLoesen && m_flexConnection) {
                 qCWarning(lcConnection)
                     << "Flex: Verbindung war beim Senden abgerissen --"
@@ -7761,6 +7770,8 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
                     || m_transmitModel.isTune()
                     || (m_moxController && m_moxController->isMox()))) {
                 m_flexNachAbrissLoesen = true;
+                m_flexNachAbrissMac = m_lastRadioInfo.macAddress;
+                m_flexNachAbrissUhr.start();
                 m_flexNachAbrissEinTon =
                     m_flexNachAbrissEinTon || m_flexZweitonVomKnopf;
             }

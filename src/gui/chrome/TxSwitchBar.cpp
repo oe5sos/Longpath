@@ -173,6 +173,12 @@ void TxSwitch::wire()
                                         : QStringLiteral("TUNE"));
             });
         }
+        // Ein Nein vor dem Senden meldet nur tuneRefused (2026-11-30).
+        connect(m_model, &RadioModel::tuneRefused, this,
+                [this, pushBack](const QString&) {
+            pushBack(m_btn, false);
+            m_btn->setText(QStringLiteral("TUNE"));
+        });
         break;
     }
     case Kind::Vox: {

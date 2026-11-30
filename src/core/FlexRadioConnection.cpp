@@ -685,6 +685,9 @@ void FlexRadioConnection::disconnectFromRadio()
     // abzuraeumen. AetherSDRs gracefulDisconnect (RadioConnection.cpp:295
     // [@d58e2b8a]) nimmt vorher Stroeme zurueck; das gehoert in die
     // Stufe, die Stroeme oeffnet.
+    // Was zuletzt geschickt wurde (tune 0, xmit 0), geht jetzt hinaus:
+    // beim Beenden laeuft die Ereignisschleife nicht mehr (2026-11-30).
+    m_socket.flush();
     m_socket.disconnectFromHost();
 }
 

@@ -30,6 +30,7 @@
 #include <cmath>
 
 #include "core/AppSettings.h"
+#include "core/FlexRadioConnection.h"
 #include "core/FlexRadioDiscovery.h"
 #include "core/FlexVitaReader.h"
 #include "core/FlexVitaStream.h"
@@ -38,6 +39,7 @@
 #include "core/TxInterlockPolicy.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/chrome/TxSwitchBar.h"
 #include "gui/setup/TestTwoTonePage.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -231,13 +233,13 @@ struct Stand
     }
 
     /// Noch einmal an dieselbe Maschine.
-    void verbindeNeu()
+    void verbindeNeu(const QString& mac = QStringLiteral("00:1C:2D:05:34:28"))
     {
         RadioInfo info;
         info.protocol   = ProtocolVersion::Flex;
         info.boardType  = HPSDRHW::Flex8400;
         info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
-        info.macAddress = QStringLiteral("00:1C:2D:05:34:28");
+        info.macAddress = mac;
         info.address    = QHostAddress(QHostAddress::LocalHost);
         info.port       = radio.port();
         model->connectToRadio(info);
@@ -591,6 +593,43 @@ private slots:
         QVERIFY(!s.tune->isChecked());
     }
 
+    // Nachgeholt wird nur an derselben Maschine: an einer anderen koennte
+    // gerade jemand senden.
+    void anEinerAnderenMaschineWirdNichtsNachgeholt()
+    {
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(QStringLiteral("TUNE")));
+        s.radio.reisstAb();
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu(QStringLiteral("00:1C:2D:99:99:99"));
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(QStringLiteral("slice list"), ab) >= 0,
+                                 15000);
+        QTest::qWait(800);
+        QCOMPARE(s.radio.stelle(kAus, ab), -1);
+        QCOMPARE(s.radio.stelle(QStringLiteral("xmit 0"), ab), -1);
+    }
+
+    // Beim Beenden laeuft keine Ereignisschleife mehr: was zuletzt
+    // geschickt wurde, muss trotzdem hinaus.
+    void dasLetzteWortGehtVorDemAbraeumenHinaus()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        auto verbindung = std::make_unique<FlexRadioConnection>();
+        verbindung->connectToRadio(QHostAddress(QHostAddress::LocalHost),
+                                   radio.port());
+        QTRY_VERIFY(radio.stelle(QStringLiteral("slice list")) >= 0
+                    || !radio.befehle.isEmpty());
+        QTest::qWait(300);
+        const int ab = int(radio.befehle.size());
+        verbindung->sendCommand(QStringLiteral("xmit 0"));
+        verbindung->disconnectFromRadio();
+        verbindung.reset();
+        QTRY_VERIFY(radio.stelle(QStringLiteral("xmit 0"), ab) >= 0);
+    }
+
     // Wer nicht sendet, bekommt beim Neuverbinden nichts Zusaetzliches.
     void abrissImEmpfangHoltNichtsNach()
     {
@@ -676,6 +715,22 @@ private slots:
             s.model->moxController()->onAmpStateChanged(true, false);
         }
         const int ab = int(s.radio.befehle.size());
+
+        // Der TUNE-Schalter der unteren Leiste ging beim fruehen Nein nicht
+        // zurueck: er hoerte nur auf manualMoxChanged.
+        QPushButton* leiste = nullptr;
+        const auto schalter = s.fenster->findChildren<TxSwitch*>();
+        for (TxSwitch* sw : schalter) {
+            if (sw->kind() == TxSwitch::Kind::Tune) { leiste = sw->button(); }
+        }
+        QVERIFY(leiste);
+        if (!zweiton) {
+            leiste->click();
+            QTest::qWait(200);
+            QVERIFY(!leiste->isChecked());
+            QCOMPARE(leiste->text(), QStringLiteral("TUNE"));
+            QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        }
 
         (zweiton ? s.zwei : s.tune)->click();
         QTest::qWait(500);
