@@ -121,6 +121,24 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       bar.append(gruppe('Band', $('bands')), gruppe('Betriebsart', $('modes')),
                  gruppe('Filter', $('filters')), gruppe('Schritt', $('schritte')),
                  gruppe('NR', $('dsp')));
+      // Zwei Zeilen je Gruppe, zeilenweise gefuellt wie die Pillenleiste in
+      // Longpath (2026-11-30): oben 160 80 60 …, darunter 40 20 …. Die App
+      // baut die Pillen laufend neu; der Beobachter setzt die Spaltenzahl
+      // jedes Mal nach.
+      const zweiZeilen = () => {
+        bar.querySelectorAll('.chips').forEach((c) => {
+          const n = [...c.children].filter((k) => getComputedStyle(k).display !== 'none').length;
+          const sp = String(Math.max(1, Math.ceil(n / 2)));
+          if (c.dataset.spalten !== sp) {
+            c.dataset.spalten = sp;
+            c.style.gridTemplateColumns = 'repeat(' + sp + ', 67px)';
+          }
+        });
+      };
+      const beob = new MutationObserver(zweiZeilen);
+      beob.observe(bar, { childList: true, subtree: true });
+      zweiZeilen();
+      gebaut.push({ remove: () => beob.disconnect() });
       gitter.append(bar);
       hin(logKnopf, log.querySelector('.dtLogKopf'));
       // Spot-Liste unter FT8: dieselben spot_zeile:-Meldungen, aus denen das
