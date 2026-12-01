@@ -376,7 +376,80 @@ AudioEngine::~AudioEngine()
 
 void AudioEngine::setRadioModel(RadioModel* radio)
 {
+    if (m_radio != nullptr) {
+        disconnect(m_radio, nullptr, this, nullptr);
+    }
+    for (auto& state : m_sliceState) {
+        state.store(0, std::memory_order_release);
+    }
     m_radio = radio;
+    if (radio == nullptr) {
+        return;
+    }
+    connect(radio, &RadioModel::sliceAdded, this,
+            [this](int sliceId) { watchSlice(sliceId); });
+    connect(radio, &RadioModel::sliceRemoved, this, [this](int sliceId) {
+        if (sliceId >= 0 && sliceId < kMinMixSlots) {
+            m_sliceState[static_cast<std::size_t>(sliceId)].store(
+                0, std::memory_order_release);
+        }
+    });
+    const QList<SliceModel*> slices = radio->slices();
+    for (SliceModel* slice : slices) {
+        watchSlice(slice->sliceIndex());
+    }
+}
+
+void AudioEngine::watchSlice(int sliceId)
+{
+    if (m_radio == nullptr || sliceId < 0 || sliceId >= kMinMixSlots) {
+        return;
+    }
+    SliceModel* const slice = m_radio->sliceById(sliceId);
+    if (slice == nullptr) {
+        return;
+    }
+    const auto publish = [this, slice, sliceId]() {
+        // Eine schon entfernte Scheibe meldet nichts mehr an.
+        if (m_radio == nullptr || m_radio->sliceById(sliceId) != slice) {
+            return;
+        }
+        const auto vax = static_cast<std::uint32_t>(
+            std::clamp(slice->vaxChannel(), 0, 255));
+        m_sliceState[static_cast<std::size_t>(sliceId)].store(
+            kSlicePresent | (slice->muted() ? kSliceMutedBit : 0u)
+                | (vax << kSliceVaxShift),
+            std::memory_order_release);
+    };
+    connect(slice, &SliceModel::mutedChanged, this, publish);
+    connect(slice, &SliceModel::vaxChannelChanged, this, publish);
+    publish();
+}
+
+void AudioEngine::takeMonitorBlocks()
+{
+    const int frames = m_monitorBlockFrames.load(std::memory_order_acquire);
+    if (frames <= 0) {
+        return;
+    }
+    const int floats = frames * 2;
+    if (static_cast<int>(m_monitorTake.size()) < floats) {
+        m_monitorTake.resize(static_cast<std::size_t>(floats));
+    }
+    // Lief der Ring ueber, ist alles darin alt (niemand hat abgeholt):
+    // wegwerfen statt nachspielen.
+    const long long dropped = m_monitorRing.dropped();
+    const bool stale = dropped != m_monitorDroppedSeen;
+    m_monitorDroppedSeen = dropped;
+    while (m_monitorRing.available() >= floats) {
+        if (m_monitorRing.read(m_monitorTake.data(), floats) != floats) {
+            break;
+        }
+        if (!stale) {
+            m_masterMix.accumulate(kTxMonitorSlotId, m_monitorTake.data(),
+                                   frames);
+        }
+    }
 }
 
 #if defined(Q_OS_LINUX)
@@ -1539,15 +1612,28 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
         return;
     }
 
+    // Mithoerton zuerst, auch wenn der Block unten gesperrt wird: waehrend
+    // des Sendens ist oft nur die gesperrte Scheibe da.
+    takeMonitorBlocks();
+
     // SliceModel exposes muted() / setMuted() plus vaxChannel(). The
     // design spec uses audioMuted() as shorthand for the same property;
     // the alias is intentionally not introduced here (design-decision D5,
     // plan §Sub-Phase 4 Task 4.1). A formal rename (if chosen) happens in
     // Sub-Phase 9 alongside per-slice volume / pan control surfaces.
-    SliceModel* slice = m_radio->sliceById(sliceId);
-    if (slice == nullptr) {
+    //
+    // 2026-11-30: gelesen wird der veroeffentlichte Stand, nicht die
+    // Scheibe selbst (siehe m_sliceState).
+    if (sliceId < 0 || sliceId >= kMinMixSlots) {
         return;
     }
+    const std::uint32_t sliceState =
+        m_sliceState[static_cast<std::size_t>(sliceId)].load(
+            std::memory_order_acquire);
+    if ((sliceState & kSlicePresent) == 0u) {
+        return;
+    }
+    const bool sliceMuted = (sliceState & kSliceMutedBit) != 0u;
 
     // 3M-1b E.4 fold: silence the TX-bound slice's RX audio during MOX.
     // Listening focus can move independently, so the gate follows the stable
@@ -1599,7 +1685,7 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
         && !(sliceId >= 0 && sliceId < 64
              && (m_kiwiSliceMask.load(std::memory_order_acquire) >> sliceId) & 1u);
     m_masterMix.accumulate(sliceId, samples, frames,
-                           slice->muted()
+                           sliceMuted
                                || m_rxMutedForMonitor.load(
                                       std::memory_order_acquire)
                                || (solo >= 0 && sliceId != solo)
@@ -1623,7 +1709,7 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
     // in the room for the microphone to pick up, and counting it would have
     // DEXP subtract audio that was never there. Following the stated intent
     // rather than the mask.
-    m_antiVoxMix.accumulate(sliceId, samples, frames, slice->muted(),
+    m_antiVoxMix.accumulate(sliceId, samples, frames, sliceMuted,
                             opportunisticOnly);
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
@@ -1633,7 +1719,7 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
     // the master-mix `mix` scratch below) so the unity-gain fast path
     // stays zero-copy. See docs/architecture/2026-04-19-vax-design.md
     // §3.4 and §6.4.
-    const int vaxCh = slice->vaxChannel();
+    const int vaxCh = static_cast<int>(sliceState >> kSliceVaxShift);
     if (vaxCh >= 1 && vaxCh <= 4) {
         const int vaxIdx = vaxCh - 1;
 
@@ -2336,10 +2422,12 @@ void AudioEngine::txMonitorBlockReady(const float* samples, int frames)
         }
     }
 
-    // Accumulate into MasterMixer. The slot's gain (= m_txMonitorVolume)
-    // was written by setTxMonitorVolume via setSliceGain and is read
-    // atomically inside accumulate(). No separate multiply needed here.
-    m_masterMix.accumulate(kTxMonitorSlotId, stereoScratch.data(), frames);
+    // Nicht selbst in den Mischer: das ist der Sende-Faden, und der
+    // Mischer vertraegt nur einen (takeMonitorBlocks). Ohne Warten, ohne
+    // Speicher. Die Lautstaerke des Mithoerens setzt weiterhin der Platz im
+    // Mischer.
+    m_monitorBlockFrames.store(frames, std::memory_order_release);
+    m_monitorRing.write(stereoScratch.data(), stereoFloats);
 }
 
 void AudioEngine::setVaxRxGain(int channel, float gain)
@@ -2749,6 +2837,12 @@ void AudioEngine::setExternalAudioNrTuning(int sliceId, int nr2Gain, int nr2Npe,
     it->second->setNr2(nr2Gain, nr2Npe, nr2Ae);
     it->second->setNr4(nr4Reduction, nr4Smoothing, nr4Whitening,
                        nr4Rescale, nr4PostThresh, nr4Scaling);
+}
+
+float AudioEngine::externalAudioNrAmountForTest(int sliceId) const
+{
+    const auto it = m_externalAudioNr.find(sliceId);
+    return it == m_externalAudioNr.end() ? -1.0f : it->second->amount();
 }
 
 void AudioEngine::removeExternalAudioNr(int sliceId)

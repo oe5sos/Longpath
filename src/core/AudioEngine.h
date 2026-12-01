@@ -108,6 +108,7 @@
 
 #include "AudioDeviceConfig.h"
 #include "IAudioBus.h"
+#include "audio/AudioTapRing.h"
 #include "audio/MasterMixer.h"
 #include "audio/MikrofonWaechter.h"
 #include "audio/RxRatenAngleich.h"
@@ -137,10 +138,12 @@ class PipeWireThreadLoop;
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
 #include <mutex>
 
 class QTimer;
@@ -435,6 +438,8 @@ public:
     // that txMonitorBlockReady accumulated audio into the correct slot.
     // Plan: 3M-1b E.3.
     MasterMixer& masterMixForTest() { return m_masterMix; }
+    // Pruefstand: den Mithoerton uebernehmen, wie es der Misch-Thread tut.
+    void takeMonitorBlocksForTest() { takeMonitorBlocks(); }
 
     // Test seam: expose m_antiVoxMix so tests can assert what the anti-VOX
     // reference sums, what it refuses to sum, and how often it releases a
@@ -709,6 +714,8 @@ public:
                                   int nr4Scaling);
     /// Den Zweig einer Scheibe vergessen (Scheibe weg, Quelle weg).
     void removeExternalAudioNr(int sliceId);
+    /// Fuer Pruefstaende: Anteil des Zweigs dieser Scheibe, -1 ohne Zweig.
+    float externalAudioNrAmountForTest(int sliceId) const;
 
     /// Den Rauschzweig auf einen fertigen 48-kHz-Block anwenden.
     /// Gemeinsam fuer Flex und Kiwi; ohne gewaehltes Verfahren ein
@@ -1440,6 +1447,25 @@ private:
     // Funkgeraet selbst traegt, und darf die Tabelle dann nicht umbauen,
     // waehrend der DSP-Thread darin liest.
     static constexpr int kMinMixSlots = 32;
+
+    // ── Was der Misch-Thread von aussen braucht (2026-11-30) ─────────
+    // Die Scheibenliste und die Scheiben gehoeren dem Hauptfaden: er
+    // haengt an und loescht, waehrend Ton laeuft. Der Misch-Thread liest
+    // darum nur diese Zahlen, je Scheibe eine.
+    static constexpr std::uint32_t kSlicePresent = 1u;
+    static constexpr std::uint32_t kSliceMutedBit = 2u;
+    static constexpr int kSliceVaxShift = 8;
+    std::array<std::atomic<std::uint32_t>, kMinMixSlots> m_sliceState{};
+    void watchSlice(int sliceId);   // nur Hauptfaden
+
+    // Der Mithoerton entsteht im Sende-Faden. Er legt ihn hier ab, und der
+    // Misch-Thread traegt ihn in den Mischer -- der vertraegt nur einen.
+    static constexpr int kMonitorRingFloats = 1 << 16;
+    AudioTapRing m_monitorRing{kMonitorRingFloats};
+    std::atomic<int> m_monitorBlockFrames{0};
+    long long m_monitorDroppedSeen{0};      // nur Misch-Thread
+    std::vector<float> m_monitorTake;       // nur Misch-Thread
+    void takeMonitorBlocks();
 
     // High-water mark of slice ids registered with MasterMixer: ids
     // [0, m_preregisteredSlices) have an entry. Startup-only invariant per

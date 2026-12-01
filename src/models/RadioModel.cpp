@@ -1118,6 +1118,39 @@ RadioModel::RadioModel(QObject* parent)
         }
     });
 
+    // MOX aus beendet an der Flex auch TUNE und den Zweiton (2026-11-30).
+    //
+    // Die Flex macht ihren Abstimmtraeger selbst: `xmit 0` haelt ihn nicht
+    // an, nur `transmit tune 0`, und den schickte erst das Loesen von TUNE.
+    // Wer mit MOX aufhoeren wollte, sendete weiter. setTune(false) geht den
+    // Weg des TUNE-Knopfs und nimmt den Zweiton mit.
+    //
+    // From Thetis console.cs:29660-29679 [v2.10.3.15] (chkMOX_Click), the
+    // unchecked branch:
+    //   _manual_mox = false;
+    //   if (chkTUN.Checked)
+    //       chkTUN.Checked = false;
+    //   if (chk2TONE.Checked) //MW0LGE_21a
+    //       chk2TONE.Checked = false;
+    // Upstream acts on the operator's click only; here every release of the
+    // transmitter counts (button, key, hold to talk), and only for a Flex.
+    //
+    // Queued: hardwareFlipped fires inside setMox(). Our own TUNE release
+    // passes through here as well; by then isTune() is already false.
+    connect(m_moxController, &MoxController::hardwareFlipped, this,
+            [this](bool transmit) {
+        if (transmit || !istFlexVerbunden() || !m_transmitModel.isTune()) {
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this]() {
+            if (m_transmitModel.isTune()) {
+                qCInfo(lcConnection)
+                    << "Flex: MOX aus -- Abstimmtraeger mit beendet";
+                setTune(false);
+            }
+        }, Qt::QueuedConnection);
+    });
+
     // Phase 3M-4 Task 17 chunk A — wire MOX state into ReceiverManager so
     // the per-board codec re-emits PsDdcConfig on TX/RX transitions.  The
     // codec output flow is:
@@ -7229,6 +7262,10 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         return;
     }
 
+    // Der Bandplan gilt auch hier (2026-12-01). Bis dahin fragte an der
+    // Flex niemand: die Pruefung hing nur im WDSP-Aufbau.
+    installBandPlanMoxCheck();
+
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
@@ -7641,7 +7678,46 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::guiClientRegistered,
                 this, [this](const QString& id) {
             setConnectionState(ConnectionState::Connected);
+            // Vor allem anderen: ob die Maschine die abgerissene Sendung
+            // selbst beendet hat, wissen wir nicht.
+            // Nur an derselben Maschine und nur zeitnah: spaeter kann dort
+            // laengst jemand anderes senden.
+            if (m_flexNachAbrissLoesen
+                && (m_flexNachAbrissMac != m_lastRadioInfo.macAddress
+                    || !m_flexNachAbrissUhr.isValid()
+                    || m_flexNachAbrissUhr.elapsed() > kFlexNachholenMs)) {
+                m_flexNachAbrissLoesen = false;
+                m_flexNachAbrissEinTon = false;
+            }
+            if (m_flexNachAbrissLoesen && m_flexConnection) {
+                qCWarning(lcConnection)
+                    << "Flex: Verbindung war beim Senden abgerissen --"
+                    << "loese Traeger und Taste";
+                // Ueber die beiden Sendewege selbst: es gibt nur zwei
+                // (tst_swr_riegel::jederSendewegFragtDenRiegel).
+                flexAbstimmen(false);
+                flexTasten(false);
+                if (m_flexNachAbrissEinTon) { flexZweitonModus(false); }
+                m_flexNachAbrissLoesen = false;
+                m_flexNachAbrissEinTon = false;
+            }
             emit flexGuiClientRegistered(id);
+            // Die Paketgroesse VOR den Stroemen nennen — siehe
+            // FlexNetzMtu in FlexRadioConnection.h. Ohne Tailnet und ohne
+            // gesetzten Wert geht wie bisher nichts hinaus.
+            {
+                const bool tailnet = FlexNetzMtu::ueberTailnet(
+                    m_lastRadioInfo.address, m_flexConnection->localAddress());
+                const int gespeichert = AppSettings::instance()
+                    .value(QStringLiteral("FlexNetzMtu"), 0).toInt();
+                if (const auto mtu = FlexNetzMtu::zuNennen(gespeichert, tailnet)) {
+                    qCInfo(lcConnection)
+                        << "Flex: Paketgroesse" << *mtu << "verlangt"
+                        << (tailnet ? "(Weg ueber ein Tailnet)"
+                                    : "(Einstellung FlexNetzMtu)");
+                    m_flexConnection->sendCommand(FlexNetzMtu::befehl(*mtu));
+                }
+            }
             startFlexStreams();
         });
 
@@ -7684,6 +7760,17 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
             // Der Kanal ist weg: nichts mehr senden, nur vergessen.
+            // Wurde dabei gesendet, merken: das Ende ging nicht mehr hinaus.
+            if (!m_connection
+                && (m_flexAbstimmtGerade || m_flexGetastet
+                    || m_transmitModel.isTune()
+                    || (m_moxController && m_moxController->isMox()))) {
+                m_flexNachAbrissLoesen = true;
+                m_flexNachAbrissMac = m_lastRadioInfo.macAddress;
+                m_flexNachAbrissUhr.start();
+                m_flexNachAbrissEinTon =
+                    m_flexNachAbrissEinTon || m_flexZweitonVomKnopf;
+            }
             if (m_flexLausch) { m_flexLausch->vergiss(); }
             // Auch der Sendetonstrom: die Maschine raeumt ihn mit der
             // Sitzung ab, das naechste Verbinden muss einen neuen anlegen
@@ -7709,6 +7796,7 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             m_flexTuneZweiton = false;
             m_flexZweitonVomKnopf = false;
             emit flexZweitonStandGeaendert();
+            flexSendezustandBeenden(false);
             setConnectionState(ConnectionState::Disconnected);
         });
 
@@ -7770,6 +7858,18 @@ void RadioModel::stelleFt8SenderBereit()
     }
 }
 
+void RadioModel::stelleRttySenderBereit()
+{
+    if (!m_rttyTxSource) {
+        m_rttyTxSource = std::make_unique<RttyTxSource>(48000);
+    }
+    // Wie beim FT8-Sender: am Router nur, wenn es ihn gibt. An der
+    // Flex holt die Sendepumpe die Proben direkt aus der Quelle.
+    if (m_compositeMicRouter) {
+        m_compositeMicRouter->setRttySource(m_rttyTxSource.get());
+    }
+}
+
 void RadioModel::zieheFlexPanadapterAuf(double hz)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
@@ -7790,7 +7890,10 @@ void RadioModel::zieheFlexPanadapterAuf(double hz)
     //
     // Also selbst nachfuehren — aber erst, wenn die Maschine den
     // Befehl ANGENOMMEN hat. Vorher waere es eine Behauptung.
+    ++m_flexPanZuegeOffen;
+    m_flexPanZugUhr.start();
     m_flexConnection->sendCommand(befehl, [this, hz](int code, const QString&) {
+        m_flexPanZuegeOffen = std::max(0, m_flexPanZuegeOffen - 1);
         if (code != 0) {
             qCWarning(lcConnection)
                 << "Flex: Panadaptermitte abgelehnt, Code" << code;
@@ -7820,8 +7923,11 @@ void RadioModel::zieheFlexPanadapterAuf(double mitteHz, double breiteHz)
     // (RadioModel.cpp:5576-5581 [@d58e2b8a]: „the radio may ACK
     // without echoing a display status back to the setting client").
     // Longpath wartet die Annahme ab; vorher waere es eine Behauptung.
+    ++m_flexPanZuegeOffen;
+    m_flexPanZugUhr.start();
     m_flexConnection->sendCommand(befehl,
         [this, mitte, breite](int code, const QString&) {
+        m_flexPanZuegeOffen = std::max(0, m_flexPanZuegeOffen - 1);
         if (code != 0) {
             qCWarning(lcConnection).nospace()
                 << "Flex: Zoom-Ausschnitt abgelehnt, Code " << code
@@ -7831,6 +7937,12 @@ void RadioModel::zieheFlexPanadapterAuf(double mitteHz, double breiteHz)
         }
         uebernimmFlexPanAusschnitt(mitte / 1.0e6, breite / 1.0e6);
     });
+}
+
+bool RadioModel::flexPanZugUnterwegs() const
+{
+    return m_flexPanZuegeOffen > 0 && m_flexPanZugUhr.isValid()
+        && m_flexPanZugUhr.elapsed() < kFlexPanZugGeduldMs;
 }
 
 double RadioModel::flexPanMindestBreiteHz() const
@@ -8308,6 +8420,7 @@ QString RadioModel::flexSwrBandKennung() const
 bool RadioModel::flexTasten(bool tasten)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) {
+        m_flexGetastet = false;
         if (tasten) {
             qCWarning(lcConnection) << "Flex: nicht getastet — keine Verbindung";
             emit flexNichtGetastet(tr("no connection to the radio"));
@@ -8418,6 +8531,7 @@ bool RadioModel::flexTasten(bool tasten)
     }
 
     m_flexConnection->sendCommand(FlexCommandWire::xmitCommand(tasten));
+    m_flexGetastet = tasten;
     qCInfo(lcConnection) << "Flex:" << (tasten ? "getastet" : "geloest");
     return true;
 }
@@ -8821,6 +8935,8 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
             << "Flex-APD: " << (m_flexApd.eingeschaltet() ? "ein" : "aus")
             << ", einstellbar " << m_flexApd.einstellbar()
             << ", Kurve traegt " << m_flexApd.kurveTraegt()
+            << ", Lauf " << (m_flexApd.lauf() ? m_flexApd.laufName()
+                                              : QStringLiteral("—"))
             << ", Antenne " << (ant.isEmpty() ? QStringLiteral("—") : ant)
             // „INVALID" ist das Wort der Maschine fuer „keiner
             // gewaehlt" — hier steht dafuer derselbe Strich wie fuer
@@ -9480,6 +9596,15 @@ void RadioModel::startFlexStreams()
                         // (CLAUDE.local.md).
                         flexTasten(false);
                         flexAbstimmen(false);
+                        // Die Knoepfe gehen mit (2026-11-30): sonst stand
+                        // die Bedienung auf "sendet", bis jemand von Hand
+                        // loeste. Nach diesem Aufruf, nicht darin.
+                        QMetaObject::invokeMethod(this, [this]() {
+                            if (m_transmitModel.isTune()) { setTune(false); }
+                            if (m_moxController && m_moxController->isMox()) {
+                                m_moxController->setMox(false);
+                            }
+                        }, Qt::QueuedConnection);
                         emit flexSwrGesperrt(float(*swrFuerDenRiegel),
                                              m_flexSwrRiegel.grenze());
                         emit flexNichtGetastet(
@@ -10052,6 +10177,46 @@ void RadioModel::applyFlexAudioSetup()
                          << oderStrich(m_flexMuteLocalWas);
 }
 
+// Das Ende der Verbindung beendet auch das Senden (2026-11-30).
+//
+// Vorher blieben TUNE und MOX im Programm an, "die Flex sendet gerade" blieb
+// stehen (2-Tone abgewiesen, Auto-SQL still, Kiwis stumm), und beim
+// absichtlichen Trennen ging weder `transmit tune 0` noch `xmit 0` hinaus.
+//
+// From Thetis console.cs:27418-27422 [v2.10.3.15] (chkPower_CheckedChanged,
+// power off):
+//   chkMOX.Checked = false;
+//   chkTUN.Checked = false;
+//   chk2TONE.Checked = false;  // MW0LGE_21a
+void RadioModel::flexSendezustandBeenden(bool kanalSteht)
+{
+    // Meldet sich der Flex-Kanal erst ab, wenn schon ein anderes Geraet
+    // verbunden ist, gehoert der Sendezustand nicht mehr ihm.
+    if (!kanalSteht && m_connection) { return; }
+    if (kanalSteht) {
+        // Unmittelbar an die Maschine, nicht ueber die Oberflaeche: beim
+        // Beenden des Programms hoert die schon nicht mehr zu.
+        if (m_flexAbstimmtGerade || m_transmitModel.isTune()) {
+            flexAbstimmen(false);
+        }
+        if (m_flexGetastet) { flexTasten(false); }
+    }
+    if (m_transmitModel.isTune()) { setTune(false); }
+    // Den Nachlauf von TUNE nicht abwarten (beim Beenden kommt er nie).
+    completeTuneOff();
+    if (m_moxController && m_moxController->isMox()) {
+        m_moxController->setMox(false);
+    }
+    m_flexAbstimmtGerade = false;
+    m_flexGetastet = false;
+    m_flexVerriegelungsLage.clear();
+    if (m_flexSendetGerade) {
+        m_flexSendetGerade = false;
+        m_radioStatus.setMeasuredSwr(std::nullopt);
+        emit flexSendetGeaendert(false);
+    }
+}
+
 void RadioModel::teardownFlexConnection()
 {
     if (!m_flexConnection) {
@@ -10065,6 +10230,8 @@ void RadioModel::teardownFlexConnection()
         // Ein vom Knopf begonnener Zweiton endet mit der Verbindung —
         // sonst bliebe die Maschine auf Zweiton stehen.
         if (m_flexZweitonVomKnopf) { flexZweitonSenden(false); }
+        // Wer beim Trennen noch sendet, loest zuerst (2026-11-30).
+        flexSendezustandBeenden(true);
         // Die Lauschscheibe zuerst: sonst legt die Maschine sie beim
         // naechsten Anmelden unter derselben Kennung wieder hin.
         if (m_flexLausch) { m_flexLausch->abbauen(); }
@@ -10135,6 +10302,9 @@ void RadioModel::teardownFlexConnection()
     if (m_flexStream) {
         m_flexStream->stop();
     }
+    // Die Pruefung gehoert zur Verbindung; ein anderes Geraet haengt seine
+    // eigene ein.
+    if (m_moxController && !m_connection) { m_moxController->setMoxCheck({}); }
     m_flexConnection->disconnectFromRadio();
 }
 
@@ -14082,7 +14252,17 @@ void RadioModel::installBandPlanMoxCheck()
         // core/safety/RegionSetting.h.
         const safety::RegionChoice choice = safety::configuredRegion();
 
+        // An der Flex zaehlt die Scheibe, die Longpath der Maschine als
+        // Sendescheibe genannt hat (setzeFlexSendescheibe) -- der
+        // Sendemerker kann auf einer anderen liegen.
+        const bool flex = m_lastRadioInfo.protocol == ProtocolVersion::Flex;
         const SliceModel* slice = txBoundSlice();
+        if (flex && !m_flexSendescheibenId.isEmpty()) {
+            if (const SliceModel* const eigene =
+                    sliceById(m_flexSendescheibenId.toInt())) {
+                slice = eigene;
+            }
+        }
         if (!slice) {
             return {false, QStringLiteral("No TX-bound slice")};
         }
@@ -14107,6 +14287,27 @@ void RadioModel::installBandPlanMoxCheck()
         const auto freqHz = static_cast<std::int64_t>(trv.rfFrequencyHz(zfHz));
         const DSPMode mode = slice->dspMode();
         const Band txBand = bandFromFrequency(static_cast<double>(freqHz));
+
+        // ── Die Flex (2026-12-01, Betreiber: „Ja, einbauen“) ─────────
+        //
+        // Nur die Frequenz. Die Liste der Betriebsarten darunter
+        // beschreibt unsere eigene Senderkette (WDSP); AM, FM und CW macht
+        // die Flex selbst.
+        if (flex) {
+            const bool erlaubt = choice.configured
+                ? m_bandPlan.isValidTxFreq(choice.region, freqHz, mode,
+                                           /*extended=*/false)
+                : safety::isValidTxFreqEverywhere(m_bandPlan, freqHz, mode,
+                                                  /*extended=*/false);
+            if (erlaubt) { return {true, {}}; }
+            const QString mhz = QString::number(double(freqHz) / 1.0e6, 'f', 3);
+            return {false, choice.configured
+                ? QStringLiteral("%1 MHz is outside the band plan for %2")
+                      .arg(mhz, safety::regionDisplayName(choice.region))
+                : QStringLiteral("%1 MHz: no region set (Setup → General → "
+                                 "Region), so only frequencies every band "
+                                 "plan allows").arg(mhz)};
+        }
 
         if (choice.configured) {
             return m_bandPlan.checkMoxAllowed(choice.region, freqHz, mode,
@@ -15642,11 +15843,17 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
     //
     // Full dolly-filter support (SetRXAmpeakFilFreq wiring) is deferred to a later
     // phase when the ampeak API is added to RxChannel.
+    //
+    // Longpath 2026-11-30: der Durchlass kommt jetzt aus
+    // SliceModel::rttyDurchlass. Hier stand er ohne Vorzeichen -- in
+    // DIGL, der Betriebsart fuer RTTY, setzte eine Mark-Aenderung damit
+    // das Filter ins OBERE Seitenband (an der Flex wörtlich so als
+    // `filt`), und das Signal war weg. Ausserhalb von DIGL/DIGU fasst
+    // eine Mark-Aenderung das Filter nicht mehr an.
     auto updateRttyFilter = [slice]() {
-        const int mark  = slice->rttyMarkHz();
-        const int shift = slice->rttyShiftHz();
-        const int low   = mark - shift / 2 - 100;
-        const int high  = mark + shift / 2 + 100;
+        const auto [low, high] = SliceModel::rttyDurchlass(
+            slice->dspMode(), slice->rttyMarkHz(), slice->rttyShiftHz());
+        if (low == high) { return; }
         slice->setFilter(low, high);
     };
     connect(slice, &SliceModel::rttyMarkHzChanged,  this, updateRttyFilter);
@@ -17857,6 +18064,16 @@ void RadioModel::setTune(bool on)
                 << "TUNE abgelehnt: verbunden " << istIrgendwieVerbunden()
                 << ", Tonmaschine " << (m_audioEngine != nullptr);
             emit tuneRefused(QStringLiteral("Power must be on to enable Tune."));
+            return;
+        }
+
+        // An der Flex geht mit dem naechsten Schritt `transmit tune 1`
+        // hinaus (tuneChanged), die Sperren des MoxControllers (Taste
+        // verriegelt, Verstaerker-Verriegelung, eine eingehaengte
+        // Pruefung) kaemen erst danach. Darum hier zuerst (2026-11-30).
+        if (istFlexVerbunden() && m_moxController
+            && !m_moxController->txRequestAllowed()) {
+            emit tuneRefused(QStringLiteral("Transmit is not allowed here."));
             return;
         }
 

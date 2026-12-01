@@ -1,3 +1,5 @@
+// no-port-check: AetherSDR-Ableitung (Kopf in RttyDecoder.h); Thetis wird
+// unten nur als Herkunft der Mark/Shift-Vorgabe genannt, kein Thetis-Code.
 // =================================================================
 // src/core/RttyDecoder.cpp  (Longpath)
 // =================================================================
@@ -179,6 +181,9 @@ void RttyDecoder::recalcFilterCoeffs()
     // radio.cs:2043-2044 [v2.10.3.13] via SliceModel.h:1424), not
     // AetherSDR's own numeric default (which used a different mark/space
     // pair under the same formula).
+    // Longpath 2026-11-30: welcher Ton in DIGL Mark ist, entscheidet der
+    // Aufrufer (SliceModel::rttyToene) -- dort ist Mark der TIEFERE, und
+    // das Fenster stellt markHz/Rev entsprechend.
     const double spaceHz = m_reverse.load() ? markHz + shift : markHz - shift;
     const double bw      = baud * 3.0;  // 3x baud: selectivity vs. fast tracking
 
@@ -221,6 +226,12 @@ void RttyDecoder::decodeLoop()
     double baud        = m_baudRate.load();
     double envAlpha    = calcEnvAlpha(baud);
     int    statsTick   = 0;
+
+    // Rauschsperre (Longpath 2026-12-01): 250 ms -- gut zehn Bitzeiten
+    // bei 45,45 Bd. Kurz genug, dass ein Durchgang nach einem halben
+    // Zeichen offen ist, lang genug, dass ein Rauschbuendel nicht
+    // durchkommt.
+    const double kGueteAlpha = 1.0 - std::exp(-1.0 / (kSampleRate * 0.25));
 
     // Decoder state machine
     int    prevBit     = 1;  // idle = mark
@@ -272,6 +283,12 @@ void RttyDecoder::decodeLoop()
             const double spaceOut = processBiquad(m_spaceCoeffs, m_spaceState, x);
             m_markEnv  += envAlpha * (std::abs(markOut)  - m_markEnv);
             m_spaceEnv += envAlpha * (std::abs(spaceOut) - m_spaceEnv);
+            {
+                const double summe = m_markEnv + m_spaceEnv;
+                const double herrschaft =
+                    summe > 1e-12 ? std::abs(m_markEnv - m_spaceEnv) / summe : 0.0;
+                m_guete += kGueteAlpha * (herrschaft - m_guete);
+            }
 
             // Schmitt trigger: hysteresis prevents chattering at the boundary
             if (m_markEnv  > m_spaceEnv * (1.0 + kHyst))  { curBit = 1; }
@@ -317,12 +334,10 @@ void RttyDecoder::decodeLoop()
                         } else if (shiftReg != kBaudotNull) {
                             char ch = baudotToAscii(shiftReg, figsMode);
                             if (ch != '\0' && ch != '\a') {
-                                const double total = m_markEnv + m_spaceEnv;
-                                float conf = 0.5f;
-                                if (total > 1e-8) {
-                                    conf = static_cast<float>(
-                                        std::max(m_markEnv, m_spaceEnv) / total);
-                                }
+                                // Dieselbe Skala wie bisher (0,5 … 1,0),
+                                // aber aus dem geglaetteten Mass statt aus
+                                // einer Momentaufnahme (2026-12-01).
+                                const float conf = static_cast<float>(0.5 * (1.0 + m_guete));
                                 emit textDecoded(QString(QChar::fromLatin1(ch)), conf);
                             }
                         }
@@ -343,9 +358,11 @@ void RttyDecoder::decodeLoop()
             if (total > 1e-8) {
                 markLevel  = static_cast<float>(m_markEnv  / total);
                 spaceLevel = static_cast<float>(m_spaceEnv / total);
-                const double ratio = std::max(m_markEnv, m_spaceEnv) / total;
+                // Geglaettet (2026-12-01), sonst sprang die Anzeige mit
+                // jeder Momentaufnahme und Rauschen erreichte „LOCK".
+                const double ratio = 0.5 * (1.0 + m_guete);
                 snrDb  = static_cast<float>(10.0 * std::log10(ratio / (1.0 - ratio + 1e-12)));
-                locked = snrDb > 3.0f;
+                locked = snrDb > kLockSchwelleDb;
             }
             emit statsUpdated(markLevel, spaceLevel, snrDb, locked);
         }

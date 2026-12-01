@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -897,6 +899,12 @@ public:
     int    flexNrLevel()     const { return m_flexNrLevel; }
     void   setAgcThreshold(int dBu);
     void   setFlexNrLevel(int stufe);
+    // NR3, wo Longpath selbst auf fertigem Ton rechnet (Flex): Anteil
+    // des entrauschten Tons in Prozent. Unter 100 bleibt ein Rest des
+    // Eingangs hoerbar, schwache Signale verschwinden nicht ganz.
+    static constexpr int kNr3StaerkeVorgabe = 70;
+    int    nr3Strength()     const { return m_nr3Strength; }
+    void   setNr3Strength(int prozent);
 
     int    flexAnfLevel()    const { return m_flexAnfLevel; }
     void   setFlexAnfLevel(int stufe);
@@ -1190,6 +1198,30 @@ public:
     int    rttyShiftHz()     const { return m_rttyShiftHz; }
     void   setRttyShiftHz(int hz);
 
+    // ---- RTTY: welcher Ton Mark ist, und wo das Filter steht (2026-11-30) ----
+    //
+    // Die beiden Toene stehen fest bei `rttyMarkHz` (2295, Thetis nennt
+    // ihn „MARK") und `rttyMarkHz - rttyShiftHz` (2125). WELCHER davon
+    // Mark ist, haengt am Seitenband: Mark ist nach Amateurbrauch die
+    // HOEHERE Sendefrequenz. Im oberen Seitenband (DIGU) liegt sie beim
+    // hoeheren Ton -- 2295. Im unteren (DIGL) spiegelt sich das: dort
+    // ist der TIEFERE Ton (2125) die hoehere Frequenz, also Mark. So
+    // fahren es MMTTY und fldigi (LSB, Mark 2125, Shift 170).
+    //
+    // Bis heute nahmen Dekoder und Sender in DIGL 2295 als Mark -- beide
+    // gleich falsch, darum dekodierte der Rundlauf sich selbst und kein
+    // fremdes Signal. Thetis rechnet mit den Toenen nichts (nur das
+    // Spitzenfilter), dort ist die Benennung ohne Folgen.
+    struct RttyToene { int markHz; int spaceHz; };
+    static RttyToene rttyToene(DSPMode mode, int markEinstellungHz, int shiftHz);
+
+    /// Der Durchlass um beide Toene, je 100 Hz Rand, mit dem Vorzeichen
+    /// des Seitenbands (DIGL negativ, wie jeder LSB-Durchlass). Nur fuer
+    /// DIGL und DIGU sinnvoll; sonst {0, 0}.
+    static std::pair<int, int> rttyDurchlass(DSPMode mode,
+                                             int markEinstellungHz,
+                                             int shiftHz);
+
     // ---- RIT helper ----
     // Effective receive frequency = base frequency + RIT offset (when enabled).
     // This is the frequency fed to the WDSP shift path for demodulation.
@@ -1405,6 +1437,7 @@ signals:
     void fmsqThreshChanged(double dB);
     void agcThresholdChanged(int dBu);
     void flexNrLevelChanged(int stufe);
+    void nr3StrengthChanged(int prozent);
     void flexAnfLevelChanged(int stufe);
     void agcHangChanged(int ms);
     void agcSlopeChanged(int dB);
@@ -1598,6 +1631,7 @@ private:
     double m_fmsqThresh{-40.0};       // Daempfung 0 .. -40 (SQL-Regler 0..100 mal -0,4, siehe RxChannel::fmsqThresholdForWdsp). -40 ist das dichteste Ende und entspricht Thetis' Vorgabe: rx1_fm_squelch_threshold_scroll = 0 (console.cs:171 [v2.10.3.15]) bzw. ptbSquelch.Value = 0 (console.designer.cs:7578) => n = 100 => Schwelle 0,01. Die alte Vorgabe -150 lag ausserhalb dieser Skala und schickte 3,16e-8, also 7,5 Punkte HINTER dem dichtesten Ende, waehrend der Regler 100 anzeigte.
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_flexNrLevel{50};         ///< Staerke der Maschinen-Minderung (Flex)
+    int    m_nr3Strength{kNr3StaerkeVorgabe};  ///< NR3 am Rechner, Anteil in %
     int    m_flexAnfLevel{50};        ///< Staerke der Maschinen-Kerbe (Flex, anf_level)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB

@@ -135,6 +135,7 @@
 #include "core/CatRigBruecke.h"
 #include "core/CompanionRigController.h"
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QMap>
 #include <QSet>     // Phase 3F: panBypassState takes PanadapterApplet::associatedSlices
@@ -1382,6 +1383,12 @@ public:
     // `vorbereiten()` + `starten()` ruft, und getastet wird sie hier
     // ueberhaupt nicht.
     void stelleFt8SenderBereit();
+
+    /// Dasselbe fuer RTTY (2026-11-30). Bis heute entstand die Quelle
+    /// nur im WDSP-Aufbau; an der Flex blieb sie null, und
+    /// `RttyDecoderApplet::sendeText()` meldete „no transmit path".
+    /// Still, bis jemand sendet; getastet wird hier nichts.
+    void stelleRttySenderBereit();
 
     /// Der eigene RTTY-Sender, oder null vor dem Verbinden
     /// (2026-10-16). Siehe core/RttyTx.h.
@@ -4009,6 +4016,15 @@ public:
     /// EIGENER Zug gemeldet (`flexAusschnittGeaendert(…, true)`).
     void zieheFlexPanadapterAuf(double mitteHz, double breiteHz);
 
+    /// Ist ein Zug am Panadapter der Maschine unterwegs -- gesendet,
+    /// aber noch nicht quittiert? Solange darf niemand anders ziehen:
+    /// die spaetere Quittung gewinnt (2026-12-01, Bandwechsel 20 m ->
+    /// 80 m, siehe core/FlexFensterZug.h `fensterRagtHinaus`).
+    /// Hoechstens `kFlexPanZugGeduldMs` lang, damit eine nie
+    /// beantwortete Anfrage nichts auf Dauer sperrt.
+    bool flexPanZugUnterwegs() const;
+    static constexpr qint64 kFlexPanZugGeduldMs = 2000;
+
     /// Wie schmal / wie breit die Maschine ihren Panadapter stellt.
     /// Meldet sie `min_bw` / `max_bw` im Zustand, gilt das; sonst die
     /// Grenzen von AetherSDR (core/FlexZoomZug.h).
@@ -4383,6 +4399,16 @@ private:
     /// Der laufende Zweiton wurde vom Knopf „2-Tone“ begonnen; dann
     /// nimmt das Ende des Traegers auch den Modus zurueck.
     bool m_flexZweitonVomKnopf{false};
+    // Riss die Verbindung beim Senden, wird beim Wiedersehen nachgeholt,
+    // was nicht mehr hinausging (2026-11-30).
+    bool m_flexNachAbrissLoesen{false};
+    bool m_flexNachAbrissEinTon{false};
+    QString m_flexNachAbrissMac;
+    QElapsedTimer m_flexNachAbrissUhr;
+    static constexpr qint64 kFlexNachholenMs = 5 * 60 * 1000;
+    /// Beim Trennen: alles, was noch „sendet“ heisst, beenden. Steht der
+    /// Kanal, gehen `transmit tune 0` und `xmit 0` zuerst hinaus.
+    void flexSendezustandBeenden(bool kanalSteht);
     // Je Band, was die Maschine als rfpower fuehrt (Bandname -> Wert),
     // und die zuletzt gemeldeten Werte der Sendeebene -- nur, um
     // Aenderungen einmal ins Protokoll zu schreiben.
@@ -4416,6 +4442,7 @@ private:
     QString              m_flexVerriegelungsGrund;
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
+    bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;
@@ -4424,6 +4451,10 @@ private:
     /// dem Bild laeuft.
     double               m_flexAusschnittTiefHz{0.0};
     double               m_flexAusschnittHochHz{0.0};
+    /// Zuege am Panadapter, die gesendet und noch nicht quittiert sind
+    /// (`flexPanZugUnterwegs`), und seit wann der letzte laeuft.
+    int                  m_flexPanZuegeOffen{0};
+    QElapsedTimer        m_flexPanZugUhr;
     /// Nachzutragen, solange die Scheibennummer der Maschine fehlt.
     DSPMode              m_flexArtNachzutragen{DSPMode::USB};
     bool                 m_flexHatArtNachzutragen{false};

@@ -1257,6 +1257,16 @@ void TxApplet::wireControls()
             m_updatingFromModel = false;
         });
 
+        // Abgewiesen: es folgt kein moxStateChanged, der Knopf muss selbst
+        // zurueck (2026-12-01).
+        connect(mox, &MoxController::moxRejected,
+                this, [this, mox](const QString&) {
+            QSignalBlocker b(m_moxBtn);
+            m_updatingFromModel = true;
+            m_moxBtn->setChecked(mox->isMox());
+            m_updatingFromModel = false;
+        });
+
         // TUNE button checked state driven by manualMoxChanged.
         // manualMoxChanged fires when setTune() sets/clears m_manualMox.
         connect(mox, &MoxController::manualMoxChanged,

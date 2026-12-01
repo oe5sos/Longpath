@@ -27,13 +27,22 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
+#include <cmath>
+
 #include "core/AppSettings.h"
+#include "core/FlexRadioConnection.h"
 #include "core/FlexRadioDiscovery.h"
+#include "core/FlexVitaReader.h"
+#include "core/FlexVitaStream.h"
+#include "flex_vita_golden.h"
 #include "core/MoxController.h"
+#include "core/TxInterlockPolicy.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/chrome/TxSwitchBar.h"
 #include "gui/setup/TestTwoTonePage.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
 using namespace Longpath;
@@ -76,6 +85,16 @@ public:
     {
         m_tune = true;
         meldeSendezustand();
+    }
+
+    /// Die Leitung reisst: ohne Abschied, mitten in allem.
+    void reisstAb()
+    {
+        if (m_client) {
+            m_client->abort();
+            m_client = nullptr;
+        }
+        m_puffer.clear();
     }
 
     /// Stelle des ersten Befehls `b` ab `ab`, sonst -1.
@@ -147,6 +166,23 @@ private:
     bool        m_zweiton{false};
 };
 
+/// Ein Messwertpaket (Klasse 0x8002), Kopf wie in tst_flex_vita_reader.
+QByteArray messwerte(const QVector<QPair<quint16, qint16>>& paare)
+{
+    QByteArray p = QByteArray::fromHex(
+        LongpathTest::FlexVitaGolden::kFftKopfA).left(FlexVita::kHeaderBytes);
+    p[14] = static_cast<char>(0x80);
+    p[15] = static_cast<char>(0x02);
+    for (const auto& pa : paare) {
+        const quint16 roh = static_cast<quint16>(pa.second);
+        p.append(static_cast<char>((pa.first >> 8) & 0xFF));
+        p.append(static_cast<char>(pa.first & 0xFF));
+        p.append(static_cast<char>((roh >> 8) & 0xFF));
+        p.append(static_cast<char>(roh & 0xFF));
+    }
+    return p;
+}
+
 const QString kZwei  = QStringLiteral("transmit set tune_mode=two_tone");
 const QString kEin   = QStringLiteral("transmit set tune_mode=single_tone");
 const QString kAn    = QStringLiteral("transmit tune 1");
@@ -194,6 +230,48 @@ struct Stand
             }
             return false;
         }, 15000);
+    }
+
+    /// Noch einmal an dieselbe Maschine.
+    void verbindeNeu(const QString& mac = QStringLiteral("00:1C:2D:05:34:28"))
+    {
+        RadioInfo info;
+        info.protocol   = ProtocolVersion::Flex;
+        info.boardType  = HPSDRHW::Flex8400;
+        info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
+        info.macAddress = mac;
+        info.address    = QHostAddress(QHostAddress::LocalHost);
+        info.port       = radio.port();
+        model->connectToRadio(info);
+    }
+
+    QPushButton* moxKnopf() const
+    {
+        const auto knoepfe = applet->findChildren<QPushButton*>();
+        for (QPushButton* b : knoepfe) {
+            if (b->accessibleName() == QStringLiteral("MOX transmit")) { return b; }
+        }
+        return nullptr;
+    }
+
+    /// Senden auf die verlangte Art beginnen und warten, bis es laeuft.
+    bool sende(const QString& art)
+    {
+        QPushButton* knopf = art == QStringLiteral("MOX") ? moxKnopf()
+                             : art == QStringLiteral("TUNE") ? tune : zwei;
+        if (!knopf) { return false; }
+        knopf->click();
+        const QString erwartet = art == QStringLiteral("MOX") ? kTaste : kAn;
+        if (!QTest::qWaitFor([this, erwartet] {
+                return radio.stelle(erwartet) >= 0
+                    && model->moxController()->isMox();
+            }, 5000)) {
+            return false;
+        }
+        radio.zustand(QStringLiteral("interlock state=TRANSMITTING reason= "
+                                     "tx_allowed=1"));
+        return QTest::qWaitFor([this] { return model->flexSendetGerade(); },
+                               5000);
     }
 
     ~Stand()
@@ -391,6 +469,393 @@ private slots:
         QTRY_VERIFY(s.radio.stelle(kEin, ab) >= 0);
         QVERIFY(s.radio.stelle(kAus, ab) >= 0);
         QTRY_VERIFY(!s.zwei->isChecked());
+    }
+
+    // 2026-11-30 (Fehlerdurchsicht): MOX aus beendete an der Flex weder
+    // TUNE noch den Zweiton -- `xmit 0` haelt keinen Abstimmtraeger an.
+    void moxAusBeendetDenTraeger_data()
+    {
+        QTest::addColumn<bool>("zweiton");
+        QTest::addColumn<bool>("ueberKnopf");
+        QTest::newRow("TUNE, MOX-Knopf") << false << true;
+        QTest::newRow("2-Tone, MOX-Knopf") << true << true;
+        // Taste und "Hold to talk" gehen ueber RadioModel::setMox.
+        QTest::newRow("TUNE, Taste") << false << false;
+        QTest::newRow("2-Tone, Taste") << true << false;
+    }
+
+    void moxAusBeendetDenTraeger()
+    {
+        QFETCH(bool, zweiton);
+        QFETCH(bool, ueberKnopf);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QPushButton* mox = nullptr;
+        const auto knoepfe = s.applet->findChildren<QPushButton*>();
+        for (QPushButton* b : knoepfe) {
+            if (b->accessibleName() == QStringLiteral("MOX transmit")) { mox = b; }
+        }
+        QVERIFY(mox);
+
+        (zweiton ? s.zwei : s.tune)->click();
+        QTRY_VERIFY(s.radio.stelle(kAn) >= 0);
+        QTRY_VERIFY(s.model->moxController()->isMox());
+        QTRY_VERIFY(mox->isChecked());
+        const int ab = int(s.radio.befehle.size());
+
+        if (ueberKnopf) {
+            mox->click();
+        } else {
+            s.model->setMox(false);
+        }
+        QTRY_VERIFY(s.radio.stelle(kAus, ab) >= 0);
+        if (zweiton) { QTRY_VERIFY(s.radio.stelle(kEin, ab) >= 0); }
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.tune->isChecked());
+        QTRY_VERIFY(!s.zwei->isChecked());
+        QTest::qWait(300);
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);        // kein neuer Traeger
+        QVERIFY(!s.model->moxController()->isMox());
+
+        // Danach geht TUNE wieder ganz normal.
+        const int neu = int(s.radio.befehle.size());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAn, neu) >= 0);
+        QTest::qWait(200);
+        QCOMPARE(s.radio.stelle(kAus, neu), -1);
+        QVERIFY(s.tune->isChecked());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAus, neu) >= 0);
+    }
+
+    // 2026-11-30 (Fehlerdurchsicht): riss die Verbindung beim Senden,
+    // blieb das Programm auf „sendet“, und nach dem Neuverbinden konnte
+    // TUNE zwei Toene senden.
+    void abrissRaeumtDenSendezustandAuf_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("2-Tone") << QStringLiteral("2-Tone");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void abrissRaeumtDenSendezustandAuf()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(art));
+
+        s.radio.reisstAb();
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.model->flexSendetGerade());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+        QVERIFY(!s.zwei->isChecked());
+
+        // Beim Wiedersehen wird nachgeholt, was nicht mehr hinausging.
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu();
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(kAus, ab) >= 0, 15000);
+        QTRY_VERIFY(s.radio.stelle(QStringLiteral("xmit 0"), ab) >= 0);
+        if (art == QStringLiteral("2-Tone")) {
+            QTRY_VERIFY(s.radio.stelle(kEin, ab) >= 0);
+        }
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+    }
+
+    // Absichtlich trennen waehrend des Sendens: erst loesen, dann gehen.
+    void trennenBeimSendenLoestZuerst_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void trennenBeimSendenLoestZuerst()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(art));
+        const int ab = int(s.radio.befehle.size());
+
+        s.model->disconnectFromRadio();
+        const QString ende = art == QStringLiteral("MOX")
+                                 ? QStringLiteral("xmit 0") : kAus;
+        QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QVERIFY(!s.model->transmitModel().isTune());
+        QVERIFY(!s.model->flexSendetGerade());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+    }
+
+    // Nachgeholt wird nur an derselben Maschine: an einer anderen koennte
+    // gerade jemand senden.
+    void anEinerAnderenMaschineWirdNichtsNachgeholt()
+    {
+        Stand s;
+        QVERIFY(s.aufbauen());
+        QVERIFY(s.sende(QStringLiteral("TUNE")));
+        s.radio.reisstAb();
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu(QStringLiteral("00:1C:2D:99:99:99"));
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(QStringLiteral("slice list"), ab) >= 0,
+                                 15000);
+        QTest::qWait(800);
+        QCOMPARE(s.radio.stelle(kAus, ab), -1);
+        QCOMPARE(s.radio.stelle(QStringLiteral("xmit 0"), ab), -1);
+    }
+
+    // Beim Beenden laeuft keine Ereignisschleife mehr: was zuletzt
+    // geschickt wurde, muss trotzdem hinaus.
+    void dasLetzteWortGehtVorDemAbraeumenHinaus()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        auto verbindung = std::make_unique<FlexRadioConnection>();
+        verbindung->connectToRadio(QHostAddress(QHostAddress::LocalHost),
+                                   radio.port());
+        QTRY_VERIFY(radio.stelle(QStringLiteral("slice list")) >= 0
+                    || !radio.befehle.isEmpty());
+        QTest::qWait(300);
+        const int ab = int(radio.befehle.size());
+        verbindung->sendCommand(QStringLiteral("xmit 0"));
+        verbindung->disconnectFromRadio();
+        verbindung.reset();
+        QTRY_VERIFY(radio.stelle(QStringLiteral("xmit 0"), ab) >= 0);
+    }
+
+    // Wer nicht sendet, bekommt beim Neuverbinden nichts Zusaetzliches.
+    void abrissImEmpfangHoltNichtsNach()
+    {
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.reisstAb();
+        QTest::qWait(300);
+        const int ab = int(s.radio.befehle.size());
+        s.verbindeNeu();
+        QTRY_VERIFY_WITH_TIMEOUT(s.radio.stelle(QStringLiteral("slice list"), ab) >= 0,
+                                 15000);
+        QTest::qWait(800);
+        QCOMPARE(s.radio.stelle(kAus, ab), -1);
+        QCOMPARE(s.radio.stelle(QStringLiteral("xmit 0"), ab), -1);
+    }
+
+    // 2026-11-30 (Fehlerdurchsicht): der SWR-Riegel loeste an der Maschine,
+    // TUNE und MOX blieben im Programm an.
+    void riegelBruchLoestAuchDieKnoepfe_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void riegelBruchLoestAuchDieKnoepfe()
+    {
+        QFETCH(QString, art);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.zustand(QStringLiteral(
+            "meter 1.src=TX-#1.num=1#1.nam=FWDPWR#1.unit=dBm#"
+            "2.src=TX-#2.num=2#2.nam=SWR#2.unit=SWR#"));
+        QVERIFY(s.sende(art));
+        auto* strom = s.model->findChild<FlexVitaStream*>();
+        QVERIFY(strom);
+        const int ab = int(s.radio.befehle.size());
+        // 10 W voraus (40 dBm) bei Stehwelle 5, beides mal 128.
+        const QByteArray schlecht = messwerte({{1, 40 * 128}, {2, 5 * 128}});
+        for (int i = 0; i < 40 && s.model->moxController()->isMox(); ++i) {
+            strom->ingestDatagramForTesting(schlecht);
+            QTest::qWait(50);
+        }
+        const QString ende = art == QStringLiteral("MOX")
+                                 ? QStringLiteral("xmit 0") : kAus;
+        QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(!s.moxKnopf()->isChecked());
+        QVERIFY(!s.tune->isChecked());
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+    }
+
+    // TUNE ging an der Flex hinaus, BEVOR die Sperren des MoxControllers
+    // gefragt waren; das Nein kam erst danach.
+    void eineSperreHaeltTuneVorDemSendenAuf_data()
+    {
+        QTest::addColumn<QString>("sperre");
+        QTest::addColumn<bool>("zweiton");
+        QTest::newRow("Verstaerker, TUNE") << QStringLiteral("amp") << false;
+        QTest::newRow("Verstaerker, 2-Tone") << QStringLiteral("amp") << true;
+        QTest::newRow("Bandplan, TUNE") << QStringLiteral("band") << false;
+        QTest::newRow("Bandplan, 2-Tone") << QStringLiteral("band") << true;
+    }
+
+    void eineSperreHaeltTuneVorDemSendenAuf()
+    {
+        QFETCH(QString, sperre);
+        QFETCH(bool, zweiton);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        const bool band = sperre == QStringLiteral("band");
+        if (band) {
+            s.radio.zustand(QStringLiteral("slice 0 RF_frequency=13.500000"));
+            QTRY_VERIFY(s.model->activeSlice()
+                        && std::abs(s.model->activeSlice()->frequency() - 13.5e6) < 10.0);
+        } else {
+            s.model->txInterlockPolicy()->setMode(TxInterlockPolicy::Block);
+            s.model->moxController()->onAmpStateChanged(true, false);
+        }
+        const int ab = int(s.radio.befehle.size());
+
+        // Der TUNE-Schalter der unteren Leiste ging beim fruehen Nein nicht
+        // zurueck: er hoerte nur auf manualMoxChanged.
+        QPushButton* leiste = nullptr;
+        const auto schalter = s.fenster->findChildren<TxSwitch*>();
+        for (TxSwitch* sw : schalter) {
+            if (sw->kind() == TxSwitch::Kind::Tune) { leiste = sw->button(); }
+        }
+        QVERIFY(leiste);
+        if (!zweiton) {
+            leiste->click();
+            QTest::qWait(200);
+            QVERIFY(!leiste->isChecked());
+            QCOMPARE(leiste->text(), QStringLiteral("TUNE"));
+            QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        }
+
+        (zweiton ? s.zwei : s.tune)->click();
+        QTest::qWait(500);
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
+        QCOMPARE(s.radio.stelle(kTaste, ab), -1);
+        QVERIFY(!s.model->transmitModel().isTune());
+        QVERIFY(!s.model->moxController()->isMox());
+        QVERIFY(!s.tune->isChecked());
+        QVERIFY(!s.zwei->isChecked());
+        if (zweiton) {
+            QVERIFY(s.radio.befehle.lastIndexOf(kEin)
+                    >= s.radio.befehle.lastIndexOf(kZwei));
+        }
+
+        // Ohne Sperre geht TUNE wie immer -- im Bandplan auch in CW.
+        if (band) {
+            s.radio.zustand(QStringLiteral(
+                "slice 0 RF_frequency=14.030000 mode=CW"));
+            QTRY_VERIFY(std::abs(s.model->activeSlice()->frequency() - 14.03e6) < 10.0);
+        } else {
+            s.model->moxController()->onAmpStateChanged(true, true);
+        }
+        const int neu = int(s.radio.befehle.size());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAn, neu) >= 0);
+        QTest::qWait(200);
+        QVERIFY(s.tune->isChecked());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAus, neu) >= 0);
+    }
+
+    // 2026-12-01 (Betreiber: „Ja, einbauen“): Longpath prueft den Bandplan
+    // jetzt auch an der Flex -- die Frequenz, nicht die Betriebsart: AM, FM
+    // und CW macht die Maschine selbst.
+    void derBandplanGiltAuchAnDerFlex_data()
+    {
+        QTest::addColumn<QString>("region");
+        QTest::addColumn<double>("mhz");
+        QTest::addColumn<QString>("betriebsart");
+        QTest::addColumn<bool>("darf");
+        const auto z = [](const char* name, const char* region, double mhz,
+                          const char* art, bool darf) {
+            QTest::newRow(name) << QString::fromLatin1(region) << mhz
+                                << QString::fromLatin1(art) << darf;
+        };
+        z("20 m SSB", "Europe", 14.200, "USB", true);
+        z("20 m CW", "Europe", 14.030, "CW", true);
+        z("10 m AM", "Europe", 29.000, "AM", true);
+        z("10 m FM", "Europe", 29.600, "FM", true);
+        z("40 m Daten", "Europe", 7.074, "DIGU", true);
+        z("60 m WRC-15", "Europe", 5.357, "USB", true);
+        z("2 m", "Europe", 144.300, "USB", true);
+        z("40 m ueber 7,2 in Europa", "Europe", 7.250, "LSB", false);
+        z("ausserhalb jedes Bandes", "Europe", 13.500, "USB", false);
+        z("40 m ueber 7,2 in den USA", "United States", 7.250, "LSB", true);
+        z("ohne Region: engster Plan", "", 7.250, "LSB", false);
+        z("ohne Region: ueberall erlaubt", "", 14.200, "USB", true);
+    }
+
+    void derBandplanGiltAuchAnDerFlex()
+    {
+        QFETCH(QString, region);
+        QFETCH(double, mhz);
+        QFETCH(QString, betriebsart);
+        QFETCH(bool, darf);
+        if (!region.isEmpty()) {
+            AppSettings::instance().setValue(QStringLiteral("Region"), region);
+        }
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.zustand(QStringLiteral("slice 0 RF_frequency=%1 mode=%2")
+                            .arg(mhz, 0, 'f', 6).arg(betriebsart));
+        QTRY_VERIFY(s.model->activeSlice()
+                    && std::abs(s.model->activeSlice()->frequency() - mhz * 1.0e6) < 10.0);
+
+        for (const QString& art : {QStringLiteral("MOX"), QStringLiteral("TUNE")}) {
+            QPushButton* knopf = art == QStringLiteral("MOX") ? s.moxKnopf() : s.tune;
+            QVERIFY(knopf);
+            const QString befehl = art == QStringLiteral("MOX") ? kTaste : kAn;
+            const int ab = int(s.radio.befehle.size());
+            knopf->click();
+            if (darf) {
+                QTRY_VERIFY2(s.radio.stelle(befehl, ab) >= 0, qPrintable(art));
+                QTRY_VERIFY(s.model->moxController()->isMox());
+                QTest::qWait(150);
+                knopf->click();
+                QTRY_VERIFY(!s.model->moxController()->isMox());
+                QTRY_VERIFY(!s.model->transmitModel().isTune());
+                QTest::qWait(300);
+            } else {
+                QTest::qWait(400);
+                QVERIFY2(s.radio.stelle(befehl, ab) < 0, qPrintable(art));
+                QVERIFY(!s.model->moxController()->isMox());
+                QVERIFY(!s.model->transmitModel().isTune());
+                QVERIFY2(!knopf->isChecked(), qPrintable(art));
+                if (art == QStringLiteral("MOX")) {
+                    // Auch der Schalter der unteren Leiste.
+                    const auto schalter = s.fenster->findChildren<TxSwitch*>();
+                    for (TxSwitch* sw : schalter) {
+                        if (sw->kind() != TxSwitch::Kind::Mox) { continue; }
+                        sw->button()->click();
+                        QTest::qWait(200);
+                        QVERIFY(!sw->button()->isChecked());
+                        QVERIFY(s.radio.stelle(kTaste, ab) < 0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Geprueft wird die Scheibe, auf der die Flex sendet -- nicht eine
+    // andere, die gerade den Sendemerker traegt.
+    void geprueftWirdDieSendescheibeDerFlex()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Region"),
+                                         QStringLiteral("Europe"));
+        Stand s;
+        QVERIFY(s.aufbauen());
+        const int andere = s.model->addSlice(QString(), true);
+        QVERIFY(andere > 0);
+        s.model->sliceById(andere)->setFrequency(13.5e6);
+        s.model->requestTxHandoffToSlice(andere);
+        const int ab = int(s.radio.befehle.size());
+        s.tune->click();
+        QTRY_VERIFY(s.radio.stelle(kAn, ab) >= 0);
+        QTest::qWait(150);
+        s.tune->click();
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
     }
 
     // Der Haken im Setup zeigt den GESTELLTEN Modus: nach TUNE aus

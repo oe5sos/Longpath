@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -1510,6 +1512,14 @@ void SliceModel::setFlexNrLevel(int stufe)
     emit flexNrLevelChanged(s);
 }
 
+void SliceModel::setNr3Strength(int prozent)
+{
+    const int s = qBound(0, prozent, 100);
+    if (m_nr3Strength == s) { return; }
+    m_nr3Strength = s;
+    emit nr3StrengthChanged(s);
+}
+
 // Und dasselbe fuer die automatische Kerbe: am Flex heisst sie
 // `anf_level` und ist wie die Minderung eine Zahl von 0 bis 100.
 // Unsere eigenen ANF-Werte (Abgriffe, Verzoegerung, Verstaerkung,
@@ -2371,6 +2381,37 @@ void SliceModel::setRttyShiftHz(int hz)
     }
 }
 
+// Siehe den Kopf in SliceModel.h. Longpath-eigen, kein Port: Thetis
+// fuehrt die beiden Toene nur fuer sein Spitzenfilter (radio.cs
+// rx_dolly_freq0/freq1) und dekodiert selbst nicht.
+SliceModel::RttyToene SliceModel::rttyToene(DSPMode mode,
+                                            int markEinstellungHz,
+                                            int shiftHz)
+{
+    const int oben  = markEinstellungHz;
+    const int unten = markEinstellungHz - shiftHz;
+    if (mode == DSPMode::DIGL) {
+        // Unteres Seitenband: der tiefere Ton ist die hoehere Frequenz.
+        return {unten, oben};
+    }
+    return {oben, unten};
+}
+
+std::pair<int, int> SliceModel::rttyDurchlass(DSPMode mode,
+                                              int markEinstellungHz,
+                                              int shiftHz)
+{
+    // 100 Hz Rand um BEIDE Toene. Die alte Formel in RadioModel
+    // (mark ± shift/2 ± 100) lag um Mark statt um die Mitte der beiden
+    // und liess Space mit 15 Hz Rand am Filterrand stehen.
+    constexpr int kRandHz = 100;
+    const int tief = markEinstellungHz - shiftHz - kRandHz;
+    const int hoch = markEinstellungHz + kRandHz;
+    if (mode == DSPMode::DIGL) { return {-hoch, -tief}; }
+    if (mode == DSPMode::DIGU) { return {tief, hoch}; }
+    return {0, 0};
+}
+
 // ---------------------------------------------------------------------------
 // Per-mode default filter presets
 // ---------------------------------------------------------------------------
@@ -2969,6 +3010,7 @@ void SliceModel::saveToSettings(Band band)
     // NR3
     s.setValue(sp + QStringLiteral("Nr3Position"),     static_cast<int>(m_nr3Position));
     s.setValue(sp + QStringLiteral("Nr3UseDefaultGain"), boolStr(m_nr3UseDefaultGain));
+    s.setValue(sp + QStringLiteral("Nr3Strength"),     m_nr3Strength);
     // NR4
     s.setValue(sp + QStringLiteral("Nr4Reduction"),    m_nr4Reduction);
     s.setValue(sp + QStringLiteral("Nr4Smoothing"),    m_nr4Smoothing);
@@ -3324,6 +3366,9 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     // NR3
     if (s.contains(sp + QStringLiteral("Nr3Position"))) {
         setNr3Position(static_cast<Longpath::NrPosition>(s.value(sp + QStringLiteral("Nr3Position")).toInt()));
+    }
+    if (s.contains(sp + QStringLiteral("Nr3Strength"))) {
+        setNr3Strength(s.value(sp + QStringLiteral("Nr3Strength")).toInt());
     }
     if (s.contains(sp + QStringLiteral("Nr3UseDefaultGain"))) {
         setNr3UseDefaultGain(s.value(sp + QStringLiteral("Nr3UseDefaultGain")).toString() == QLatin1String("True"));

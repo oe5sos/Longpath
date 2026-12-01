@@ -181,7 +181,10 @@ private:
     void reiterNeu();
     void merkeStand() const;
     void chipNachziehen();
+    void klickAufSeite(int welche);
     void ordneSeitenEin();
+    QWidget* kopfzeile() const;
+    static KombiApplet* feldZu(const QWidget* w);
 
     QStackedWidget* m_stapel{nullptr};
     /// Nimmt der breitesten Seite das Vorrecht auf die Breite -- die
@@ -192,16 +195,19 @@ private:
     QLabel*         m_hinweis{nullptr};
     QList<QPointer<QWidget>> m_inhalte;
     QList<QPushButton*> m_reiter;
-    QWidget*     m_chip{nullptr};     ///< die Pillenreihe in der Kopfleiste
-    QHBoxLayout* m_pillenReihe{nullptr};
-    QList<QPushButton*> m_pillen;
-    /// Zugbeginn auf einem Reiter -- erst ab einer Strecke wird daraus
+    // QPointer: die Reihe gehoert der Kopfleiste des Gehaeuses und stirbt
+    // mit ihr, wenn das neue Gehaeuse keine hat (Seitenbereich).
+    QPointer<QWidget>     m_chip;     ///< die Pillenreihe in der Kopfleiste
+    QPointer<QHBoxLayout> m_pillenReihe;
+    QList<QPointer<QPushButton>> m_pillen;
+    /// Zugbeginn auf einem Reiter oder einer Pille -- erst ab einer Strecke wird daraus
     /// ein Herausziehen statt eines Klicks.
     QPoint m_zugStart;
     QPointer<QWidget> m_zugPanel;
     bool m_zugLaeuft{false};
     QWidget* m_aufklapp{nullptr};   ///< traegt die Seiten, wenn offen
     bool     m_aufgeklappt{false};
+    bool     m_offenVorKlick{false};  ///< Stand vor dem letzten Klick
 };
 
 } // namespace Longpath

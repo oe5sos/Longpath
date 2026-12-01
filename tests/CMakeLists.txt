@@ -2902,6 +2902,8 @@ if(TEST tst_kombi_feld)
 endif()
 
 longpath_add_test(tst_kombi_blaetter_rx_phone)
+# 2026-12-01 -- Pillen, Kiwi-Hinweis und Kiwi-Panel passen in jede Breite.
+longpath_add_test(tst_kombi_breite)
 longpath_add_test(tst_kombi_ausrichtung_rx_phone)
 if(TEST tst_kombi_ausrichtung_rx_phone)
     set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
@@ -3243,6 +3245,15 @@ longpath_add_test(tst_tx_applet_apd)
 # 2-Tone-Knopf an der Flex (2026-11-29): stellt den Zweiton der Maschine
 # und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
 longpath_add_test(tst_flex_zweiton_knopf)
+# Jeder Fall baut ein Hauptfenster samt falscher Flex auf: knapp eine
+# Minute, auf einem belasteten Rechner mehr.
+if(TEST tst_flex_zweiton_knopf)
+    set_tests_properties(tst_flex_zweiton_knopf PROPERTIES TIMEOUT 300)
+endif()
+
+# NR3 am Rechner an der Flex (2026-11-30): eigener Anteil, erreicht den
+# Rechenzweig; die Maschine bekommt dafuer keinen Befehl.
+longpath_add_test(tst_flex_nr3_staerke)
 
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
@@ -5689,6 +5700,9 @@ longpath_add_test(tst_profil_loeschen_laesst_andere_stehen)
 target_compile_definitions(tst_profil_loeschen_laesst_andere_stehen PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_profil_loeschen_laesst_andere_stehen)
+# 2026-12-01: im Vollbild skalierten die schwebenden Fenster ungleich.
+longpath_add_test(tst_schwebende_vollbildwechsel)
+list(APPEND _longpath_grosser_schirm tst_schwebende_vollbildwechsel)
 # 2026-11-17: das TX-Fenster verschwand in FT8 bei jedem Profilwechsel --
 # sein Profil fuehrte TX doppelt (eigenes Fenster UND Kombi-Feld), und
 # die Kombi-Fuellung zog es am Ende in ein Feld, das dort niemand sieht.
@@ -5702,6 +5716,9 @@ longpath_add_test(tst_real_kombi_beginnt_mit_tx)
 target_compile_definitions(tst_real_kombi_beginnt_mit_tx PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_real_kombi_beginnt_mit_tx)
+# 2026-12-01 -- Was ins Combined geht, geht an der Pille auch wieder heraus.
+longpath_add_test(tst_real_kombi_herausziehen)
+list(APPEND _longpath_grosser_schirm tst_real_kombi_herausziehen)
 # 2026-11-17, am selben Abend: „schon wieder erscheint hier der rotor
 # mitten im bild". #473 schloss den einen Weg (detachRotorPanel); dieser
 # Stand haelt die Nachbarstellen fest -- RotorPanelBelow im Startblock,
@@ -6093,6 +6110,25 @@ longpath_add_test(tst_digi_frequenzen)
 # herrichtet -- Modus, Anrufstelle, Filter, Fenster. Mit Fenster,
 # darum nicht APPLESS.
 longpath_add_test(tst_digi_in_einem_griff)
+# 2026-11-30: RTTY in einem Griff -- die Pille neben FT8/FT4/FT2
+# fahren (DIGL, Durchlass, Fenster), die Polaritaet in DIGL, und der
+# Flex-Sendeweg (Quelle angelegt, Pumpe holt RTTY, kein Router noetig).
+longpath_add_test(tst_rtty_knopf)
+# 2026-12-01: Rauschen schreibt nichts ins RTTY-Fenster (Betreiber an der
+# Flex: Zeichensalat bei NO LOCK), ein Signal bei ~6 dB kommt vollstaendig.
+longpath_add_test(tst_rtty_rauschsperre)
+# 2026-12-01: der Flex-Ton kommt beim RTTY-Dekoder an, auch wenn die
+# Verbindung erst nach dem Fenster entsteht (Betreiber: Statistik stand still).
+longpath_add_test(tst_rtty_flex_ton)
+# 2026-12-01: das RTTY-Fenster im schmalen Feld bricht um statt
+# abgeschnitten zu werden (Betreiber: Combined 2, „Send/Empf. halb weg").
+longpath_add_test(tst_rtty_schmal)
+# 2026-12-01: Flex-Ton erreicht den Lautsprecher auch nach einem
+# gescheiterten OpenHPSDR-Versuch (Betreiber: gar kein Ton an der Flex).
+longpath_add_test(tst_flex_ton_nach_fremdversuch)
+# 2026-12-01: ein schwebendes Fenster geht nicht als Briefmarke auf, wenn
+# das Profil ein winziges Rechteck traegt (Betreiber: RTTY-Fenster 160x80).
+longpath_add_test(tst_schwebend_keine_briefmarke)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
@@ -8766,6 +8802,14 @@ if(TEST tst_flex_fensterzug)
     set_tests_properties(tst_flex_fensterzug PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+
+# -- Nach dem Bandwechsel steht der VFO in der Mitte (2026-12-01) ---------
+# Flex 20 m -> 80 m ueber die Band-Pille: die Ausrichtung zog den
+# Panadapter auf das an den Rand nachgescrollte Fenster, waehrend
+# RadioModel ihn gerade auf die Scheibe zentrierte, und ihre spaetere
+# Quittung gewann. Echtes Hauptfenster, falsche Maschine mit
+# verzoegerter Quittung, Klick auf den 80m-Knopf.
+longpath_add_test(tst_flex_bandwechsel_mitte)
 
 # -- Der Zoom geht an die Flex (2026-11-27) ------------------------------
 # Zoomt der Betreiber, bekommt die FLEX-8400 Mitte UND Breite in einem

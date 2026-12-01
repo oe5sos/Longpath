@@ -69,6 +69,8 @@
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <optional>
+#include <QDeadlineTimer>
 #include <memory>
 #include <QMainWindow>
 #include <QLabel>
@@ -77,6 +79,7 @@
 #include <QKeySequence>
 #include <QPointer>
 
+#include "gui/WindowPlacement.h"
 #include "core/WdspTypes.h"
 #include "core/DigiFrequenzen.h"
 #include "core/KiwiGroup.h"
@@ -108,6 +111,13 @@ class RadioModel;
 /// Defined in core/strip/StripChain.h; der Sendeton-Kanalzug sitzt seit
 /// dem 2026-10-31 auch im Flex-Weg und wird hier nur als Zeiger gehalten.
 class StripChain;
+/// Die erzeugten Sendequellen (core/Ft8Tx.h, core/RttyTx.h,
+/// core/audio/VoiceKeyerPlayer.h) und AudioEngine -- nur als Zeiger in
+/// `flexSendetonHolen`.
+class Ft8TxSource;
+class RttyTxSource;
+class VoiceKeyerPlayer;
+class AudioEngine;
 /// Defined in gui/WindowPlacement.h; nur als Zeiger gehalten
 /// (m_aufbauBewegung), damit dieser Kopf keinen weiteren Kopf zieht.
 class EigeneBewegung;
@@ -309,6 +319,8 @@ public:
     void holeContestInsKombiFeldForTest(const QString& id, bool zweites = false)
     { holeContestInsKombiFeld(zweites ? m_kombiApplet2 : m_kombiApplet, id); }
     void detachAppletForTest(class AppletWidget* applet);
+    /// Wie aus dem Layoutprofil, mit einem gespeicherten Rechteck (2026-12-01).
+    void detachAppletMitRechteckForTest(class AppletWidget* applet, const QRect& rect);
     class KombiApplet* kombiFeldForTest(int nr) const { return nr == 2 ? m_kombiApplet2 : m_kombiApplet; }
     QStringList kombiListeForTest(class KombiApplet* feld);
     bool waehleKombiEintragForTest(class KombiApplet* feld, const QString& text);
@@ -356,6 +368,41 @@ public:
                                           float faktor,
                                           StripChain* kette,
                                           float grenze);
+
+    /// Woher die Flex-Sendepumpe ihren Ton holt (2026-11-30).
+    ///
+    /// Herausgezogen aus demselben Grund wie `flexMikrofonblock`: bis
+    /// heute kannte die Pumpe FT8, Sprachspeicher und Mikrofon. Der
+    /// RTTY-Ton entsteht in `RttyTxSource` und lief beim eigenen
+    /// Funkgeraet ueber den Mikrofon-Router -- den die Flex nicht hat.
+    /// An der Flex ging bei RTTY-Senden also das MIKROFON hinaus.
+    ///
+    /// Vorrang: was gerade erzeugt wird, vor dem Mikrofon -- FT8, dann
+    /// RTTY, dann eine laufende Ansage, sonst die Buchse. Ohne
+    /// AudioEngine kommt fuer das Mikrofon nichts (Prueffall).
+    enum class FlexSendeQuelle { Ft8, Rtty, Ansage, Mikrofon };
+    struct FlexSendeton {
+        int proben{0};
+        FlexSendeQuelle quelle{FlexSendeQuelle::Mikrofon};
+        /// Ein fertig moduliertes Datensignal mit konstanter
+        /// Huellkurve: kein Kanalzug, fester Pegel (siehe Pumpe).
+        bool datenSignal() const
+        {
+            return quelle == FlexSendeQuelle::Ft8
+                || quelle == FlexSendeQuelle::Rtty;
+        }
+    };
+    static FlexSendeton flexSendetonHolen(Ft8TxSource* ft8,
+                                          RttyTxSource* rtty,
+                                          VoiceKeyerPlayer* ansage,
+                                          AudioEngine* ae,
+                                          float* ziel, int anzahl);
+
+    /// Der Faktor, mit dem ein Datensignal vor die Flex geht: so, dass
+    /// seine Spitze bei −3 dBFS liegt (gemessen am 2026-10-30, siehe
+    /// die Pumpe). FT8 kommt mit Vollaussteuerung, RTTY mit 0,5
+    /// (RttyTx.cpp) -- derselbe Endpegel braucht also zwei Faktoren.
+    static float flexDatenFaktor(FlexSendeQuelle quelle);
     /// Die Kommandoleiste, damit ein Lauf ihre Knoepfe wirklich
     /// druecken kann statt die Wirkung nachzubauen.
     class CommandBar* commandBarForTest() const { return m_commandBar; }
@@ -368,6 +415,8 @@ public:
     /// schon oeffentlich, und ein Paar darum kippte am 2026-10-21
     /// alles dahinter auf privat (sieben rote CI-Laeufe).
     class Ft8Applet* ft8AppletForTest() const { return m_ft8Applet; }
+    /// Das RTTY-Fenster, fuer den Pruefstand (2026-11-30).
+    class RttyDecoderApplet* rttyAppletForTest() const { return m_rttyDecoderApplet; }
     class Ft8PlaetzeApplet* ft8PlaetzeAppletForTest() const
     { return m_ft8PlaetzeApplet; }
     /// Ein Durchgang der Plaetze-Automatik, ohne das Prueflauf-Tor
@@ -457,6 +506,16 @@ public:
     /// kippte am 2026-10-21 alles DAHINTER auf privat und brach sieben
     /// CI-Laeufe (`appletIsRegisteredForTest` war ploetzlich privat).
     void aufDigiStellen(Longpath::DigiFrequenzen::Digimodus modus);
+
+    /// Das Geraet auf RTTY herrichten -- derselbe Griff (2026-11-30).
+    ///
+    /// Betriebsart DIGL (RTTY ist die DIGL-Unterart, daran haengt das
+    /// RTTY-Fenster), Durchlass um Mark und Space mit dem Vorzeichen
+    /// des Seitenbands (SliceModel::rttyDurchlass), RTTY-Fenster auf
+    /// und nach vorne, PureSignal aus wie bei FT8 (konstante
+    /// Huellkurve). Die Skala bleibt stehen: RTTY hat keine
+    /// Anrufstelle wie FT8, sondern wird im Bandsegment gesucht.
+    void aufRttyStellen();
 
     /// Band umschalten -- und den Digi-Betrieb dabei nicht verlieren.
     ///
@@ -554,13 +613,30 @@ public:
     /// gemessen. So kommen nach Klein- und wieder Grossziehen alle
     /// Fenster genau zurueck, auch wenn eines unterwegs an seiner
     /// Untergrenze hing oder aus einer Leiste geschoben wurde.
-    struct MitziehBasis { double x{0}, y{0}, w{0}, h{0}; QRect gesetzt; };
+    struct MitziehBasis { Flaechenanteile anteile; QRect gesetzt; };
     QHash<const QWidget*, MitziehBasis> m_mitziehBasis;
     QRect m_hauptrahmenBasis;
     // Die Rechnung selbst: Lagen und Groessen von `alt` auf `neu`
-    // (beide Hauptfenster-Rahmen). basisFrisch: die Anteile neu messen,
-    // auch wenn eine Grundlage da waere.
-    int schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool basisFrisch);
+    // (beide Hauptfenster-Rahmen). `altLeisten` sind die Leistenraender,
+    // die zum ALTEN Rahmen gehoerten. basisFrisch: die Anteile neu
+    // messen, auch wenn eine Grundlage da waere.
+    int schwebendeUmrechnen(const QRect& alt, const QRect& neu,
+                            const QMargins& altLeisten, bool basisFrisch);
+    // ── Die Raender gehoeren zu ihrem Rahmen (2026-12-01) ────────────
+    // Betreiber: „wenn ich auf formatfüllend gehe verändern sich nciht
+    // alle fenster gleich". Im Vollbild faellt die Titelleiste weg, der
+    // obere Rand ist dort 28 Punkte kleiner. Gerechnet wurde bis dahin
+    // mit den Raendern des NEUEN Zustands auch fuer den alten Rahmen.
+    // Gemerkt werden sie, wenn das Hauptfenster ruht; die Befehlsleiste
+    // kann sie auch ohne Groessenwechsel aendern (Splitter-Ereignis).
+    std::optional<QMargins> m_leistenBasis;
+    QTimer* m_leistenTimer{nullptr};
+    void leistenBasisBaldNachfuehren();
+    void leistenBasisMerken();
+    /// Worin ein schwebendes Fenster auf `schirm` stehen darf: der freie
+    /// Platz samt dem, was das Hauptfenster selbst dort belegt.
+    QRect platzFuerSchwebende(const QScreen* schirm) const;
+    QRect m_freierPlatzForTest;   // sonst availableGeometry()
 
     // ── Die Lage gehoert zu ihrem Hauptfenster (2026-11-12) ──────────
     // Betreiber: „ich habe alles gespeichert und wieder ist alles
@@ -574,7 +650,16 @@ public:
     // 6,7 % mit -- und genau das wurde beim Beenden gespeichert. Jeder
     // Start schob weiter.
     QRect m_profilRahmen;
+    std::optional<QMargins> m_profilLeisten;   // fehlt in aelteren Profilen
     bool  m_profilRahmenOffen{false};
+    // ── Die Titelleiste kommt beim Start spaeter (2026-12-01) ────────
+    // Am Geraet: umgerechnet mit oberem Rand 91, danach waren es 123 --
+    // Panadapter und „Combined" lagen auf der Befehlsleiste. Eine kurze
+    // Frist lang wird nachgerechnet, wenn sich die Arbeitsflaeche nach
+    // dem Umrechnen noch aendert.
+    QRect m_profilFlaeche;
+    QDeadlineTimer m_profilNachfrist{0};
+    void profilFlaecheNachpruefen();
     /// Rechnet um, sobald Hauptfenster und schwebende Fenster stehen.
     /// true, wenn es getan ist (dann ist nichts mehr offen).
     bool schwebendeNachProfilrahmen();
@@ -629,14 +714,27 @@ public:
         const auto bi = m_mitziehBasis.constFind(w);
         if (bi == m_mitziehBasis.constEnd()) { return QStringLiteral("none"); }
         return QStringLiteral("ratios x=%1 y=%2 w=%3 h=%4, set %5,%6 %7x%8")
-            .arg(bi->x, 0, 'f', 4).arg(bi->y, 0, 'f', 4)
-            .arg(bi->w, 0, 'f', 4).arg(bi->h, 0, 'f', 4)
+            .arg(bi->anteile.links, 0, 'f', 4).arg(bi->anteile.oben, 0, 'f', 4)
+            .arg(bi->anteile.rechts - bi->anteile.links, 0, 'f', 4)
+            .arg(bi->anteile.unten - bi->anteile.oben, 0, 'f', 4)
             .arg(bi->gesetzt.x()).arg(bi->gesetzt.y())
             .arg(bi->gesetzt.width()).arg(bi->gesetzt.height());
     }
-    void setProfilRahmenForTest(const QRect& r) { m_profilRahmen = r; m_profilRahmenOffen = r.isValid(); }
+    void setProfilRahmenForTest(const QRect& r)
+    {
+        m_profilRahmen = r;
+        m_profilLeisten.reset();
+        m_profilRahmenOffen = r.isValid();
+    }
+    void setProfilRahmenForTest(const QRect& r, const QMargins& leisten)
+    {
+        setProfilRahmenForTest(r);
+        m_profilLeisten = leisten;
+    }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
+    /// Offscreen gibt es kein Dock; der Pruefstand stellt eines nach.
+    void setFreierPlatzForTest(const QRect& r) { m_freierPlatzForTest = r; }
     void rememberFloatingWindowBehindConnectMaskForTest(QWidget* w)
     {
         if (!w) { return; }
@@ -1703,6 +1801,7 @@ private:
     void wireKiwiOwnSignal();
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
+    void setKiwiProfileRate(const QString& profileId, int rate);
     void chooseOtherKiwi();
     void adoptPickedKiwi(const QString& endpoint, const QString& name, double km,
                          bool hasPos, double lat, double lon);
@@ -2258,6 +2357,7 @@ private:
     /// (2026-11-17: ein Panel liegt an EINEM Ort).
     class KombiApplet* kombiFeldMit(const QWidget* panel) const;
     void verdrahteKombiFeld(class KombiApplet* feld);
+    void verdrahteRotorFenster();
     class RxApplet* m_rxApplet{nullptr};
     // Phase 3M-3a-ii Batch 6: cached so SetupDialog instances can route
     // CfcSetupPage's [Configure CFC bands…] button to the same modeless
@@ -2435,6 +2535,9 @@ private:
     /// Wahr, wenn die Scheibe fuer die Flex von uns angelegt wurde —
     /// dann raeumen wir sie beim Trennen auch wieder weg.
     bool m_flexSliceWasCreated{false};
+    /// Die Sperre gegen Selbstbindung, wie sie vor der Flex auf einer
+    /// uebernommenen Scheibe stand -- beim Trennen zurueck (2026-12-01).
+    bool m_flexSperreVorher{false};
     /// Echo-Wachposten fuer die Flex, dasselbe Muster wie
     /// `m_sunSdrApplyingRemoteState`: waehrend ein Zustand VON der
     /// Maschine in die Scheibe geschrieben wird, darf die Scheibe

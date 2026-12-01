@@ -12,6 +12,7 @@
 
 #include "RttyDecoderApplet.h"
 #include "gui/HGauge.h"
+#include "gui/widgets/FlowLayout.h"
 #include "gui/StyleConstants.h"
 #include "gui/RttyDecoderSensitivity.h"
 
@@ -35,16 +36,21 @@
 #include <QSlider>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QLoggingCategory>
 #include <QHBoxLayout>
 
 #include <cmath>
+
+Q_LOGGING_CATEGORY(lcRttyFenster, "longpath.rtty", QtInfoMsg)
 
 namespace Longpath {
 
 namespace {
 QString baudKey()        { return QStringLiteral("RttyDecoder_BaudRate"); }
 QString reverseKey()     { return QStringLiteral("RttyDecoder_ReversePolarity"); }
-QString sensitivityKey() { return QStringLiteral("RttyDecoder_Sensitivity"); }
+// Neuer Schluessel (2026-12-01): das Mass dahinter hat sich geaendert,
+// ein gespeicherter alter Wert (meist 0 = alles durch) gilt nicht mehr.
+QString sensitivityKey() { return QStringLiteral("RttyDecoder_Rauschsperre"); }
 
 // Standard ham HF RTTY baud rates. 45.45 (60 wpm ITU-R teleprinter
 // standard) is the universal default; the others are real, commonly-used
@@ -127,8 +133,57 @@ RttyDecoderApplet::RttyDecoderApplet(RadioModel* model, QWidget* parent)
         if (got >= 2) {
             m_decoder->feedAudio(scratch.data(), got / 2);
         }
+        pruefeTonEingang(got);
     });
     m_pumpTimer->start();
+
+    // ── Und jetzt binden (2026-12-01) ────────────────────────────────
+    //
+    // initReceiverBinding() oben kennt die Scheibe schon, aber der Ring
+    // des Abgriffs entsteht erst hier -- updateAudioTap() stieg darum
+    // aus, und ein Fenster, das NACH der Scheibe entstand, bekam nie
+    // Ton (tst_rtty_flex_ton, „verbindungVorDemFenster").
+    if (SliceModel* s = boundSlice(); s != m_slice) {
+        setSlice(s);
+    } else {
+        updateAudioTap();
+    }
+}
+
+// ── Kommt Ton an? (2026-12-01) ───────────────────────────────────────
+//
+// Betreiber an der Flex: „0.7 dB · NO LOCK", beide Balken still -- und
+// die Frage, ob der Dekoder ueberhaupt Ton bekommt. Das geglaettete Mass
+// steht bei Rauschen und bei allem, was kein RTTY ist, ruhig um 0,7 dB;
+// von „kein Ton" ist das am Bildschirm nicht zu unterscheiden. Darum
+// sagt die Kapsel es selbst („NO AUDIO"), und das Protokoll meldet jeden
+// Wechsel -- ohne jeden Pumpenschlag zu protokollieren.
+void RttyDecoderApplet::pruefeTonEingang(int proben)
+{
+    if (proben >= 2) {
+        m_letzterTon.start();
+        if (!m_tonDa) {
+            m_tonDa = true;
+            qCInfo(lcRttyFenster).noquote()
+                << "Ton am RTTY-Dekoder: ja (Scheibe"
+                << (m_slice ? m_slice->sliceIndex() : -1) << ")";
+        }
+        return;
+    }
+    constexpr qint64 kOhneTonMs = 1500;
+    if (m_tonDa && m_letzterTon.isValid() && m_letzterTon.elapsed() > kOhneTonMs) {
+        m_tonDa = false;
+        qCWarning(lcRttyFenster).noquote()
+            << "Ton am RTTY-Dekoder: keiner seit" << kOhneTonMs << "ms (Scheibe"
+            << (m_slice ? m_slice->sliceIndex() : -1) << ")";
+        if (m_lockCapsule) {
+            m_lockCapsule->setText(tr("NO AUDIO"));
+            m_lockCapsule->setStyleSheet(QStringLiteral(
+                "QLabel { background: %1; color: %2; border: 1px solid %3;"
+                " border-radius: 10px; padding: 0 10px; }")
+                .arg(Style::kBadgeOffBg, Style::kTextTertiary, Style::kBorder));
+        }
+    }
 }
 
 RttyDecoderApplet::~RttyDecoderApplet()
@@ -153,8 +208,16 @@ void RttyDecoderApplet::buildUI()
     // Kein eigener Kopf: Zelle bzw. Fenster tragen ihn (auf dem Blatt
     // vom 2026-09-17 stand "RTTY DECODER" zweimal uebereinander).
 
+    // ── Alles bricht um, nichts wird abgeschnitten (2026-12-01) ────────
+    //
+    // Betreiber: das RTTY-Fenster im schmalen Combined-2-Feld war
+    // abgeschnitten („Send/Empf. halb weg"). Seine Regel vom selben Tag:
+    // alles passt sich der Breite an. Die Zeilen sind darum FlowLayouts
+    // wie beim FT8-Fenster -- wird es schmal, rutscht der Rest in die
+    // naechste Zeile, statt zusammengequetscht zu werden.
+
     // -- Row 1: status ---------------------------------------------------
-    auto* statusRow = new QHBoxLayout();
+    auto* statusRow = new FlowLayout(nullptr, 6, 4);
     m_markShiftInfo = new QLabel(QStringLiteral("Mark — Hz · Shift — Hz"), this);
     m_markShiftInfo->setFont(Style::monoFont(font(), 11));
     m_markShiftInfo->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
@@ -182,12 +245,15 @@ void RttyDecoderApplet::buildUI()
     root->addLayout(statusRow);
 
     // -- Row 2: mark/space levels -----------------------------------------
-    auto* levelRow = new QHBoxLayout();
+    // Nebeneinander, wenn Platz ist, sonst untereinander (2026-12-01).
+    auto* levelRow = new FlowLayout(nullptr, 6, 4);
     m_markLevel = new HGauge(this);
+    m_markLevel->setSizePolicy(QSizePolicy::Expanding, m_markLevel->sizePolicy().verticalPolicy());
     m_markLevel->setTitle(QStringLiteral("MARK"));
     m_markLevel->setRange(0.0, 1.0);
     levelRow->addWidget(m_markLevel);
     m_spaceLevel = new HGauge(this);
+    m_spaceLevel->setSizePolicy(QSizePolicy::Expanding, m_spaceLevel->sizePolicy().verticalPolicy());
     m_spaceLevel->setTitle(QStringLiteral("SPACE"));
     m_spaceLevel->setRange(0.0, 1.0);
     levelRow->addWidget(m_spaceLevel);
@@ -206,7 +272,7 @@ void RttyDecoderApplet::buildUI()
     root->addWidget(m_textOutput);
 
     // -- Row 4: controls -----------------------------------------------------
-    auto* ctrlRow = new QHBoxLayout();
+    auto* ctrlRow = new FlowLayout(nullptr, 6, 4);
     m_baudCombo = new QComboBox(this);
     for (double b : kBaudRates) {
         m_baudCombo->addItem(QStringLiteral("%1 Bd").arg(b, 0, 'f', 2), b);
@@ -220,24 +286,40 @@ void RttyDecoderApplet::buildUI()
 
     m_reverseBtn = blueToggle(QStringLiteral("REV"), 50);
     m_reverseBtn->setCheckable(true);
-    m_reverseBtn->setToolTip(QStringLiteral(
-        "Umgekehrte Polaritaet: Space liegt ueber statt unter Mark."));
-    connect(m_reverseBtn, &QPushButton::toggled, this, [this](bool on) {
-        if (m_decoder) { m_decoder->setReversePolarity(on); }
+    // Englisch wie die ganze Oberflaeche (tst_oberflaeche_englisch).
+    m_reverseBtn->setToolTip(tr(
+        "Reverse polarity: swaps mark and space, for a station that "
+        "transmits upside down. Receive only — transmitting stays standard."));
+    connect(m_reverseBtn, &QPushButton::toggled, this, [this](bool) {
+        // Nicht mehr direkt an den Dekoder: REV dreht die Lage um, die
+        // das Seitenband vorgibt (siehe applyMarkShiftFromSlice).
+        applyMarkShiftFromSlice();
         saveSettings();
     });
     ctrlRow->addWidget(m_reverseBtn);
 
-    ctrlRow->addWidget(new QLabel(QStringLiteral("Empf."), this));
+    // Beschriftung, Regler und Wert bleiben beisammen: ein Kasten, der als
+    // Ganzes umbricht, mit einer Mindestbreite, unter der der Regler nicht
+    // mehr bedienbar waere.
+    auto* sperrKasten = new QWidget(this);
+    auto* sperrReihe = new QHBoxLayout(sperrKasten);
+    sperrReihe->setContentsMargins(0, 0, 0, 0);
+    sperrReihe->setSpacing(4);
+    sperrReihe->addWidget(new QLabel(QStringLiteral("Empf."), sperrKasten));
+    sperrKasten->setMinimumWidth(150);
     m_sensitivitySlider = new QSlider(Qt::Horizontal, this);
     m_sensitivitySlider->setRange(0, 100);
-    m_sensitivityValue = insetValue(QStringLiteral("0"), 32);
+    m_sensitivityValue = insetValue(QString::number(kRttySensitivityDefault), 32);
+    m_sensitivitySlider->setToolTip(tr(
+        "Squelch: nothing is printed until a signal stands above the noise. "
+        "0 turns it off."));
     connect(m_sensitivitySlider, &QSlider::valueChanged, this, [this](int v) {
         m_sensitivity = v;
         m_sensitivityValue->setText(QString::number(v));
         saveSettings();
     });
-    ctrlRow->addLayout(sliderRow(QString(), m_sensitivitySlider, m_sensitivityValue, 0));
+    sperrReihe->addLayout(sliderRow(QString(), m_sensitivitySlider, m_sensitivityValue, 0), 1);
+    ctrlRow->addWidget(sperrKasten);
 
     m_clearBtn = styledButton(QStringLiteral("Leeren"), 60);
     connect(m_clearBtn, &QPushButton::clicked, this, [this]() {
@@ -257,8 +339,12 @@ void RttyDecoderApplet::buildUI()
     // selbst sendet.
     root->addWidget(divider());
 
-    auto* sendRow = new QHBoxLayout();
+    auto* sendRow = new FlowLayout(nullptr, 6, 4);
     m_textFeld = new QLineEdit(this);
+    // Dehnt sich in seiner Zeile; Send und Stop rutschen bei schmalem
+    // Fenster darunter (wie im FT8-Fenster).
+    m_textFeld->setMinimumWidth(120);
+    m_textFeld->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_textFeld->setPlaceholderText(tr("Text to send"));
     m_textFeld->setToolTip(tr(
         "Baudot has no lower case and no accented letters. Anything it "
@@ -266,7 +352,7 @@ void RttyDecoderApplet::buildUI()
     connect(m_textFeld, &QLineEdit::returnPressed, this, [this]() {
         sendeText(m_textFeld->text());
     });
-    sendRow->addWidget(m_textFeld, 1);
+    sendRow->addWidget(m_textFeld);
 
     m_sendBtn = styledButton(tr("Send"), 64);
     connect(m_sendBtn, &QPushButton::clicked, this, [this]() {
@@ -305,7 +391,15 @@ void RttyDecoderApplet::sendeText(const QString& text)
         if (m_sendeStatus) { m_sendeStatus->setText(tr("nothing to send")); }
         return;
     }
-    if (!m_model || !m_model->rttyTxSource() || !m_model->micRouter()) {
+    // ── Der Mikrofon-Router ist NICHT Bedingung (2026-11-30) ─────────
+    //
+    // Wortgleich der Befund von Ft8Applet (2026-10-28): der Router
+    // gehoert zum eigenen WDSP-Sendekanal, die Flex hat keinen. Mit ihm
+    // als Bedingung brach jeder RTTY-Sendeversuch an der Flex hier ab.
+    // Gebraucht wird nur die Tonquelle; abgeholt wird sie beim eigenen
+    // Geraet vom Router, an der Flex von der Sendepumpe
+    // (MainWindow_Flex.cpp).
+    if (!m_model || !m_model->rttyTxSource()) {
         if (m_sendeStatus) { m_sendeStatus->setText(tr("no transmit path")); }
         return;
     }
@@ -320,17 +414,25 @@ void RttyDecoderApplet::sendeText(const QString& text)
                                  kBaudRates[m_baudCombo->currentIndex()])
                            : 45.45f;
 
+    // Gesendet wird immer normgerecht (Mark = hoehere Frequenz), REV
+    // gilt nur dem Empfang. Welcher Ton das ist, sagt das Seitenband.
+    const SliceModel::RttyToene toene = SliceModel::rttyToene(
+        m_slice ? m_slice->dspMode() : DSPMode::DIGL, markHz, shiftHz);
+
     RttyTxSource* quelle = m_model->rttyTxSource();
-    if (!quelle->vorbereiten(sauber, markHz, shiftHz, baud)) {
+    if (!quelle->vorbereitenToene(sauber, toene.markHz, toene.spaceHz, baud)) {
         if (m_sendeStatus) {
             m_sendeStatus->setText(tr("cannot send “%1”").arg(sauber));
         }
         return;
     }
 
-    auto* router = m_model->micRouter();
-    m_quelleVorher = static_cast<int>(router->activeSource());
-    router->setActiveSource(MicSource::Rtty);
+    // Erst den Weg legen, dann tasten. Ohne Router (Flex) entfaellt das
+    // Umlegen -- dort holt die Sendepumpe die Proben direkt.
+    if (auto* router = m_model->micRouter()) {
+        m_quelleVorher = static_cast<int>(router->activeSource());
+        router->setActiveSource(MicSource::Rtty);
+    }
     quelle->starten();
 
     // ── Wenn der Bandplan nein sagt, nicht weitermachen ──────────────
@@ -454,6 +556,7 @@ void RttyDecoderApplet::setSlice(SliceModel* slice)
 
     disconnect(m_markHzConn);
     disconnect(m_shiftHzConn);
+    disconnect(m_modeConn);
     m_slice = slice;
 
     if (m_slice) {
@@ -461,6 +564,8 @@ void RttyDecoderApplet::setSlice(SliceModel* slice)
                                this, [this](int) { applyMarkShiftFromSlice(); });
         m_shiftHzConn = connect(m_slice, &SliceModel::rttyShiftHzChanged,
                                 this, [this](int) { applyMarkShiftFromSlice(); });
+        m_modeConn = connect(m_slice, &SliceModel::dspModeChanged,
+                             this, [this](DSPMode) { applyMarkShiftFromSlice(); });
     }
     applyMarkShiftFromSlice();
     updateAudioTap();
@@ -474,11 +579,27 @@ void RttyDecoderApplet::applyMarkShiftFromSlice()
     }
     const int mark  = m_slice->rttyMarkHz();
     const int shift = m_slice->rttyShiftHz();
-    m_markShiftInfo->setText(QStringLiteral("Mark %1 Hz · Shift %2 Hz")
-                                  .arg(mark).arg(shift));
+
+    // ── Welcher Ton Mark ist, sagt das Seitenband (2026-11-30) ───────
+    //
+    // In DIGL ist Mark der TIEFERE Ton (siehe SliceModel::rttyToene);
+    // bis heute nahm der Dekoder dort 2295 als Mark und las jedes
+    // fremde Signal umgepolt. REV dreht die so bestimmte Lage noch
+    // einmal um -- fuer die Gegenstation, die selbst verkehrt herum
+    // sendet.
+    const SliceModel::RttyToene t =
+        SliceModel::rttyToene(m_slice->dspMode(), mark, shift);
+    const bool rev = m_reverseBtn && m_reverseBtn->isChecked();
+    const int markTon  = rev ? t.spaceHz : t.markHz;
+    const int spaceTon = rev ? t.markHz : t.spaceHz;
+    m_markShiftInfo->setText(QStringLiteral("Mark %1 Hz · Space %2 Hz")
+                                  .arg(markTon).arg(spaceTon));
     if (m_decoder) {
-        m_decoder->setMarkFreqHz(mark);
+        // Der Dekoder kennt Mark, Shift und „Space oben": Space liegt
+        // oben, wenn der Space-Ton der hoehere ist.
+        m_decoder->setMarkFreqHz(markTon);
         m_decoder->setShiftHz(shift);
+        m_decoder->setReversePolarity(spaceTon > markTon);
     }
 }
 
@@ -622,8 +743,26 @@ void RttyDecoderApplet::meldeFundWennRufzeichen()
 
 void RttyDecoderApplet::onTextDecoded(const QString& text, float confidence)
 {
+    // ── Rauschsperre (2026-12-01) ────────────────────────────────────
+    //
+    // Betreiber an der Flex: Zeichensalat bei „NO LOCK". Wie MMTTY und
+    // fldigi: unter der Schwelle wird nichts gezeigt. Die Haltezeit
+    // steckt im Mass selbst -- der Dekoder glaettet es ueber 250 ms
+    // (RttyDecoder::m_guete), ein kurzer Einbruch schneidet also nicht ab.
+    //
+    // Erwogen und VERWORFEN, gemessen in tst_rtty_rauschsperre: ein
+    // Vorlauf (Zeichen unter der Schwelle zurueckhalten und beim Oeffnen
+    // nachreichen) und ein Nachlauf von drei Zeichen. Schon bei 0 dB kommt
+    // das erste Zeichen eines Durchgangs ueber die Schwelle, der Vorlauf
+    // haette nur die Rauschzeichen davor nachgereicht; und der Nachlauf
+    // schrieb nach jedem Durchgang drei Zeichen Salat („ZYZ").
     if (confidence < rttyConfThresholdFor(m_sensitivity)) { return; }
+    zeigeText(text);
+}
 
+void RttyDecoderApplet::zeigeText(const QString& text)
+{
+    if (text.isEmpty()) { return; }
     auto cursor = m_textOutput->textCursor();
     cursor.movePosition(QTextCursor::End);
     cursor.insertText(text);

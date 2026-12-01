@@ -261,6 +261,59 @@ private slots:
         clearProfiles(mgr);
     }
 
+    // 2026-11-30: "Slow" am Streifen blieb am Kiwi stehen, auch nachdem er
+    // nicht mehr "Mein Signal" war -- das Fenster blieb langsam.
+    void tempoAmKiwiGiltNurSolangeMeinSignalLaeuft()
+    {
+        QString a;
+        QString b;
+        QTcpServer stumm;
+        QVERIFY(stumm.listen(QHostAddress::LocalHost, 0));
+        QTcpServer stumm2;
+        QVERIFY(stumm2.listen(QHostAddress::LocalHost, 0));
+        {
+            auto* mw = new MainWindow();
+            mw->show();
+            QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+            auto closeGuard = qScopeGuard([&]{ mw->close(); });
+            KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+            clearProfiles(mgr);
+            a = mgr->addProfile(QStringLiteral("A"),
+                QStringLiteral("127.0.0.1:%1").arg(stumm.serverPort()));
+            b = mgr->addProfile(QStringLiteral("B"),
+                QStringLiteral("127.0.0.1:%1").arg(stumm2.serverPort()));
+            mw->setKiwiOwnSignalProfileForTest(a);
+            mw->setKiwiOwnSignalForTest(true);
+            QVERIFY(mw->kiwiOwnSignalOnForTest());
+            KiwiOwnSignalStrip* strip = mw->kiwiOwnStripForTest();
+            KiwiOwnSignalStrip::Options slow = strip->options();
+            slow.speed = 0;
+            strip->setOptions(slow);
+            QCOMPARE(mgr->profile(a).waterfallRate, 1);
+
+            mw->setKiwiOwnSignalProfileForTest(b);      // A wird abgeloest
+            QCOMPARE(mgr->profile(a).waterfallRate, 0);
+            mw->setKiwiOwnSignalForTest(true);
+            QCOMPARE(mgr->profile(b).waterfallRate, 1);
+            mw->setKiwiOwnSignalForTest(false);
+            QCOMPARE(mgr->profile(b).waterfallRate, 0);
+
+            // Beenden, waehrend der Modus laeuft.
+            mw->setKiwiOwnSignalForTest(true);
+            QCOMPARE(mgr->profile(b).waterfallRate, 1);
+        }
+        QCoreApplication::processEvents();
+        auto* mw = new MainWindow();
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        QVERIFY(mgr->hasProfile(b));
+        QCOMPARE(mgr->profile(b).waterfallRate, 0);
+        KiwiOwnSignalStrip::Options normal = mw->kiwiOwnStripForTest()->options();
+        normal.speed = -1;
+        mw->kiwiOwnStripForTest()->setOptions(normal);
+        clearProfiles(mgr);
+    }
+
     // 2026-11-27 an Martins Station: "Mein Signal" auf einen zweiten Kiwi
     // gestellt, der nicht erreichbar war -- der erste lief weiter und wurde
     // beim Senden stumm.

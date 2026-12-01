@@ -58,6 +58,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-18 — Original for Longpath by Martin Fischer, AI-assisted
 //                 via Anthropic Claude (Cowork).
 //   2026-11-11 — Der Sprachspeicher als Quelle der Sendepumpe (F1…F10
@@ -72,6 +74,7 @@
 
 #include "core/AudioEngine.h"
 #include "core/Ft8Tx.h"
+#include "core/RttyTx.h"
 #include "core/MoxController.h"
 #include "core/FlexVitaStream.h"
 #include "core/strip/StripChain.h"
@@ -215,6 +218,26 @@ void MainWindow::wireFlex()
         }
 
         m_flexTargetSliceId = ziel->sliceIndex();
+
+        // ── Die Scheibe gehoert jetzt der Flex -- auch eine uebernommene
+        //    (2026-12-01) ─────────────────────────────────────────────
+        //
+        // Betreiber an der FLEX-8400: GAR KEIN Ton. Vorher war ein
+        // Verbinden mit der (ausgeschalteten) Anvelina gescheitert. Der
+        // Versuch hatte den Strompool eingerichtet und die Frequenzwache
+        // von RadioModel an Scheibe 0 gehaengt; beides blieb. Die Flex
+        // nahm Scheibe 0, „die Maschine gewinnt" setzte ihre Frequenz --
+        // und die alte Wache legte die Scheibe dabei auf einen echten Strom
+        // („Placement: slice 0 … NewStream stream=0"). Ab da verwarf
+        // flexControllableSlice() sie: kein Ton, kein Abstimmen, keine NR.
+        //
+        // Fuer eine Scheibe, die die Flex SELBST anlegt, gab es den Schutz
+        // schon (`suppressAutoStreamBinding`, siehe oben); fuer eine
+        // uebernommene fehlte er. Ein echtes Geraet, das sich wirklich
+        // verbindet, hebt die Sperre weiter auf (bindUnboundSlices) -- das
+        // ist die gewollte Uebernahme, und nur sie.
+        m_flexSperreVorher = ziel->suppressAutoStreamBinding();
+        ziel->setSuppressAutoStreamBinding(true);
 
         // ── Und sie muss die AKTIVE Scheibe sein (2026-10-22) ────────
         //
@@ -449,9 +472,14 @@ void MainWindow::wireFlex()
                  gewaehlt == NrSlot::NR4 || gewaehlt == NrSlot::MNR);
 
             if (AudioEngine* ae = m_radioModel->audioEngine()) {
+                // NR3 hat einen eigenen Anteil (⚙/Rechtsklick), die
+                // anderen laufen ganz. Fest 1.0 verschluckte bei NR3
+                // schwache Signale samt Rauschen (2026-11-30).
+                const float anteil = gewaehlt == NrSlot::NR3
+                    ? float(s->nr3Strength()) / 100.0f : 1.0f;
                 ae->setExternalAudioNr(s->sliceIndex(),
                                        eigenesVerfahren ? gewaehlt : NrSlot::Off,
-                                       1.0f);
+                                       anteil);
                 ae->setExternalAudioNrTuning(
                     s->sliceIndex(),
                     static_cast<int>(s->nr2GainMethod()),
@@ -495,6 +523,16 @@ void MainWindow::wireFlex()
         for (const auto& c : m_flexNrTuningBand) { disconnect(c); }
         m_flexNrTuningBand.clear();
         m_flexNrTuningBand
+            // NR3-Anteil: rein am Rechner, an die Maschine geht dafuer
+            // nichts -- sonst feuerte jeder Reglerschritt Befehle.
+            << connect(ziel, &SliceModel::nr3StrengthChanged, this, [this, ziel](int prozent) {
+                   if (m_shuttingDown || !m_radioModel) { return; }
+                   if (ziel->activeNr() != NrSlot::NR3) { return; }
+                   if (AudioEngine* ae = m_radioModel->audioEngine()) {
+                       ae->setExternalAudioNr(ziel->sliceIndex(), NrSlot::NR3,
+                                              float(prozent) / 100.0f);
+                   }
+               })
             << connect(ziel, &SliceModel::nr2GainMethodChanged, this, [rauschHinaus](Longpath::EmnrGainMethod) { rauschHinaus(); })
             << connect(ziel, &SliceModel::nr2NpeMethodChanged,  this, [rauschHinaus](Longpath::EmnrNpeMethod)  { rauschHinaus(); })
             << connect(ziel, &SliceModel::nr2AeFilterChanged,   this, [rauschHinaus](bool) { rauschHinaus(); })
@@ -1037,6 +1075,9 @@ void MainWindow::wireFlex()
         // Der FT8-Sender gehoert hierher, nicht in den WDSP-Aufbau:
         // den gibt es beim Flex nicht. Still, bis jemand sendet.
         m_radioModel->stelleFt8SenderBereit();
+        // Und der RTTY-Sender (2026-11-30), aus demselben Grund: ohne
+        // ihn meldete das RTTY-Fenster an der Flex „no transmit path".
+        m_radioModel->stelleRttySenderBereit();
         verdrahteFlexSenden();
 
         // ── Die Maschine folgt dem Blick des Betreibers (2026-10-27) ─
@@ -1633,10 +1674,15 @@ void MainWindow::wireFlex()
         // Panadapter der Maschine dem Fenster — er ist nur das Bild,
         // die Scheibe bleibt, wo sie ist. Erst nach der Ruhe nach dem
         // Verbinden, hoechstens alle zwei Sekunden, und nie neben
-        // einem laufenden Zug.
+        // einem laufenden Zug -- auch nicht neben einem, der schon
+        // an der Maschine ist und auf seine Quittung wartet: sonst
+        // gewinnt die spaetere Quittung, und nach einem Bandwechsel
+        // klebte die VFO-Marke am Rand (2026-12-01,
+        // `FlexFensterZug::fensterRagtHinaus`).
         if (m_flexTargetSliceId >= 0 && m_flexAusschnittUebernommen
             && !(m_flexPanNachzug && m_flexPanNachzug->isActive())
             && !(m_flexZoomZug && m_flexZoomZug->isActive())
+            && !m_radioModel->flexPanZugUnterwegs()
             && FlexFensterZug::ausrichtenFaellig(
                    m_flexUebernommenUhr.isValid()
                        ? m_flexUebernommenUhr.elapsed() : -1,
@@ -1751,10 +1797,16 @@ void MainWindow::wireFlex()
         qCInfo(lcFlexGui) << "Flex-Ton von Scheibe" << m_flexTargetSliceId
                           << "geloest";
         // Nur die eigene wieder wegraeumen. Eine Scheibe, die der
-        // Betreiber selbst hatte, bleibt stehen.
+        // Betreiber selbst hatte, bleibt stehen -- und bekommt ihre
+        // Sperre zurueck, wie sie vor der Flex war (2026-12-01).
         if (m_flexSliceWasCreated && m_radioModel) {
             m_radioModel->removeSlice(m_flexTargetSliceId);
+        } else if (m_radioModel) {
+            if (SliceModel* s = m_radioModel->sliceById(m_flexTargetSliceId)) {
+                s->setSuppressAutoStreamBinding(m_flexSperreVorher);
+            }
         }
+        m_flexSperreVorher = false;
         // Senden abbauen (Stufe 2). Die Baender bleiben haengen, ihre
         // Lambdas kehren aber ohne Zielscheibe sofort um; die Pumpe
         // muss ausdruecklich stehen, sonst zieht sie weiter Mikrofonton
@@ -1854,6 +1906,45 @@ MainWindow::FlexMikBlock MainWindow::flexMikrofonblock(
         }
     }
     return e;
+}
+
+MainWindow::FlexSendeton MainWindow::flexSendetonHolen(
+    Ft8TxSource* ft8, RttyTxSource* rtty, VoiceKeyerPlayer* ansage,
+    AudioEngine* ae, float* ziel, int anzahl)
+{
+    FlexSendeton t{};
+    if (ziel == nullptr || anzahl <= 0) { return t; }
+    if (ft8 != nullptr && ft8->laeuft()) {
+        t.proben = ft8->pullSamples(ziel, anzahl);
+        t.quelle = FlexSendeQuelle::Ft8;
+    } else if (rtty != nullptr && rtty->laeuft()) {
+        t.proben = rtty->pullSamples(ziel, anzahl);
+        t.quelle = FlexSendeQuelle::Rtty;
+    } else if (ansage != nullptr
+               && ansage->state() == VoiceKeyerPlayer::State::Playing) {
+        t.proben = ansage->source()->pullSamples(ziel, anzahl);
+        t.quelle = FlexSendeQuelle::Ansage;
+    } else if (ae != nullptr) {
+        t.proben = ae->pullTxMic(ziel, anzahl);
+        t.quelle = FlexSendeQuelle::Mikrofon;
+    }
+    return t;
+}
+
+float MainWindow::flexDatenFaktor(FlexSendeQuelle quelle)
+{
+    // Ziel: Spitze −3,0 dBFS vor der Maschine (siehe die Messung vom
+    // 2026-10-30 in der Pumpe).
+    constexpr float kZielSpitze = 0.707f;
+    // RttyTxSource legt seine Toene mit 0,5 an (RttyTx.cpp, „dieselbe
+    // Hoehe, mit der die anderen Tonquellen in den Sendeweg gehen").
+    constexpr float kRttyQuelle = 0.5f;
+    switch (quelle) {
+    case FlexSendeQuelle::Ft8:  return kZielSpitze;              // Quelle 1,0
+    case FlexSendeQuelle::Rtty: return kZielSpitze / kRttyQuelle;
+    default: break;
+    }
+    return 1.0f;
 }
 
 qint64 MainWindow::flexFaelligeRahmen(qint64 nsecsVerstrichen,
@@ -1981,8 +2072,6 @@ void MainWindow::verdrahteFlexSenden()
             // Reihenfolge: laeuft FT8, gewinnt FT8. Das Mikrofon ist
             // in dem Augenblick ohnehin nicht gemeint, und zwei
             // Quellen zu mischen hiesze, sich selbst zu stoeren.
-            int geholt = 0;
-            bool vonFt8 = false;
             //
             // Der Sprachspeicher (2026-11-11) ist eine dritte Quelle,
             // aber kein Datensignal: eine Ansage ist aufgenommene
@@ -1990,18 +2079,18 @@ void MainWindow::verdrahteFlexSenden()
             // Mikrofon (vonFt8 bleibt false). Beim eigenen Geraet holt
             // ihn der Mikrofon-Router ab; den hat die Flex nicht, also
             // hier -- sonst ging F1 mit offenem Mikrofon auf Sendung.
-            VoiceKeyerPlayer* const ansage = m_radioModel->voiceKeyerPlayer();
-            if (Ft8TxSource* ft8 = m_radioModel->ft8TxSource();
-                ft8 && ft8->laeuft()) {
-                geholt = ft8->pullSamples(m_flexMikMono.data(), kRahmen);
-                vonFt8 = true;
-            } else if (ansage != nullptr
-                       && ansage->state() == VoiceKeyerPlayer::State::Playing) {
-                geholt = ansage->source()->pullSamples(m_flexMikMono.data(), kRahmen);
-            } else {
-                geholt = ae->pullTxMic(m_flexMikMono.data(), kRahmen);
-                ++m_flexTxVomMik;
-            }
+            //
+            // RTTY (2026-11-30) ist eine vierte, und ein Datensignal
+            // wie FT8: konstante Huellkurve, kein Kanalzug. Ohne diesen
+            // Zweig ging bei RTTY-Senden an der Flex das Mikrofon
+            // hinaus. Die Wahl steht in flexSendetonHolen().
+            const FlexSendeton ton = flexSendetonHolen(
+                m_radioModel->ft8TxSource(), m_radioModel->rttyTxSource(),
+                m_radioModel->voiceKeyerPlayer(), ae,
+                m_flexMikMono.data(), kRahmen);
+            const int geholt = ton.proben;
+            const bool vonFt8 = ton.datenSignal();   // FT8 oder RTTY
+            if (ton.quelle == FlexSendeQuelle::Mikrofon) { ++m_flexTxVomMik; }
             if (geholt <= 0) { return; }
 
             // ── Der erzeugte Ton braucht Luft nach oben (2026-10-28) ─
@@ -2057,7 +2146,10 @@ void MainWindow::verdrahteFlexSenden()
             // Gedaempft wird NUR der erzeugte Ton: das Mikrofon hat
             // seine eigene Aussteuerung und ist hier nicht gemeint.
             if (vonFt8) {
-                constexpr float kFt8Pegel = 0.707f;   // −3,0 dB
+                // FT8: 0,707 (−3,0 dB). RTTY kommt mit 0,5 und wird auf
+                // dieselbe Spitze gehoben -- flexDatenFaktor().
+                const float kFt8Pegel = flexDatenFaktor(ton.quelle);
+                constexpr float kFt8PegelFt8 = 0.707f;   // −3,0 dB
                 constexpr float kGrenze   = 0.95f;    // −0,4 dBFS
                 // Die Falle, die beim Heben des Pegels fast
                 // zugeschnappt waere, kann jetzt nicht mehr
@@ -2066,7 +2158,7 @@ void MainWindow::verdrahteFlexSenden()
                 // leise hinaus. Das faellt beim Uebersetzen auf, nicht
                 // erst am Band. Gegenprobe gefahren: mit 0,99 gegen
                 // 0,5 bricht der Bau mit genau diesem Satz ab.
-                static_assert(kFt8Pegel <= kGrenze,
+                static_assert(kFt8PegelFt8 <= kGrenze,
                               "Der Sendepegel liegt ueber der Klammer — "
                               "jede Probe wuerde geklemmt und der Ton "
                               "ginge verzerrt und breit hinaus.");
@@ -2083,7 +2175,8 @@ void MainWindow::verdrahteFlexSenden()
                 if (spitze > m_flexFt8Spitze) {
                     m_flexFt8Spitze = spitze;
                     qCInfo(lcFlexGui).nospace()
-                        << "FT8-Sendepegel: Spitze " << spitze << " ("
+                        << (ton.quelle == FlexSendeQuelle::Rtty ? "RTTY" : "FT8")
+                        << "-Sendepegel: Spitze " << spitze << " ("
                         << (20.0 * std::log10(std::max(spitze, 1.0e-6f)))
                         << " dBFS vor der Maschine)";
                 }
