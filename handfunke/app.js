@@ -3842,6 +3842,11 @@ zeichneBedienung();
 //
 // Nutzen schon heute: der Pegelbalken. Ohne ihn weiss am Telefon niemand, ob
 // das Mikrofon ueberhaupt etwas hoert, und das ist die erste Frage.
+// Die SENDEN-Taste braucht das Mikrofon (2026-12-01): an der Flex-Bruecke
+// kommt der Sendeton vom Telefon, nicht vom Mac. Ohne Ton loest die Bruecke
+// nach kurzer Zeit wieder ("kein ton vom telefon"). Die Halteleiste unten
+// fuellt diese beiden Griffe.
+const mikFuerSenden = { an: () => {}, aus: () => {} };
 {
   const reihe   = $('mikrow');
   const taste   = $('mikhalt');
@@ -3913,7 +3918,7 @@ zeichneBedienung();
     spitzeE.style.left = '0%';
     spitzeHalten = 0;
     meldung.textContent = mik.strecke
-      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT · VERWORFEN, WEIL NICHT GETASTET`
+      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT`
       : '';
   };
 
@@ -3926,6 +3931,9 @@ zeichneBedienung();
     meldung.className = 'mikmeldung warn';
     meldung.textContent = ('SENDEN ABGELEHNT — ' + grund).toUpperCase();
   });
+
+  mikFuerSenden.an = () => { anfangen(null); };
+  mikFuerSenden.aus = aufhoeren;
 
   taste.addEventListener('pointerdown', anfangen);
   taste.addEventListener('pointerup', aufhoeren);
@@ -3959,7 +3967,8 @@ zeichneBedienung();
 // Entwurf 1 (Haltetaste), gewaehlt 2026-10-04: Druecken tastet, Loslassen
 // loest. Es gibt keinen Sendezustand ohne Finger. Die Logik steht in
 // sendetaste.js und ist dort geprueft (pruefe-sendetaste.mjs); hier nur
-// die Verdrahtung. Der Ton kommt vom Mac, das Telefon tastet nur.
+// die Verdrahtung. Seit 2026-12-01 startet SENDEN auch das Mikrofon des
+// Telefons (Flex-Bruecke: der Sendeton kommt von hier).
 //
 // Ohne SENDEN_FREIGABE passiert hier NICHTS: die Entsicherung bleibt
 // verborgen, beide Tasten behalten `.locked` (pointer-events:none).
@@ -3982,7 +3991,7 @@ zeichneBedienung();
     tune.classList.toggle('haelt', !!h && h.art === TUNE);
   };
 
-  const loesen = () => { taste.loslassen(jetzt()); zeigen(); };
+  const loesen = () => { taste.loslassen(jetzt()); mikFuerSenden.aus(); zeigen(); };
 
   if (taste.moeglich) {
     sicher.hidden = false;
@@ -3997,6 +4006,9 @@ zeichneBedienung();
       el.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         try { el.setPointerCapture(ev.pointerId); } catch (_) { /* egal */ }
+        // Mikrofon ZUERST und noch im Fingertipp: getUserMedia braucht auf
+        // iOS die Berechtigung des Tippens.
+        if (art === SENDEN && taste.entsichert(jetzt())) { mikFuerSenden.an(); }
         taste.druecken(art, state.trx, jetzt());
         zeigen();
       });
@@ -4018,7 +4030,7 @@ zeichneBedienung();
     });
     // Lehnt der Server ab, wird geloest und der Grund gesagt.
     link.addEventListener('txfehler', (e) => {
-      taste.loslassen(0); taste.verriegeln(); zeigen();
+      taste.loslassen(0); taste.verriegeln(); mikFuerSenden.aus(); zeigen();
       const m = $('mikmeldung');
       if (m) { m.className = 'mikmeldung warn';
                m.textContent = 'SENDEN ABGELEHNT \u2014 ' + ablehnText(e.detail && e.detail.text); }
