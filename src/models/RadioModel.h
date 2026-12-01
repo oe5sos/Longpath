@@ -4442,6 +4442,7 @@ private:
     QString              m_flexVerriegelungsGrund;
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
+    bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;

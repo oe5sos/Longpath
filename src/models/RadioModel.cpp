@@ -8420,6 +8420,7 @@ QString RadioModel::flexSwrBandKennung() const
 bool RadioModel::flexTasten(bool tasten)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) {
+        m_flexGetastet = false;
         if (tasten) {
             qCWarning(lcConnection) << "Flex: nicht getastet — keine Verbindung";
             emit flexNichtGetastet(tr("no connection to the radio"));
@@ -8530,6 +8531,7 @@ bool RadioModel::flexTasten(bool tasten)
     }
 
     m_flexConnection->sendCommand(FlexCommandWire::xmitCommand(tasten));
+    m_flexGetastet = tasten;
     qCInfo(lcConnection) << "Flex:" << (tasten ? "getastet" : "geloest");
     return true;
 }
