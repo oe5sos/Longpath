@@ -96,6 +96,11 @@ public:
     int   shiftHz()         const { return m_shiftHz; }
     float baudRate()        const { return m_baudRate; }
     bool  reversePolarity() const { return m_reverse; }
+    /// Wie viele Proben noch auf den Arbeitsfaden warten (2026-12-01).
+    /// Fuer Pruefstaende: sie fuettern schneller als Echtzeit und duerfen
+    /// den Ring (vier Sekunden) nicht ueberlaufen lassen -- sonst setzt
+    /// der Dekoder zurueck und liest an der Naht ein Zeichen Salat.
+    int   ausstehendeProben() const;
 
     /// Ab hier gilt ein Signal als „LOCK" (geglaettetes Mass, dB).
     /// Gemessen in tst_rtty_rauschsperre: Rauschen allein bleibt unter
@@ -158,7 +163,7 @@ private:
     static constexpr int    kRingCapacity = static_cast<int>(kSampleRate) * sizeof(float) * 4;
 
     QThread*   m_workerThread{nullptr};
-    QMutex     m_bufMutex;
+    mutable QMutex m_bufMutex;
     QByteArray m_ringBuf;
 
     std::atomic<bool>  m_running{false};
