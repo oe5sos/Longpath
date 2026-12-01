@@ -8858,8 +8858,16 @@ void MainWindow::populateDefaultMeter()
     });
     connect(m_rttyDecoderApplet, &RttyDecoderApplet::rufzeichenGewaehlt, this,
             [this](const QString& call) {
-        if (call.isEmpty() || !m_rotorPanel) { return; }
-        m_rotorPanel->folgeFt8Partner(call);
+        if (call.isEmpty()) { return; }
+        if (m_rotorPanel) { m_rotorPanel->folgeFt8Partner(call); }
+#ifdef LONGPATH_HAVE_CONTESTPROGRAMM
+        // Und in die Eingabezeile des Contestprogramms, wenn es offen ist
+        // (2026-12-01) -- wie N1MM: der Klick im Empfangstext fuellt das
+        // Entry Window. Geloggt wird dort mit dessen eigener Taste.
+        if (m_contestFenster && m_contestFenster->istOffen()) {
+            m_contestFenster->setzeRufzeichen(call);
+        }
+#endif
     });
 
     // CwDecoderApplet (2026-09-21) -- visible only when the active slice's
