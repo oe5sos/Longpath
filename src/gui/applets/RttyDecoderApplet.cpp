@@ -388,11 +388,15 @@ void RttyDecoderApplet::buildUI()
     //
     // Die Eingabezeile von N1MM in klein: wen ich arbeite und was er mir
     // gab. Daraus fuellen sich {CALL} und das Log.
-    auto* logRow = new QHBoxLayout();
+    // Bricht um wie die Zeilen darueber (2026-12-01).
+    auto* logRow = new FlowLayout(nullptr, 6, 4);
     m_callFeld = new QLineEdit(this);
     m_callFeld->setPlaceholderText(tr("Call"));
     m_callFeld->setFont(Style::monoFont(font(), Style::kFontSmall));
-    m_callFeld->setMaximumWidth(110);
+    // Feste Breite: dehnbar, aber gedeckelt liess im FlowLayout eine
+    // Luecke zwischen Call und Exch (2026-12-01).
+    m_callFeld->setFixedWidth(100);
+    m_callFeld->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     connect(m_callFeld, &QLineEdit::textEdited, this, [this](const QString& t) {
         // Baudot kennt keine Kleinbuchstaben, das Log auch nicht.
         const int pos = m_callFeld->cursorPosition();
@@ -409,7 +413,9 @@ void RttyDecoderApplet::buildUI()
     m_exchFeld->setPlaceholderText(tr("Exch"));
     m_exchFeld->setFont(Style::monoFont(font(), Style::kFontSmall));
     m_exchFeld->setToolTip(tr("The exchange the other station sent."));
-    logRow->addWidget(m_exchFeld, 1);
+    m_exchFeld->setMinimumWidth(80);
+    m_exchFeld->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    logRow->addWidget(m_exchFeld);
 
     m_logBtn = styledButton(tr("Log"), 48);
     m_logBtn->setToolTip(tr("Log this contact (Call, Exch, serial number)."));
@@ -428,15 +434,15 @@ void RttyDecoderApplet::buildUI()
     // sendet wie die F-Taste selbst (MainWindowHotKeyTargets leitet
     // F1–F12 in RTTY hierher statt an den Sprachspeicher).
     m_makros = RttyMakros::laden();
-    auto* makroGitter = new QGridLayout();
-    makroGitter->setContentsMargins(0, 0, 0, 0);
-    makroGitter->setHorizontalSpacing(4);
-    makroGitter->setVerticalSpacing(4);
+    // Ein FlowLayout statt eines festen 2x6-Gitters (2026-12-01): im
+    // schmalen Feld werden es eben drei oder vier Reihen, statt dass die
+    // Tasten abgeschnitten werden.
+    auto* makroGitter = new FlowLayout(nullptr, 4, 4);
     for (int i = 0; i < RttyMakros::kAnzahl; ++i) {
         QPushButton* b = styledButton(QString(), -1);
         b->setFont(Style::capsFont(font(), Style::kFontCaption));
         connect(b, &QPushButton::clicked, this, [this, i]() { sendeMakro(i); });
-        makroGitter->addWidget(b, i / 6, i % 6);
+        makroGitter->addWidget(b);
         m_makroKnoepfe.append(b);
     }
     root->addLayout(makroGitter);
