@@ -12,6 +12,7 @@
 
 #include "RttyDecoderApplet.h"
 #include "gui/HGauge.h"
+#include "gui/widgets/FlowLayout.h"
 #include "gui/StyleConstants.h"
 #include "gui/RttyDecoderSensitivity.h"
 
@@ -35,9 +36,12 @@
 #include <QSlider>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QLoggingCategory>
 #include <QHBoxLayout>
 
 #include <cmath>
+
+Q_LOGGING_CATEGORY(lcRttyFenster, "longpath.rtty", QtInfoMsg)
 
 namespace Longpath {
 
@@ -129,8 +133,57 @@ RttyDecoderApplet::RttyDecoderApplet(RadioModel* model, QWidget* parent)
         if (got >= 2) {
             m_decoder->feedAudio(scratch.data(), got / 2);
         }
+        pruefeTonEingang(got);
     });
     m_pumpTimer->start();
+
+    // ── Und jetzt binden (2026-12-01) ────────────────────────────────
+    //
+    // initReceiverBinding() oben kennt die Scheibe schon, aber der Ring
+    // des Abgriffs entsteht erst hier -- updateAudioTap() stieg darum
+    // aus, und ein Fenster, das NACH der Scheibe entstand, bekam nie
+    // Ton (tst_rtty_flex_ton, „verbindungVorDemFenster").
+    if (SliceModel* s = boundSlice(); s != m_slice) {
+        setSlice(s);
+    } else {
+        updateAudioTap();
+    }
+}
+
+// ── Kommt Ton an? (2026-12-01) ───────────────────────────────────────
+//
+// Betreiber an der Flex: „0.7 dB · NO LOCK", beide Balken still -- und
+// die Frage, ob der Dekoder ueberhaupt Ton bekommt. Das geglaettete Mass
+// steht bei Rauschen und bei allem, was kein RTTY ist, ruhig um 0,7 dB;
+// von „kein Ton" ist das am Bildschirm nicht zu unterscheiden. Darum
+// sagt die Kapsel es selbst („NO AUDIO"), und das Protokoll meldet jeden
+// Wechsel -- ohne jeden Pumpenschlag zu protokollieren.
+void RttyDecoderApplet::pruefeTonEingang(int proben)
+{
+    if (proben >= 2) {
+        m_letzterTon.start();
+        if (!m_tonDa) {
+            m_tonDa = true;
+            qCInfo(lcRttyFenster).noquote()
+                << "Ton am RTTY-Dekoder: ja (Scheibe"
+                << (m_slice ? m_slice->sliceIndex() : -1) << ")";
+        }
+        return;
+    }
+    constexpr qint64 kOhneTonMs = 1500;
+    if (m_tonDa && m_letzterTon.isValid() && m_letzterTon.elapsed() > kOhneTonMs) {
+        m_tonDa = false;
+        qCWarning(lcRttyFenster).noquote()
+            << "Ton am RTTY-Dekoder: keiner seit" << kOhneTonMs << "ms (Scheibe"
+            << (m_slice ? m_slice->sliceIndex() : -1) << ")";
+        if (m_lockCapsule) {
+            m_lockCapsule->setText(tr("NO AUDIO"));
+            m_lockCapsule->setStyleSheet(QStringLiteral(
+                "QLabel { background: %1; color: %2; border: 1px solid %3;"
+                " border-radius: 10px; padding: 0 10px; }")
+                .arg(Style::kBadgeOffBg, Style::kTextTertiary, Style::kBorder));
+        }
+    }
 }
 
 RttyDecoderApplet::~RttyDecoderApplet()
@@ -155,8 +208,16 @@ void RttyDecoderApplet::buildUI()
     // Kein eigener Kopf: Zelle bzw. Fenster tragen ihn (auf dem Blatt
     // vom 2026-09-17 stand "RTTY DECODER" zweimal uebereinander).
 
+    // ── Alles bricht um, nichts wird abgeschnitten (2026-12-01) ────────
+    //
+    // Betreiber: das RTTY-Fenster im schmalen Combined-2-Feld war
+    // abgeschnitten („Send/Empf. halb weg"). Seine Regel vom selben Tag:
+    // alles passt sich der Breite an. Die Zeilen sind darum FlowLayouts
+    // wie beim FT8-Fenster -- wird es schmal, rutscht der Rest in die
+    // naechste Zeile, statt zusammengequetscht zu werden.
+
     // -- Row 1: status ---------------------------------------------------
-    auto* statusRow = new QHBoxLayout();
+    auto* statusRow = new FlowLayout(nullptr, 6, 4);
     m_markShiftInfo = new QLabel(QStringLiteral("Mark — Hz · Shift — Hz"), this);
     m_markShiftInfo->setFont(Style::monoFont(font(), 11));
     m_markShiftInfo->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
@@ -184,12 +245,15 @@ void RttyDecoderApplet::buildUI()
     root->addLayout(statusRow);
 
     // -- Row 2: mark/space levels -----------------------------------------
-    auto* levelRow = new QHBoxLayout();
+    // Nebeneinander, wenn Platz ist, sonst untereinander (2026-12-01).
+    auto* levelRow = new FlowLayout(nullptr, 6, 4);
     m_markLevel = new HGauge(this);
+    m_markLevel->setSizePolicy(QSizePolicy::Expanding, m_markLevel->sizePolicy().verticalPolicy());
     m_markLevel->setTitle(QStringLiteral("MARK"));
     m_markLevel->setRange(0.0, 1.0);
     levelRow->addWidget(m_markLevel);
     m_spaceLevel = new HGauge(this);
+    m_spaceLevel->setSizePolicy(QSizePolicy::Expanding, m_spaceLevel->sizePolicy().verticalPolicy());
     m_spaceLevel->setTitle(QStringLiteral("SPACE"));
     m_spaceLevel->setRange(0.0, 1.0);
     levelRow->addWidget(m_spaceLevel);
@@ -208,7 +272,7 @@ void RttyDecoderApplet::buildUI()
     root->addWidget(m_textOutput);
 
     // -- Row 4: controls -----------------------------------------------------
-    auto* ctrlRow = new QHBoxLayout();
+    auto* ctrlRow = new FlowLayout(nullptr, 6, 4);
     m_baudCombo = new QComboBox(this);
     for (double b : kBaudRates) {
         m_baudCombo->addItem(QStringLiteral("%1 Bd").arg(b, 0, 'f', 2), b);
@@ -234,7 +298,15 @@ void RttyDecoderApplet::buildUI()
     });
     ctrlRow->addWidget(m_reverseBtn);
 
-    ctrlRow->addWidget(new QLabel(QStringLiteral("Empf."), this));
+    // Beschriftung, Regler und Wert bleiben beisammen: ein Kasten, der als
+    // Ganzes umbricht, mit einer Mindestbreite, unter der der Regler nicht
+    // mehr bedienbar waere.
+    auto* sperrKasten = new QWidget(this);
+    auto* sperrReihe = new QHBoxLayout(sperrKasten);
+    sperrReihe->setContentsMargins(0, 0, 0, 0);
+    sperrReihe->setSpacing(4);
+    sperrReihe->addWidget(new QLabel(QStringLiteral("Empf."), sperrKasten));
+    sperrKasten->setMinimumWidth(150);
     m_sensitivitySlider = new QSlider(Qt::Horizontal, this);
     m_sensitivitySlider->setRange(0, 100);
     m_sensitivityValue = insetValue(QString::number(kRttySensitivityDefault), 32);
@@ -246,7 +318,8 @@ void RttyDecoderApplet::buildUI()
         m_sensitivityValue->setText(QString::number(v));
         saveSettings();
     });
-    ctrlRow->addLayout(sliderRow(QString(), m_sensitivitySlider, m_sensitivityValue, 0));
+    sperrReihe->addLayout(sliderRow(QString(), m_sensitivitySlider, m_sensitivityValue, 0), 1);
+    ctrlRow->addWidget(sperrKasten);
 
     m_clearBtn = styledButton(QStringLiteral("Leeren"), 60);
     connect(m_clearBtn, &QPushButton::clicked, this, [this]() {
@@ -266,8 +339,12 @@ void RttyDecoderApplet::buildUI()
     // selbst sendet.
     root->addWidget(divider());
 
-    auto* sendRow = new QHBoxLayout();
+    auto* sendRow = new FlowLayout(nullptr, 6, 4);
     m_textFeld = new QLineEdit(this);
+    // Dehnt sich in seiner Zeile; Send und Stop rutschen bei schmalem
+    // Fenster darunter (wie im FT8-Fenster).
+    m_textFeld->setMinimumWidth(120);
+    m_textFeld->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_textFeld->setPlaceholderText(tr("Text to send"));
     m_textFeld->setToolTip(tr(
         "Baudot has no lower case and no accented letters. Anything it "
@@ -275,7 +352,7 @@ void RttyDecoderApplet::buildUI()
     connect(m_textFeld, &QLineEdit::returnPressed, this, [this]() {
         sendeText(m_textFeld->text());
     });
-    sendRow->addWidget(m_textFeld, 1);
+    sendRow->addWidget(m_textFeld);
 
     m_sendBtn = styledButton(tr("Send"), 64);
     connect(m_sendBtn, &QPushButton::clicked, this, [this]() {
