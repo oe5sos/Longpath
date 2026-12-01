@@ -2322,6 +2322,10 @@ void MainWindow::detachApplet(AppletWidget* applet, int dockIndex,
                                                    avail);
             }
             win->setGeometry(clamped);
+            // Und beim ersten echten Zeigen noch einmal -- auch wenn das
+            // erst viel spaeter geschieht (2026-12-01, siehe
+            // AppletFloatingWindow::setzeSollRechteck).
+            win->setzeSollRechteck(clamped);
             gesetztesRechteck = clamped;
             trustedRectApplied = true;
         }
