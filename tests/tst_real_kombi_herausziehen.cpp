@@ -61,11 +61,8 @@ private:
     {
         QWidget* reihe = feld->kopfleistenWidget();
         raeumeAuf();
-        // Lange Namen kuerzt die Pille (KombiApplet::chipNachziehen).
-        const QString kurz = text.size() > 11
-                                 ? text.left(10) + QStringLiteral("\u2026") : text;
         for (QPushButton* b : reihe->findChildren<QPushButton*>()) {
-            if (b->text() == kurz) { return b; }
+            if (b->text() == text) { return b; }
         }
         return nullptr;
     }

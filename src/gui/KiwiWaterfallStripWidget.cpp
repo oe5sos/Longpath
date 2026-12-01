@@ -58,7 +58,11 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
     header->setContentsMargins(0, 0, 0, 0);
     header->setSpacing(6);
 
+    m_displayName = displayName;
     m_nameLabel = new QLabel(displayName, this);
+    m_nameLabel->setObjectName(QStringLiteral("kiwiStripName"));
+    // Der Name nimmt, was frei ist, und wird notfalls gekuerzt (ordneKopf).
+    m_nameLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_nameLabel->setTextFormat(Qt::PlainText);
     m_nameLabel->setStyleSheet(
         QStringLiteral("QLabel { color: %1; font-size: 11px; }").arg(ink()));
@@ -195,6 +199,11 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
     header->addWidget(m_closeButton, 0);
 
     layout->addLayout(header);
+    m_kopf = header;
+    m_kopf2 = new QHBoxLayout;
+    m_kopf2->setContentsMargins(0, 0, 0, 0);
+    m_kopf2->setSpacing(6);
+    layout->addLayout(m_kopf2);
     layout->addStretch(1);
     // Waechst mit dem Fenster (Betreiber 2026-11-25: "die Fenster oben soll
     // man groesser machen koennen").
@@ -217,13 +226,84 @@ void KiwiWaterfallStripWidget::setLost(const QString& title, const QString& deta
 void KiwiWaterfallStripWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    // Alles unter der Kopfzeile (Bild und Achse).
-    m_lost->setGeometry(1, 28, width() - 2, height() - 29);
+    ordneKopf();
+}
+
+void KiwiWaterfallStripWidget::ordneKopf()
+{
+    if (!m_lost) { return; }
+    const int innen = width() - 18;   // Raender des Streifens
+    const int luft = m_kopf->spacing();
+    // Pegel und Frequenz mit Platz fuer die laengste Zahl, sonst huepfte
+    // der Kopf an der Grenze mit jeder Zeile.
+    const auto zahlBreite = [](QLabel* l, const QString& laengste) {
+        l->ensurePolished();
+        return qMax(l->sizeHint().width(), l->fontMetrics().horizontalAdvance(laengste));
+    };
+    const int freq = m_freqLabel->text().isEmpty()
+                         ? 0 : zahlBreite(m_freqLabel, QStringLiteral("28888.8 kHz"));
+    const int peak = zahlBreite(m_peakLabel, QStringLiteral("-188 dBm"));
+    const int span = m_spanLabel->text().isEmpty()
+                         ? 0 : m_spanLabel->sizeHint().width();
+    int knoepfe = m_soundButton->sizeHint().width();
+    for (QWidget* k : {static_cast<QWidget*>(m_zoomOut), static_cast<QWidget*>(m_zoomIn),
+                       static_cast<QWidget*>(m_optionsButton),
+                       static_cast<QWidget*>(m_expandButton),
+                       static_cast<QWidget*>(m_closeButton)}) {
+        knoepfe += k->maximumWidth() + luft;
+    }
+    m_nameLabel->ensurePolished();
+    const int name = m_nameLabel->fontMetrics().horizontalAdvance(m_displayName) + 2;
+    const bool zwei = name + freq + peak + span + knoepfe + 4 * luft > innen;
+
+    if (zwei != m_zweiZeilen) {
+        m_zweiZeilen = zwei;
+        QHBoxLayout* von = zwei ? m_kopf : m_kopf2;
+        QHBoxLayout* nach = zwei ? m_kopf2 : m_kopf;
+        for (QWidget* w : {static_cast<QWidget*>(m_spanLabel),
+                           static_cast<QWidget*>(m_zoomOut),
+                           static_cast<QWidget*>(m_zoomIn),
+                           static_cast<QWidget*>(m_soundButton),
+                           static_cast<QWidget*>(m_optionsButton),
+                           static_cast<QWidget*>(m_expandButton),
+                           static_cast<QWidget*>(m_closeButton)}) {
+            von->removeWidget(w);
+            nach->addWidget(w, 0);
+        }
+        // Unten: Bereich links, die Knoepfe rechts.
+        if (zwei) {
+            m_kopf2->insertStretch(1, 1);
+        } else {
+            while (m_kopf2->count() > 0) { delete m_kopf2->takeAt(0); }
+        }
+        update();
+    }
+    // Nur Beiwerk weicht, nie ein Knopf.
+    m_spanLabel->setVisible(!zwei || span + luft + knoepfe <= innen);
+    const int nameMindest = 40;
+    const bool mitFreq = !zwei || nameMindest + luft + freq <= innen;
+    const bool mitPeak = !zwei || nameMindest + freq + peak + 2 * luft <= innen;
+    m_freqLabel->setVisible(mitFreq);
+    m_peakLabel->setVisible(mitPeak);
+
+    int fuerName = innen;
+    if (mitFreq && freq > 0) { fuerName -= freq + luft; }
+    if (mitPeak) { fuerName -= peak + luft; }
+    const QString gezeigt = zwei
+        ? m_nameLabel->fontMetrics().elidedText(m_displayName, Qt::ElideRight,
+                                                qMax(0, fuerName - 2))
+        : m_displayName;
+    m_nameLabel->setText(gezeigt);
+    m_nameLabel->setToolTip(gezeigt == m_displayName ? QString() : m_displayName);
+
+    // Alles unter dem Kopf (Bild und Achse).
+    m_lost->setGeometry(1, bildOben() - 2, width() - 2, height() - bildOben() + 1);
 }
 
 void KiwiWaterfallStripWidget::setDisplayName(const QString& name)
 {
-    m_nameLabel->setText(name);
+    m_displayName = name;
+    ordneKopf();
 }
 
 QString KiwiWaterfallStripWidget::frequencyText() const
@@ -297,6 +377,7 @@ void KiwiWaterfallStripWidget::pushRow(const QVector<float>& binsDbm,
     }
 
     m_peakLabel->setText(QStringLiteral("%1 dBm").arg(qRound(maxDbm)));
+    ordneKopf();
     update();
 }
 
@@ -509,7 +590,8 @@ void KiwiWaterfallStripWidget::paintEvent(QPaintEvent* event)
     }
     const bool axis = m_highHz > m_lowHz;
     const int axisH = axis ? 14 : 0;
-    const QRect target(9, 30, width() - 18, height() - 39 - axisH);
+    const QRect target(9, bildOben(), width() - 18,
+                       height() - bildOben() - 9 - axisH);
     if (target.height() > 0 && target.width() > 0 && m_history.width() > 0) {
         painter.drawImage(target, m_history);
     }

@@ -36,7 +36,9 @@ public:
     QSize sizeHint() const override { return QSize(560, 460); }
     // Untergrenze fuer die gemerkte Fenstergroesse: ein leeres Fenster
     // schrumpfte frueher auf 125 x 93 und blieb so, unsichtbar klein.
-    QSize minimumSizeHint() const override { return QSize(420, 300); }
+    // Die Breite klein: das Panel liegt auch im schmalen Combined, und mit
+    // 420 stand dort alles rechts im Verborgenen (2026-12-01).
+    QSize minimumSizeHint() const override { return QSize(220, 300); }
 
     QString appletId()    const override { return QStringLiteral("kiwiWaterfalls"); }
     QString appletTitle() const override { return tr("KIWI WATERFALLS"); }

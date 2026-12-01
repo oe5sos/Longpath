@@ -20,6 +20,8 @@
 //                 eines anderen Feldes); kein Absturz mehr, wenn die
 //                 Kopfleiste mit der Pillenreihe stirbt. Martin Fischer,
 //                 AI-assisted via Anthropic Claude.
+//   2026-12-01 — Die Pillen kuerzen sich nach der vorhandenen Breite.
+//                 Martin Fischer, AI-assisted via Anthropic Claude.
 //   2026-12-01 — Rechtsklick auf die Pille oeffnet ein Fenster,
 //                 Doppelklick klappt auf und zu. Martin Fischer,
 //                 AI-assisted via Anthropic Claude.
@@ -39,6 +41,8 @@
 #include <QSizePolicy>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QVBoxLayout>
 
 namespace Longpath {
@@ -53,6 +57,59 @@ bool istSendeseite(const QWidget* w)
     const auto* a = qobject_cast<const AppletWidget*>(w);
     return a && a->appletId() == QLatin1String("Tx");
 }
+
+// ── Eine Pille, die sich der Breite anpasst (2026-12-01) ───────────
+//
+// Betreiber, mit Bild vom schmalen „Combined 2" („D Recor", „ANSCRI"):
+// „alles müssen sich immer an die breite grundsätzlich anpassen". Ein
+// gewoehnlicher Knopf wird unter seiner Textbreite beidseits
+// abgeschnitten. text() bleibt der volle Name; gemalt wird, was
+// hineinpasst: der Name, sonst mit Auslassungszeichen, zuletzt wenigstens
+// der Anfangsbuchstabe.
+class KombiPille : public QPushButton {
+public:
+    KombiPille(const QString& name, QWidget* parent) : QPushButton(name, parent)
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+    // Das Stilblatt laeszt innen 3 statt 7 Punkte (Platz fuer den Text,
+    // wenn es eng wird); hier kommen die je 4 wieder dazu -- breit sieht
+    // die Pille aus wie vorher.
+    QSize sizeHint() const override
+    {
+        return QPushButton::sizeHint() + QSize(8, 0);
+    }
+    QSize minimumSizeHint() const override
+    {
+        return QSize(18, QPushButton::minimumSizeHint().height());
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* ev) override
+    {
+        QPushButton::resizeEvent(ev);
+        setProperty("gezeigt", gezeigt());
+    }
+    void paintEvent(QPaintEvent*) override
+    {
+        QStylePainter maler(this);
+        QStyleOptionButton wahl;
+        initStyleOption(&wahl);
+        wahl.text = gezeigt();
+        maler.drawControl(QStyle::CE_PushButton, wahl);
+    }
+
+private:
+    QString gezeigt() const
+    {
+        const int platz = width() - 8;   // Rahmen und Innenabstand
+        const QFontMetrics mass = fontMetrics();
+        if (mass.horizontalAdvance(text()) <= platz) { return text(); }
+        const QString kurz = mass.elidedText(text(), Qt::ElideRight, platz);
+        // Nur Punkte erkennt niemand.
+        return kurz.size() < 2 ? text().left(1) : kurz;
+    }
+};
 }  // namespace
 
 KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kennung)
@@ -724,7 +781,7 @@ void KombiApplet::chipNachziehen()
             "  background: %1; color: %2;"
             "  border: 1px solid %3; border-radius: 7px;"
             "  font-size: 9px; font-weight: bold;"
-            "  padding: 0px 7px;"
+            "  padding: 0px 3px;"
             "}"
             "QPushButton:hover { color: %4; }")
             .arg(QLatin1String(Style::kButtonBg),
@@ -735,11 +792,8 @@ void KombiApplet::chipNachziehen()
 
     for (int i = 0; i < s.size(); ++i) {
         QWidget* seite = s.at(i);
-        // Lange Namen kuerzen: "Rotor / Log" neben zwei anderen
-        // Pillen sprengt sonst eine schmale Spalte.
-        QString text = nameVon(seite);
-        if (text.size() > 11) { text = text.left(10) + QStringLiteral("…"); }
-        auto* b = new QPushButton(text, m_chip);
+        // Gekuerzt wird nach der Breite, die da ist (KombiPille).
+        auto* b = new KombiPille(nameVon(seite), m_chip);
         b->setCheckable(true);
         b->setChecked(i == aktiv);
         b->setCursor(Qt::PointingHandCursor);

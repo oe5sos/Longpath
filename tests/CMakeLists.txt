@@ -2884,6 +2884,8 @@ if(TEST tst_kombi_feld)
 endif()
 
 longpath_add_test(tst_kombi_blaetter_rx_phone)
+# 2026-12-01 -- Pillen, Kiwi-Hinweis und Kiwi-Panel passen in jede Breite.
+longpath_add_test(tst_kombi_breite)
 longpath_add_test(tst_kombi_ausrichtung_rx_phone)
 if(TEST tst_kombi_ausrichtung_rx_phone)
     set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
