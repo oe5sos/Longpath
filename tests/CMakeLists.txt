@@ -5678,6 +5678,9 @@ longpath_add_test(tst_profil_loeschen_laesst_andere_stehen)
 target_compile_definitions(tst_profil_loeschen_laesst_andere_stehen PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_profil_loeschen_laesst_andere_stehen)
+# 2026-12-01: im Vollbild skalierten die schwebenden Fenster ungleich.
+longpath_add_test(tst_schwebende_vollbildwechsel)
+list(APPEND _longpath_grosser_schirm tst_schwebende_vollbildwechsel)
 # 2026-11-17: das TX-Fenster verschwand in FT8 bei jedem Profilwechsel --
 # sein Profil fuehrte TX doppelt (eigenes Fenster UND Kombi-Feld), und
 # die Kombi-Fuellung zog es am Ende in ein Feld, das dort niemand sieht.

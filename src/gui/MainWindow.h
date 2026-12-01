@@ -69,6 +69,7 @@
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <optional>
 #include <memory>
 #include <QMainWindow>
 #include <QLabel>
@@ -77,6 +78,7 @@
 #include <QKeySequence>
 #include <QPointer>
 
+#include "gui/WindowPlacement.h"
 #include "core/WdspTypes.h"
 #include "core/DigiFrequenzen.h"
 #include "core/KiwiGroup.h"
@@ -608,13 +610,26 @@ public:
     /// gemessen. So kommen nach Klein- und wieder Grossziehen alle
     /// Fenster genau zurueck, auch wenn eines unterwegs an seiner
     /// Untergrenze hing oder aus einer Leiste geschoben wurde.
-    struct MitziehBasis { double x{0}, y{0}, w{0}, h{0}; QRect gesetzt; };
+    struct MitziehBasis { Flaechenanteile anteile; QRect gesetzt; };
     QHash<const QWidget*, MitziehBasis> m_mitziehBasis;
     QRect m_hauptrahmenBasis;
     // Die Rechnung selbst: Lagen und Groessen von `alt` auf `neu`
-    // (beide Hauptfenster-Rahmen). basisFrisch: die Anteile neu messen,
-    // auch wenn eine Grundlage da waere.
-    int schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool basisFrisch);
+    // (beide Hauptfenster-Rahmen). `altLeisten` sind die Leistenraender,
+    // die zum ALTEN Rahmen gehoerten. basisFrisch: die Anteile neu
+    // messen, auch wenn eine Grundlage da waere.
+    int schwebendeUmrechnen(const QRect& alt, const QRect& neu,
+                            const QMargins& altLeisten, bool basisFrisch);
+    // ── Die Raender gehoeren zu ihrem Rahmen (2026-12-01) ────────────
+    // Betreiber: „wenn ich auf formatfüllend gehe verändern sich nciht
+    // alle fenster gleich". Im Vollbild faellt die Titelleiste weg, der
+    // obere Rand ist dort 28 Punkte kleiner. Gerechnet wurde bis dahin
+    // mit den Raendern des NEUEN Zustands auch fuer den alten Rahmen.
+    // Gemerkt werden sie, wenn das Hauptfenster ruht; die Befehlsleiste
+    // kann sie auch ohne Groessenwechsel aendern (Splitter-Ereignis).
+    std::optional<QMargins> m_leistenBasis;
+    QTimer* m_leistenTimer{nullptr};
+    void leistenBasisBaldNachfuehren();
+    void leistenBasisMerken();
 
     // ── Die Lage gehoert zu ihrem Hauptfenster (2026-11-12) ──────────
     // Betreiber: „ich habe alles gespeichert und wieder ist alles
@@ -628,6 +643,7 @@ public:
     // 6,7 % mit -- und genau das wurde beim Beenden gespeichert. Jeder
     // Start schob weiter.
     QRect m_profilRahmen;
+    std::optional<QMargins> m_profilLeisten;   // fehlt in aelteren Profilen
     bool  m_profilRahmenOffen{false};
     /// Rechnet um, sobald Hauptfenster und schwebende Fenster stehen.
     /// true, wenn es getan ist (dann ist nichts mehr offen).
@@ -683,12 +699,18 @@ public:
         const auto bi = m_mitziehBasis.constFind(w);
         if (bi == m_mitziehBasis.constEnd()) { return QStringLiteral("none"); }
         return QStringLiteral("ratios x=%1 y=%2 w=%3 h=%4, set %5,%6 %7x%8")
-            .arg(bi->x, 0, 'f', 4).arg(bi->y, 0, 'f', 4)
-            .arg(bi->w, 0, 'f', 4).arg(bi->h, 0, 'f', 4)
+            .arg(bi->anteile.links, 0, 'f', 4).arg(bi->anteile.oben, 0, 'f', 4)
+            .arg(bi->anteile.rechts - bi->anteile.links, 0, 'f', 4)
+            .arg(bi->anteile.unten - bi->anteile.oben, 0, 'f', 4)
             .arg(bi->gesetzt.x()).arg(bi->gesetzt.y())
             .arg(bi->gesetzt.width()).arg(bi->gesetzt.height());
     }
-    void setProfilRahmenForTest(const QRect& r) { m_profilRahmen = r; m_profilRahmenOffen = r.isValid(); }
+    void setProfilRahmenForTest(const QRect& r)
+    {
+        m_profilRahmen = r;
+        m_profilLeisten.reset();
+        m_profilRahmenOffen = r.isValid();
+    }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
     void rememberFloatingWindowBehindConnectMaskForTest(QWidget* w)

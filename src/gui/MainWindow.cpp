@@ -6183,6 +6183,7 @@ void MainWindow::buildUI()
     // Container-Verwaltung mitzuziehen gewesen.
     m_outerSplitter = new QSplitter(Qt::Vertical, this);
     m_outerSplitter->setObjectName(QStringLiteral("outerSplitter"));
+    m_outerSplitter->installEventFilter(this);
     m_outerSplitter->setChildrenCollapsible(false);
     m_outerSplitter->setHandleWidth(Style::kSplitterHandlePx);
     m_outerSplitter->setStyleSheet(Style::splitterStyle());
@@ -10899,6 +10900,9 @@ void MainWindow::populateDefaultMeter()
                     const QRect f = frameGeometry();
                     mw.insert(QStringLiteral("rahmen"),
                               QVariantList{f.x(), f.y(), f.width(), f.height()});
+                    const QMargins m = leistenRaender();
+                    mw.insert(QStringLiteral("leisten"),
+                              QVariantList{m.top(), m.bottom()});
                 }
                 s.insert(QStringLiteral("mainWindow"), mw);
 
@@ -11705,8 +11709,13 @@ void MainWindow::populateDefaultMeter()
                     // Aufnehmen (2026-11-12, siehe m_profilRahmen). Andersrum
                     // ueberschriebe es die Umrechnung wieder.
                     {
-                        const QVariantList rl = s.value(QStringLiteral("mainWindow")).toMap()
-                                                    .value(QStringLiteral("rahmen")).toList();
+                        const QVariantMap hf = s.value(QStringLiteral("mainWindow")).toMap();
+                        const QVariantList rl = hf.value(QStringLiteral("rahmen")).toList();
+                        const QVariantList ll = hf.value(QStringLiteral("leisten")).toList();
+                        m_profilLeisten.reset();
+                        if (ll.size() == 2) {
+                            m_profilLeisten = QMargins(0, ll.at(0).toInt(), 0, ll.at(1).toInt());
+                        }
                         if (rl.size() == 4) {
                             m_profilRahmen = QRect(rl.at(0).toInt(), rl.at(1).toInt(),
                                                    rl.at(2).toInt(), rl.at(3).toInt());
@@ -18399,6 +18408,7 @@ void MainWindow::schutzrahmenNachziehen()
             } else {
                 m_hauptrahmenBasis = frameGeometry();
             }
+            leistenBasisMerken();   // jetzt ruht alles
             m_fremdeBewegungAnhaengig = false;
             schwebendeAusDemSchutzrahmenHolen();
         });
@@ -18459,17 +18469,44 @@ QMargins MainWindow::leistenRaender() const
     return QMargins(0, top, 0, bottom);
 }
 
+void MainWindow::leistenBasisMerken()
+{
+    // Leer heisst „noch nicht aufgebaut", nicht „keine Leisten".
+    if (const QMargins m = leistenRaender(); !m.isNull()) { m_leistenBasis = m; }
+}
+
+void MainWindow::leistenBasisBaldNachfuehren()
+{
+    if (m_shuttingDown) { return; }
+    if (!m_leistenTimer) {
+        m_leistenTimer = new QTimer(this);
+        m_leistenTimer->setSingleShot(true);
+        m_leistenTimer->setInterval(250);
+        connect(m_leistenTimer, &QTimer::timeout, this, [this]() {
+            // Zieht gerade jemand das Hauptfenster, gehoeren die neuen
+            // Raender noch nicht zur Grundlage -- der Nachlauf holt sie.
+            if (!m_shuttingDown && !m_fremdeBewegungAnhaengig
+                && frameGeometry() == m_hauptrahmenBasis) {
+                leistenBasisMerken();
+            }
+        });
+    }
+    m_leistenTimer->start();
+}
+
 int MainWindow::schwebendeMitziehen()
 {
     if (m_shuttingDown) { return 0; }
     const QRect neu = frameGeometry();
     const QRect alt = m_hauptrahmenBasis;
     m_hauptrahmenBasis = neu;
+    const QMargins altLeisten = m_leistenBasis.value_or(leistenRaender());
+    leistenBasisMerken();
     if (!alt.isValid() || alt == neu || alt.width() <= 0 || alt.height() <= 0) {
         return 0;
     }
     if (isMinimized()) { return 0; }
-    const int bewegt = schwebendeUmrechnen(alt, neu, false);
+    const int bewegt = schwebendeUmrechnen(alt, neu, altLeisten, false);
     if (bewegt > 0) {
         qCInfo(lcContainer) << "Hauptfenster" << alt << "->" << neu << ":"
                             << bewegt << "schwebende Fenster mitgezogen";
@@ -18516,13 +18553,23 @@ bool MainWindow::schwebendeNachProfilrahmen()
                             << ": gleich bis aufs Raster, nichts umgerechnet";
         return true;
     }
-    const int bewegt = schwebendeUmrechnen(m_profilRahmen, neu, true);
+    QMargins altLeisten = m_profilLeisten.value_or(leistenRaender());
+    // Ein aelteres Profil nennt keine Raender. Ist sein Rahmen hoeher als
+    // der freie Platz, wurde es im Vollbild gesichert: ohne Titelleiste.
+    if (const QScreen* schirm = screen();
+        !m_profilLeisten && schirm && !isFullScreen()
+        && m_profilRahmen.height() > schirm->availableGeometry().height()) {
+        const int titel = geometry().top() - frameGeometry().top();
+        altLeisten.setTop(qMax(0, altLeisten.top() - titel));
+    }
+    const int bewegt = schwebendeUmrechnen(m_profilRahmen, neu, altLeisten, true);
     qCInfo(lcContainer) << "Profilrahmen" << m_profilRahmen << "->" << neu << ":"
                         << bewegt << "schwebende Fenster umgerechnet";
     return true;
 }
 
-int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool basisFrisch)
+int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu,
+                                    const QMargins& altLeisten, bool basisFrisch)
 {
     if (!alt.isValid() || alt.width() <= 0 || alt.height() <= 0) { return 0; }
 
@@ -18535,17 +18582,14 @@ int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool bas
     // Oberkante (direkt unter der Befehlsleiste) rutschte bei 88 % Hoehe
     // auf 112 und damit in die Leiste. Jetzt bezieht sich alles auf die
     // Flaeche zwischen den Leisten; ein reiner Zug bleibt ein reiner Zug.
-    const QMargins leisten = leistenRaender();
-    QRect altA = alt.marginsRemoved(leisten);
-    QRect neuA = neu.marginsRemoved(leisten);
+    // Seit 2026-12-01 jeder Rahmen mit SEINEN Raendern (m_leistenBasis).
+    QRect altA = alt.marginsRemoved(altLeisten);
+    QRect neuA = neu.marginsRemoved(leistenRaender());
     if (altA.width() <= 0 || altA.height() <= 0
         || neuA.width() <= 0 || neuA.height() <= 0) {
         altA = alt;
         neuA = neu;
     }
-    const double fx = double(neuA.width()) / double(altA.width());
-    const double fy = double(neuA.height()) / double(altA.height());
-
     int bewegt = 0;
     QHash<const QWidget*, MitziehBasis> neueBasis;
     const EigeneBewegung wirSelbst;
@@ -18565,20 +18609,13 @@ int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool bas
         // Nicht auf den Punkt genau: nach dem Setzen rastet das Fenster
         // noch ins Raster ein (snapToGridAfterSettle, eigene Bewegung).
         // Das ist derselbe Nachhall wie beim Hauptfenster.
-        bool wiederverwendet = false;
         if (const auto bi = m_mitziehBasis.constFind(w);
             !basisFrisch && bi != m_mitziehBasis.constEnd()
             && (bi->gesetzt == r || istRasterNachhall(r, bi->gesetzt))) {
             basis = *bi;
-            wiederverwendet = true;
         } else {
-            basis.x = double(r.x() - altA.x()) / double(altA.width());
-            basis.y = double(r.y() - altA.y()) / double(altA.height());
-            basis.w = double(innenAlt.width())  / double(altA.width());
-            basis.h = double(innenAlt.height()) / double(altA.height());
+            basis.anteile = flaechenanteile(r, altA);
         }
-        QPoint ziel(neuA.x() + qRound(basis.x * neuA.width()),
-                    neuA.y() + qRound(basis.y * neuA.height()));
 
         // ── Die Groesse im selben Verhaeltnis (2026-11-11) ──────────
         //
@@ -18587,18 +18624,19 @@ int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool bas
         // auch im verhältnis kleiner werden." Bis heute zog nur die
         // LAGE mit; die Groesse blieb, und ein verkleinertes
         // Hauptfenster schob die schwebenden Fenster uebereinander und
-        // ueber seinen Rand. Bei einem reinen Zug (fx = fy = 1) bleibt
-        // die Groesse, wie sie ist. Mindest- und Hoechstgroesse des
-        // Fensters gelten weiter.
-        QSize innen = innenAlt;
-        if (wiederverwendet || fx != 1.0 || fy != 1.0) {
-            innen = QSize(qRound(basis.w * neuA.width()),
-                          qRound(basis.h * neuA.height()))
-                        .expandedTo(w->minimumSize())
-                        .boundedTo(w->maximumSize());
-        }
+        // ueber seinen Rand. Bei einem reinen Zug (Flaeche gleich gross)
+        // bleibt die Groesse, wie sie ist. Mindest- und Hoechstgroesse
+        // des Fensters gelten weiter.
+        //
+        // Gerechnet in Rasterlinien, siehe Flaechenanteile (2026-12-01).
+        const QRect soll = rahmenAusAnteilen(basis.anteile, neuA);
+        QPoint ziel = soll.topLeft();
         // Der Rahmen (Titelleiste) waechst nicht mit.
-        QSize rahmen = r.size() - innenAlt + innen;
+        const QSize deko = r.size() - innenAlt;
+        QSize innen = (soll.size() - deko)
+                          .expandedTo(w->minimumSize())
+                          .boundedTo(w->maximumSize());
+        QSize rahmen = deko + innen;
 
         // Auf dem Schirm bleiben: ein Fenster, dessen Titelleiste
         // draussen liegt, laesst sich nicht mehr fassen -- und keines
@@ -18763,6 +18801,13 @@ void MainWindow::resizeEvent(QResizeEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    // Die Leisten koennen wachsen oder schrumpfen, ohne dass sich das
+    // Hauptfenster ruehrt (siehe m_leistenBasis).
+    if (m_outerSplitter && watched == m_outerSplitter
+        && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
+        leistenBasisBaldNachfuehren();
+    }
+
     // Phase 3Q Sub-PR-4 D.3: TitleBar ConnectionSegment hover tooltip.
     // The segment has installEventFilter(this) in the D.2 wiring block.
     // We intercept QHelpEvent (ToolTip) and delegate to RadioModel for the
