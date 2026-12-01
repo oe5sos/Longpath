@@ -3999,6 +3999,15 @@ public:
     /// EIGENER Zug gemeldet (`flexAusschnittGeaendert(…, true)`).
     void zieheFlexPanadapterAuf(double mitteHz, double breiteHz);
 
+    /// Ist ein Zug am Panadapter der Maschine unterwegs -- gesendet,
+    /// aber noch nicht quittiert? Solange darf niemand anders ziehen:
+    /// die spaetere Quittung gewinnt (2026-12-01, Bandwechsel 20 m ->
+    /// 80 m, siehe core/FlexFensterZug.h `fensterRagtHinaus`).
+    /// Hoechstens `kFlexPanZugGeduldMs` lang, damit eine nie
+    /// beantwortete Anfrage nichts auf Dauer sperrt.
+    bool flexPanZugUnterwegs() const;
+    static constexpr qint64 kFlexPanZugGeduldMs = 2000;
+
     /// Wie schmal / wie breit die Maschine ihren Panadapter stellt.
     /// Meldet sie `min_bw` / `max_bw` im Zustand, gilt das; sonst die
     /// Grenzen von AetherSDR (core/FlexZoomZug.h).
@@ -4420,6 +4429,10 @@ private:
     /// dem Bild laeuft.
     double               m_flexAusschnittTiefHz{0.0};
     double               m_flexAusschnittHochHz{0.0};
+    /// Zuege am Panadapter, die gesendet und noch nicht quittiert sind
+    /// (`flexPanZugUnterwegs`), und seit wann der letzte laeuft.
+    int                  m_flexPanZuegeOffen{0};
+    QElapsedTimer        m_flexPanZugUhr;
     /// Nachzutragen, solange die Scheibennummer der Maschine fehlt.
     DSPMode              m_flexArtNachzutragen{DSPMode::USB};
     bool                 m_flexHatArtNachzutragen{false};
