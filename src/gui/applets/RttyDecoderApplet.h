@@ -37,6 +37,7 @@
 #include "core/RttyMakros.h"
 #include "models/LogEntry.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
 
 #include <memory>
@@ -237,6 +238,10 @@ private:
     QString m_letzterGemeldeterRuf;
     /// Der Rapport aus onStatsUpdated, fuer den Fund.
     int m_letzterSnrDb{0};
+    // Kommt Ton an? (2026-12-01) -- siehe pruefeTonEingang().
+    QElapsedTimer m_letzterTon;
+    bool          m_tonDa{false};
+    void pruefeTonEingang(int proben);
     // Above this, drop characters whose confidence is too low to trust --
     // see RttyDecoderSensitivity.h for the slider-to-threshold mapping.
     int m_sensitivity{22};   // = kRttySensitivityDefault (2026-12-01)
