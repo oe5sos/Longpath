@@ -5691,6 +5691,9 @@ longpath_add_test(tst_real_kombi_beginnt_mit_tx)
 target_compile_definitions(tst_real_kombi_beginnt_mit_tx PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_real_kombi_beginnt_mit_tx)
+# 2026-12-01 -- Was ins Combined geht, geht an der Pille auch wieder heraus.
+longpath_add_test(tst_real_kombi_herausziehen)
+list(APPEND _longpath_grosser_schirm tst_real_kombi_herausziehen)
 # 2026-11-17, am selben Abend: „schon wieder erscheint hier der rotor
 # mitten im bild". #473 schloss den einen Weg (detachRotorPanel); dieser
 # Stand haelt die Nachbarstellen fest -- RotorPanelBelow im Startblock,

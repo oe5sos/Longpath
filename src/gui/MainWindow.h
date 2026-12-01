@@ -2313,6 +2313,7 @@ private:
     /// (2026-11-17: ein Panel liegt an EINEM Ort).
     class KombiApplet* kombiFeldMit(const QWidget* panel) const;
     void verdrahteKombiFeld(class KombiApplet* feld);
+    void verdrahteRotorFenster();
     class RxApplet* m_rxApplet{nullptr};
     // Phase 3M-3a-ii Batch 6: cached so SetupDialog instances can route
     // CfcSetupPage's [Configure CFC bands…] button to the same modeless

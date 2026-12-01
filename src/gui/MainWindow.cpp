@@ -2503,12 +2503,36 @@ void MainWindow::verdrahteKombiFeld(KombiApplet* feld)
         if (m_shuttingDown || !w) { return; }
         const QRect dort(wo.x() - 40, wo.y() - 10, 360, 320);
         if (auto* a = qobject_cast<AppletWidget*>(w)) {
+            // ── Herausziehen heiszt einschalten (2026-12-01) ─────────
+            //
+            // Was im Feld liegt, darf im Auswaehler aus sein (in seinem
+            // Profil sind es TX und RX). detachApplet baut dann ein
+            // Fenster und zeigt es nie -- das Panel war aus dem Feld und
+            // nirgends mehr zu sehen.
+            const QString id = panelIdFor(a);
+            if (m_appletVis) { m_appletVis->setVisible(id, true); }
+            if (auto* schon = m_floatingApplets.value(id, nullptr)) {
+                schon->setGeometry(dort);
+                return;
+            }
             detachApplet(a, -1, dort, QString());
             return;
         }
         // Kein Applet (Rotor/Logbuch): es bekommt sein eigenes
         // Werkzeugfenster zurueck, dort, wo losgelassen wurde.
         gibFremdesPanelZurueck(w, dort);
+        // Rotor/Log steht damit wieder frei -- dieselben zwei Merker wie
+        // in detachRotorPanel(), sonst schreibt das Profil ihn als aus.
+        if (m_rotorWindow && m_rotorWindow->content() == w) {
+            AppSettings::instance().setValue(QStringLiteral("RotorFloating"),
+                                             QStringLiteral("True"));
+            if (m_appletVis) {
+                m_appletVis->setVisible(QStringLiteral("WinRotorLog"), true);
+                // Einschalten holt Fenster auf den Arbeitsschirm; es
+                // gehoert an die Loslassstelle.
+                m_rotorWindow->setGeometry(dort);
+            }
+        }
     });
 }
 
@@ -2803,6 +2827,7 @@ void MainWindow::gibFremdesPanelZurueck(QWidget* panel, const QRect& dort)
     fenster->show();
     fenster->raise();
     m_rotorWindow = fenster;
+    verdrahteRotorFenster();
 }
 
 void MainWindow::dockAppletBack(const QString& appletId)
@@ -20006,6 +20031,49 @@ void MainWindow::raiseRotorPanel()
     }
 }
 
+// Was ein Rotor/Log-Fenster kann: auf ein Kombi-Feld gezogen werden und
+// andocken. Eigene Funktion (2026-12-01), weil das aus dem Feld
+// zurueckgegebene Fenster beides nicht konnte -- es war nirgends
+// angeschlossen.
+void MainWindow::verdrahteRotorFenster()
+{
+    if (!m_rotorWindow) { return; }
+    // Auf ein Kombi-Feld abgelegt: der Inhalt wandert hinein, das
+    // leere Fenster verschwindet. Betreiber, 2026-11-01: „ich will da
+    // auch den rotor und andere sache reinziehen können."
+    connect(m_rotorWindow, &ToolWindow::abgelegtBei, this,
+            [this](const QPoint& wo) {
+        if (m_shuttingDown || !m_rotorWindow) { return; }
+        KombiApplet* ziel = KombiApplet::unter(wo);
+        if (!ziel) { return; }
+        ToolWindow* fenster = m_rotorWindow;
+        m_rotorWindow = nullptr;
+        fenster->hide();
+        const QString name = fenster->windowTitle().isEmpty()
+                                 ? QStringLiteral("Rotor / Log")
+                                 : fenster->windowTitle();
+        QWidget* inhalt = fenster->releaseContent();
+        fenster->deleteLater();
+        if (!inhalt) { return; }
+        // ── Der Name haengt am FENSTER, nicht am Inhalt ──────────────
+        //
+        // Betreiber, 2026-11-01: „schau dir die beschriftung über den
+        // rotor an" -- auf dem Reiter stand „Panel". Das ist der
+        // Rueckfall in `KombiApplet::nameVon`: das Rotorpanel selbst
+        // traegt keinen Fenstertitel, der steht am ToolWindow
+        // darueber. Beim Hineinlegen geht das Fenster weg -- also
+        // nimmt der Inhalt den Namen mit.
+        inhalt->setWindowTitle(name);
+        // Eine Kennung, damit das Feld ihn beim naechsten Start
+        // wiederfindet -- `KombiApplet::merkeStand` schreibt fuer ein
+        // Nicht-Applet den objectName.
+        inhalt->setObjectName(QStringLiteral("RotorLog"));
+        ziel->nimmAuf(inhalt);
+    });
+    connect(m_rotorWindow, &ToolWindow::dockRequested, this,
+            [this](const QString&) { dockRotorPanel(); });
+}
+
 // ── Rotor/Log als eigenes Fenster ────────────────────────────────────
 //
 // Derselbe Weg wie bei den Applets: das Panel wandert in ein Fenster
@@ -20084,40 +20152,7 @@ void MainWindow::detachRotorPanel()
 
     m_rotorWindow = new ToolWindow(panel, QStringLiteral("RotorLog"),
                                    QStringLiteral("Rotor / Log"), this);
-    // Auf ein Kombi-Feld abgelegt: der Inhalt wandert hinein, das
-    // leere Fenster verschwindet. Betreiber, 2026-11-01: „ich will da
-    // auch den rotor und andere sache reinziehen können."
-    connect(m_rotorWindow, &ToolWindow::abgelegtBei, this,
-            [this](const QPoint& wo) {
-        if (m_shuttingDown || !m_rotorWindow) { return; }
-        KombiApplet* ziel = KombiApplet::unter(wo);
-        if (!ziel) { return; }
-        ToolWindow* fenster = m_rotorWindow;
-        m_rotorWindow = nullptr;
-        fenster->hide();
-        const QString name = fenster->windowTitle().isEmpty()
-                                 ? QStringLiteral("Rotor / Log")
-                                 : fenster->windowTitle();
-        QWidget* inhalt = fenster->releaseContent();
-        fenster->deleteLater();
-        if (!inhalt) { return; }
-        // ── Der Name haengt am FENSTER, nicht am Inhalt ──────────────
-        //
-        // Betreiber, 2026-11-01: „schau dir die beschriftung über den
-        // rotor an" -- auf dem Reiter stand „Panel". Das ist der
-        // Rueckfall in `KombiApplet::nameVon`: das Rotorpanel selbst
-        // traegt keinen Fenstertitel, der steht am ToolWindow
-        // darueber. Beim Hineinlegen geht das Fenster weg -- also
-        // nimmt der Inhalt den Namen mit.
-        inhalt->setWindowTitle(name);
-        // Eine Kennung, damit das Feld ihn beim naechsten Start
-        // wiederfindet -- `KombiApplet::merkeStand` schreibt fuer ein
-        // Nicht-Applet den objectName.
-        inhalt->setObjectName(QStringLiteral("RotorLog"));
-        ziel->nimmAuf(inhalt);
-    });
-    connect(m_rotorWindow, &ToolWindow::dockRequested, this,
-            [this](const QString&) { dockRotorPanel(); });
+    verdrahteRotorFenster();
     m_rotorWindow->show();
     m_rotorWindow->applyDefaultSize(
         pickedUpAt.isValid() ? pickedUpAt.size() : QSize(900, 420));

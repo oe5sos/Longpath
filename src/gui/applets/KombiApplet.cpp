@@ -16,6 +16,10 @@
 //   2026-11-29 — TX steht immer als erste Seite; zeigeSendeseite() fuer
 //                 den Start. Martin Fischer, AI-assisted via Anthropic
 //                 Claude.
+//   2026-12-01 — Herausziehen geht an den Pillen (auch auf die Kopfzeile
+//                 eines anderen Feldes); kein Absturz mehr, wenn die
+//                 Kopfleiste mit der Pillenreihe stirbt. Martin Fischer,
+//                 AI-assisted via Anthropic Claude.
 // =================================================================
 
 #include "gui/applets/KombiApplet.h"
@@ -167,6 +171,9 @@ KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kenn
 
 KombiApplet::~KombiApplet()
 {
+    // Die Pillenreihe stirbt unter Umstaenden erst mit den Kindern dieses
+    // Feldes -- dann ist hier nichts mehr nachzuziehen.
+    if (m_chip) { m_chip->disconnect(this); }
     g_alle.removeAll(this);
 }
 
@@ -429,11 +436,19 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         }
     }
 
-    // Der Filter haengt an der Anwendung: nur die EIGENEN Reiter zaehlen.
+    // Der Filter haengt an der Anwendung: nur die EIGENEN Griffe zaehlen.
     // Ohne diese Frage griff ein Druck auf irgendeinen Knopf die erste
     // Seite, und schon ein kleiner Mausweg riss sie aus dem Feld.
+    //
+    // Die PILLEN gehoeren dazu (2026-12-01, „wenn mein ein windows in
+    // combined hineinzieht sollte man es auch wieder herauszeihen
+    // können"). Seit sie in der Kopfzeile stehen, ist die Reiterreihe
+    // verborgen; die Frage nur nach `m_reiter` (#411) liesz damit keinen
+    // sichtbaren Griff uebrig.
     auto* knopf = qobject_cast<QPushButton*>(watched);
-    if (!knopf || !m_reiter.contains(knopf)) {
+    const bool istReiter = knopf && m_reiter.contains(knopf);
+    if (!knopf || (!istReiter
+                   && !m_pillen.contains(QPointer<QPushButton>(knopf)))) {
         return AppletWidget::eventFilter(watched, ev);
     }
 
@@ -464,6 +479,8 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         return true;
     }
     case QEvent::MouseButtonDblClick:
+        // Nur am Reiter; die Pille bleibt, wie sie war.
+        if (!istReiter) { break; }
         // Die Reiter fuellen die ganze Leiste -- eine freie Stelle
         // zum Doppelklicken gibt es nicht, also zaehlt der Reiter
         // selbst. Einfach klicken schaltet um, doppelt klappt auf.
@@ -493,10 +510,14 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         QWidget* oben = QApplication::widgetAt(jetzt);
         KombiApplet* ziel = nullptr;
         for (QWidget* w = oben; w && !ziel; w = w->parentWidget()) {
-            ziel = qobject_cast<KombiApplet*>(w);
+            ziel = feldZu(w);
         }
-        if (!oben && QRect(mapToGlobal(QPoint(0, 0)), size()).contains(jetzt)) {
-            ziel = this;
+        if (!oben) {
+            const auto liegtAuf = [&jetzt](const QWidget* w) {
+                return w && QRect(w->mapToGlobal(QPoint(0, 0)), w->size())
+                                .contains(jetzt);
+            };
+            if (liegtAuf(this) || liegtAuf(kopfzeile())) { ziel = this; }
         }
         // Im eigenen Feld losgelassen: es bleibt, wo es ist.
         if (raus && ziel != this) {
@@ -515,6 +536,22 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         break;
     }
     return AppletWidget::eventFilter(watched, ev);
+}
+
+// Die Kopfzeile des Gehaeuses, in der die Pillen stehen. Sie gehoert zum
+// Feld: wer eine Pille dort loslaeszt, hat sie nicht herausgezogen.
+QWidget* KombiApplet::kopfzeile() const
+{
+    return m_chip ? m_chip->parentWidget() : nullptr;
+}
+
+// Welches Feld ist dieses Stueck -- Koerper oder Kopfzeile?
+KombiApplet* KombiApplet::feldZu(const QWidget* w)
+{
+    for (KombiApplet* k : g_alle) {
+        if (k && (w == k || w == k->kopfzeile())) { return k; }
+    }
+    return nullptr;
 }
 
 // ── Auf- und zuklappen ─────────────────────────────────────────────
@@ -643,6 +680,16 @@ QWidget* KombiApplet::kopfleistenWidget()
         });
         m_chip->installEventFilter(this);
         m_chip->setProperty("kombiChip", true);
+        // ── Ohne Kopfleiste wieder die Reiter (2026-12-01) ──────────
+        //
+        // Im Seitenbereich nimmt niemand die Pillen auf; sie starben mit
+        // der alten Kopfleiste. Das Feld hatte dann keinen Umschalter
+        // und keinen Griff mehr, und der naechste Zugriff auf die tote
+        // Reihe beendete das Programm.
+        connect(m_chip, &QObject::destroyed, this, [this]() {
+            m_pillen.clear();
+            if (m_reiterleiste) { m_reiterleiste->setVisible(!m_inhalte.isEmpty()); }
+        });
     }
     chipNachziehen();
     return m_chip;
@@ -653,7 +700,9 @@ QWidget* KombiApplet::kopfleistenWidget()
 void KombiApplet::chipNachziehen()
 {
     if (!m_chip || !m_pillenReihe) { return; }
-    for (QPushButton* b : m_pillen) { b->deleteLater(); }
+    for (const QPointer<QPushButton>& b : m_pillen) {
+        if (b) { b->deleteLater(); }
+    }
     m_pillen.clear();
 
     const QList<QWidget*> s = seiten();

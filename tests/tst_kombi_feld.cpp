@@ -662,6 +662,145 @@ private slots:
         delete seite;
     }
 
+    // ── Die Pille ist der Griff, den man sieht (2026-12-01) ─────────────
+    //
+    // Betreiber: „wenn mein ein windows in combined hineinzieht sollte man
+    // es auch wieder herauszeihen können". Sobald die Kopfzeile die Pillen
+    // traegt, ist die Reiterreihe verborgen -- der Zug hing aber nur an
+    // ihr (#411). Und die Kopfzeile gehoert zum Feld: wer dort loslaesst,
+    // laesst es drin; auf der Kopfzeile eines ANDEREN Feldes wandert es
+    // hinueber.
+    void diePilleZiehtHerausUndHinueber()
+    {
+        // Zwei Gehaeuse wie im Programm: oben die Kopfzeile, darunter das
+        // Feld.
+        const auto baue = [](QWidget& fenster, const QString& kennung) {
+            auto* k = new KombiApplet(nullptr, &fenster, kennung);
+            auto* kopf = new QWidget(&fenster);
+            kopf->setGeometry(0, 0, 260, 24);
+            k->setGeometry(0, 24, 260, 200);
+            QWidget* reihe = k->kopfleistenWidget();
+            reihe->setParent(kopf);
+            reihe->setGeometry(0, 2, 200, 18);
+            reihe->show();
+            return k;
+        };
+        QWidget a;
+        a.setGeometry(20, 20, 260, 224);
+        KombiApplet* erstes = baue(a, QStringLiteral("Kombi"));
+        QWidget b;
+        b.setGeometry(420, 320, 260, 224);
+        KombiApplet* zweites = baue(b, QStringLiteral("Kombi2"));
+        a.show();
+        b.show();
+        auto* seite = new QWidget;
+        seite->setWindowTitle(QStringLiteral("Seite"));
+        erstes->nimmAuf(seite);
+        QTest::qWait(50);
+
+        const auto ziehePille = [erstes](const QPoint& dorthin) {
+            QWidget* reihe = erstes->kopfleistenWidget();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+            const QList<QPushButton*> pillen = reihe->findChildren<QPushButton*>();
+            if (pillen.size() != 1) { return false; }
+            QPushButton* pille = pillen.first();
+            const QPoint start(3, 3);
+            const QPoint gStart = pille->mapToGlobal(start);
+            QMouseEvent druck(QEvent::MouseButtonPress, QPointF(start), QPointF(gStart),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(pille, &druck);
+            QMouseEvent zug(QEvent::MouseMove, QPointF(start), QPointF(dorthin),
+                            Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(pille, &zug);
+            QMouseEvent los(QEvent::MouseButtonRelease, QPointF(start), QPointF(dorthin),
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(pille, &los);
+            return true;
+        };
+
+        QSignalSpy raus(erstes, &KombiApplet::herausgezogen);
+        QSignalSpy hinueber(erstes, &KombiApplet::herueberGezogen);
+
+        // Auf der eigenen Kopfzeile losgelassen: es bleibt.
+        QVERIFY(ziehePille(a.mapToGlobal(QPoint(230, 12))));
+        QCOMPARE(raus.size(), 0);
+        QCOMPARE(hinueber.size(), 0);
+        QVERIFY(erstes->seiten().contains(seite));
+
+        // Auf der Kopfzeile des anderen: hinueber.
+        QVERIFY(ziehePille(b.mapToGlobal(QPoint(230, 12))));
+        QCOMPARE(raus.size(), 0);
+        QCOMPARE(hinueber.size(), 1);
+        QCOMPARE(hinueber.first().at(1).value<KombiApplet*>(), zweites);
+        QVERIFY(!erstes->seiten().contains(seite));
+
+        // Ins Freie: heraus, mit der Stelle.
+        erstes->nimmAuf(seite);
+        const QPoint frei(a.x() + 150, a.y() + 520);
+        QVERIFY(ziehePille(frei));
+        QCOMPARE(raus.size(), 1);
+        QCOMPARE(raus.first().at(0).value<QWidget*>(), seite);
+        QCOMPARE(raus.first().at(1).toPoint(), frei);
+        QVERIFY(!erstes->seiten().contains(seite));
+        delete seite;
+    }
+
+    // Ein Klick mit unruhiger Hand bleibt ein Klick: unterhalb von Qt's
+    // Startstrecke schaltet die Pille nur um.
+    void einKlickAufDiePilleBleibtEinKlick()
+    {
+        KombiApplet k(nullptr);
+        k.nimmAuf(new Probepanel(QStringLiteral("Tx"), QStringLiteral("TX")));
+        k.nimmAuf(new Probepanel(QStringLiteral("Rx"), QStringLiteral("RX")));
+        QWidget* reihe = k.kopfleistenWidget();
+        k.show();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QPushButton* tx = nullptr;
+        for (QPushButton* b : reihe->findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("TX")) { tx = b; }
+        }
+        QVERIFY(tx);
+        QCOMPARE(k.seite(), 1);
+        QSignalSpy raus(&k, &KombiApplet::herausgezogen);
+        QTest::mouseClick(tx, Qt::LeftButton);
+        QCOMPARE(raus.size(), 0);
+        QCOMPARE(k.seite(), 0);
+        QCOMPARE(k.seiten().size(), 2);
+    }
+
+    // Das Gehaeuse nimmt die Kopfleiste samt Pillen mit ins Grab (so der
+    // Seitenbereich): das Feld zeigt wieder seine Reiter und lebt weiter.
+    void dieKopfleisteDarfSterben()
+    {
+        KombiApplet k(nullptr);
+        k.nimmAuf(new Probepanel(QStringLiteral("Tx"), QStringLiteral("TX")));
+        auto* kopf = new QWidget;
+        k.kopfleistenWidget()->setParent(kopf);
+        k.show();
+        const auto reiterZuSehen = [&k](const QString& text) {
+            for (QPushButton* b : k.findChildren<QPushButton*>()) {
+                if (b->text() == text && b->isVisible()) { return true; }
+            }
+            return false;
+        };
+        delete kopf;
+        // Sofort, nicht erst nach der naechsten Aenderung am Feld.
+        QVERIFY2(reiterZuSehen(QStringLiteral("TX")),
+                 "ohne Kopfleiste fehlt jeder Umschalter");
+        k.nimmAuf(new Probepanel(QStringLiteral("Rx"), QStringLiteral("RX")));
+        k.zeigeSeite(0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        // Neue Reiter zeigt Qt erst in der naechsten Runde.
+        QCoreApplication::processEvents();
+        QVERIFY(reiterZuSehen(QStringLiteral("RX")));
+        // Und eine neue Kopfleiste bekommt neue Pillen.
+        QWidget* reihe = k.kopfleistenWidget();
+        QVERIFY(reihe);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(reihe->findChildren<QPushButton*>().size(), 2);
+    }
+
     void auchEinFremdesWidget()
     {
         KombiApplet k(nullptr);
