@@ -238,6 +238,17 @@ void RttyDecoder::decodeLoop()
     // Zeichen offen ist, lang genug, dass ein Rauschbuendel nicht
     // durchkommt.
     const double kGueteAlpha = 1.0 - std::exp(-1.0 / (kSampleRate * 0.25));
+    // Das kleinste Mass waehrend des laufenden Zeichens (2026-12-01): ein
+    // Zeichen, das im Rauschen begann und erst im Signal endete, ist
+    // Salat -- „VCQ TEST" an der Linux-CI. Seine Zuversicht ist darum die
+    // des schwaechsten Augenblicks, nicht die des letzten.
+    double minGueteImZeichen = 0.0;
+    // Wie lange schon kein Signal (2026-12-01): danach beginnt der naechste
+    // Durchgang in Buchstaben, auch wenn das Rauschen zuletzt ein FIGS
+    // gelesen hatte (sonst „:1 535 $3" statt „CQ TEST DE").
+    constexpr double kRuheGuete = 0.15;               // deutlich unter jedem Signal
+    const int        kRuheProben = static_cast<int>(kSampleRate * 0.25);
+    int              ruheProben  = 0;
 
     // Decoder state machine
     int    prevBit     = 1;  // idle = mark
@@ -294,6 +305,12 @@ void RttyDecoder::decodeLoop()
                 const double herrschaft =
                     summe > 1e-12 ? std::abs(m_markEnv - m_spaceEnv) / summe : 0.0;
                 m_guete += kGueteAlpha * (herrschaft - m_guete);
+                if (inChar) { minGueteImZeichen = std::min(minGueteImZeichen, m_guete); }
+                if (m_guete < kRuheGuete) {
+                    if (++ruheProben >= kRuheProben) { figsMode = false; }
+                } else {
+                    ruheProben = 0;
+                }
             }
 
             // Schmitt trigger: hysteresis prevents chattering at the boundary
@@ -306,6 +323,7 @@ void RttyDecoder::decodeLoop()
                 inChar      = true;
                 bitCount    = 0;
                 shiftReg    = 0;
+                minGueteImZeichen = m_guete;
                 // Sample the first data bit 1.5 bit periods after this edge.
                 // The +1/spb compensates for the increment at the end of this loop.
                 bitClock = -(0.5 - 1.0 / samplesPerBit);
@@ -342,10 +360,18 @@ void RttyDecoder::decodeLoop()
                             if (ch != '\0' && ch != '\a') {
                                 // Dieselbe Skala wie bisher (0,5 … 1,0),
                                 // aber aus dem geglaetteten Mass statt aus
-                                // einer Momentaufnahme (2026-12-01).
-                                const float conf = static_cast<float>(0.5 * (1.0 + m_guete));
+                                // einer Momentaufnahme -- und zwar dem
+                                // schwaechsten Augenblick des Zeichens
+                                // (2026-12-01).
+                                const float conf = static_cast<float>(0.5 * (1.0 + minGueteImZeichen));
                                 emit textDecoded(QString(QChar::fromLatin1(ch)), conf);
                             }
+                            // Unshift-on-Space (2026-12-01), wie MMTTY und
+                            // fldigi ab Werk: nach einem Leerzeichen wieder
+                            // Buchstaben. Ein verlorenes LTRS -- oder ein
+                            // FIGS aus dem Rauschen -- verdirbt so nur ein
+                            // Wort, nicht die ganze Zeile.
+                            if (ch == ' ') { figsMode = false; }
                         }
                     }
                 }
