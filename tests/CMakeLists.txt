@@ -8796,6 +8796,14 @@ if(TEST tst_flex_fensterzug)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+# -- Nach dem Bandwechsel steht der VFO in der Mitte (2026-12-01) ---------
+# Flex 20 m -> 80 m ueber die Band-Pille: die Ausrichtung zog den
+# Panadapter auf das an den Rand nachgescrollte Fenster, waehrend
+# RadioModel ihn gerade auf die Scheibe zentrierte, und ihre spaetere
+# Quittung gewann. Echtes Hauptfenster, falsche Maschine mit
+# verzoegerter Quittung, Klick auf den 80m-Knopf.
+longpath_add_test(tst_flex_bandwechsel_mitte)
+
 # -- Der Zoom geht an die Flex (2026-11-27) ------------------------------
 # Zoomt der Betreiber, bekommt die FLEX-8400 Mitte UND Breite in einem
 # `display pan set … center=… bandwidth=…` (AetherSDR [@d58e2b8a]) und

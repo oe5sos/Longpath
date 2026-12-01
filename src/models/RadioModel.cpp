@@ -7907,7 +7907,10 @@ void RadioModel::zieheFlexPanadapterAuf(double hz)
     //
     // Also selbst nachfuehren — aber erst, wenn die Maschine den
     // Befehl ANGENOMMEN hat. Vorher waere es eine Behauptung.
+    ++m_flexPanZuegeOffen;
+    m_flexPanZugUhr.start();
     m_flexConnection->sendCommand(befehl, [this, hz](int code, const QString&) {
+        m_flexPanZuegeOffen = std::max(0, m_flexPanZuegeOffen - 1);
         if (code != 0) {
             qCWarning(lcConnection)
                 << "Flex: Panadaptermitte abgelehnt, Code" << code;
@@ -7937,8 +7940,11 @@ void RadioModel::zieheFlexPanadapterAuf(double mitteHz, double breiteHz)
     // (RadioModel.cpp:5576-5581 [@d58e2b8a]: „the radio may ACK
     // without echoing a display status back to the setting client").
     // Longpath wartet die Annahme ab; vorher waere es eine Behauptung.
+    ++m_flexPanZuegeOffen;
+    m_flexPanZugUhr.start();
     m_flexConnection->sendCommand(befehl,
         [this, mitte, breite](int code, const QString&) {
+        m_flexPanZuegeOffen = std::max(0, m_flexPanZuegeOffen - 1);
         if (code != 0) {
             qCWarning(lcConnection).nospace()
                 << "Flex: Zoom-Ausschnitt abgelehnt, Code " << code
@@ -7948,6 +7954,12 @@ void RadioModel::zieheFlexPanadapterAuf(double mitteHz, double breiteHz)
         }
         uebernimmFlexPanAusschnitt(mitte / 1.0e6, breite / 1.0e6);
     });
+}
+
+bool RadioModel::flexPanZugUnterwegs() const
+{
+    return m_flexPanZuegeOffen > 0 && m_flexPanZugUhr.isValid()
+        && m_flexPanZugUhr.elapsed() < kFlexPanZugGeduldMs;
 }
 
 double RadioModel::flexPanMindestBreiteHz() const

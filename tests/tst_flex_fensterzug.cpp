@@ -209,6 +209,25 @@ private slots:
         QVERIFY(!fensterRagtHinaus(14171392.0, b, 0.0, 0.0, 14160761.0));
     }
 
+    // ── Nach dem Bandwechsel: die Maschine steht noch auf dem alten
+    //    Band (2026-12-01) ───────────────────────────────────────────
+    //
+    // Zahlen aus longpath-20261201-124335.log, 12:45:02.295: Fenster
+    // 3.69405 / 39,867 kHz (dem VFO an den Rand nachgescrollt), Skala
+    // 3.6781, Daten noch 14.0512–14.091. Ausgerichtet wurde auf die
+    // Randstellung, und die gewann gegen die Zentrierung.
+    void dasAlteBandRichtetNichtAus()
+    {
+        const double b = 39867.0;
+        QVERIFY(!fensterRagtHinaus(3694047.0, b, 14051200.0, 14091000.0,
+                                   3678100.0));
+        // Liegt die Skala wieder in den Daten, urteilt die Regel wie
+        // bisher. (Im Betrieb ist das Fenster dann schon der Zentrierung
+        // gefolgt -- eigener Zug --, das prueft tst_flex_bandwechsel_mitte.)
+        QVERIFY(fensterRagtHinaus(3694047.0, b, 3678100.0 - b / 2,
+                                  3678100.0 + b / 2, 3678100.0));
+    }
+
     // Zeiten aus longpath-20261128-123545.log.
     void beimVerbindenWirdNichtAusgerichtet()
     {

@@ -1658,10 +1658,15 @@ void MainWindow::wireFlex()
         // Panadapter der Maschine dem Fenster — er ist nur das Bild,
         // die Scheibe bleibt, wo sie ist. Erst nach der Ruhe nach dem
         // Verbinden, hoechstens alle zwei Sekunden, und nie neben
-        // einem laufenden Zug.
+        // einem laufenden Zug -- auch nicht neben einem, der schon
+        // an der Maschine ist und auf seine Quittung wartet: sonst
+        // gewinnt die spaetere Quittung, und nach einem Bandwechsel
+        // klebte die VFO-Marke am Rand (2026-12-01,
+        // `FlexFensterZug::fensterRagtHinaus`).
         if (m_flexTargetSliceId >= 0 && m_flexAusschnittUebernommen
             && !(m_flexPanNachzug && m_flexPanNachzug->isActive())
             && !(m_flexZoomZug && m_flexZoomZug->isActive())
+            && !m_radioModel->flexPanZugUnterwegs()
             && FlexFensterZug::ausrichtenFaellig(
                    m_flexUebernommenUhr.isValid()
                        ? m_flexUebernommenUhr.elapsed() : -1,
