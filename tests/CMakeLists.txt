@@ -6086,6 +6086,9 @@ longpath_add_test(tst_rtty_knopf)
 # 2026-11-30: RTTY-Contest nach N1MM -- F1–F12, Klick ins Call/Exch,
 # Log ueber denselben Weg wie FT8, F-Tasten in RTTY ans RTTY-Fenster.
 longpath_add_test(tst_rtty_contest)
+# 2026-12-01: Rauschen schreibt nichts ins RTTY-Fenster (Betreiber an der
+# Flex: Zeichensalat bei NO LOCK), ein Signal bei ~6 dB kommt vollstaendig.
+longpath_add_test(tst_rtty_rauschsperre)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
