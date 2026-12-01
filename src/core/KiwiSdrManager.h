@@ -123,6 +123,9 @@ public:
 
     KiwiSdrClient::State state(const QString& id) const;
     QString stateDetail(const QString& id) const;
+    // Kurzer Schluessel der letzten Server-Absage (siehe
+    // KiwiSdrClient::stateChanged), leer ohne genannten Grund.
+    QString stateReason(const QString& id) const;
     KiwiSdrReceiverTelemetry telemetry(const QString& id) const;
     KiwiSdrProtocol::ReceiverMetadata receiverMetadata(const QString& id) const;
     KiwiSdrProtocol::ProtocolState protocolState(const QString& id) const;
@@ -304,6 +307,7 @@ private:
     QHash<QString, qint64> m_sessionStartMs;
     QHash<QString, int> m_shortSessions;
     QHash<QString, QString> m_stateDetails;
+    QHash<QString, QString> m_stateReasons;
     QHash<QString, KiwiSdrReceiverTelemetry> m_telemetry;
     QHash<QString, bool> m_waterfallAvailable;
     QHash<QString, double> m_primedMhz;

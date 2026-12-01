@@ -715,7 +715,8 @@ void KiwiSdrClient::handleStatusPreflightFinished(QNetworkReply* reply)
             if (extApiChannels == 0) {
                 setState(
                     State::Error,
-                    tr("This KiwiSDR operator does not allow external API clients such as Longpath."));
+                    tr("This KiwiSDR operator does not allow external API clients such as Longpath."),
+                    QStringLiteral("ext_api=0"));
                 cleanupSockets();
                 return;
             }
@@ -2506,7 +2507,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
             if (busyOk && busyValue == 0) {
                 setState(State::Error,
                          tr("This KiwiSDR operator does not allow external API "
-                            "clients such as Longpath."));
+                            "clients such as Longpath."),
+                         QStringLiteral("ext_api=0"));
             } else if (m_state == State::Connected && busyOk && busyValue > 0) {
                 // Der Server entscheidet nach 10 s, ob ein Client ein Browser
                 // ist, und wirft Fremdprogramme hinaus, wenn das Limit des
@@ -2536,7 +2538,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
             const int downValue =
                 messageValue(QStringLiteral("down")).toInt(&downOk);
             setState(State::Error,
-                     downMessage(downOk ? downValue : 0, reason));
+                     downMessage(downOk ? downValue : 0, reason),
+                     QStringLiteral("down=%1").arg(downOk ? downValue : 0));
             cleanupSockets();
             return;
         }
@@ -2548,7 +2551,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                     messageValue(QStringLiteral("reason_disabled")).toUtf8())
                                            .trimmed();
                 setState(State::Error,
-                         downMessage(downOk ? downValue : 0, reason));
+                         downMessage(downOk ? downValue : 0, reason),
+                         QStringLiteral("down=%1").arg(downOk ? downValue : 0));
                 cleanupSockets();
                 return;
             }
@@ -2558,7 +2562,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
             setState(
                 State::Error,
                 tr("This KiwiSDR is configured for wideband use only and does "
-                   "not accept normal receiver connections."));
+                   "not accept normal receiver connections."),
+                QStringLiteral("wb_only"));
             cleanupSockets();
             return;
         }
@@ -2566,7 +2571,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
             setState(
                 State::Error,
                 tr("This KiwiSDR is locked for exclusive use by another "
-                   "operation. Try again later or choose another receiver."));
+                   "operation. Try again later or choose another receiver."),
+                QStringLiteral("exclusive_use"));
             cleanupSockets();
             return;
         }
@@ -2577,7 +2583,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                      target.isEmpty()
                          ? tr("KiwiSDR endpoint requested redirect.")
                          : tr("KiwiSDR endpoint requested redirect to %1.")
-                               .arg(target));
+                               .arg(target),
+                     QStringLiteral("redirect"));
             cleanupSockets();
             return;
         }
@@ -2601,7 +2608,10 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                 : tr("This KiwiSDR rejected the connection because its per-IP "
                      "usage limit was reached. Try another receiver or wait "
                      "for the server's daily limit reset.");
-            setState(State::Error, detail);
+            setState(State::Error, detail,
+                     notice.valid
+                         ? QStringLiteral("ip_limit=%1").arg(notice.minutes)
+                         : QStringLiteral("ip_limit"));
             cleanupSockets();
             return;
         }
@@ -2614,14 +2624,18 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                     ? tr("This KiwiSDR disconnected the session after %1 "
                          "minutes without tuning or activity.")
                           .arg(minutes)
-                    : tr("This KiwiSDR disconnected the session for inactivity."));
+                    : tr("This KiwiSDR disconnected the session for inactivity."),
+                minutesOk && minutes > 0
+                    ? QStringLiteral("inactivity_timeout=%1").arg(minutes)
+                    : QStringLiteral("inactivity_timeout"));
             cleanupSockets();
             return;
         }
         if (key == QStringLiteral("password_timeout")) {
             setState(
                 State::Error,
-                tr("This KiwiSDR timed out waiting for password authentication."));
+                tr("This KiwiSDR timed out waiting for password authentication."),
+                QStringLiteral("password_timeout"));
             cleanupSockets();
             return;
         }
@@ -2635,7 +2649,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                      reason.isEmpty()
                          ? tr("This KiwiSDR disconnected this client.")
                          : tr("This KiwiSDR disconnected this client: %1")
-                               .arg(reason));
+                               .arg(reason),
+                     QStringLiteral("kiwi_kick"));
             cleanupSockets();
             return;
         }
@@ -2667,7 +2682,8 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
             }
             if (badp != 0) {
                 setState(State::Error,
-                         badpMessage(badp, identityDiagnosticText()));
+                         badpMessage(badp, identityDiagnosticText()),
+                         QStringLiteral("badp=%1").arg(badp));
                 cleanupSockets();
                 return;
             }
@@ -3865,7 +3881,8 @@ bool KiwiSdrClient::stateAllowsReceiverControl(State state)
     return state == State::Connected;
 }
 
-void KiwiSdrClient::setState(State state, const QString& detail)
+void KiwiSdrClient::setState(State state, const QString& detail,
+                             const QString& reason)
 {
     if (m_state == state && m_stateDetail == detail) {
         return;
@@ -3880,7 +3897,7 @@ void KiwiSdrClient::setState(State state, const QString& detail)
         setAudioActive(false);
     }
 
-    emit stateChanged(m_state, detail);
+    emit stateChanged(m_state, detail, reason);
 }
 
 } // namespace Longpath
