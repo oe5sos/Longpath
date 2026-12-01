@@ -1,3 +1,5 @@
+// no-port-check: AetherSDR-Ableitung (Kopf in RttyDecoder.h); Thetis wird
+// unten nur als Herkunft der Mark/Shift-Vorgabe genannt, kein Thetis-Code.
 // =================================================================
 // src/core/RttyDecoder.cpp  (Longpath)
 // =================================================================
@@ -179,6 +181,9 @@ void RttyDecoder::recalcFilterCoeffs()
     // radio.cs:2043-2044 [v2.10.3.13] via SliceModel.h:1424), not
     // AetherSDR's own numeric default (which used a different mark/space
     // pair under the same formula).
+    // Longpath 2026-11-30: welcher Ton in DIGL Mark ist, entscheidet der
+    // Aufrufer (SliceModel::rttyToene) -- dort ist Mark der TIEFERE, und
+    // das Fenster stellt markHz/Rev entsprechend.
     const double spaceHz = m_reverse.load() ? markHz + shift : markHz - shift;
     const double bw      = baud * 3.0;  // 3x baud: selectivity vs. fast tracking
 
