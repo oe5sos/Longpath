@@ -56,6 +56,17 @@ KLASSE_METER = 0x8002
 MIN_DBM, MAX_DBM, Y_PIXEL = -135.0, -40.0, 700
 # Opus fuer den Flex-Ton (2026-11-30); LONGPATH_OPUS=0 schaltet zurueck.
 OPUS_ERLAUBT = os.environ.get("LONGPATH_OPUS", "1") != "0"
+# Senden aus der App (2026-12-01). Riegel am Server: ohne LONGPATH_SENDEN=1
+# lehnt die Bruecke jedes Tasten ab -- Ausliefern allein schaltet nichts frei.
+SENDEN_ERLAUBT = os.environ.get("LONGPATH_SENDEN", "0") == "1"
+FLEX_TON_PORT = 4991                # VITA-49 zur Flex (AetherSDR)
+# Nur Betriebsarten, in denen ohne Ton keine Leistung kommt: reisst die
+# Standortleitung mitten im Senden ab (30.11.: 49 Ausfaelle in vier Stunden),
+# erreicht kein `xmit 0` die Flex -- in SSB/DIGI sendet sie dann Stille.
+# AM, FM, CW und TUNE haben einen Traeger und bleiben am Mac.
+SENDE_MODI = {"USB", "LSB", "DIGU", "DIGL"}
+SENDE_HOECHSTENS_S = 180.0
+SENDE_STILLE_S = 1.0          # so lange ohne Ton vom Telefon -> loesen
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
 VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
@@ -211,6 +222,61 @@ class OpusDekoder:
         return [(b[2 * i] + b[2 * i + 1]) * 0.5 for i in range(n)]
 
 
+class OpusKoder:
+    """Der Sendeton fuer die Flex: 24 kHz stereo, 10-ms-Rahmen (240 Werte je
+    Kanal), wie AetherSDR AudioEngine.cpp (Opus TX path) und OpusCodec.h
+    @d58e2b8a9. Die Flex erzwingt Opus auf remote_audio_tx."""
+    RAHMEN = 240
+
+    def __init__(self):
+        self.bereit = False
+        for pfad in OpusDekoder._kandidaten():
+            try:
+                lib = ctypes.CDLL(pfad)
+                lib.opus_encoder_create.restype = ctypes.c_void_p
+                lib.opus_encoder_create.argtypes = [
+                    ctypes.c_int32, ctypes.c_int, ctypes.c_int,
+                    ctypes.POINTER(ctypes.c_int)]
+                lib.opus_encode_float.restype = ctypes.c_int32
+                lib.opus_encode_float.argtypes = [
+                    ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int,
+                    ctypes.c_char_p, ctypes.c_int32]
+                fehler = ctypes.c_int(0)
+                enc = lib.opus_encoder_create(24000, 2, 2049, ctypes.byref(fehler))
+                if enc and fehler.value == 0:
+                    self._lib, self._enc, self.bereit = lib, enc, True
+                    self._ein = (ctypes.c_float * (2 * self.RAHMEN))()
+                    self._aus = ctypes.create_string_buffer(4000)
+                    return
+            except OSError:
+                continue
+
+    def rahmen(self, mono240):
+        """240 Mono-Werte -> ein Opus-Paket (stereo, beide Kanaele gleich)."""
+        for i, v in enumerate(mono240):
+            self._ein[2 * i] = self._ein[2 * i + 1] = v
+        n = self._lib.opus_encode_float(self._enc, self._ein, self.RAHMEN,
+                                        self._aus, 4000)
+        return self._aus.raw[:n] if n > 0 else b""
+
+
+def vita_opus(strom, nutz):
+    """VITA-49-Paket fuer den Sendeton, wie AetherSDR AudioEngine.cpp:
+    Typ 3, C=1, TSI=3, TSF=1; Klasse 0x534C/0x8005; ohne Auffuellung."""
+    worte = (28 + len(nutz) + 3) // 4
+    kopf = struct.pack(">IIIIIII",
+                       (3 << 28) | (1 << 27) | (3 << 22) | (1 << 20) | worte,
+                       strom, 0x00001C2D, 0x534C8005, 0, 0, 0)
+    return kopf + nutz
+
+
+MULAW_ZURUECK = [0.0] * 256
+for _b in range(256):
+    _u = ~_b & 0xFF
+    _t = (((_u & 0x0F) << 3) + 0x84) << ((_u & 0x70) >> 4)
+    MULAW_ZURUECK[_b] = ((0x84 - _t) if _u & 0x80 else (_t - 0x84)) / 32768.0
+
+
 def zahl(text, sonst=0.0):
     try:
         return float(text)
@@ -231,6 +297,10 @@ class Flex(asyncio.DatagramProtocol):
         self.handle = None
         self.scheiben, self.pans, self.meter = {}, {}, {}
         self.speicher = {}             # Speicherplatz -> Felder (memory <nr> ...)
+        self.sendestatus = {}          # transmit ... (mic_selection usw.)
+        self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
+        self.sendet = False
+        self.mic_vorher = None
         self.slice_nr = None
         self.pan_id = None
         self.ton_strom = None
@@ -274,7 +344,7 @@ class Flex(asyncio.DatagramProtocol):
         if code != 0:
             raise ConnectionError(f"Flex lehnt die Anmeldung ab: {text}")
         await self.befehl(f"client station {self.station}")
-        for was in ("slice", "pan", "meter", "memories"):
+        for was in ("slice", "pan", "meter", "memories", "tx"):
             await self.befehl(f"sub {was} all")
         await asyncio.sleep(1.5)
         self._pruefe_frei()
@@ -349,8 +419,10 @@ class Flex(asyncio.DatagramProtocol):
         else:
             self.slice_nr, self.pan_id = gefunden
 
-    async def befehl(self, text):
-        if VERBOTEN.match(text):
+    async def befehl(self, text, darf_senden=False):
+        # Nur tasten() und loesen() duerfen `xmit` schicken -- alles andere,
+        # was senden koennte, bleibt verboten (VERBOTEN).
+        if VERBOTEN.match(text) and not (darf_senden and text.startswith("xmit ")):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
             return None, "zu"
@@ -429,6 +501,9 @@ class Flex(asyncio.DatagramProtocol):
         elif len(teile) >= 3 and teile[:2] == ["display", "pan"]:
             ziel = self.pans.setdefault(teile[2], {})
             rest = teile[3:]
+        elif teile and teile[0] == "transmit":
+            ziel = self.sendestatus
+            rest = teile[1:]
         elif len(teile) >= 2 and teile[0] == "memory" and teile[1].isdigit():
             # Speicherplaetze der Flex (2026-11-30), Format nach AetherSDR
             # MemoryWireCodec: `memory <nr> freq=.. mode=.. name=..`,
@@ -501,7 +576,45 @@ class Flex(asyncio.DatagramProtocol):
             if self._udp:
                 self._udp.sendto(b"\x00", (self.adresse, 4992))
 
+    async def tasten(self):
+        """Die eigene Scheibe senden lassen (AetherSDR: remote_audio_tx mit
+        Opus, slice set tx=1, mic input PC, xmit 1). Gibt einen Grund zurueck,
+        wenn es nicht ging."""
+        if self.tx_strom is None:
+            code, text = await self.befehl(
+                "stream create type=remote_audio_tx compression=opus")
+            if code != 0:
+                return f"sendestrom abgelehnt {code}"
+            self.tx_strom = int(text.strip(), 16)
+        await self.befehl(f"slice set {self.slice_nr} tx=1")
+        self.mic_vorher = self.sendestatus.get("mic_selection")
+        if (self.mic_vorher or "").upper() != "PC":
+            await self.befehl("mic input PC")
+        code, text = await self.befehl("xmit 1", darf_senden=True)
+        if code != 0:
+            await self.loesen()
+            return f"flex lehnt ab {code}"
+        self.sendet = True
+        return None
+
+    async def loesen(self):
+        """Immer `xmit 0`, auch wenn wir glauben, nicht zu senden."""
+        if self.offen:
+            await self.befehl("xmit 0", darf_senden=True)
+        self.sendet = False
+        if self.offen and self.mic_vorher and self.mic_vorher.upper() != "PC":
+            await self.befehl(f"mic input {self.mic_vorher}")
+        self.mic_vorher = None
+
+    def sendeton(self, nutz):
+        if self.tx_strom is not None and self._udp:
+            self._udp.sendto(vita_opus(self.tx_strom, nutz), (self.adresse, FLEX_TON_PORT))
+
     async def schliesse(self):
+        if self.sendet:
+            await self.loesen()
+        if self.offen and self.tx_strom is not None:
+            await self.befehl(f"stream remove 0x{self.tx_strom:08X}")
         if self.offen and self.ton_strom:
             await self.befehl(f"stream remove 0x{self.ton_strom}")
         self.offen = False
@@ -677,6 +790,11 @@ class Geraet:
                 return
             if art == 0x9:
                 self._rahmen(nutz, 0xA)
+            elif art == 0x2:
+                # Sendeton vom Telefon (TCI, Stromart 2). Nur vom Geraet, das
+                # gerade sendet -- alles andere faellt hier weg.
+                if self.hub.sender is self:
+                    self.hub.ton_von(nutz)
             elif art in (0x0, 0x1):
                 rest += nutz
                 if a & 0x80:
@@ -772,9 +890,18 @@ class Geraet:
         elif name == "agc_mode" and nur_erste and zwei.lower() in AGC_ZU_FLEX:
             await f.befehl(f"slice set {nr} "
                            f"agc_mode={AGC_ZU_FLEX[zwei.lower()]}")
-        elif name in ("trx", "tune") and an:
-            self.text("tx_err:nur empfang;")
-            self.text(f"{name}:0,false;")
+        elif name == "tune" and an:
+            # TUNE ist ein Traeger -- der sendet auch ohne Ton weiter, wenn die
+            # Leitung reisst. Bleibt am Mac.
+            self.text("tx_err:tune nur am mac;")
+            self.text("tune:0,false;")
+        elif name == "trx" and nur_erste:
+            if an:
+                await self.hub.tasten(self)
+            elif self.hub.sender is self:
+                await self.hub.loesen("taste los")
+            else:
+                self.text("trx:0,false;")
         elif name == "spots":
             self.text("spots_ok:0;")
         elif name == "log_last":
@@ -933,6 +1060,14 @@ class Hub:
         self.bandspeicher = bandspeicher_laden()
         self._schloss = asyncio.Lock()
         self._abschied = None
+        # Senden (2026-12-01): hoechstens EIN Geraet zur Zeit.
+        self.sender = None
+        self.tx_start = self.tx_ton = 0.0
+        self.tx_puffer = []            # fertige Opus-Pakete, je 10 ms
+        self.tx_rest = []              # 24-kHz-Werte, die noch keinen Rahmen fuellen
+        self.tx_wandel = [0.0, None]   # Leseposition, letzter Wert, Quellrate
+        self.tx_takt = None
+        self._koder = None
 
     def allen(self, zeile):
         for g in self.geraete:
@@ -977,6 +1112,8 @@ class Hub:
         """Einem anderen Bediener Platz machen."""
         if self.flex is not f:
             return
+        if self.sender is not None:
+            await self.loesen("mac uebernimmt")
         self.flex = None
         log.warning("anderer Bediener an der Flex (%s) -- ich gebe sie frei",
                     ", ".join(sorted(f.fremde.values())))
@@ -984,6 +1121,115 @@ class Hub:
         await f.raeume()
         for g in list(self.geraete):
             g.schreiber.close()
+
+    async def tasten(self, g):
+        f = self.flex
+        grund = None
+        if not SENDEN_ERLAUBT:
+            grund = "senden am server gesperrt"
+        elif f is None or not f.offen:
+            grund = "keine flex"
+        elif self.sender is not None and self.sender is not g:
+            grund = "anderes geraet sendet"
+        elif (f.scheibe.get("mode") or "").upper() not in SENDE_MODI:
+            grund = "nur in usb lsb digu digl"
+        else:
+            if self._koder is None:
+                self._koder = OpusKoder()
+            if not self._koder.bereit:
+                grund = "kein opus am server"
+        if grund is None and self.sender is g:
+            return
+        if grund is None:
+            grund = await f.tasten()
+        if grund:
+            log.info("Tasten abgelehnt: %s", grund)
+            g.text(f"tx_err:{grund};")
+            g.text("trx:0,false;")
+            return
+        jetzt = time.monotonic()
+        self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
+        self.tx_puffer, self.tx_rest, self.tx_wandel = [], [], [0.0, None]
+        self.tx_takt = asyncio.ensure_future(self._sendetakt())
+        log.warning("SENDEN an (%s)", f.scheibe.get("mode"))
+        self.allen("trx:0,true;")
+
+    async def loesen(self, grund):
+        g, self.sender = self.sender, None
+        if self.tx_takt:
+            self.tx_takt.cancel()
+            self.tx_takt = None
+        self.tx_puffer = []
+        f = self.flex
+        if f is not None:
+            try:
+                await f.loesen()
+            except (OSError, ConnectionError, PermissionError) as e:
+                log.warning("xmit 0 nicht angekommen: %s", e)
+        log.warning("SENDEN aus (%s)", grund)
+        self.allen("trx:0,false;")
+        if g is not None and grund != "taste los":
+            g.text(f"tx_err:{grund};")
+
+    def ton_von(self, nutz):
+        """Ein TCI-Sendetonrahmen (64 Byte Kopf, Stromart 2) -> Opus-Pakete."""
+        if len(nutz) < 64 or self._koder is None:
+            return
+        h = struct.unpack_from("<16I", nutz, 0)
+        rate, typ, n, art = h[1], h[2], h[5], h[6]
+        if art != 2 or not rate or not n:
+            return
+        roh = nutz[64:]
+        if typ == 101:
+            werte = [MULAW_ZURUECK[b] for b in roh[:n]]
+        elif typ == 0:
+            werte = [v / 32768.0 for v in struct.unpack_from(f"<{min(n, len(roh) // 2)}h", roh)]
+        elif typ == 3:
+            werte = list(struct.unpack_from(f"<{min(n, len(roh) // 4)}f", roh))
+        else:
+            return
+        self.tx_ton = time.monotonic()
+        # Linear auf 24 kHz; die gebrochene Position traegt in den naechsten
+        # Rahmen (wie tx-ton.js wandleRate).
+        schritt = rate / 24000.0
+        pos, letzte = self.tx_wandel
+        if letzte is None:
+            letzte = werte[0] if werte else 0.0
+        aus = []
+        while pos < len(werte) - 1:
+            i0 = int(pos)
+            a = letzte if i0 < 0 else werte[i0]
+            b = werte[i0 + 1]
+            k = pos - i0
+            aus.append(a * (1 - k) + b * k)
+            pos += schritt
+        self.tx_wandel = [pos - len(werte), werte[-1] if werte else letzte]
+        self.tx_rest += aus
+        while len(self.tx_rest) >= OpusKoder.RAHMEN:
+            stueck, self.tx_rest = (self.tx_rest[:OpusKoder.RAHMEN],
+                                    self.tx_rest[OpusKoder.RAHMEN:])
+            paket = self._koder.rahmen([max(-1.0, min(1.0, v)) for v in stueck])
+            if paket:
+                self.tx_puffer.append(paket)
+        # Hoechstens 200 ms Vorrat: lieber alte Rahmen weg als Verzug.
+        if len(self.tx_puffer) > 20:
+            del self.tx_puffer[:len(self.tx_puffer) - 20]
+
+    async def _sendetakt(self):
+        """Gleichmaessig alle 10 ms ein Paket (wie AetherSDR, Opus TX pacer);
+        erst ab 40 ms Vorrat, damit das Netz zum Telefon nicht stottert."""
+        naechste = None
+        while True:
+            if naechste is None:
+                if len(self.tx_puffer) < 4:
+                    await asyncio.sleep(0.005)
+                    continue
+                naechste = time.monotonic()
+            f = self.flex
+            if self.tx_puffer and f is not None:
+                f.sendeton(self.tx_puffer.pop(0))
+            naechste += 0.010
+            await asyncio.sleep(max(0.0, naechste - time.monotonic()))
 
     async def takt(self):
         while True:
@@ -998,11 +1244,19 @@ class Hub:
                 log.warning("Verbindung zur Flex verloren%s",
                             " (keine Pakete mehr)" if still else "")
                 f.offen = False
+                if self.sender is not None:
+                    await self.loesen("verbindung zur flex verloren")
                 await f.schliesse()
                 self.flex = None
                 for g in list(self.geraete):
                     g.schreiber.close()
                 continue
+            if self.sender is not None:
+                jetzt = time.monotonic()
+                if jetzt - self.tx_ton > SENDE_STILLE_S:
+                    await self.loesen("kein ton vom telefon")
+                elif jetzt - self.tx_start > SENDE_HOECHSTENS_S:
+                    await self.loesen("hoechstens 180 s")
             for g in list(self.geraete):
                 if not g.bereit:
                     continue
@@ -1044,6 +1298,8 @@ class Hub:
                 ConnectionError) as e:
             log.info("Verbindung beendet: %s %s", type(e).__name__, e)
         finally:
+            if self.sender is g:
+                await self.loesen("geraet weg")
             self.geraete.discard(g)
             schreiber.close()
             log.info("Geraet weg (%d)", len(self.geraete))

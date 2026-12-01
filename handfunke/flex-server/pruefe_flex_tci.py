@@ -104,6 +104,13 @@ class Telefon:
                      + bytes(c ^ m[i % 4] for i, c in enumerate(d)))
 
 
+    def sende_binaer(self, d):
+        m = os.urandom(4)
+        kopf = (bytes([0x82, 0x80 | len(d)]) if len(d) < 126
+                else bytes([0x82, 0xFE]) + struct.pack(">H", len(d)))
+        self.w.write(kopf + m + bytes(c ^ m[i % 4] for i, c in enumerate(d)))
+
+
 async def warte(bedingung, frist=6.0):
     for _ in range(int(frist / 0.05)):
         if bedingung():
@@ -371,6 +378,146 @@ async def opus_ton(flex, t):
     udp.close()
 
 
+def sendeton(wert, n=480, rate=48000, typ=0):
+    """Ein TCI-Sendetonrahmen wie die App (64 Byte Kopf, Stromart 2)."""
+    import math
+    kopf = [0] * 16
+    kopf[1], kopf[2], kopf[5], kopf[6], kopf[7] = rate, typ, n, 2, 1
+    werte = [wert * math.sin(2 * math.pi * 1000 * i / rate) for i in range(n)]
+    if typ == 0:
+        roh = struct.pack(f"<{n}h", *(int(v * 32767) for v in werte))
+    else:
+        roh = struct.pack(f"<{n}f", *werte)
+    return struct.pack("<16I", *kopf) + roh
+
+
+class TonFaenger(asyncio.DatagramProtocol):
+    def __init__(self):
+        self.pakete = []
+
+    def datagram_received(self, d, adr):
+        self.pakete.append(d)
+
+
+async def mit_sender(flex, t, erlaubt=True, mode=None):
+    """Verbinden, Sendeton-Port umleiten, Riegel setzen."""
+    bruecke.SENDEN_ERLAUBT = erlaubt
+    udp, faenger = await asyncio.get_running_loop().create_datagram_endpoint(
+        TonFaenger, local_addr=("127.0.0.1", 0))
+    bruecke.FLEX_TON_PORT = udp.get_extra_info("sockname")[1]
+    pruefe(await warte(lambda: "ready;" in t.texte and flex.udp_port), "verbunden")
+    if mode:
+        flex.melde(f"slice 0 mode={mode}")
+    flex.melde("transmit mic_selection=MIC rfpower=10")
+    await asyncio.sleep(0.3)
+    return udp, faenger
+
+
+def xmit(flex):
+    return [b for b in flex.befehle if b.startswith("xmit")]
+
+
+async def senden_gesperrt(flex, t):
+    udp, _ = await mit_sender(flex, t, erlaubt=False)
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: any("tx_err:senden am server gesperrt" in x for x in t.texte), 2),
+           "Riegel am Server meldet tx_err")
+    pruefe(not xmit(flex), "kein xmit an der Flex")
+    pruefe(not flex.hat("stream create type=remote_audio_tx"), "kein Sendestrom angelegt")
+    udp.close()
+
+
+async def senden_falsche_betriebsart(flex, t):
+    udp, _ = await mit_sender(flex, t, mode="AM")
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: any("tx_err:nur in usb" in x for x in t.texte), 2),
+           "AM wird abgelehnt")
+    pruefe(not xmit(flex), "kein xmit")
+    udp.close()
+
+
+async def tune_abgelehnt(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: any("tx_err:tune nur am mac" in x for x in t.texte), 2),
+           "TUNE bleibt am Mac")
+    pruefe(not xmit(flex), "kein xmit")
+    udp.close()
+
+
+async def senden_ablauf(flex, t):
+    if not bruecke.OpusKoder().bereit:
+        pruefe(True, "keine libopus hier -- Fall uebersprungen")
+        return
+    udp, faenger = await mit_sender(flex, t)
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1 an der Flex")
+    pruefe(flex.hat("stream create type=remote_audio_tx compression=opus"), "Opus-Sendestrom")
+    pruefe(flex.hat("slice set 0 tx=1"), "eigene Scheibe sendet")
+    pruefe("mic input PC" in flex.befehle, "Mikrofon auf PC")
+    pruefe(any("trx:0,true" in x for x in t.texte), "trx:0,true an alle")
+    # 0,6 s Ton in 10-ms-Stuecken, int16 48 kHz wie die App
+    for _ in range(60):
+        t.sende_binaer(sendeton(0.3))
+        await asyncio.sleep(0.01)
+    pruefe(await warte(lambda: len(faenger.pakete) >= 40, 2),
+           f"Opus-Pakete an der Flex ({len(faenger.pakete)})")
+    p = faenger.pakete[0] if faenger.pakete else b"\0" * 28
+    w0, strom, oui, kl = struct.unpack_from(">IIII", p)
+    pruefe(strom == 0x4000008 and kl == 0x534C8005 and (w0 >> 28) == 3,
+           "VITA-Kopf wie AetherSDR")
+    pruefe((w0 & 0xFFFF) == (len(p) + 3) // 4, "Laenge im Kopf wie AetherSDR (aufgerundet)")
+    t.sende("trx:0,false;")
+    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 2), "Taste los -> xmit 0")
+    pruefe(await warte(lambda: "mic input MIC" in flex.befehle, 2), "Mikrofon zurueck auf MIC")
+    udp.close()
+
+
+async def senden_stille(flex, t):
+    if not bruecke.OpusKoder().bereit:
+        return
+    udp, _ = await mit_sender(flex, t)
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1")
+    # kein Ton -> nach ~1 s los
+    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 2.5), "Stille -> xmit 0")
+    pruefe(any("tx_err:kein ton vom telefon" in x for x in t.texte), "Grund ans Telefon")
+    udp.close()
+
+
+async def senden_hoechstens(flex, t):
+    if not bruecke.OpusKoder().bereit:
+        return
+    alt = bruecke.SENDE_HOECHSTENS_S
+    bruecke.SENDE_HOECHSTENS_S = 0.5
+    try:
+        udp, _ = await mit_sender(flex, t)
+        t.sende("trx:0,true;")
+        pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1")
+        for _ in range(100):
+            t.sende_binaer(sendeton(0.3))
+            await asyncio.sleep(0.01)
+            if xmit(flex)[-1:] == ["xmit 0"]:
+                break
+        pruefe(xmit(flex)[-1:] == ["xmit 0"], "Hoechstzeit -> xmit 0 trotz Ton")
+        udp.close()
+    finally:
+        bruecke.SENDE_HOECHSTENS_S = alt
+
+
+async def senden_geraet_weg(flex, t):
+    if not bruecke.OpusKoder().bereit:
+        return
+    udp, _ = await mit_sender(flex, t)
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1")
+    t.sende_binaer(sendeton(0.3))
+    t.w.close()                      # Telefon weg, mitten im Senden
+    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 1.5),
+           "Geraet weg -> xmit 0 sofort")
+    udp.close()
+
+
 async def haupt():
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
@@ -389,6 +536,13 @@ async def haupt():
     await fall("SQL und AGC", FalscheFlex(), sql_agc)
     await fall("Speicherkanaele", FalscheFlex(), speicher)
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
+    await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
+    await fall("Senden: falsche Betriebsart", FalscheFlex(), senden_falsche_betriebsart)
+    await fall("Senden: TUNE", FalscheFlex(), tune_abgelehnt)
+    await fall("Senden: Ablauf", FalscheFlex(), senden_ablauf)
+    await fall("Senden: Stille", FalscheFlex(), senden_stille)
+    await fall("Senden: Hoechstzeit", FalscheFlex(), senden_hoechstens)
+    await fall("Senden: Geraet weg", FalscheFlex(), senden_geraet_weg)
     print("ALLES GUT" if not fehler else f"{len(fehler)} FEHLER")
     return 1 if fehler else 0
 
