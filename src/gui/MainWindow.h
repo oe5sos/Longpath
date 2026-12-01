@@ -2533,6 +2533,9 @@ private:
     /// Wahr, wenn die Scheibe fuer die Flex von uns angelegt wurde —
     /// dann raeumen wir sie beim Trennen auch wieder weg.
     bool m_flexSliceWasCreated{false};
+    /// Die Sperre gegen Selbstbindung, wie sie vor der Flex auf einer
+    /// uebernommenen Scheibe stand -- beim Trennen zurueck (2026-12-01).
+    bool m_flexSperreVorher{false};
     /// Echo-Wachposten fuer die Flex, dasselbe Muster wie
     /// `m_sunSdrApplyingRemoteState`: waehrend ein Zustand VON der
     /// Maschine in die Scheibe geschrieben wird, darf die Scheibe

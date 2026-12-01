@@ -6103,6 +6103,9 @@ longpath_add_test(tst_rtty_flex_ton)
 # 2026-12-01: das RTTY-Fenster im schmalen Feld bricht um statt
 # abgeschnitten zu werden (Betreiber: Combined 2, „Send/Empf. halb weg").
 longpath_add_test(tst_rtty_schmal)
+# 2026-12-01: Flex-Ton erreicht den Lautsprecher auch nach einem
+# gescheiterten OpenHPSDR-Versuch (Betreiber: gar kein Ton an der Flex).
+longpath_add_test(tst_flex_ton_nach_fremdversuch)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
