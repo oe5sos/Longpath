@@ -35,8 +35,11 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void passeKnopfAn();
+
     QString m_title;
     QLabel* m_label{nullptr};
     QPushButton* m_choose{nullptr};

@@ -12,6 +12,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QHBoxLayout;
 class QLabel;
 class QToolButton;
 
@@ -54,6 +55,8 @@ public:
     KiwiLostOverlay* lostOverlayForTest() const { return m_lost; }
 
     QSize sizeHint() const override;
+    // Nicht die Summe der Kopfzeile: die ordnet sich nach der Breite.
+    QSize minimumSizeHint() const override { return QSize(180, 92); }
 
     // Pegelbereich der Anzeige. Auto: folgt Rauschen und Spitze der Zeile.
     void setRange(float minDbm, float maxDbm);
@@ -139,6 +142,14 @@ private:
     QImage m_history;
     QColor m_floor;
     void newHistory(int width);
+    // Kopf nach der Breite: eine Zeile, sonst Name/Frequenz oben und die
+    // Bedienung darunter.
+    void ordneKopf();
+    int bildOben() const { return m_zweiZeilen ? 53 : 30; }
+    QString m_displayName;
+    QHBoxLayout* m_kopf{nullptr};
+    QHBoxLayout* m_kopf2{nullptr};
+    bool m_zweiZeilen{false};
     void applyFloor();
     KiwiLostOverlay* m_lost{nullptr};
 };
