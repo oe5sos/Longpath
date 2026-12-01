@@ -67,6 +67,7 @@ FLEX_TON_PORT = 4991                # VITA-49 zur Flex (AetherSDR)
 SENDE_MODI = {"USB", "LSB", "DIGU", "DIGL"}
 SENDE_HOECHSTENS_S = 180.0
 SENDE_STILLE_S = 1.0          # so lange ohne Ton vom Telefon -> loesen
+SENDE_ANLAUF_S = 3.0          # bis der erste Ton da ist (Mikrofon startet)
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
 VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
@@ -1068,6 +1069,7 @@ class Hub:
         self.tx_wandel = [0.0, None]   # Leseposition, letzter Wert, Quellrate
         self.tx_takt = None
         self._koder = None
+        self.tx_hatte_ton = False
 
     def allen(self, zeile):
         for g in self.geraete:
@@ -1149,6 +1151,7 @@ class Hub:
             return
         jetzt = time.monotonic()
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
+        self.tx_hatte_ton = False
         self.tx_puffer, self.tx_rest, self.tx_wandel = [], [], [0.0, None]
         self.tx_takt = asyncio.ensure_future(self._sendetakt())
         log.warning("SENDEN an (%s)", f.scheibe.get("mode"))
@@ -1189,6 +1192,7 @@ class Hub:
         else:
             return
         self.tx_ton = time.monotonic()
+        self.tx_hatte_ton = True
         # Linear auf 24 kHz; die gebrochene Position traegt in den naechsten
         # Rahmen (wie tx-ton.js wandleRate).
         schritt = rate / 24000.0
@@ -1253,7 +1257,8 @@ class Hub:
                 continue
             if self.sender is not None:
                 jetzt = time.monotonic()
-                if jetzt - self.tx_ton > SENDE_STILLE_S:
+                frist = SENDE_STILLE_S if self.tx_hatte_ton else SENDE_ANLAUF_S
+                if jetzt - self.tx_ton > frist:
                     await self.loesen("kein ton vom telefon")
                 elif jetzt - self.tx_start > SENDE_HOECHSTENS_S:
                     await self.loesen("hoechstens 180 s")

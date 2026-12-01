@@ -479,9 +479,18 @@ async def senden_stille(flex, t):
     udp, _ = await mit_sender(flex, t)
     t.sende("trx:0,true;")
     pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1")
-    # kein Ton -> nach ~1 s los
-    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 2.5), "Stille -> xmit 0")
+    # Anlauf: 3 s Zeit fuer das Mikrofon, dann los
+    await asyncio.sleep(2.0)
+    pruefe(xmit(flex)[-1:] == ["xmit 1"], "im Anlauf noch getastet")
+    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 2.5), "kein Ton -> xmit 0")
     pruefe(any("tx_err:kein ton vom telefon" in x for x in t.texte), "Grund ans Telefon")
+    # nach erstem Ton: 1 s Stille reicht
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 1"], 2), "wieder getastet")
+    t.sende_binaer(sendeton(0.3))
+    await asyncio.sleep(0.1)
+    vorher = len(xmit(flex))
+    pruefe(await warte(lambda: len(xmit(flex)) > vorher, 1.8), "Ton bricht ab -> nach ~1 s los")
     udp.close()
 
 
