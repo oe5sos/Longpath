@@ -22,19 +22,25 @@
 
 #include <QtTest>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
 #include <QTimer>
 
 #include "gui/MainWindow.h"
 #include "gui/ToolWindow.h"
 #include "gui/applets/AppletFloatingWindow.h"
+#include "gui/applets/AppletPanelWidget.h"
 #include "gui/applets/AppletVisibilityController.h"
 #include "gui/applets/AppletWidget.h"
 #include "gui/applets/KombiApplet.h"
 #include "FensterFrist.h"
+
+#include <cstdio>
+#include <cstdlib>
 
 using namespace Longpath;
 
@@ -79,6 +85,49 @@ private:
         QApplication::sendEvent(griff, &los);
         raeumeAuf();
         QTest::qWait(600);
+    }
+
+    static void rechtsklick(QPushButton* griff)
+    {
+        const QPoint p(3, 3);
+        QContextMenuEvent ev(QContextMenuEvent::Mouse, p, griff->mapToGlobal(p));
+        QApplication::sendEvent(griff, &ev);
+        raeumeAuf();
+        QTest::qWait(600);
+    }
+
+    static void sende(QPushButton* b, QEvent::Type art)
+    {
+        const QPoint p(3, 3);
+        QMouseEvent ev(art, QPointF(p), QPointF(b->mapToGlobal(p)), Qt::LeftButton,
+                       art == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                       Qt::NoModifier);
+        QApplication::sendEvent(b, &ev);
+    }
+
+    // Wie Qt ihn liefert: Klick, dann Druck, Doppelklick, Loslassen.
+    static bool doppelklick(KombiApplet* feld, const QString& text)
+    {
+        QPointer<QWidget> reihe = feld->kopfleistenWidget();
+        const auto knopf = [&reihe, &text]() -> QPushButton* {
+            raeumeAuf();
+            for (QPushButton* b : reihe->findChildren<QPushButton*>()) {
+                if (b->text() == text) { return b; }
+            }
+            return nullptr;
+        };
+        QPushButton* b = knopf();
+        if (!b) { return false; }
+        sende(b, QEvent::MouseButtonPress);
+        sende(b, QEvent::MouseButtonRelease);
+        b = knopf();
+        if (!b) { return false; }
+        sende(b, QEvent::MouseButtonPress);
+        sende(b, QEvent::MouseButtonDblClick);
+        sende(b, QEvent::MouseButtonRelease);
+        raeumeAuf();
+        QTest::qWait(300);
+        return true;
     }
 
     static AppletFloatingWindow* fensterVon(const QString& id)
@@ -300,7 +349,100 @@ private slots:
                  "aus dem Seitenbereich gezogen: kein sichtbares Fenster");
         QVERIFY(a->isVisible());
     }
+
+    // 7. Doppelklick auf die Pille im schwebenden Feld: aufklappen, noch
+    //    einmal: zu. Und das Feld bleibt schwebend -- ein Doppelklick auf
+    //    die Kopfleiste selbst dockt an, er darf nicht durchrutschen.
+    void doppelklickImSchwebendenFeld()
+    {
+        KombiApplet* feld = m_mw->kombiFeldForTest(1);
+        QVERIFY(fensterVon(QStringLiteral("Kombi")));
+        QVERIFY(legeInsFeld(feld, QStringLiteral("Tx")));
+        QVERIFY(legeInsFeld(feld, QStringLiteral("Rx")));
+        const QString rx = m_mw->appletForKeyForTest(QStringLiteral("Rx"))->appletTitle();
+
+        QVERIFY(doppelklick(feld, rx));
+        QVERIFY2(fensterVon(QStringLiteral("Kombi")),
+                 "der Doppelklick auf die Pille hat das Feld angedockt");
+        QVERIFY2(feld->aufgeklappt(), "der Doppelklick klappt nicht auf");
+        QVERIFY(m_mw->appletForKeyForTest(QStringLiteral("Tx"))->isVisible());
+        QVERIFY(m_mw->appletForKeyForTest(QStringLiteral("Rx"))->isVisible());
+
+        QVERIFY(doppelklick(feld, rx));
+        QVERIFY2(!feld->aufgeklappt(), "der zweite Doppelklick klappt nicht zu");
+        QVERIFY(fensterVon(QStringLiteral("Kombi")));
+    }
+
+    // 8. Rechtsklick auf die Pille: dasselbe wie herausziehen -- auch wenn
+    //    die Spalte verborgen ist wie in seiner Anordnung. Das Fenster
+    //    steht ganz auf dem Schirm, obwohl das Feld am rechten Rand sitzt.
+    void rechtsklickOeffnetEinFenster()
+    {
+        KombiApplet* feld = m_mw->kombiFeldForTest(1);
+        const auto spalten = m_mw->findChildren<AppletPanelWidget*>();
+        QVERIFY(!spalten.isEmpty());
+        for (AppletPanelWidget* spalte : spalten) { spalte->hide(); }
+
+        AppletFloatingWindow* gehaeuse = fensterVon(QStringLiteral("Kombi"));
+        QVERIFY(gehaeuse);
+        const QRect schirm = gehaeuse->screen()->availableGeometry();
+        gehaeuse->move(schirm.right() - gehaeuse->width() + 1, schirm.top() + 120);
+        raeumeAuf();
+
+        for (const QString& id : {QStringLiteral("Tx"), QStringLiteral("Rx")}) {
+            QVERIFY(legeInsFeld(feld, id));
+            AppletWidget* a = m_mw->appletForKeyForTest(id);
+            // Die vorigen Laeufe haben schon Fenster aufgemacht -- hier
+            // zaehlt nur das, was der Rechtsklick tut.
+            QVERIFY(!fensterVon(id));
+            QPushButton* griff = pille(feld, a->appletTitle());
+            QVERIFY(griff);
+            rechtsklick(griff);
+            AppletFloatingWindow* fenster = fensterVon(id);
+            QVERIFY2(fenster, qPrintable(id + QStringLiteral(
+                         ": nach dem Rechtsklick ist es nirgends zu sehen")));
+            QVERIFY(a->isVisible());
+            QVERIFY2(schirm.contains(fenster->geometry()),
+                     qPrintable(QStringLiteral("%1: Fenster ragt aus dem Schirm (%2,%3 %4x%5)")
+                                    .arg(id).arg(fenster->x()).arg(fenster->y())
+                                    .arg(fenster->width()).arg(fenster->height())));
+        }
+
+        // Der Seitenbereich aus dem vorigen Lauf hat Rotor/Log mitgenommen.
+        m_mw->removeFromSideAreaToOwnWindowForTest(QStringLiteral("WinRotorLog"));
+        raeumeAuf();
+        QVERIFY(m_mw->waehleKombiEintragForTest(feld, QStringLiteral("Rotor / Log")));
+        raeumeAuf();
+        QPointer<QWidget> panel;
+        for (QWidget* w : feld->seiten()) {
+            if (w->objectName() == QStringLiteral("RotorLog")) { panel = w; }
+        }
+        QVERIFY(panel);
+        QPushButton* griff = pille(feld, QStringLiteral("Rotor / Log"));
+        QVERIFY(griff);
+        rechtsklick(griff);
+        ToolWindow* rotor = m_mw->rotorWindowForTest();
+        QVERIFY2(rotor && rotor->isVisible(), "Rechtsklick: der Rotor ist verschwunden");
+        QCOMPARE(rotor->content(), panel.data());
+        QVERIFY(panel->isVisible());
+        QVERIFY(m_mw->appletVisibilityForTest()->isVisible(QStringLiteral("WinRotorLog")));
+
+        for (AppletPanelWidget* spalte : spalten) { spalte->show(); }
+    }
 };
 
-QTEST_MAIN(TstRealKombiHerausziehen)
+// Wie in tst_beide_plus_gleich: das Hauptfenster bleibt stehen, und ohne
+// Abbau hinaus. Unter "offscreen" stuerzt Qt beim Aufraeumen der
+// umgehaengten Fenster in QOffscreenBackingStore::clearHash() ab.
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TstRealKombiHerausziehen t;
+    QTEST_SET_MAIN_SOURCE_PATH
+    const int rc = QTest::qExec(&t, argc, argv);
+    std::fflush(nullptr);
+    std::_Exit(rc);
+}
+
 #include "tst_real_kombi_herausziehen.moc"

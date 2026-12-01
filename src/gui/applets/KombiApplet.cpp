@@ -20,6 +20,9 @@
 //                 eines anderen Feldes); kein Absturz mehr, wenn die
 //                 Kopfleiste mit der Pillenreihe stirbt. Martin Fischer,
 //                 AI-assisted via Anthropic Claude.
+//   2026-12-01 — Rechtsklick auf die Pille oeffnet ein Fenster,
+//                 Doppelklick klappt auf und zu. Martin Fischer,
+//                 AI-assisted via Anthropic Claude.
 // =================================================================
 
 #include "gui/applets/KombiApplet.h"
@@ -343,7 +346,7 @@ void KombiApplet::reiterNeu()
         b->setToolTip(tr("Show this panel. Drag it out, or onto another "
                          "Combined. Right-click for more."));
         connect(b, &QPushButton::clicked, this,
-                [this, i]() { zeigeSeite(i); });
+                [this, i]() { klickAufSeite(i); });
         // Herausziehen: der Reiter selbst ist der Griff.
         b->installEventFilter(this);
         b->setProperty("kombiSeite", i);
@@ -446,8 +449,7 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
     // verborgen; die Frage nur nach `m_reiter` (#411) liesz damit keinen
     // sichtbaren Griff uebrig.
     auto* knopf = qobject_cast<QPushButton*>(watched);
-    const bool istReiter = knopf && m_reiter.contains(knopf);
-    if (!knopf || (!istReiter
+    if (!knopf || (!m_reiter.contains(knopf)
                    && !m_pillen.contains(QPointer<QPushButton>(knopf)))) {
         return AppletWidget::eventFilter(watched, ev);
     }
@@ -479,15 +481,20 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         return true;
     }
     case QEvent::MouseButtonDblClick:
-        // Nur am Reiter; die Pille bleibt, wie sie war.
-        if (!istReiter) { break; }
         // Die Reiter fuellen die ganze Leiste -- eine freie Stelle
         // zum Doppelklicken gibt es nicht, also zaehlt der Reiter
-        // selbst. Einfach klicken schaltet um, doppelt klappt auf.
+        // selbst, und die Pille genauso. Einfach klicken schaltet um,
+        // doppelt klappt auf.
+        if (static_cast<QMouseEvent*>(ev)->button() != Qt::LeftButton) { break; }
         m_zugPanel = nullptr;
         m_zugStart = QPoint();
         m_zugLaeuft = false;
-        setAufgeklappt(!m_aufgeklappt);
+        // Das Loslassen danach ist kein Klick mehr: er klappte das eben
+        // geoeffnete Feld sofort wieder zu.
+        knopf->setDown(false);
+        // Gegen den Stand VOR dem ersten Klick -- der hat ein offenes
+        // Feld schon zugeklappt (zeigeSeite).
+        setAufgeklappt(!m_offenVorKlick);
         return true;
     case QEvent::MouseButtonRelease: {
         // ── Entschieden wird beim Loslassen (2026-11-06) ─────────────
@@ -741,9 +748,18 @@ void KombiApplet::chipNachziehen()
         b->setToolTip(tr("%1 — right-click takes it out, "
                          "double-click unfolds them all.").arg(nameVon(seite)));
         b->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(b, &QPushButton::clicked, this, [this, i]() { zeigeSeite(i); });
+        connect(b, &QPushButton::clicked, this, [this, i]() { klickAufSeite(i); });
+        // Heraus heiszt eigenes Fenster, wie beim Ziehen (2026-12-01).
+        // Nur freigeben liesz ein Rotor/Log ohne jeden Platz zurueck und
+        // schob ein Applet in eine Spalte, die verborgen sein kann.
         connect(b, &QWidget::customContextMenuRequested, this,
-                [this, seite](const QPoint&) { gibFrei(seite); });
+                [this, b, w = QPointer<QWidget>(seite)](const QPoint& wo) {
+            QWidget* raus = w.data();
+            if (!raus) { return; }
+            const QPoint stelle = b->mapToGlobal(wo);
+            gibFrei(raus);
+            emit herausgezogen(raus, stelle);
+        });
         b->installEventFilter(this);
         b->setProperty("kombiSeite", i);
         m_pillenReihe->addWidget(b);
@@ -835,6 +851,14 @@ void KombiApplet::zeigeSeite(int welche)
     AppSettings::instance().setValue(seitenSchluessel(m_kennung), QString::number(w));
     chipNachziehen();
     emit seiteGewechselt(w);
+}
+
+// Ein Klick auf Reiter oder Pille. Der Stand davor wird gemerkt: kommt
+// gleich der Doppelklick hinterher, richtet er sich nach ihm.
+void KombiApplet::klickAufSeite(int welche)
+{
+    m_offenVorKlick = m_aufgeklappt;
+    zeigeSeite(welche);
 }
 
 void KombiApplet::zeigeSendeseite()

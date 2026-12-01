@@ -181,6 +181,7 @@ private:
     void reiterNeu();
     void merkeStand() const;
     void chipNachziehen();
+    void klickAufSeite(int welche);
     void ordneSeitenEin();
     QWidget* kopfzeile() const;
     static KombiApplet* feldZu(const QWidget* w);
@@ -206,6 +207,7 @@ private:
     bool m_zugLaeuft{false};
     QWidget* m_aufklapp{nullptr};   ///< traegt die Seiten, wenn offen
     bool     m_aufgeklappt{false};
+    bool     m_offenVorKlick{false};  ///< Stand vor dem letzten Klick
 };
 
 } // namespace Longpath

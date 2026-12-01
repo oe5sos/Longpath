@@ -801,6 +801,131 @@ private slots:
         QCOMPARE(reihe->findChildren<QPushButton*>().size(), 2);
     }
 
+    // ── Rechtsklick auf die Pille: heraus in ein Fenster (2026-12-01) ──
+    //
+    // Bisher gab er die Seite nur frei. Ein Rotor/Log hatte danach
+    // keinen Platz mehr, ein Applet ging in eine Spalte, die beim
+    // Betreiber verborgen ist.
+    void derRechtsklickAufDiePilleHeisztEigenesFenster()
+    {
+        KombiApplet k(nullptr);
+        auto* seite = new QWidget;
+        seite->setWindowTitle(QStringLiteral("Seite"));
+        k.nimmAuf(seite);
+        auto* kopf = new QWidget;
+        QWidget* reihe = k.kopfleistenWidget();
+        reihe->setParent(kopf);
+        reihe->show();
+        kopf->show();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const QList<QPushButton*> pillen = reihe->findChildren<QPushButton*>();
+        QCOMPARE(pillen.size(), 1);
+
+        QSignalSpy raus(&k, &KombiApplet::herausgezogen);
+        QSignalSpy liste(&k, &KombiApplet::listeGewuenscht);
+        const QPoint wo = pillen.first()->mapToGlobal(QPoint(3, 3));
+        QContextMenuEvent rechts(QContextMenuEvent::Mouse, QPoint(3, 3), wo);
+        QApplication::sendEvent(pillen.first(), &rechts);
+        QCOMPARE(raus.size(), 1);
+        QCOMPARE(raus.first().at(0).value<QWidget*>(), seite);
+        QCOMPARE(raus.first().at(1).toPoint(), wo);
+        QCOMPARE(liste.size(), 0);
+        QVERIFY(k.istLeer());
+        delete seite;
+        delete kopf;
+    }
+
+    // ── Doppelklick klappt auf, der naechste zu (2026-12-01) ───────────
+    //
+    // Die Reihenfolge, in der Qt einen Doppelklick liefert: Druck,
+    // Loslassen (= Klick), Druck, Doppelklick, Loslassen. Der erste Klick
+    // baut die Pillen neu, das letzte Loslassen darf nicht noch einmal
+    // umschalten.
+    void derDoppelklickKlapptAufUndZu_data()
+    {
+        QTest::addColumn<bool>("pillen");
+        QTest::newRow("Pille in der Kopfzeile") << true;
+        QTest::newRow("Reiter ohne Kopfzeile") << false;
+    }
+    void derDoppelklickKlapptAufUndZu()
+    {
+        QFETCH(bool, pillen);
+        QWidget fenster;
+        fenster.resize(320, 600);
+        auto* k = new KombiApplet(nullptr, &fenster);
+        k->setGeometry(0, 30, 320, 560);
+        auto* tx = new Probepanel(QStringLiteral("Tx"), QStringLiteral("TX"));
+        auto* rx = new Probepanel(QStringLiteral("Rx"), QStringLiteral("RX"));
+        k->nimmAuf(tx);
+        k->nimmAuf(rx);
+        QWidget* wo = k;
+        if (pillen) {
+            auto* kopf = new QWidget(&fenster);
+            kopf->setGeometry(0, 0, 320, 24);
+            wo = k->kopfleistenWidget();
+            wo->setParent(kopf);
+            wo->show();
+        }
+        fenster.show();
+
+        const auto knopf = [wo](const QString& text) -> QPushButton* {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+            for (QPushButton* b : wo->findChildren<QPushButton*>()) {
+                if (b->text() == text) { return b; }
+            }
+            return nullptr;
+        };
+        const auto sende = [](QPushButton* b, QEvent::Type art) {
+            const QPoint p(3, 3);
+            QMouseEvent ev(art, QPointF(p), QPointF(b->mapToGlobal(p)),
+                           Qt::LeftButton,
+                           art == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                             : Qt::LeftButton,
+                           Qt::NoModifier);
+            QApplication::sendEvent(b, &ev);
+        };
+        const auto klick = [&](const QString& text) {
+            QPushButton* b = knopf(text);
+            if (!b) { return false; }
+            sende(b, QEvent::MouseButtonPress);
+            sende(b, QEvent::MouseButtonRelease);
+            return true;
+        };
+        const auto doppelklick = [&](const QString& text) {
+            if (!klick(text)) { return false; }
+            QPushButton* b = knopf(text);
+            if (!b) { return false; }
+            sende(b, QEvent::MouseButtonPress);
+            sende(b, QEvent::MouseButtonDblClick);
+            sende(b, QEvent::MouseButtonRelease);
+            knopf(text);   // nachraeumen
+            return true;
+        };
+
+        QCOMPARE(k->seite(), 1);
+        // Der einfache Klick schaltet weiter um.
+        QVERIFY(klick(QStringLiteral("TX")));
+        QCOMPARE(k->seite(), 0);
+        QVERIFY(!k->aufgeklappt());
+
+        QVERIFY(doppelklick(QStringLiteral("TX")));
+        QVERIFY2(k->aufgeklappt(), "der Doppelklick klappt nicht auf");
+        QVERIFY(tx->isVisible() && rx->isVisible());
+
+        QVERIFY(doppelklick(QStringLiteral("RX")));
+        QVERIFY2(!k->aufgeklappt(), "der zweite Doppelklick klappt nicht zu");
+        QCOMPARE(k->aktuelleSeiteForTest(), static_cast<QWidget*>(rx));
+        QCOMPARE(k->seiten().size(), 2);
+
+        // Aufgeklappt, ein einfacher Klick: zu und diese Seite (wie bisher).
+        QVERIFY(doppelklick(QStringLiteral("TX")));
+        QVERIFY(k->aufgeklappt());
+        QVERIFY(klick(QStringLiteral("TX")));
+        QVERIFY(!k->aufgeklappt());
+        QCOMPARE(k->aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
+    }
+
     void auchEinFremdesWidget()
     {
         KombiApplet k(nullptr);

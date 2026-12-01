@@ -2501,7 +2501,19 @@ void MainWindow::verdrahteKombiFeld(KombiApplet* feld)
     connect(feld, &KombiApplet::herausgezogen, this,
             [this](QWidget* w, const QPoint& wo) {
         if (m_shuttingDown || !w) { return; }
-        const QRect dort(wo.x() - 40, wo.y() - 10, 360, 320);
+        QRect dort(wo.x() - 40, wo.y() - 10, 360, 320);
+        // Ganz auf den Schirm (2026-12-01): das Feld sitzt oft am rechten
+        // Rand, und ein Rechtsklick dort liesz das Fenster hinausragen.
+        if (const QScreen* schirm = QGuiApplication::screenAt(wo)) {
+            const QRect frei = schirm->availableGeometry();
+            const QSize braucht = dort.size()
+                                      .expandedTo(w->minimumSizeHint())
+                                      .boundedTo(frei.size());
+            dort.moveLeft(qBound(frei.left(), dort.left(),
+                                 frei.right() - braucht.width() + 1));
+            dort.moveTop(qBound(frei.top(), dort.top(),
+                                frei.bottom() - braucht.height() + 1));
+        }
         if (auto* a = qobject_cast<AppletWidget*>(w)) {
             // ── Herausziehen heiszt einschalten (2026-12-01) ─────────
             //
