@@ -625,12 +625,95 @@ private slots:
         w.setMoxOverlay(false);
         const QVector<float> taub(600, 5.0f);
         w.zeigeFremdeWasserfallzeile(taub, tief, hoch);
+        // Die taube Kachel steht nicht im Bild (2026-12-01): es laeuft der
+        // Empfang von vorher weiter, und ihr Wert kommt nie in den Vorrat.
         const QVector<quint8> taubeZeile = neben(w.wfZeilenstufenForTest());
-        QVERIFY(!rx.contains(taubeZeile));
+        QVERIFY(rx.contains(taubeZeile));
         w.setMoxOverlay(true);
         const QList<QVector<quint8>> nochmal = senden();
         QVERIFY(!nochmal.isEmpty());
-        QVERIFY(!nochmal.contains(taubeZeile));
+        for (const QVector<quint8>& z : nochmal) {
+            QVERIFY2(rx.contains(z), "die taube Kachel kam in den Vorrat");
+        }
+    }
+
+    // 3e2 ────────────────────────────────────────────────────────────────
+    // 2026-12-01, FLEX-8400, MOX in kurzen Stoessen (0,6 bis 4,4 s): ueber
+    // die ganze Breite laufen schwarze Zeilen im Wasserfall. Eine Zeile, die
+    // bis auf die Box schwarz ist, gibt es im Empfang dieser Kacheln nicht.
+    void kurzeStoesseGebenKeineSchwarzenZeilen()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setForeignRowThrottle(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+        int zaehler = 0;
+        auto kachel = [&zaehler]() {
+            QVector<float> k(600, 100.0f);
+            for (int x = 0; x < k.size(); ++x) {
+                k[x] += float((x * 7 + zaehler * 13) % 9) - 4.0f;
+            }
+            for (int x = 300; x < 306; ++x) { k[x] = 200.0f; }
+            ++zaehler;
+            return k;
+        };
+        int schwarz = 0, geschrieben = 0;
+        quint64 stand = w.waterfallRowsWrittenForTest();
+        auto beobachten = [&]() {
+            const quint64 jetzt = w.waterfallRowsWrittenForTest();
+            if (jetzt == stand) { return; }
+            stand = jetzt;
+            ++geschrieben;
+            const QVector<quint8> z = w.wfZeilenstufenForTest();
+            const int n = z.size();
+            int hell = 0;
+            for (int x = 0; x < n; ++x) {
+                if (x >= n * 5 / 100 && x <= n * 33 / 100) { continue; }
+                if (z[x] > 10) { ++hell; }
+            }
+            if (hell < n / 10) { ++schwarz; }
+        };
+        // Gleich nach dem Senden ist der Empfaenger noch taub: die Kacheln
+        // der ersten 400 ms liegen weit unter dem Empfangsboden.
+        auto empfangen = [&](int ms, int taubMs = 0) {
+            for (int t = 0; t < ms; t += 5) {
+                if (t % 20 == 0) {
+                    fuettern(w, empfang(300));
+                    if (t < taubMs) {
+                        w.zeigeFremdeWasserfallzeile(
+                            QVector<float>(600, 5.0f), tief, hoch);
+                    } else {
+                        w.zeigeFremdeWasserfallzeile(kachel(), tief, hoch);
+                    }
+                }
+                QTest::qWait(5);
+                beobachten();
+            }
+        };
+        auto senden = [&](int ms) {
+            w.setMoxOverlay(true);
+            for (int t = 0; t < ms; t += 5) {
+                if (t % 20 == 0) { fuettern(w, sendeflaeche()); }
+                QTest::qWait(5);
+                beobachten();
+            }
+            w.setMoxOverlay(false);
+        };
+        empfangen(1500);
+        for (int ms : {600, 300, 1100, 150}) {
+            senden(ms);
+            empfangen(1200, 400);
+        }
+        QVERIFY(geschrieben > 100);
+        QVERIFY2(schwarz == 0,
+                 qPrintable(QStringLiteral("%1 von %2 Zeilen schwarz")
+                                .arg(schwarz).arg(geschrieben)));
     }
 
     // 3f ─────────────────────────────────────────────────────────────────

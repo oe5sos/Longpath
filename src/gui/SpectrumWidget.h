@@ -2861,6 +2861,8 @@ private:
     double m_wfVorratBreiteHz{0.0};
     int m_wfVorratLauf{0};
     void merkeEmpfangszeile(const QVector<quint8>& zeile);
+    QVector<quint8> naechsteVorratzeile(int punkte);
+    bool haltEmpfangVonVorDemSenden(qint64 jetzt) const;
     // Beim Tasten gilt der Empfang von vor kVorlaufMs: was danach noch
     // hereinkam, kann Umschaltstoerung sein.
     static constexpr qint64 kVorlaufMs = 500;

@@ -7893,6 +7893,45 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     m_fremdeWasserfallZuletztMs = jetzt;
     m_wfLastPushMs              = jetzt;
 
+    // ── Gleich nach dem Senden ist der Empfaenger noch nicht erholt ──
+    //
+    // Betreiber 2026-12-01, FLEX-8400, MOX in kurzen Stoessen: schwarze
+    // Zeilen ueber die ganze Breite. Die ersten Kacheln nach dem Loesen
+    // liegen weit unter dem Empfangsboden. Sie landen auf Stufe 0 (schwarz)
+    // und zogen obendrein den Rauschteppich nach unten -- danach standen
+    // die normalen Kacheln zu hell, bis er wieder oben war. Wie schon beim
+    // Vorrat (merkeEmpfangszeile) gilt darum in dieser Zeit die Kachel
+    // nicht: das Bild laeuft mit dem Empfang von VOR der Aussendung weiter,
+    // Teppich und Mittelung bleiben, wie sie waren.
+    if (haltEmpfangVonVorDemSenden(jetzt)) {
+        if (m_fremdeZeilenGebremst
+            && jetzt - m_fremdeZeileGeschriebenMs < m_wfUpdatePeriodMs - 5) {
+            return;
+        }
+        const int breite = m_waterfall.width();
+        const int h = m_waterfall.height();
+        if (breite <= 0 || h <= 0) { return; }
+        m_fremdeZeileGeschriebenMs = jetzt;
+        m_wfWriteRow = (m_wfWriteRow - 1 + h) % h;
+#ifdef LONGPATH_GPU_SPECTRUM
+        ++m_wfRowsSinceUpload;
+#endif
+        QRgb* zeilenPunkte = reinterpret_cast<QRgb*>(
+            m_waterfall.scanLine(m_wfWriteRow));
+        m_wfRowIntensity = naechsteVorratzeile(breite);
+        for (int x = 0; x < breite; ++x) {
+            zeilenPunkte[x] = waterfallColorForIntensityF(
+                m_wfRowIntensity[x] / 255.0f, effectiveWfColorScheme(),
+                m_wfLowColor);
+        }
+        appendHistoryRow(m_wfRowIntensity.data(), jetzt);
+        if (!m_wfLive) {
+            rebuildWaterfallViewport();
+            markOverlayDirty();
+        }
+        return;
+    }
+
     // ── Zeitliche Mittelung (2026-10-23) ────────────────────────────
     //
     // Der Betreiber im Vergleich mit der Anvelina: „oben schaut es
@@ -8482,16 +8521,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
                && m_vfoHz > 0.0 && m_bandwidthHz > 0.0) {
         // Von der neuesten Zeile rueckwaerts, dann wieder vorwaerts: so
         // gibt es nie einen Sprung zwischen zwei fremden Zeilen.
-        const int n = m_wfRxVorrat.size();
-        const int runde = n > 1 ? 2 * n - 2 : 1;
-        const int schritt = m_wfVorratLauf++ % runde;
-        const int zurueck = schritt < n ? schritt : runde - schritt;
-        // Beim Senden verstellt: die Zeile kommt aus dem Ausschnitt des
-        // Vorrats und wird auf den jetzigen umgerechnet.
-        const QVector<quint8> zeile = aufAusschnitt(
-            m_wfRxVorrat.at(n - 1 - zurueck),
-            m_wfVorratMitteHz, m_wfVorratBreiteHz,
-            m_centerHz, m_bandwidthHz, w);
+        const QVector<quint8> zeile = naechsteVorratzeile(w);
         const auto [tiefHz, hochHz] = sendeBereichHz();
         const double traeger = m_vfoHz + m_txVfoOffsetHz;
         const double linksHz = m_centerHz - m_bandwidthHz * 0.5;
@@ -9781,6 +9811,29 @@ void SpectrumWidget::setDisplayFps(int fps)
 void SpectrumWidget::onMoxChanging(int, bool, bool newMox)
 {
     m_sendenAngekuendigt = newMox;
+}
+
+// Die naechste Zeile des Vorrats: von der neuesten rueckwaerts, dann wieder
+// vorwaerts, damit es nie einen Sprung zwischen zwei fremden Zeilen gibt.
+// Beim Senden verstellt: die Zeile kommt aus dem Ausschnitt des Vorrats und
+// wird auf den jetzigen umgerechnet.
+QVector<quint8> SpectrumWidget::naechsteVorratzeile(int punkte)
+{
+    const int n = m_wfRxVorrat.size();
+    const int runde = n > 1 ? 2 * n - 2 : 1;
+    const int schritt = m_wfVorratLauf++ % runde;
+    const int zurueck = schritt < n ? schritt : runde - schritt;
+    return aufAusschnitt(m_wfRxVorrat.at(n - 1 - zurueck),
+                         m_wfVorratMitteHz, m_wfVorratBreiteHz,
+                         m_centerHz, m_bandwidthHz, punkte);
+}
+
+// Die Ruhezeit nach dem Senden (siehe merkeEmpfangszeile), solange es einen
+// Vorrat gibt, der sie ueberbruecken kann.
+bool SpectrumWidget::haltEmpfangVonVorDemSenden(qint64 jetzt) const
+{
+    return m_haltBildBeimSenden && !m_testingIMD && !m_wfRxVorrat.isEmpty()
+        && m_sendeEndeMs > 0 && jetzt - m_sendeEndeMs < kWfVorratRuheMs;
 }
 
 void SpectrumWidget::merkeEmpfangszeile(const QVector<quint8>& zeile)
