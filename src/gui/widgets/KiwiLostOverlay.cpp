@@ -3,7 +3,8 @@
 // Longpath-eigen, kein Port. Siehe KiwiLostOverlay.h.
 //
 //   2026-11-25 — Neu angelegt.
-//   2026-12-01 — reasonTitle(): kurzer Titel aus der Absage des Servers.
+//   2026-12-01 — reasonTitle(): kurzer Titel aus der Absage des Servers;
+//                Rueckfall ungekuerzt, benoetigteHoehe() fuer den Streifen.
 
 #include "gui/widgets/KiwiLostOverlay.h"
 
@@ -107,22 +108,34 @@ QString KiwiLostOverlay::reasonTitle(const QString& reason, const QString& detai
     if (key == QLatin1String("redirect")) {
         return tr("This Kiwi redirects elsewhere");
     }
+    if (key == QLatin1String("status_unreachable")) {
+        return tr("This Kiwi's status page does not answer – try again later "
+                  "or choose another Kiwi");
+    }
+    if (key == QLatin1String("status_http")) {
+        return number == 401 || number == 403
+            ? tr("This Kiwi's status page refuses access (HTTP %1)").arg(number)
+            : tr("This Kiwi's status page reports an error (HTTP %1)").arg(number);
+    }
     if (key == QLatin1String("kiwi_kick")) {
         return tr("Disconnected by the Kiwi's operator");
     }
 
-    // Rueckfall: der Servertext, auf den ersten Satz gekuerzt. Ganz steht
-    // er weiter im Hinweis beim Ueberfahren.
-    QString text = detail.simplified();
-    const qsizetype stop = text.indexOf(QLatin1String(". "));
-    if (stop > 0) { text = text.left(stop + 1); }
-    constexpr qsizetype kMaxChars = 90;
-    if (text.size() > kMaxChars) {
-        qsizetype cut = text.lastIndexOf(QLatin1Char(' '), kMaxChars - 1);
-        if (cut <= 0) { cut = kMaxChars - 1; }
-        text = text.left(cut) + QStringLiteral("…");
-    }
-    return text;
+    // Rueckfall: der ganze Servertext. Nie gekuerzt (Betreiber: „nie
+    // abschneiden“) -- er bricht um, und der Streifen waechst nach unten
+    // (benoetigteHoehe).
+    return detail.simplified();
+}
+
+int KiwiLostOverlay::benoetigteHoehe(int breite) const
+{
+    if (m_title.isEmpty()) { return 0; }
+    const QMargins rand = layout()->contentsMargins();
+    const int textBreite = qMax(1, breite - rand.left() - rand.right());
+    // Platz fuer den zweizeiligen Knopf (passeKnopfAn) -- sicher ist sicher.
+    constexpr int knopfHoehe = 36;
+    return rand.top() + m_label->heightForWidth(textBreite) + layout()->spacing()
+           + knopfHoehe + rand.bottom() + 4;
 }
 
 void KiwiLostOverlay::setLost(const QString& title, const QString& detail)

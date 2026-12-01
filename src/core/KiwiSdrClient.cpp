@@ -802,12 +802,18 @@ void KiwiSdrClient::handleStatusPreflightFinished(QNetworkReply* reply)
         // honoring a possible ext_api=0 takes priority over connecting.  (A
         // server whose /status is unreachable is almost always down for the
         // WebSocket path too, so this rarely blocks a working receiver.)
+        const int statusCode = m_statusPreflightFirstHttpStatus > 0
+            ? m_statusPreflightFirstHttpStatus
+            : httpStatus;
         setState(
             State::Error,
             statusPreflightFailureMessage(m_statusPreflightFirstHttpStatus,
                                           m_statusPreflightFirstError,
                                           httpStatus,
-                                          errorText));
+                                          errorText),
+            statusCode >= 400
+                ? QStringLiteral("status_http=%1").arg(statusCode)
+                : QStringLiteral("status_unreachable"));
         cleanupSockets();
         // Beide Male keine Antwort ueberhaupt: ein Netzfehler, dem weitere
         // Versuche folgen duerfen. Eine Absage (HTTP-Status) bleibt eine.
