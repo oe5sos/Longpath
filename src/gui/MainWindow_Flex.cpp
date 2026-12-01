@@ -216,6 +216,26 @@ void MainWindow::wireFlex()
 
         m_flexTargetSliceId = ziel->sliceIndex();
 
+        // ── Die Scheibe gehoert jetzt der Flex -- auch eine uebernommene
+        //    (2026-12-01) ─────────────────────────────────────────────
+        //
+        // Betreiber an der FLEX-8400: GAR KEIN Ton. Vorher war ein
+        // Verbinden mit der (ausgeschalteten) Anvelina gescheitert. Der
+        // Versuch hatte den Strompool eingerichtet und die Frequenzwache
+        // von RadioModel an Scheibe 0 gehaengt; beides blieb. Die Flex
+        // nahm Scheibe 0, „die Maschine gewinnt" setzte ihre Frequenz --
+        // und die alte Wache legte die Scheibe dabei auf einen echten Strom
+        // („Placement: slice 0 … NewStream stream=0"). Ab da verwarf
+        // flexControllableSlice() sie: kein Ton, kein Abstimmen, keine NR.
+        //
+        // Fuer eine Scheibe, die die Flex SELBST anlegt, gab es den Schutz
+        // schon (`suppressAutoStreamBinding`, siehe oben); fuer eine
+        // uebernommene fehlte er. Ein echtes Geraet, das sich wirklich
+        // verbindet, hebt die Sperre weiter auf (bindUnboundSlices) -- das
+        // ist die gewollte Uebernahme, und nur sie.
+        m_flexSperreVorher = ziel->suppressAutoStreamBinding();
+        ziel->setSuppressAutoStreamBinding(true);
+
         // ── Und sie muss die AKTIVE Scheibe sein (2026-10-22) ────────
         //
         // `RadioModel::onBandButtonClicked` — der Weg jedes Band- und
@@ -1751,10 +1771,16 @@ void MainWindow::wireFlex()
         qCInfo(lcFlexGui) << "Flex-Ton von Scheibe" << m_flexTargetSliceId
                           << "geloest";
         // Nur die eigene wieder wegraeumen. Eine Scheibe, die der
-        // Betreiber selbst hatte, bleibt stehen.
+        // Betreiber selbst hatte, bleibt stehen -- und bekommt ihre
+        // Sperre zurueck, wie sie vor der Flex war (2026-12-01).
         if (m_flexSliceWasCreated && m_radioModel) {
             m_radioModel->removeSlice(m_flexTargetSliceId);
+        } else if (m_radioModel) {
+            if (SliceModel* s = m_radioModel->sliceById(m_flexTargetSliceId)) {
+                s->setSuppressAutoStreamBinding(m_flexSperreVorher);
+            }
         }
+        m_flexSperreVorher = false;
         // Senden abbauen (Stufe 2). Die Baender bleiben haengen, ihre
         // Lambdas kehren aber ohne Zielscheibe sofort um; die Pumpe
         // muss ausdruecklich stehen, sonst zieht sie weiter Mikrofonton
