@@ -1809,6 +1809,19 @@ async function tonStarten() {
 // irgendwo auf der Seite bleibt zusaetzlich — sie schadet nicht und hilft
 // dem, der ohnehin tippt.
 $('tonAn').addEventListener('click', async () => {
+  // Steht ein alter Kontext still (iOS: 'interrupted' nach Anruf oder
+  // fremder Ton-App, oder 'suspended' nach langem Schlaf), weckt ihn ein
+  // resume() oft nicht mehr -- und tonStarten() stieg wegen state.node
+  // sofort aus: der Knopf blieb "TON EIN", egal wie oft man tippte
+  // (Martin 2026-12-01: "ton liess sich am handy nicht einschalten").
+  // Darum: alten Kontext weg und im SELBEN Tippen neu aufbauen. Das muss
+  // vor jedem await geschehen, sonst ist die Berechtigung des Tippens weg.
+  if (state.audio && state.audio.state !== 'running') {
+    const alt = state.audio;
+    try { alt.close(); } catch (e) { /* ohnehin tot */ }
+    state.audio = null; state.node = null; state.gain = null;
+    state.tonStartLaeuft = false;
+  }
   await tonStarten();
   zeichneTonKnopf();
   // Nach dem Tippen melden: das ist der Augenblick, in dem sich
