@@ -32,6 +32,11 @@ pruefe('Rufzeichen gross', l.some((x) => x.ruf === 'EA1AAA'));
 pruefe('Delta f zur Dial-Frequenz', l.find((x) => x.ruf === 'EA1AAA').df === 350);
 pruefe('ohne Dial-Frequenz df null', ft8Liste(z, 0)[0].df === null);
 pruefe('leer bleibt leer', ft8Liste([], 14074000).length === 0 && ft8Liste(null, 1).length === 0);
+// 2026-11-30: nach einem Bandwechsel standen die Funde vom alten Band mit
+// Abstaenden wie „+10424412 Hz" in der Liste. Nur was im Tonfenster liegt.
+const nachWechsel = ft8Liste(z, 3573000);
+pruefe('Funde vom anderen Band fallen heraus', nachWechsel.length === 0, nachWechsel.map((x) => x.ruf + ' ' + x.df).join(' '));
+pruefe('am Fensterrand +4900 Hz bleibt drin', ft8Liste([spotLesen('9,14078900,K1ABC,FT8,LONGPATH,3'.split(','))], 14074000).length === 1);
 pruefe('Alter in s', alterText(12) === '12 s');
 pruefe('Alter in min', alterText(130) === '2 min');
 

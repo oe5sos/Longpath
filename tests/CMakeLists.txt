@@ -2411,6 +2411,11 @@ longpath_add_test(tst_tci_antenne)
 #   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
 #   an alle, nach stop()/start() nicht doppelt.
 longpath_add_test(tst_tci_stumm)
+# ── Speicherkanaele fuer die App (2026-11-30) ────────────────────────────────
+# tst_tci_speicher: `memory_list:` aus RadioModel::memories() (Hz, Name ohne
+#   Komma), `memory_recall:` stellt die aktive Scheibe um, Sperre und
+#   unbekannter Platz abgelehnt, ohne Anmeldung kein Wort.
+longpath_add_test(tst_tci_speicher)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;

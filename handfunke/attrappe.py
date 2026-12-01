@@ -231,6 +231,8 @@ def papp_band(hz):
 
 
 STATION_STUMM = [False]
+PAPP_SPEICHER = [(3, 7155000, 'lsb', 'OE Runde'), (7, 14074000, 'digu', 'FT8'),
+                 (12, 3650000, 'lsb', 'Abendrunde 80')]
 
 
 INIT_BURST = [
@@ -761,6 +763,26 @@ class Verbindung(threading.Thread):
             self.sende_text(f'dds:{trx},{hz};')
             self.sende_text(f'band_stapel:{trx},{ziel}m: {hz/1e6:.3f} {mode.upper()} · 1 of 1;')
             print(f'  {self.addr[1]}: band {ziel} -> {hz} {mode}')
+        elif name in ('memory_list', 'memory_recall'):
+            # Drei Speicherplaetze aus Pappe (2026-11-30), wie die Bruecke sie
+            # von der Flex weiterreicht.
+            if name == 'memory_list':
+                for nr, hz, mode, nm in PAPP_SPEICHER:
+                    self.sende_text(f'memory_zeile:{nr},{hz},{mode},{nm};')
+                self.sende_text(f'memory_list_ok:{len(PAPP_SPEICHER)};')
+            else:
+                nr = args[1] if len(args) > 1 else ''
+                treffer = [x for x in PAPP_SPEICHER if str(x[0]) == nr]
+                if not treffer:
+                    self.sende_text(f'memory_err:kein speicher {nr};')
+                else:
+                    _, hz, mode, _ = treffer[0]
+                    STAND['hz'], STAND['mode'] = hz, mode
+                    self.mitte_hz = hz
+                    self.sende_text(f'vfo:0,0,{hz};')
+                    self.sende_text(f'modulation:0,{mode};')
+                    self.sende_text(f'dds:0,{hz};')
+                    self.sende_text(f'memory_recall_ok:{nr};')
         elif name == 'mute':
             # Der Lautsprecher der Station (2026-11-30): Longpath legt
             # `mute:` auf den Hauptausgang am Mac. Gesetzt und abgefragt.
