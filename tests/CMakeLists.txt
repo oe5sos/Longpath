@@ -6103,6 +6103,12 @@ longpath_add_test(tst_rtty_contest)
 # 2026-12-01: Rauschen schreibt nichts ins RTTY-Fenster (Betreiber an der
 # Flex: Zeichensalat bei NO LOCK), ein Signal bei ~6 dB kommt vollstaendig.
 longpath_add_test(tst_rtty_rauschsperre)
+# 2026-12-01: der Flex-Ton kommt beim RTTY-Dekoder an, auch wenn die
+# Verbindung erst nach dem Fenster entsteht (Betreiber: Statistik stand still).
+longpath_add_test(tst_rtty_flex_ton)
+# 2026-12-01: das RTTY-Fenster im schmalen Feld bricht um statt
+# abgeschnitten zu werden (Betreiber: Combined 2, „Send/Empf. halb weg").
+longpath_add_test(tst_rtty_schmal)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
