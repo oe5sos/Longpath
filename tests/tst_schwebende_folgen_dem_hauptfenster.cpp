@@ -39,6 +39,10 @@
 //                 Aufbau kam er unter Last zu spaet und verdarb die
 //                 Grundlage fuer Fall 2. Martin Fischer (OE5SOS),
 //                 KI-gestuetzt mit Anthropic Claude Code.
+//   2026-12-01 — Groessenvergleich mit dem Spielraum, den das Raster
+//                 wirklich hat (bis 18 statt 16 Punkte, ausgemessen an
+//                 snappedFrameRect). Martin Fischer (OE5SOS),
+//                 KI-gestuetzt mit Anthropic Claude Code.
 // =================================================================
 
 // no-port-check: Longpath-original test file.
@@ -73,6 +77,45 @@ private:
     // also das Raster, nicht ein Fehler (gemessen: (608,368) statt
     // (600,360)).
     static constexpr int kToleranzPx = kSnapGridPx / 2 + 2;
+
+    // ── Was das Raster an einer GROESSE aendern darf (2026-12-01) ────
+    //
+    // CI-Lauf 45553166337 (Shard macOS 2/2), Fall 2: Longpath setzte das
+    // Fenster auf 600,328 348x191 -- genau das Soll des Pruefstands --,
+    // gemessen wurde danach 608,336 333x173, 15 und 18 Punkte kleiner.
+    // Das ist kein Mitzieh-Fehler, sondern das Raster: snappedFrameRect()
+    // rastet jede Kante fuer sich. Die nahe Kante (links/oben) rueckt bis
+    // zu einer halben Weite nach innen (600 -> 608), die ferne bis knapp
+    // eine halbe Weite und liegt dazu kFensterLuftPx VOR der Linie
+    // (948 -> 944 - 3). Zusammen bis zu 8 + 7 + 3 = 18 Punkte -- die
+    // alte Grenze von einer Rasterweite (16) ging nur auf, solange die
+    // Lage nicht ungluecklich fiel. Darum flatterte der Fall: die Lage
+    // haengt am Schirm und am Applet, nicht am Code.
+    //
+    // Der Spielraum wird an snappedFrameRect() SELBST ausgemessen, ueber
+    // alle Rasterlagen, statt eine Zahl zu schaetzen; aendert jemand die
+    // Rasterregel, zieht der Pruefstand mit. +1: das Soll hier und
+    // Longpaths Rechnung runden die Anteile je fuer sich.
+    static int rasterSpielraumGroesse()
+    {
+        int schlimmst = 0;
+        for (int lage = 0; lage < kSnapGridPx; ++lage) {
+            for (int masz = 200; masz < 200 + kSnapGridPx; ++masz) {
+                const QRect r(lage, lage, masz, masz);
+                const QRect s = snappedFrameRect(r);
+                schlimmst = qMax(schlimmst, qAbs(s.width() - masz));
+                schlimmst = qMax(schlimmst, qAbs(s.height() - masz));
+            }
+        }
+        return schlimmst + 1;
+    }
+
+    static bool groesseImRaster(const QSize& ist, const QSize& soll)
+    {
+        const int spiel = rasterSpielraumGroesse();
+        return qAbs(ist.width() - soll.width()) <= spiel
+            && qAbs(ist.height() - soll.height()) <= spiel;
+    }
 
     // ── Auf den Nachlauf WARTEN, nicht schlafen (2026-11-17) ─────────
     //
@@ -271,6 +314,25 @@ private slots:
         QVERIFY(m_mw->schwebendeMitziehenForTest() == 0);
     }
 
+    // ── Der rote CI-Fall, nachgerechnet (2026-12-01) ─────────────────────
+    //
+    // Haelt die Deutung oben fest: genau der Rahmen, den Longpath im
+    // CI-Lauf 45553166337 setzte, ergibt durch das Raster genau das
+    // Gemessene -- und das liegt in der Hoehe 18 Punkte unter dem Soll,
+    // mehr als eine Rasterweite. Mit der alten Grenze (kSnapGridPx) faellt
+    // dieser Fall um; der Spielraum muss ihn tragen.
+    void rasterSpielraumTraegtDenRotenCiFall()
+    {
+        const QRect gesetzt(600, 328, 348, 191);
+        const QRect gemessen(608, 336, 333, 173);
+        QCOMPARE(snappedFrameRect(gesetzt), gemessen);
+        QVERIFY2(qAbs(gemessen.height() - gesetzt.height()) > kSnapGridPx,
+                 "der Fall muss ueber einer Rasterweite liegen, sonst prueft er nichts");
+        QVERIFY2(groesseImRaster(gemessen.size(), gesetzt.size()),
+                 qPrintable(QStringLiteral("Rasterspielraum %1 traegt 348x191 -> 333x173 nicht")
+                                .arg(rasterSpielraumGroesse())));
+    }
+
     // ── Fall 1: ein Zug am Hauptfenster nimmt das Fenster mit ────────────
     void zugVerschiebtDasSchwebendeFensterMit()
     {
@@ -349,8 +411,7 @@ private slots:
         const QSize soll(qRound(innen.width() * double(neuA.width()) / altA.width()),
                          qRound(innen.height() * double(neuA.height()) / altA.height()));
         const QSize ist = m_abgeloest->size();
-        QVERIFY2(qAbs(ist.width() - soll.width()) <= kSnapGridPx
-                     && qAbs(ist.height() - soll.height()) <= kSnapGridPx,
+        QVERIFY2(groesseImRaster(ist, soll),
                  qPrintable(QStringLiteral("Groesse %1x%2, erwartet %3x%4 (vorher %5x%6)%7")
                                 .arg(ist.width()).arg(ist.height())
                                 .arg(soll.width()).arg(soll.height())
@@ -384,8 +445,7 @@ private slots:
         QVERIFY2(ist.width() < innen.width() || ist.width() == m_abgeloest->minimumWidth(),
                  qPrintable(QStringLiteral("Breite %1, vorher %2 -- nicht kleiner geworden")
                                 .arg(ist.width()).arg(innen.width())));
-        QVERIFY2(qAbs(ist.width() - soll.width()) <= kSnapGridPx
-                     && qAbs(ist.height() - soll.height()) <= kSnapGridPx,
+        QVERIFY2(groesseImRaster(ist, soll),
                  qPrintable(QStringLiteral("Groesse %1x%2, erwartet %3x%4 (vorher %5x%6)%7")
                                 .arg(ist.width()).arg(ist.height())
                                 .arg(soll.width()).arg(soll.height())
