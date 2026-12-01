@@ -6097,6 +6097,9 @@ longpath_add_test(tst_digi_in_einem_griff)
 # fahren (DIGL, Durchlass, Fenster), die Polaritaet in DIGL, und der
 # Flex-Sendeweg (Quelle angelegt, Pumpe holt RTTY, kein Router noetig).
 longpath_add_test(tst_rtty_knopf)
+# 2026-12-01: Rauschen schreibt nichts ins RTTY-Fenster (Betreiber an der
+# Flex: Zeichensalat bei NO LOCK), ein Signal bei ~6 dB kommt vollstaendig.
+longpath_add_test(tst_rtty_rauschsperre)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
