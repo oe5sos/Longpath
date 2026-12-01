@@ -43,6 +43,7 @@
 #include "gui/KiwiPublicReceiverPicker.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/applets/KiwiSdrApplet.h"
+#include "gui/widgets/KiwiLostOverlay.h"
 #include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -715,8 +716,15 @@ QString MainWindow::kiwiLostTitle(const QString& profileId) const
     case KiwiSdrClient::State::Busy:
         return kiwiEvictsPrograms(profileId) ? tr("Disconnected – server limit")
                                              : tr("Disconnected – receiver full");
-    case KiwiSdrClient::State::Error:
-        return tr("Disconnected – connection error");
+    case KiwiSdrClient::State::Error: {
+        // Nennt der Server einen Grund (Tageslimit, Passwort, gesperrt ...),
+        // steht er da -- nicht nur "Verbindungsfehler" (Betreiber
+        // 2026-12-01, witikiwi: 120 min pro 24 h aufgebraucht).
+        const QString grund = KiwiLostOverlay::reasonTitle(
+            m_kiwiSdrManager->stateReason(profileId),
+            m_kiwiSdrManager->stateDetail(profileId));
+        return grund.isEmpty() ? tr("Disconnected – connection error") : grund;
+    }
     case KiwiSdrClient::State::Disconnected:
     case KiwiSdrClient::State::CampDisconnected:
         return tr("Disconnected");

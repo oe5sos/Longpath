@@ -5939,6 +5939,12 @@ longpath_add_test(tst_kiwi_tracking_follows_the_slice)
 # mich"-Messung, Tonhalt, Aufnahme, Streifenbild -- ohne Hauptfenster.
 longpath_add_test(tst_kiwi_own_signal)
 longpath_add_test(tst_kiwi_own_signal_window)
+# 2026-12-01: lehnt ein Kiwi ab (Tageslimit, Passwort, gesperrt ...), nennt
+# das Panel den Grund -- gefahren ueber einen Fake-Kiwi auf 127.0.0.1.
+if(Qt6WebSockets_FOUND)
+    longpath_add_test(tst_kiwi_absage_grund)
+    target_link_libraries(tst_kiwi_absage_grund PRIVATE Qt6::WebSockets)
+endif()
 longpath_add_test(tst_kiwi_world_map)
 longpath_add_test(tst_kiwi_group)
 longpath_add_test(tst_kiwi_group_window)

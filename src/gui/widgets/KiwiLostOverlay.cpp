@@ -3,6 +3,7 @@
 // Longpath-eigen, kein Port. Siehe KiwiLostOverlay.h.
 //
 //   2026-11-25 — Neu angelegt.
+//   2026-12-01 — reasonTitle(): kurzer Titel aus der Absage des Servers.
 
 #include "gui/widgets/KiwiLostOverlay.h"
 
@@ -58,6 +59,70 @@ KiwiLostOverlay::KiwiLostOverlay(QWidget* parent) : QWidget(parent)
     layout->addStretch(1);
 
     hide();
+}
+
+QString KiwiLostOverlay::reasonTitle(const QString& reason, const QString& detail)
+{
+    const qsizetype eq = reason.indexOf(QLatin1Char('='));
+    const QString key = eq >= 0 ? reason.left(eq) : reason;
+    bool numberOk = false;
+    const int number = eq >= 0 ? reason.mid(eq + 1).toInt(&numberOk) : 0;
+    const bool hasNumber = numberOk && number > 0;
+
+    if (key == QLatin1String("ip_limit")) {
+        return hasNumber ? tr("Daily limit reached on this Kiwi (%1 min per 24 h)").arg(number)
+                         : tr("Daily limit reached on this Kiwi");
+    }
+    if (key == QLatin1String("inactivity_timeout")) {
+        return hasNumber ? tr("Session time limit reached (%1 min)").arg(number)
+                         : tr("Session time limit reached");
+    }
+    if (key == QLatin1String("password_timeout")
+        || (key == QLatin1String("badp") && number == 1)) {
+        return tr("This Kiwi needs a password");
+    }
+    if (key == QLatin1String("badp")) {
+        switch (number) {
+        case 2: return tr("This Kiwi is still checking access – try again shortly");
+        case 3: return tr("This Kiwi blocks your IP address");
+        case 5: return tr("This Kiwi refuses public access");
+        case 6: return tr("This Kiwi is under maintenance – try again later");
+        default: return tr("This Kiwi refused access");
+        }
+    }
+    if (key == QLatin1String("down")) {
+        return number == 1 || number == 2
+            ? tr("This Kiwi is under maintenance – try again later")
+            : tr("This Kiwi is switched off by its operator");
+    }
+    if (key == QLatin1String("ext_api")) {
+        return tr("This Kiwi does not admit programs like Longpath");
+    }
+    if (key == QLatin1String("wb_only")) {
+        return tr("This Kiwi is set up for wideband use only");
+    }
+    if (key == QLatin1String("exclusive_use")) {
+        return tr("This Kiwi is in exclusive use – try again later");
+    }
+    if (key == QLatin1String("redirect")) {
+        return tr("This Kiwi redirects elsewhere");
+    }
+    if (key == QLatin1String("kiwi_kick")) {
+        return tr("Disconnected by the Kiwi's operator");
+    }
+
+    // Rueckfall: der Servertext, auf den ersten Satz gekuerzt. Ganz steht
+    // er weiter im Hinweis beim Ueberfahren.
+    QString text = detail.simplified();
+    const qsizetype stop = text.indexOf(QLatin1String(". "));
+    if (stop > 0) { text = text.left(stop + 1); }
+    constexpr qsizetype kMaxChars = 90;
+    if (text.size() > kMaxChars) {
+        qsizetype cut = text.lastIndexOf(QLatin1Char(' '), kMaxChars - 1);
+        if (cut <= 0) { cut = kMaxChars - 1; }
+        text = text.left(cut) + QStringLiteral("…");
+    }
+    return text;
 }
 
 void KiwiLostOverlay::setLost(const QString& title, const QString& detail)

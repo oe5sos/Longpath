@@ -4,6 +4,8 @@
 //
 //   2026-11-25 — Neu angelegt (Betreiber: "deutlich anzeigen"): ein Kiwi,
 //                der weg ist, soll nicht wie ein haengendes Bild aussehen.
+//   2026-12-01 — reasonTitle(): der Grund des Servers statt nur
+//                "Verbindungsfehler" (Betreiber: Tageslimit von witikiwi).
 
 #pragma once
 
@@ -29,6 +31,12 @@ public:
     bool isLost() const { return !m_title.isEmpty(); }
     QString title() const { return m_title; }
     QPushButton* chooseButtonForTest() const { return m_choose; }
+
+    // Kurzer Titel fuer eine Absage des Servers: reason ist der Schluessel
+    // aus KiwiSdrClient::stateChanged ("ip_limit=120", "badp=1" ...). Ohne
+    // bekannten Schluessel der erste Satz von detail (gekuerzt), ohne beides
+    // leer -- dann bleibt es beim allgemeinen Titel des Aufrufers.
+    static QString reasonTitle(const QString& reason, const QString& detail);
 
 signals:
     void chooseRequested();
