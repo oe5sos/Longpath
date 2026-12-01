@@ -2396,6 +2396,24 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Die Bandtaste aus der App (2026-11-30) ──────────────────────────────────
+# tst_tci_band: `band:<trx>,<band>;` geht den Weg der Bandtaste am Mac
+#   (Bandstapel) statt einer festen Bandmitte; nur echte Baender, Sperre
+#   meldet sich, ohne Oberflaeche steht die Scheibe danach WIRKLICH auf dem
+#   Band, `band_stapel:` an alle.
+longpath_add_test(tst_tci_band)
+# ── Die Antenne aus der App wechseln (2026-11-29) ───────────────────────────
+# tst_tci_antenne: `antenna:`/`antenna_list:`/`antenna_rx:`/`antenna_tx:`.
+#   Nur Antennen, die das Geraet hat (Flex: ihre eigene `ant_list=`), die
+#   Sendeantenne schaltet beim Senden NICHT um, jede Aenderung hoeren alle
+#   Clients, ohne Anmeldung nichts, und die OpenHPSDR-Liste ist die des
+#   Panadapter-Aufklappfelds.
+longpath_add_test(tst_tci_antenne)
+# ── Den Lautsprecher der Station aus der App stummschalten (2026-11-30) ─────
+# tst_tci_stumm: `mute:` schaltet AudioEngine::setMasterMuted (Thetis MUT =
+#   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
+#   an alle, nach stop()/start() nicht doppelt.
+longpath_add_test(tst_tci_stumm)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;
@@ -6792,19 +6810,6 @@ longpath_add_test(tst_hot_key_bindings)
 longpath_add_test(tst_hot_key_dispatcher)
 longpath_add_test(tst_hot_key_window)
 longpath_add_test(tst_fkey_priority)
-# HaliKey MIDI: Fusstaster und Morsetaste (2026-11-17).
-longpath_add_test(tst_midi_key_input)
-longpath_add_test(tst_cw_mithoerton)
-longpath_add_test(tst_iambic_keyer)
-# Echtzeit auf einem eigenen Faden: nebeneinander mit Hunderten anderer
-# Pruefstaende misst er den Laeufer, nicht den Geber (macOS-CI,
-# 2026-11-17: ein Punkt von 40 ms mass 88). Siehe den Kopf des Laufs.
-if(TEST tst_iambic_keyer)
-    set_tests_properties(tst_iambic_keyer PROPERTIES RUN_SERIAL TRUE)
-endif()
-longpath_add_test(tst_cw_tastung)
-longpath_add_test(tst_cw_tastweg_freigabe)
-longpath_add_test(tst_cw_key_setup_page)
 longpath_add_test(tst_qso_recorder)
 longpath_add_test(tst_wav_recorder)
 longpath_add_test(tst_wav_recorder_controller)

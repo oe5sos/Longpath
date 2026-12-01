@@ -188,8 +188,6 @@ class RadioMicSource;
 class VaxTxMicSource;  // VAX TX consumer (added 2026-05-06).
 class CompositeTxMicRouter;
 class HotKeyBindings;
-class CwTastung;
-class FlexCwTastziel;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
 // (chunk F) + the TwoToneController activation orchestrator (chunk I).
 class MicProfileManager;
@@ -549,14 +547,6 @@ public:
     // im Hauptfenster. Gelesen wird sie vom Hauptfenster, sobald dessen
     // Menues stehen (die Menue-Kuerzel sind fuer Tasten gesperrt).
     HotKeyBindings* hotKeyBindings() const { return m_hotKeyBindings.get(); }
-
-    // Die Morsetaste ueber MIDI (HaliKey, 2026-11-17). Hier aus demselben
-    // Grund wie die Tastenkuerzel: Setup-Seite und Geraet sehen dieselbe.
-    CwTastung* cwTastung() const { return m_cwTastung.get(); }
-    /// Darf MOX in CW durch die Betriebsarten-Pruefung? Nur, wenn die
-    /// Taste eingeschaltet ist, den Sender tasten soll und eine Flex
-    /// haengt -- die macht ihr CW selbst. Siehe BandPlanGuard.
-    bool cwTastwegOffen() const;
 
     // Die QSO-Aufnahme. Sie haengt an AudioEngine und TxWorkerThread,
     // sobald beide stehen — angeschlossen wird in wireConnectionSignals,
@@ -2598,9 +2588,17 @@ public slots:
     Q_INVOKABLE void setLock(int rx, bool locked);
     Q_INVOKABLE bool lock(int rx) const;
 
-    // Mute — routes to SliceModel::muted (per-slice) and a new RadioModel
-    // member m_globalMute (global).  Global mute is broadcast-only state;
-    // when global mute is on, all slices' audio is suppressed downstream.
+    // Mute — routes to SliceModel::muted (per-slice) and, for the global
+    // `mute:`, to the master mute of the speakers (AudioEngine::
+    // setMasterMuted, the speaker button of the main output).
+    //
+    // 2026-11-30: global mute was a flag nobody read (m_tciGlobalMute), so
+    // `mute:true;` from the App changed nothing audible. Thetis `MUT`
+    // (console.cs chkMUT_CheckedChanged [v2.10.3.15]) sets Audio.MuteRX1 --
+    // the local monitor, not the streams to other programs. setMasterMuted
+    // is exactly that: it gates the speakers push only; VAX and the TCI
+    // audio tap (RxChannel::audioFrameReady) run on, so the App keeps its
+    // sound while the shack speaker is silent.
     Q_INVOKABLE void setGlobalMute(bool on);
     Q_INVOKABLE bool globalMute() const;
     Q_INVOKABLE void setRxMute(int rx, bool on);
@@ -3197,6 +3195,15 @@ signals:
     /// `anf=` trägt — auch dann, wenn jemand an der Maschine selbst
     /// oder in SmartSDR geschaltet hat.
     void flexSliceNoiseChanged(bool nr, bool nb, bool anf);
+    /// Was die Maschine über die Antennen ihrer Hauptscheibe meldet
+    /// (`rxant=` / `txant=` im Scheibenschub). Leer heisst: dieser
+    /// Schub nannte die Antenne nicht (2026-11-29).
+    void flexSliceAntenneGemeldet(const QString& rxAntenne,
+                                  const QString& txAntenne);
+    /// Die Liste der Antennen, die das Gerät hat, hat sich geändert
+    /// (Flex: `ant_list=` / `tx_ant_list=`; sonst neues Gerät).
+    /// Der TCI-Server meldet sie dann an alle Clients (2026-11-29).
+    void antennenListeGeaendert();
     // Die Maschine hat Longpath als GUI-Client angenommen.
     void flexGuiClientRegistered(const QString& guiClientId);
     // Fertiger FFT-Rahmen in dBm, und die Wasserfallzeile (roh, ein
@@ -3960,6 +3967,16 @@ public:
     /// Ohne Scheibennummer oder Verbindung passiert nichts.
     void setFlexSliceAntenna(const QString& antenna, bool senden);
 
+    /// Die Antennen, die das Gerät WIRKLICH hat (2026-11-29, TCI
+    /// `antenna_list:` für die App). An der Flex die Liste, die sie
+    /// selbst meldet (`ant_list=` für Empfang, `tx_ant_list=` für
+    /// Senden) — dort gibt es meist nur ANT1, ANT2 und die RX-Buchsen,
+    /// kein ANT3/ANT4. An einem OpenHPSDR-Gerät dieselbe Rechnung wie
+    /// das Aufklappfeld im Panadapter (BoardCapabilities + SKU, siehe
+    /// core/AntennaLabels.h). Leer heisst: keine Umschaltung bekannt —
+    /// und das ist eine Auskunft, kein Fehler.
+    QStringList verfuegbareAntennen(bool senden) const;
+
     /// Die Filterflanken der Flex-Scheibe stellen (Hertz, bezogen auf
     /// die Traegerfrequenz — genau wie `filter_lo`/`filter_hi` im
     /// Scheibenzustand).
@@ -4148,10 +4165,6 @@ public:
     /// `isConnected()`: es gibt mehrere Geraeteklassen, und an der
     /// Flex kommen Bild und Ton ueber ganz andere Wege.
     bool istFlexVerbunden() const;
-    /// Hat die Maschine ihr `xmit 1` bekommen und noch kein `xmit 0`?
-    /// Nicht dasselbe wie `mox()`: `flexTasten` kann nach der Freigabe
-    /// noch nein sagen (Stehwelle, Transverter, Verriegelung).
-    bool flexGetastet() const { return m_flexGetastet; }
 
     /// Sende- und Abstimmleistung in Prozent (0..100).
     bool setzeFlexSendeleistung(int prozent);
@@ -4247,6 +4260,9 @@ public:
     {
         verarbeiteFlexZustandszeile(object, kvs);
     }
+    /// Die Nummer der Hauptscheibe setzen, wie sie sonst aus
+    /// „slice list" kommt (Antennen-Prüfstand, 2026-11-29).
+    void setzeFlexSliceIdForTest(const QString& id) { m_flexSliceId = id; }
 #endif
 
     /// Den Sendetonstrom anlegen lassen. Die Antwort traegt die
@@ -4315,6 +4331,12 @@ private:
     // Fassung schrieb 50 hin und stellte beim Trennen eine 1 zurueck,
     // die dort nie gestanden hatte.
     QString              m_flexSliceId;           // „0"
+    // Was die Flex an Antennen meldet (`ant_list=` / `tx_ant_list=`).
+    // `m_flexAntennenGemeldet` unterscheidet „nie gemeldet" von „leer"
+    // (HAUSSTIL Regel 7). Beim Trennen vergessen.
+    QStringList          m_flexRxAntennen;
+    QStringList          m_flexTxAntennen;
+    bool                 m_flexAntennenGemeldet{false};
     QString              m_flexAudioLevelWas;
     QString              m_flexAudioMuteWas;
     QString              m_flexMuteLocalWas;
@@ -4420,7 +4442,6 @@ private:
     QString              m_flexVerriegelungsGrund;
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
-    bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;
@@ -4576,9 +4597,6 @@ private:
     // der Router haelt einen nackten Zeiger auf die Quelle des Spielers.
     std::unique_ptr<VoiceKeyerPlayer> m_voiceKeyerPlayer;
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
-    // Das Ziel VOR der Tastung erklaert und damit NACH ihr zerstoert.
-    std::unique_ptr<FlexCwTastziel> m_cwTastziel;
-    std::unique_ptr<CwTastung> m_cwTastung;
     int m_dvkQuelleVorher{0};   // MicSource vor der Ansage
     QsoRecorderController m_qsoRecorder;
     RecordingModel        m_recording;

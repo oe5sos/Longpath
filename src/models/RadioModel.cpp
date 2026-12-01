@@ -303,8 +303,6 @@ warren@wpratt.com
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
-#include "core/cw/CwTastung.h"
-#include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
 #include "core/RadioConnection.h"
 #include "core/RadioConnectionTeardown.h"
@@ -329,6 +327,7 @@ warren@wpratt.com
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
+#include "core/AntennaLabels.h"   // verfuegbareAntennen (TCI antenna_list, 2026-11-29)
 #include "core/wdsp_api.h"
 #include "gui/SpectrumWidget.h"
 
@@ -957,21 +956,6 @@ RadioModel::RadioModel(QObject* parent)
     // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
-
-    // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
-    //
-    // Die Tastung kennt das Geraet nur durch das Tastziel; das Ende des
-    // Sendens erfaehrt sie von MoxController -- egal, wer es ausgeloest
-    // hat (MOX-Knopf, Stehwelle, Verbindungsende). Ab Werk ist sie aus,
-    // und „den Sender tasten" ist ein zweiter Schalter.
-    m_cwTastziel = std::make_unique<FlexCwTastziel>(this);
-    m_cwTastung = std::make_unique<CwTastung>();
-    m_cwTastung->setZiel(m_cwTastziel.get());
-    m_cwTastung->lade();
-    connect(m_moxController, &MoxController::moxStateChanged, m_cwTastung.get(),
-            [this](bool an) {
-                if (!an && m_cwTastung) { m_cwTastung->sendenBeendet(); }
-            });
     {
         VoiceKeyerPlayer::Hooks hooks;
         hooks.routeToVoiceKeyer = [this]() {
@@ -2705,16 +2689,8 @@ RadioModel::RadioModel(QObject* parent)
     m_bandStack = new BandStackController(this);
 }
 
-bool RadioModel::cwTastwegOffen() const
-{
-    return m_cwTastung != nullptr && m_cwTastung->eingeschaltet()
-           && m_cwTastung->senderTasten() && istFlexVerbunden();
-}
-
 RadioModel::~RadioModel()
 {
-    // Taste hoch und Ziel weg, solange das Geraet noch steht.
-    if (m_cwTastung) { m_cwTastung->trenneZiel(); }
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
@@ -7804,6 +7780,13 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Der gemerkte APD-Zustand gehoert der Maschine, nicht uns.
             m_flexApd.clear();
             emit flexApdGeaendert();
+            // Die Antennenliste gehoerte dieser Maschine.
+            if (m_flexAntennenGemeldet) {
+                m_flexAntennenGemeldet = false;
+                m_flexRxAntennen.clear();
+                m_flexTxAntennen.clear();
+                emit antennenListeGeaendert();
+            }
             if (flexZweitonAktiv()) {
                 m_flexTuneAn = false;
                 m_flexTuneZweiton = false;
@@ -8437,7 +8420,6 @@ QString RadioModel::flexSwrBandKennung() const
 bool RadioModel::flexTasten(bool tasten)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) {
-        m_flexGetastet = false;
         if (tasten) {
             qCWarning(lcConnection) << "Flex: nicht getastet — keine Verbindung";
             emit flexNichtGetastet(tr("no connection to the radio"));
@@ -8548,7 +8530,6 @@ bool RadioModel::flexTasten(bool tasten)
     }
 
     m_flexConnection->sendCommand(FlexCommandWire::xmitCommand(tasten));
-    m_flexGetastet = tasten;
     qCInfo(lcConnection) << "Flex:" << (tasten ? "getastet" : "geloest");
     return true;
 }
@@ -8796,6 +8777,57 @@ bool RadioModel::flexApdMesspunktSetzen(const QString& sendeantenne,
 void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
                                              const QMap<QString, QString>& kv)
 {
+    // ── Antennen der Scheibe (2026-11-29, TCI `antenna:` fuer die App) ──
+    //
+    // Im Scheibenschub stehen `ant_list=ANT1,ANT2,RX_A,RX_B,XVTA` (was
+    // die Maschine zum Empfang hat), `tx_ant_list=ANT1,ANT2,XVTA` (zum
+    // Senden) und `rxant=`/`txant=` (was gerade geschaltet ist). Die
+    // Listen sind Sache der Maschine, nicht der Scheibe -- jede Scheibe
+    // nennt dieselben. Die gestellte Antenne gilt nur fuer die
+    // Hauptscheibe; die Lauschscheibe ist oben schon abgefangen.
+    // Je SCHLUESSEL lesen: ein Teilschub ohne `ant_list` loescht nichts.
+    if (object.startsWith(QLatin1String("slice "))) {
+        auto liste = [](const QString& roh) {
+            QStringList out;
+            for (const QString& t : roh.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString n = t.trimmed();
+                if (!n.isEmpty() && !out.contains(n)) { out << n; }
+            }
+            return out;
+        };
+        bool listeNeu = false;
+        if (kv.contains(QStringLiteral("ant_list"))) {
+            const QStringList rx = liste(kv.value(QStringLiteral("ant_list")));
+            if (rx != m_flexRxAntennen || !m_flexAntennenGemeldet) {
+                m_flexRxAntennen = rx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (kv.contains(QStringLiteral("tx_ant_list"))) {
+            const QStringList tx = liste(kv.value(QStringLiteral("tx_ant_list")));
+            if (tx != m_flexTxAntennen || !m_flexAntennenGemeldet) {
+                m_flexTxAntennen = tx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (listeNeu) {
+            qCInfo(lcConnection).nospace()
+                << "Flex: Antennen RX " << m_flexRxAntennen.join(QLatin1Char(','))
+                << " / TX " << m_flexTxAntennen.join(QLatin1Char(','));
+            emit antennenListeGeaendert();
+        }
+        const QString nummer = object.section(QLatin1Char(' '), 1, 1);
+        if (!m_flexSliceId.isEmpty() && nummer == m_flexSliceId
+            && (kv.contains(QStringLiteral("rxant"))
+                || kv.contains(QStringLiteral("txant")))) {
+            emit flexSliceAntenneGemeldet(
+                kv.value(QStringLiteral("rxant")).trimmed(),
+                kv.value(QStringLiteral("txant")).trimmed());
+        }
+    }
+
     // ── Der Zweiton der Maschine (2026-11-01) ────────────────────────
     //
     // `transmit tune=0 tune_mode=single_tone` steht in jedem
@@ -10000,6 +10032,19 @@ void RadioModel::setFlexSliceAntenna(const QString& antenna, bool senden)
                                         << befehl << "->" << code << body;
             }
         });
+}
+
+QStringList RadioModel::verfuegbareAntennen(bool senden) const
+{
+    // Hat die Flex ihre Liste genannt, gilt ihre -- nicht eine eigene.
+    if (m_flexAntennenGemeldet) {
+        return senden ? m_flexTxAntennen : m_flexRxAntennen;
+    }
+    // Flex verbunden, Liste noch nicht da: nichts behaupten. ANT1..ANT3
+    // aus der Alex-Rechnung waeren hier falsch (die Flex hat kein ANT3).
+    if (istFlexVerbunden()) { return {}; }
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    return antennaLabelsFor(boardCapabilities(), sku, !senden);
 }
 
 void RadioModel::setFlexSliceFilter(int lowHz, int highHz)
@@ -14266,8 +14311,7 @@ void RadioModel::installBandPlanMoxCheck()
             return m_bandPlan.checkMoxAllowed(choice.region, freqHz, mode,
                                               txBand, txBand,
                                               /*preventDifferentBand=*/false,
-                                              /*extended=*/false,
-                                              /*cwKeyedOutside=*/cwTastwegOffen());
+                                              /*extended=*/false);
         }
 
         // Nobody has said where this station is. Allow only what every
@@ -14278,8 +14322,7 @@ void RadioModel::installBandPlanMoxCheck()
             const auto verdict =
                 m_bandPlan.checkMoxAllowed(r, freqHz, mode, txBand, txBand,
                                            /*preventDifferentBand=*/false,
-                                           /*extended=*/false,
-                                           /*cwKeyedOutside=*/cwTastwegOffen());
+                                           /*extended=*/false);
             if (!verdict.ok) {
                 return {false,
                         QStringLiteral("Keine Region eingestellt "
@@ -18794,8 +18837,15 @@ bool RadioModel::lock(int rx) const
 }
 
 // ── Mute ────────────────────────────────────────────────────────────────────
-void RadioModel::setGlobalMute(bool on) { m_tciGlobalMute = on; }
-bool RadioModel::globalMute() const     { return m_tciGlobalMute; }
+void RadioModel::setGlobalMute(bool on)
+{
+    m_tciGlobalMute = on;
+    if (m_audioEngine) { m_audioEngine->setMasterMuted(on); }
+}
+bool RadioModel::globalMute() const
+{
+    return m_audioEngine ? m_audioEngine->masterMuted() : m_tciGlobalMute;
+}
 void RadioModel::setRxMute(int rx, bool on)
 {
     if (auto* s = sliceById(rx)) { s->setMuted(on); }
