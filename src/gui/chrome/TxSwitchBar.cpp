@@ -157,6 +157,11 @@ void TxSwitch::wire()
         // Zustand und nicht die Absicht.
         connect(mox, &MoxController::moxStateChanged, this,
                 [this, pushBack](bool on) { pushBack(m_btn, on); });
+        // Abgewiesen: zurueck auf den Stand des Senders (2026-12-01).
+        connect(mox, &MoxController::moxRejected, this,
+                [this, pushBack, mox](const QString&) {
+            pushBack(m_btn, mox->isMox());
+        });
         break;
     }
     case Kind::Tune: {

@@ -7286,6 +7286,10 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
         return;
     }
 
+    // Der Bandplan gilt auch hier (2026-12-01). Bis dahin fragte an der
+    // Flex niemand: die Pruefung hing nur im WDSP-Aufbau.
+    installBandPlanMoxCheck();
+
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
@@ -10221,6 +10225,9 @@ void RadioModel::teardownFlexConnection()
     if (m_flexStream) {
         m_flexStream->stop();
     }
+    // Die Pruefung gehoert zur Verbindung; ein anderes Geraet haengt seine
+    // eigene ein.
+    if (m_moxController && !m_connection) { m_moxController->setMoxCheck({}); }
     m_flexConnection->disconnectFromRadio();
 }
 
@@ -14168,7 +14175,17 @@ void RadioModel::installBandPlanMoxCheck()
         // core/safety/RegionSetting.h.
         const safety::RegionChoice choice = safety::configuredRegion();
 
+        // An der Flex zaehlt die Scheibe, die Longpath der Maschine als
+        // Sendescheibe genannt hat (setzeFlexSendescheibe) -- der
+        // Sendemerker kann auf einer anderen liegen.
+        const bool flex = m_lastRadioInfo.protocol == ProtocolVersion::Flex;
         const SliceModel* slice = txBoundSlice();
+        if (flex && !m_flexSendescheibenId.isEmpty()) {
+            if (const SliceModel* const eigene =
+                    sliceById(m_flexSendescheibenId.toInt())) {
+                slice = eigene;
+            }
+        }
         if (!slice) {
             return {false, QStringLiteral("No TX-bound slice")};
         }
@@ -14191,14 +14208,29 @@ void RadioModel::installBandPlanMoxCheck()
         const TransverterSetup& trv = TransverterSetup::current();
         const auto zfHz = static_cast<std::int64_t>(slice->frequency());
         const auto freqHz = static_cast<std::int64_t>(trv.rfFrequencyHz(zfHz));
-        DSPMode mode = slice->dspMode();
-        // TUNE sendet in CW den Traeger im Seitenband (setTune tauscht die
-        // Betriebsart); die Vorab-Pruefung steht vor diesem Tausch.
-        if (m_tuneVorabPruefung) {
-            if (mode == DSPMode::CWL) { mode = DSPMode::LSB; }
-            if (mode == DSPMode::CWU) { mode = DSPMode::USB; }
-        }
+        const DSPMode mode = slice->dspMode();
         const Band txBand = bandFromFrequency(static_cast<double>(freqHz));
+
+        // ── Die Flex (2026-12-01, Betreiber: „Ja, einbauen“) ─────────
+        //
+        // Nur die Frequenz. Die Liste der Betriebsarten darunter
+        // beschreibt unsere eigene Senderkette (WDSP); AM, FM und CW macht
+        // die Flex selbst.
+        if (flex) {
+            const bool erlaubt = choice.configured
+                ? m_bandPlan.isValidTxFreq(choice.region, freqHz, mode,
+                                           /*extended=*/false)
+                : safety::isValidTxFreqEverywhere(m_bandPlan, freqHz, mode,
+                                                  /*extended=*/false);
+            if (erlaubt) { return {true, {}}; }
+            const QString mhz = QString::number(double(freqHz) / 1.0e6, 'f', 3);
+            return {false, choice.configured
+                ? QStringLiteral("%1 MHz is outside the band plan for %2")
+                      .arg(mhz, safety::regionDisplayName(choice.region))
+                : QStringLiteral("%1 MHz: no region set (Setup → General → "
+                                 "Region), so only frequencies every band "
+                                 "plan allows").arg(mhz)};
+        }
 
         if (choice.configured) {
             return m_bandPlan.checkMoxAllowed(choice.region, freqHz, mode,
@@ -17964,14 +17996,10 @@ void RadioModel::setTune(bool on)
         // hinaus (tuneChanged), die Sperren des MoxControllers (Taste
         // verriegelt, Verstaerker-Verriegelung, eine eingehaengte
         // Pruefung) kaemen erst danach. Darum hier zuerst (2026-11-30).
-        if (istFlexVerbunden() && m_moxController) {
-            m_tuneVorabPruefung = true;
-            const bool darf = m_moxController->txRequestAllowed();
-            m_tuneVorabPruefung = false;
-            if (!darf) {
-                emit tuneRefused(QStringLiteral("Transmit is not allowed here."));
-                return;
-            }
+        if (istFlexVerbunden() && m_moxController
+            && !m_moxController->txRequestAllowed()) {
+            emit tuneRefused(QStringLiteral("Transmit is not allowed here."));
+            return;
         }
 
         // 3M-1a G.4 fixup: set m_isTuning EARLY, matching Thetis console.cs:30010

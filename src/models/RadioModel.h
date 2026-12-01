@@ -4370,7 +4370,6 @@ private:
     bool m_flexZweitonVomKnopf{false};
     // Riss die Verbindung beim Senden, wird beim Wiedersehen nachgeholt,
     // was nicht mehr hinausging (2026-11-30).
-    bool m_tuneVorabPruefung{false};
     bool m_flexNachAbrissLoesen{false};
     bool m_flexNachAbrissEinTon{false};
     QString m_flexNachAbrissMac;
