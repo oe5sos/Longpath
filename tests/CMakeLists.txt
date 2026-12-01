@@ -3247,7 +3247,9 @@ longpath_add_test(tst_tx_applet_apd)
 longpath_add_test(tst_flex_zweiton_knopf)
 # Jeder Fall baut ein Hauptfenster samt falscher Flex auf: knapp eine
 # Minute, auf einem belasteten Rechner mehr.
-set_tests_properties(tst_flex_zweiton_knopf PROPERTIES TIMEOUT 300)
+if(TEST tst_flex_zweiton_knopf)
+    set_tests_properties(tst_flex_zweiton_knopf PROPERTIES TIMEOUT 300)
+endif()
 
 # NR3 am Rechner an der Flex (2026-11-30): eigener Anteil, erreicht den
 # Rechenzweig; die Maschine bekommt dafuer keinen Befehl.
