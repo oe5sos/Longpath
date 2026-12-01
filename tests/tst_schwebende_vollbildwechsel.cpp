@@ -253,6 +253,39 @@ private slots:
         }
     }
 
+    // ── Fall 1a: der freie Platz hinkt dem Vollbild hinterher ────────────
+    // 2026-12-01, zweiter Befund am Geraet: das S-Meter sass formatfuellend
+    // eine Titelleistenhoehe zu hoch unter „Combined 2". Der Schirm meldet
+    // beim Wechsel noch die Flaeche ueber dem Dock (bis 882 statt 956);
+    // darauf begrenzt, rutschte das unterste Feld nach oben.
+    void dockPlatzSchiebtDasUntersteFeldNichtHinauf()
+    {
+        stelleAusgangslage();
+        // Am Geraet: Flaeche bis 835, freier Platz bis 882, im Vollbild
+        // Flaeche bis 909.
+        const int dock = arbeitsflaeche().bottom() + 48;
+        m_mw->setFreierPlatzForTest(QRect(0, 0, 1920, dock));
+
+        wechsle(true, QSize(1440, 896));
+
+        const QRect neu = arbeitsflaeche();
+        const QList<QRect> n = lagen();
+        const QString zeugen =
+            QStringLiteral("Flaeche %1..%2; %3").arg(neu.top()).arg(neu.bottom())
+                .arg(text(n));
+        qInfo().noquote() << "Platz bis" << dock << zeugen;
+        QVERIFY2(neu.bottom() > dock + kRaster, "das Vollbild muss tiefer reichen");
+        m_mw->setFreierPlatzForTest(QRect());
+        for (int i = 0; i + 1 < m_stapel.size(); ++i) {
+            QVERIFY2(n.at(i + 1).y() - (n.at(i).y() + n.at(i).height()) == kLuft,
+                     qPrintable(zeugen));
+        }
+        QVERIFY2(n.at(3).y() == n.at(0).y(), qPrintable(zeugen));
+        QVERIFY2(n.at(3).bottom() == n.at(2).bottom(), qPrintable(zeugen));
+        QVERIFY2(neu.bottom() + 1 - (n.at(2).bottom() + 1) <= kLinieToleranz,
+                 qPrintable(zeugen));
+    }
+
     // ── Fall 1b: eine Leiste aendert sich OHNE Groessenwechsel ───────────
     // (die Befehlsleiste mit einer Reihe mehr oder weniger). Danach muss
     // vom neuen Rand aus gerechnet werden, nicht vom gemerkten alten.

@@ -18469,6 +18469,18 @@ QMargins MainWindow::leistenRaender() const
     return QMargins(0, top, 0, bottom);
 }
 
+QRect MainWindow::platzFuerSchwebende(const QScreen* schirm) const
+{
+    if (!schirm) { return {}; }
+    const QRect frei = m_freierPlatzForTest.isValid() ? m_freierPlatzForTest
+                                                      : schirm->availableGeometry();
+    // ── Wo das Hauptfenster steht, ist Platz (2026-12-01) ────────────
+    // Am Geraet: im Vollbild meldet der Schirm beim Wechsel noch die
+    // Flaeche ueber dem Dock (bis 882 statt 956). Darauf begrenzt,
+    // rutschte das S-Meter von 720 auf 688 unter „Combined 2".
+    return frei.united(frameGeometry().intersected(schirm->geometry()));
+}
+
 void MainWindow::leistenBasisMerken()
 {
     // Leer heisst „noch nicht aufgebaut", nicht „keine Leisten".
@@ -18641,8 +18653,7 @@ int MainWindow::schwebendeUmrechnen(const QRect& alt, const QRect& neu,
         // Auf dem Schirm bleiben: ein Fenster, dessen Titelleiste
         // draussen liegt, laesst sich nicht mehr fassen -- und keines
         // waechst ueber den Schirm hinaus.
-        if (QScreen* scr = w->screen()) {
-            const QRect platz = scr->availableGeometry();
+        if (const QRect platz = platzFuerSchwebende(w->screen()); platz.isValid()) {
             if (rahmen.width() > platz.width() || rahmen.height() > platz.height()) {
                 const QSize ueber(qMax(0, rahmen.width() - platz.width()),
                                   qMax(0, rahmen.height() - platz.height()));
@@ -18698,9 +18709,8 @@ int MainWindow::schwebendeAusDemSchutzrahmenHolen()
         if (!schwebtUnter(w, this)) { continue; }
 
         const QRect alt = w->frameGeometry();
-        QRect platz;
-        if (QScreen* scr = w->screen()) { platz = scr->availableGeometry(); }
-        const QRect neu = ausSperrstreifenSchieben(alt, sperren, platz);
+        const QRect neu = ausSperrstreifenSchieben(
+            alt, sperren, platzFuerSchwebende(w->screen()));
         if (neu != alt) {
             // move(), nicht setGeometry(): die GROESSE gehoert dem
             // Betreiber. Und auf den Rahmenversatz achten -- move()

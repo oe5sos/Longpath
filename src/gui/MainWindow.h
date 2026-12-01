@@ -630,6 +630,10 @@ public:
     QTimer* m_leistenTimer{nullptr};
     void leistenBasisBaldNachfuehren();
     void leistenBasisMerken();
+    /// Worin ein schwebendes Fenster auf `schirm` stehen darf: der freie
+    /// Platz samt dem, was das Hauptfenster selbst dort belegt.
+    QRect platzFuerSchwebende(const QScreen* schirm) const;
+    QRect m_freierPlatzForTest;   // sonst availableGeometry()
 
     // ── Die Lage gehoert zu ihrem Hauptfenster (2026-11-12) ──────────
     // Betreiber: „ich habe alles gespeichert und wieder ist alles
@@ -713,6 +717,8 @@ public:
     }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
+    /// Offscreen gibt es kein Dock; der Pruefstand stellt eines nach.
+    void setFreierPlatzForTest(const QRect& r) { m_freierPlatzForTest = r; }
     void rememberFloatingWindowBehindConnectMaskForTest(QWidget* w)
     {
         if (!w) { return; }
