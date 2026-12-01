@@ -73,6 +73,9 @@ public:
     // nach hinten gereiht. Vor dem Laden der Liste setzen.
     void setEvictingEndpoints(const QSet<QString>& endpoints) { m_evicting = endpoints; }
 
+    // Die Liste dieser Sitzung (zuletzt geladen). have: ob es sie gibt.
+    static QVector<KiwiPublicReceiver> sessionReceivers(bool* have = nullptr);
+
     // Fuer die Pruefung.
     KiwiWorldMap* mapForTest() const { return m_map; }
     QTableWidget* tableForTest() const { return m_table; }

@@ -182,6 +182,17 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
     m_add->setObjectName(QStringLiteral("kiwiHearingAdd"));
     top->addWidget(m_zoom);
     top->addWidget(m_add);
+
+    m_pick = new QPushButton(tr("Pick for me"), this);
+    m_pick->setObjectName(QStringLiteral("kiwiHearingPick"));
+    m_pick->setStyleSheet(buttonStyle());
+    m_pick->setToolTip(tr("Chooses the free places from the Kiwis near you on this band."));
+    m_restore = new QPushButton(tr("Restore group"), this);
+    m_restore->setObjectName(QStringLiteral("kiwiHearingRestore"));
+    m_restore->setStyleSheet(buttonStyle());
+    m_restore->setVisible(false);
+    top->addWidget(m_pick);
+    top->addWidget(m_restore);
     outer->addLayout(top);
 
     m_map = new KiwiWorldMap(this);
@@ -220,8 +231,16 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
     outer->addWidget(split, 1);
 
     connect(m_add, &QPushButton::clicked, this, &KiwiHearingDialog::addRequested);
+    connect(m_pick, &QPushButton::clicked, this, &KiwiHearingDialog::pickRequested);
+    connect(m_restore, &QPushButton::clicked, this, &KiwiHearingDialog::restoreRequested);
     connect(m_zoom, &QPushButton::toggled, m_map, &KiwiWorldMap::setAutoFit);
     updateSummary({});
+}
+
+void KiwiHearingDialog::setRestoreCount(int n)
+{
+    m_restore->setVisible(n > 0);
+    m_restore->setText(tr("Restore group (%1)").arg(n));
 }
 
 void KiwiHearingDialog::setSlotsFree(int free)

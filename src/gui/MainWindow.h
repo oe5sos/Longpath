@@ -1824,6 +1824,10 @@ private:
     void openKiwiHearingDialog();
     // replaceId: dieser (ausgefallene) Kiwi wird durch den gewaehlten ersetzt.
     void addKiwiToGroupFromPicker(const QString& replaceId = QString());
+    // Auswahl nach Band und Entfernung aus der geladenen Liste; gemerkte Gruppe.
+    void pickKiwisForListening();
+    void restoreKiwiGroup();
+    void saveKiwiGroup();
     // Warum ein Kiwi gerade weg ist (Ueberschrift der Anzeige), leer = ist da.
     QString kiwiLostTitle(const QString& profileId) const;
     // Einen ersetzten Kiwi still wegraeumen: Ton, Mithoeren, Wasserfall.

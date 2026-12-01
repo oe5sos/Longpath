@@ -80,6 +80,8 @@ public:
     QImage waterfallImage(const QString& id) const;
     // Freier Platz fuer weitere Kiwis (fuer den "+"-Knopf).
     void setSlotsFree(int free);
+    // "Restore group" nur sichtbar, wenn gespeicherte Kiwis da sind.
+    void setRestoreCount(int n);
 
     // Fuer die Pruefung.
     int tileCount() const { return m_tiles.size(); }
@@ -88,6 +90,8 @@ public:
     KiwiWorldMap* mapForTest() const { return m_map; }
     QTableWidget* tableForTest() const { return m_table; }
     QPushButton* addButtonForTest() const { return m_add; }
+    QPushButton* pickButtonForTest() const { return m_pick; }
+    QPushButton* restoreButtonForTest() const { return m_restore; }
     QPushButton* recordButtonForTest(const QString& id) const;
     QPushButton* removeButtonForTest(const QString& id) const;
     int miniRowsForTest(const QString& id) const;
@@ -98,6 +102,8 @@ signals:
     void addRequested();
     void removeRequested(const QString& id);
     void recordToggled(const QString& id, bool on);
+    void pickRequested();
+    void restoreRequested();
 
 private:
     struct Tile {
@@ -114,6 +120,8 @@ private:
 
     QLabel* m_summary{nullptr};
     QPushButton* m_add{nullptr};
+    QPushButton* m_pick{nullptr};
+    QPushButton* m_restore{nullptr};
     QPushButton* m_zoom{nullptr};
     KiwiWorldMap* m_map{nullptr};
     QHBoxLayout* m_tileLayout{nullptr};

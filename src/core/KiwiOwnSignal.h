@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <QSet>
 #include "core/KiwiPublicDirectory.h"
 #include "core/KiwiSdrManager.h"
 
@@ -50,6 +51,17 @@ struct KiwiCandidate {
 QVector<KiwiCandidate> kiwiPreselect(
     const QVector<KiwiPublicReceiver>& receivers,
     const QString& ownGrid, double frequencyHz, int maxCount = 0);
+
+// Endpunkt "host[:port]" aus der URL eines Verzeichniseintrags.
+QString kiwiEndpointOf(const QString& url);
+
+// Wie kiwiPreselect, aber fuer die Gruppe: hoechstens `count` Kiwis, nah
+// zuerst, ohne die Endpunkte in `excluded` (schon gehoert, eigener Kiwi,
+// hinausgeworfen). Nur Lesen, keine Verbindung.
+QVector<KiwiCandidate> kiwiPickForGroup(
+    const QVector<KiwiPublicReceiver>& receivers,
+    const QString& ownGrid, double frequencyHz, int count,
+    const QSet<QString>& excluded);
 
 // Entfernung zum Empfaenger in km aus dessen Locator, ersatzweise aus
 // "gps" ("(lat, lon)"). -1, wenn beides nicht lesbar.

@@ -4,6 +4,7 @@
 //
 //   2026-11-24 — Neu angelegt.
 
+#include <QUrl>
 #include "core/KiwiOwnSignal.h"
 
 #include "core/Maidenhead.h"
@@ -131,6 +132,32 @@ QVector<KiwiCandidate> kiwiPreselect(
     }
     if (maxCount > 0 && out.size() > maxCount) {
         out.resize(maxCount);
+    }
+    return out;
+}
+
+QString kiwiEndpointOf(const QString& url)
+{
+    const QUrl u(url);
+    QString ep = u.host();
+    if (u.port() > 0) {
+        ep += QStringLiteral(":") + QString::number(u.port());
+    }
+    return ep.isEmpty() ? url : ep;
+}
+
+QVector<KiwiCandidate> kiwiPickForGroup(
+    const QVector<KiwiPublicReceiver>& receivers,
+    const QString& ownGrid, double frequencyHz, int count,
+    const QSet<QString>& excluded)
+{
+    QVector<KiwiCandidate> out;
+    if (count <= 0) { return out; }
+    for (const KiwiCandidate& c
+         : kiwiPreselect(receivers, ownGrid, frequencyHz)) {
+        if (excluded.contains(kiwiEndpointOf(c.receiver.url))) { continue; }
+        out.append(c);
+        if (out.size() >= count) { break; }
     }
     return out;
 }

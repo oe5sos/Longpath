@@ -9,6 +9,8 @@
 #include <QTableWidget>
 
 #include "core/KiwiGroup.h"
+#include "core/KiwiOwnSignal.h"
+#include "core/KiwiPublicDirectory.h"
 #include "gui/KiwiHearingDialog.h"
 
 using namespace Longpath;
@@ -105,6 +107,69 @@ private slots:
         QCOMPARE(s.weak, 1);
         QCOMPARE(s.nothing, 1);
         QCOMPARE(s.farthestKm, 800.0);     // der tote bei 7800 km zaehlt nicht
+    }
+
+    // Auswahl fuer die Gruppe: nah zuerst; nur Kiwis, die Programme zulassen,
+    // Platz frei haben, das Band abdecken und nicht schon dabei sind.
+    void auswahlNimmtNaheFreieKiwisAufDemBand()
+    {
+        const auto kiwi = [](const char* host, const char* grid, const char* bands,
+                             int users, int usersMax, int extApi, bool offline) {
+            KiwiPublicReceiver x;
+            x.url = QStringLiteral("http://%1:8073").arg(QLatin1String(host));
+            x.name = QLatin1String(host);
+            x.grid = QLatin1String(grid);
+            x.bands = QLatin1String(bands);
+            x.users = users;
+            x.usersMax = usersMax;
+            x.extApi = extApi;
+            x.offline = offline;
+            return x;
+        };
+        QVector<KiwiPublicReceiver> liste;
+        liste << kiwi("nah.example", "JN78", "0-30000000", 1, 8, 8, false)
+              << kiwi("mitte.example", "JN68", "0-30000000", 0, 4, 4, false)
+              << kiwi("fern.example", "IO91", "0-30000000", 0, 4, 4, false)
+              << kiwi("voll.example", "JN78", "0-30000000", 8, 8, 8, false)
+              << kiwi("web.example", "JN78", "0-30000000", 0, 4, 0, false)
+              << kiwi("aus.example", "JN78", "0-30000000", 0, 4, 4, true)
+              << kiwi("band.example", "JN78", "0-7000000", 0, 4, 4, false);
+
+        const auto alle = kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 5, {});
+        QCOMPARE(alle.size(), 3);
+        QCOMPARE(kiwiEndpointOf(alle[0].receiver.url), QStringLiteral("nah.example:8073"));
+        QCOMPARE(kiwiEndpointOf(alle[1].receiver.url), QStringLiteral("mitte.example:8073"));
+        QCOMPARE(kiwiEndpointOf(alle[2].receiver.url), QStringLiteral("fern.example:8073"));
+
+        QCOMPARE(kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 2, {}).size(), 2);
+
+        const QSet<QString> schon{QStringLiteral("nah.example:8073")};
+        const auto ohneNah = kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 5, schon);
+        QCOMPARE(ohneNah.size(), 2);
+        QCOMPARE(kiwiEndpointOf(ohneNah[0].receiver.url), QStringLiteral("mitte.example:8073"));
+
+        QVERIFY(kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 0, {}).isEmpty());
+    }
+
+    // Die Schaltflaechen: "Pick for me" immer da, "Restore group" nur mit
+    // gespeicherten Kiwis.
+    void auswahlUndWiederherstellenImFenster()
+    {
+        KiwiHearingDialog d;
+        QVERIFY(d.pickButtonForTest());
+        QVERIFY(d.restoreButtonForTest()->isHidden());
+        d.setRestoreCount(0);
+        QVERIFY(d.restoreButtonForTest()->isHidden());
+        d.setRestoreCount(3);
+        QVERIFY(!d.restoreButtonForTest()->isHidden());
+        QVERIFY(d.restoreButtonForTest()->text().contains(QStringLiteral("3")));
+
+        QSignalSpy pick(&d, &KiwiHearingDialog::pickRequested);
+        QSignalSpy restore(&d, &KiwiHearingDialog::restoreRequested);
+        d.pickButtonForTest()->click();
+        d.restoreButtonForTest()->click();
+        QCOMPARE(pick.count(), 1);
+        QCOMPARE(restore.count(), 1);
     }
 
     void ohneBildKeinUrteil()

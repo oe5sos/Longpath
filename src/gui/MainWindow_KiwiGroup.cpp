@@ -375,6 +375,13 @@ void MainWindow::setKiwiSolo(bool on)
 namespace {
 const QString kKiwiEvictingKey = QStringLiteral("KiwiEvictingReceivers");
 const QString kKiwiVolumesKey = QStringLiteral("KiwiVolumes");   // "id=dB;..."
+// Die Gruppe ueber Neustarts: Endpunkte, ";"-getrennt. Kein Verbinden beim Start.
+const QString kKiwiGroupKey = QStringLiteral("KiwiGroup/Members");
+QStringList kiwiSavedEndpoints()
+{
+    return AppSettings::instance().value(kKiwiGroupKey).toString()
+        .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+}
 }
 
 bool MainWindow::kiwiEvictsPrograms(const QString& profileId) const
@@ -891,6 +898,10 @@ void MainWindow::openKiwiHearingDialog()
         m_kiwiHearingDialog = dlg;
         connect(dlg, &KiwiHearingDialog::addRequested, this,
                 [this]() { addKiwiToGroupFromPicker(); });
+        connect(dlg, &KiwiHearingDialog::pickRequested, this,
+                [this]() { pickKiwisForListening(); });
+        connect(dlg, &KiwiHearingDialog::restoreRequested, this,
+                [this]() { restoreKiwiGroup(); });
         connect(dlg, &KiwiHearingDialog::removeRequested, this,
                 [this](const QString& id) { removeKiwiListener(id); });
         connect(dlg, &KiwiHearingDialog::recordToggled, this,
@@ -1025,6 +1036,7 @@ bool MainWindow::addKiwiListener(const QString& profileId, double km,
         }
     }
     sendKiwiGroupTracking();
+    saveKiwiGroup();
     refreshKiwiHearingDialog();
     return true;
 }
@@ -1034,8 +1046,10 @@ void MainWindow::removeKiwiListener(const QString& profileId)
     if (m_kiwiGroupRecordings.contains(profileId)) {
         stopKiwiGroupRecording(profileId);
     }
+    const bool war = m_kiwiGroup.contains(profileId);
     m_kiwiGroup.remove(profileId);
     if (m_kiwiSdrManager) { m_kiwiSdrManager->setProfileListener(profileId, false); }
+    if (war) { saveKiwiGroup(); }
     refreshKiwiHearingDialog();
 }
 
@@ -1187,9 +1201,87 @@ static QString stateTextFor(KiwiSdrClient::State s)
     }
 }
 
+void MainWindow::saveKiwiGroup()
+{
+    if (!m_kiwiSdrManager) { return; }
+    QStringList ends;
+    for (const QString& id : m_kiwiGroup.ids()) {
+        if (m_kiwiSdrManager->hasProfile(id)) {
+            ends << m_kiwiSdrManager->profile(id).endpoint;
+        }
+    }
+    AppSettings::instance().setValue(kKiwiGroupKey, ends.join(QLatin1Char(';')));
+}
+
+// "Pick for me": nimmt die freien Plaetze aus der geladenen Liste -- nah
+// zuerst, nur was die Frequenz abdeckt und Programme zulaesst. Ohne
+// geladene Liste oeffnet sich das Verzeichnis wie bei "Add Kiwi".
+void MainWindow::pickKiwisForListening()
+{
+    if (!m_kiwiSdrManager) { return; }
+    bool have = false;
+    const QVector<KiwiPublicReceiver> liste =
+        KiwiPublicReceiverPicker::sessionReceivers(&have);
+    if (!have) {
+        showToast(tr("Load the list first: Add Kiwi …"), ToastSeverity::Info, 6000);
+        addKiwiToGroupFromPicker();
+        return;
+    }
+    updateKiwiGroupCapacity();
+    const int frei = m_kiwiGroup.capacity() - m_kiwiGroup.size();
+    if (frei <= 0) {
+        showToast(tr("All five places are taken."), ToastSeverity::Warning, 6000);
+        return;
+    }
+    QSet<QString> belegt = kiwiEvictingEndpoints();
+    for (const QString& id : m_kiwiGroup.ids()) {
+        belegt.insert(m_kiwiSdrManager->profile(id).endpoint);
+    }
+    if (m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
+        belegt.insert(m_kiwiSdrManager->profile(m_kiwiOwnProfileId).endpoint);
+    }
+    const QVector<KiwiCandidate> wahl = kiwiPickForGroup(
+        liste, AppSettings::stationGridSquare(), kiwiDisplayFrequencyHz(),
+        frei, belegt);
+    if (wahl.isEmpty()) {
+        showToast(tr("No free Kiwi for this band in the list."),
+                  ToastSeverity::Info, 6000);
+        return;
+    }
+    for (const KiwiCandidate& c : wahl) {
+        const KiwiPublicReceiver& r = c.receiver;
+        const QString endpoint = kiwiEndpointOf(r.url);
+        QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
+        if (id.isEmpty()) {
+            const QString name = r.name.trimmed().isEmpty() ? endpoint : r.name;
+            id = m_kiwiSdrManager->addProfile(name, endpoint);
+        }
+        if (id.isEmpty()) { continue; }
+        double lat = 0.0, lon = 0.0;
+        const bool has = kiwiReceiverLatLon(r, lat, lon);
+        addKiwiListener(id, c.km, has, lat, lon);
+    }
+    refreshKiwiHearingDialog();
+}
+
+// Die gemerkte Gruppe wiederherstellen -- nur, wenn gerade keine da ist.
+void MainWindow::restoreKiwiGroup()
+{
+    if (!m_kiwiSdrManager || m_kiwiGroup.size() > 0) { return; }
+    for (const QString& endpoint : kiwiSavedEndpoints()) {
+        QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
+        if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(endpoint, endpoint); }
+        if (id.isEmpty()) { continue; }
+        addKiwiListener(id, -1.0, false, 0.0, 0.0);
+    }
+    refreshKiwiHearingDialog();
+}
+
 void MainWindow::refreshKiwiHearingDialog()
 {
     if (!m_kiwiHearingDialog || !m_kiwiSdrManager) { return; }
+    m_kiwiHearingDialog->setRestoreCount(
+        m_kiwiGroup.size() == 0 ? int(kiwiSavedEndpoints().size()) : 0);
     QVector<KiwiHearingRow> rows;
     const auto fill = [this](const QString& id, double km) {
         KiwiHearingRow r;

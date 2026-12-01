@@ -390,6 +390,12 @@ void KiwiPublicReceiverPicker::showReceiversForTest(
     onReady(receivers);
 }
 
+QVector<KiwiPublicReceiver> KiwiPublicReceiverPicker::sessionReceivers(bool* have)
+{
+    if (have) { *have = g_haveSessionCache; }
+    return g_sessionCache;
+}
+
 int KiwiPublicReceiverPicker::placeRank(const KiwiPublicReceiver& r) const
 {
     if (m_evicting.contains(endpointFromUrl(r.url))) { return 2; }
