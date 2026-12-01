@@ -7293,6 +7293,10 @@ if(LONGPATH_CONTESTPROGRAMM)
     longpath_add_test(tst_contestfenster)
     longpath_add_test(tst_contest_panels_im_containers_menu)
     longpath_add_test(tst_cmdq_schliesst_das_logbuch)
+    # 2026-12-01: der Klick auf ein Rufzeichen im RTTY-Fenster fuellt die
+    # Eingabezeile des eingebetteten Contestprogramms.
+    longpath_add_test(tst_rtty_ins_contestprogramm)
+    target_link_libraries(tst_rtty_ins_contestprogramm PRIVATE Qt6::Sql)
     # Qt6::Sql kommt ueber das Submodul (find_package dort); der Pruefstand
     # belegt das Log vorab ueber SQLite, ohne Koepfe des Contestprogramms.
     target_link_libraries(tst_contestfenster PRIVATE Qt6::Sql)
