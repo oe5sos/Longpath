@@ -108,10 +108,81 @@
 #include <QTcpSocket>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 
 namespace Longpath {
+
+// ── Paketgroesse fuer enge Wege (2026-11-30) ─────────────────────────
+//
+// Die Maschine schneidet ihre VITA-Pakete auf die Groesse zu, die der
+// Client nennt (`client set enforce_network_mtu=1 network_mtu=<n>`).
+// Longpath nannte bisher nichts; es gilt dann die Vorgabe der Maschine
+// (gemessen am 2026-11-29: Pakete bis 1412 Byte). Ein Tailscale-Netz
+// traegt aber nur 1280 Byte — dort steht die Verbindung, und es kommen
+// weder Bild noch Ton.
+//
+// Regel:
+//   * Liegt die Maschine oder unser eigenes Ende der Verbindung in
+//     100.64.0.0/10 bzw. fd7a:115c:a1e0::/48, werden 1200 verlangt.
+//   * Hat der Betreiber `FlexNetzMtu` gesetzt (576..9000), gilt sein
+//     Wert — ueber ein Tailnet hoechstens 1200.
+//   * Sonst wird wie bisher NICHTS geschickt. Das ist Absicht und
+//     weicht von AetherSDR ab (dort immer, Vorgabe 1450): ein Weg, der
+//     heute traegt, soll durch diesen Nachzug nicht anders laufen.
+//
+// From AetherSDR src/core/NetworkMtuPolicy.h und TailnetAddress.h
+// [@5dde3f9f1] (#6319); der Befehl aus
+// src/core/backends/flex/FlexSetupControls.cpp:83 [@871a2efed].
+namespace FlexNetzMtu {
+
+inline constexpr int kTailnetMtu = 1200;
+inline constexpr int kKleinste   = 576;
+inline constexpr int kGroesste   = 9000;
+
+inline bool istTailnetAdresse(const QHostAddress& adresse)
+{
+    if (adresse.protocol() == QAbstractSocket::IPv4Protocol) {
+        return adresse.isInSubnet(QHostAddress(QStringLiteral("100.64.0.0")), 10);
+    }
+    if (adresse.protocol() == QAbstractSocket::IPv6Protocol) {
+        bool istV4 = false;
+        const quint32 v4 = adresse.toIPv4Address(&istV4);
+        if (istV4) {
+            return istTailnetAdresse(QHostAddress(v4));
+        }
+        return adresse.isInSubnet(
+            QHostAddress(QStringLiteral("fd7a:115c:a1e0::")), 48);
+    }
+    return false;
+}
+
+inline bool ueberTailnet(const QHostAddress& maschine, const QHostAddress& eigene)
+{
+    return istTailnetAdresse(maschine) || istTailnetAdresse(eigene);
+}
+
+// Der Wert, der zu nennen ist — oder nichts.
+inline std::optional<int> zuNennen(int gespeichert, bool tailnet)
+{
+    const bool gueltig = gespeichert >= kKleinste && gespeichert <= kGroesste;
+    if (gueltig) {
+        return tailnet ? std::min(gespeichert, kTailnetMtu) : gespeichert;
+    }
+    if (tailnet) {
+        return kTailnetMtu;
+    }
+    return std::nullopt;
+}
+
+inline QString befehl(int mtu)
+{
+    return QStringLiteral("client set enforce_network_mtu=1 network_mtu=%1")
+        .arg(mtu);
+}
+
+}  // namespace FlexNetzMtu
 
 // From AetherSDR CommandParser.h:13-24 [@d58e2b8a] — die Satzarten des
 // SmartSDR-Textprotokolls:
@@ -561,6 +632,11 @@ public:
     // Letzte gelesene Frequenz je Scheibe, in Hz. Leer, solange die
     // Maschine nichts gemeldet hat.
     QMap<int, double> sliceFrequenciesHz() const { return m_sliceFreqHz; }
+
+    /// Unser eigenes Ende der Befehlsverbindung. Erst nach dem Verbinden
+    /// gueltig; daran erkennt `FlexNetzMtu`, ob der Weg ueber ein
+    /// Tailnet laeuft, wenn die Maschine ihre LAN-Adresse behaelt.
+    QHostAddress localAddress() const { return m_socket.localAddress(); }
 
     void connectToRadio(const QHostAddress& address, quint16 port = FlexCommandWire::kPort);
     void disconnectFromRadio();
