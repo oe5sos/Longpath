@@ -53,6 +53,15 @@
 //                 those live instead of owning a second, divergent copy.
 //                 Baud rate and reverse-polarity have no Thetis/SliceModel
 //                 equivalent and remain decoder-local settings.
+//   2026-12-01 -- Rauschsperre (Longpath-eigen, OE5SOS, KI-gestuetzt):
+//                 Zuversicht und Lock hingen an EINER Momentaufnahme von
+//                 max(mark,space)/(mark+space) -- Rauschen streute damit
+//                 ueber 3 dB, und es erschien Zeichensalat. Jetzt ein
+//                 geglaettetes Mass dafuer, wie sehr EIN Ton herrscht
+//                 (m_guete, 250 ms): bei RTTY ist stets einer an und der
+//                 andere aus, bei Rauschen sind beide gleich. Dieselbe
+//                 Idee wie die Rauschsperre von fldigi (Signal gegen den
+//                 Boden des gerade stillen Tons).
 // =================================================================
 
 #pragma once
@@ -87,6 +96,13 @@ public:
     int   shiftHz()         const { return m_shiftHz; }
     float baudRate()        const { return m_baudRate; }
     bool  reversePolarity() const { return m_reverse; }
+
+    /// Ab hier gilt ein Signal als „LOCK" (geglaettetes Mass, dB).
+    /// Gemessen in tst_rtty_rauschsperre: Rauschen allein bleibt unter
+    /// 1 dB (Zuversicht <= 0,55), RTTY ab 0 dB liegt bei >= 0,58, im
+    /// Mittel 0,66 (2,9 dB). 1,76 dB = Zuversicht 0,60, dieselbe Grenze
+    /// wie die Vorgabe der Rauschsperre im Fenster.
+    static constexpr float kLockSchwelleDb = 1.76f;
 
 public slots:
     void feedAudio(const float* interleavedStereo, int frames);
@@ -160,6 +176,9 @@ private:
     BiquadState  m_spaceState;
     double       m_markEnv{};
     double       m_spaceEnv{};
+    // Geglaettete Ton-Herrschaft |m-s|/(m+s), 0 = Rauschen, 1 = reiner
+    // Ton (2026-12-01). Siehe die Historie oben.
+    double       m_guete{};
 };
 
 } // namespace Longpath

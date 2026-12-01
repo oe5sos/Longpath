@@ -239,7 +239,8 @@ private:
     int m_letzterSnrDb{0};
     // Above this, drop characters whose confidence is too low to trust --
     // see RttyDecoderSensitivity.h for the slider-to-threshold mapping.
-    int m_sensitivity{0};
+    int m_sensitivity{22};   // = kRttySensitivityDefault (2026-12-01)
+    void    zeigeText(const QString& text);
 
     // Row 4 -- controls
     QComboBox*   m_baudCombo{nullptr};
@@ -284,6 +285,7 @@ public:
     QLineEdit*   exchFeldForTest() const { return m_exchFeld; }
     QPushButton* logKnopfForTest() const { return m_logBtn; }
     QPlainTextEdit* textAusgabeForTest() const { return m_textOutput; }
+    RttyDecoder*  decoderForTest() const { return m_decoder; }
     /// Die Aussendung ist um. Im Betrieb kommt das von einem Zeitgeber
     /// nach der Laenge des Textes — im Prueflauf waeren das Sekunden
     /// Warten je Zug.

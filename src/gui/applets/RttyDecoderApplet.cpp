@@ -54,7 +54,9 @@ namespace Longpath {
 namespace {
 QString baudKey()        { return QStringLiteral("RttyDecoder_BaudRate"); }
 QString reverseKey()     { return QStringLiteral("RttyDecoder_ReversePolarity"); }
-QString sensitivityKey() { return QStringLiteral("RttyDecoder_Sensitivity"); }
+// Neuer Schluessel (2026-12-01): das Mass dahinter hat sich geaendert,
+// ein gespeicherter alter Wert (meist 0 = alles durch) gilt nicht mehr.
+QString sensitivityKey() { return QStringLiteral("RttyDecoder_Rauschsperre"); }
 
 // Standard ham HF RTTY baud rates. 45.45 (60 wpm ITU-R teleprinter
 // standard) is the universal default; the others are real, commonly-used
@@ -252,7 +254,10 @@ void RttyDecoderApplet::buildUI()
     ctrlRow->addWidget(new QLabel(QStringLiteral("Empf."), this));
     m_sensitivitySlider = new QSlider(Qt::Horizontal, this);
     m_sensitivitySlider->setRange(0, 100);
-    m_sensitivityValue = insetValue(QStringLiteral("0"), 32);
+    m_sensitivityValue = insetValue(QString::number(kRttySensitivityDefault), 32);
+    m_sensitivitySlider->setToolTip(tr(
+        "Squelch: nothing is printed until a signal stands above the noise. "
+        "0 turns it off."));
     connect(m_sensitivitySlider, &QSlider::valueChanged, this, [this](int v) {
         m_sensitivity = v;
         m_sensitivityValue->setText(QString::number(v));
@@ -728,8 +733,26 @@ void RttyDecoderApplet::meldeFundWennRufzeichen()
 
 void RttyDecoderApplet::onTextDecoded(const QString& text, float confidence)
 {
+    // ── Rauschsperre (2026-12-01) ────────────────────────────────────
+    //
+    // Betreiber an der Flex: Zeichensalat bei „NO LOCK". Wie MMTTY und
+    // fldigi: unter der Schwelle wird nichts gezeigt. Die Haltezeit
+    // steckt im Mass selbst -- der Dekoder glaettet es ueber 250 ms
+    // (RttyDecoder::m_guete), ein kurzer Einbruch schneidet also nicht ab.
+    //
+    // Erwogen und VERWORFEN, gemessen in tst_rtty_rauschsperre: ein
+    // Vorlauf (Zeichen unter der Schwelle zurueckhalten und beim Oeffnen
+    // nachreichen) und ein Nachlauf von drei Zeichen. Schon bei 0 dB kommt
+    // das erste Zeichen eines Durchgangs ueber die Schwelle, der Vorlauf
+    // haette nur die Rauschzeichen davor nachgereicht; und der Nachlauf
+    // schrieb nach jedem Durchgang drei Zeichen Salat („ZYZ").
     if (confidence < rttyConfThresholdFor(m_sensitivity)) { return; }
+    zeigeText(text);
+}
 
+void RttyDecoderApplet::zeigeText(const QString& text)
+{
+    if (text.isEmpty()) { return; }
     auto cursor = m_textOutput->textCursor();
     cursor.movePosition(QTextCursor::End);
     cursor.insertText(text);
