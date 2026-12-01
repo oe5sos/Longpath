@@ -26,6 +26,7 @@
 
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSlider>
 #include <QSignalSpy>
 
@@ -94,8 +95,14 @@ QString fahre(RttyDecoderApplet& a, const std::vector<float>& mono)
         while (d->ausstehendeProben() >= 12000 && frist.elapsed() < 5000) { QTest::qWait(2); }
     }
     // Der Dekoder rechnet in 10-ms-Stuecken auf seinem Faden; die Zeichen
-    // kommen ueber die Ereignisschleife.
-    QTest::qWait(1500);
+    // kommen ueber die Ereignisschleife. Erst warten, bis er alles hat,
+    // dann einen Augenblick fuer die Ereignisse.
+    QElapsedTimer frist;
+    frist.start();
+    // Unter einem 10-ms-Stueck (480 Proben) holt der Dekoder nichts ab --
+    // darauf zu warten hiesse fuenf Sekunden je Lauf.
+    while (d->ausstehendeProben() >= 480 && frist.elapsed() < 5000) { QTest::qWait(5); }
+    QTest::qWait(200);
     return a.textAusgabeForTest()->toPlainText();
 }
 
@@ -255,6 +262,75 @@ private slots:
         std::vector<float> v(size_t(kRate * 10), 0.0f);
         rauschen(v, 6.0, 4);
         QVERIFY(!fahre(a, v).trimmed().isEmpty());
+    }
+
+    // ── Zwanzig Rauschsaaten (2026-12-01) ───────────────────────────
+    //
+    // Linux-CI sah „VCQ TEST …": std::normal_distribution liefert unter
+    // libstdc++ andere Zahlen als unter libc++, also eine andere
+    // Rauschfolge -- und bei der kam ein Zeichen am Uebergang durch.
+    // Eine Saat auf einer Plattform belegt nichts; zwanzig auf beiden
+    // schon eher.
+    void zwanzigSaaten_data()
+    {
+        QTest::addColumn<double>("snr");
+        QTest::newRow("6 dB") << 6.0;
+        QTest::newRow("3 dB") << 3.0;
+    }
+
+    void zwanzigSaaten()
+    {
+        QFETCH(double, snr);
+        const QString botschaft = QStringLiteral("CQ TEST DE DL1ABC DL1ABC K");
+        int salatDavor = 0, salatDanach = 0, fehlt = 0;
+        QStringList proben;
+        RadioModel radio;
+        RttyDecoderApplet a(&radio);
+        QPushButton* leeren = nullptr;
+        for (QPushButton* b : a.findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("Leeren")) { leeren = b; }
+        }
+        QVERIFY(leeren);
+        for (unsigned saat = 101; saat <= 120; ++saat) {
+            leeren->click();
+            std::vector<float> v(size_t(kRate * 1.5), 0.0f);
+            const std::vector<float> sig = rtty(botschaft + QStringLiteral(" "));
+            v.insert(v.end(), sig.begin(), sig.end());
+            v.insert(v.end(), size_t(kRate * 1.5), 0.0f);
+            rauschen(v, snr, saat);
+            const QString t = fahre(a, v).simplified();
+            const int wo = t.indexOf(botschaft);
+            if (wo < 0) { ++fehlt; proben << QStringLiteral("%1:»%2«").arg(saat).arg(t); continue; }
+            if (wo > 0) { ++salatDavor; proben << QStringLiteral("%1:»%2«").arg(saat).arg(t); }
+            if (t.size() > wo + botschaft.size() + 2) { ++salatDanach; proben << QStringLiteral("%1:»%2«").arg(saat).arg(t); }
+        }
+        qInfo().noquote() << snr << "dB: fehlt" << fehlt << "Salat davor" << salatDavor
+                          << "danach" << salatDanach << proben.join(QStringLiteral(" | "));
+        QCOMPARE(fehlt, 0);
+        QCOMPARE(salatDavor, 0);
+        QCOMPARE(salatDanach, 0);
+    }
+
+    void zwanzigSaatenNurRauschen()
+    {
+        int laut = 0;
+        QStringList proben;
+        RadioModel radio;
+        RttyDecoderApplet a(&radio);
+        QPushButton* leeren = nullptr;
+        for (QPushButton* b : a.findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("Leeren")) { leeren = b; }
+        }
+        QVERIFY(leeren);
+        for (unsigned saat = 201; saat <= 220; ++saat) {
+            leeren->click();
+            std::vector<float> v(size_t(kRate * 6), 0.0f);
+            rauschen(v, 6.0, saat);
+            const QString t = fahre(a, v).trimmed();
+            if (!t.isEmpty()) { ++laut; proben << QStringLiteral("%1:»%2«").arg(saat).arg(t); }
+        }
+        qInfo().noquote() << "nur Rauschen: Saaten mit Text" << laut << proben.join(QStringLiteral(" | "));
+        QCOMPARE(laut, 0);
     }
 };
 
