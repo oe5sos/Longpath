@@ -18408,6 +18408,7 @@ void MainWindow::schutzrahmenNachziehen()
             } else {
                 m_hauptrahmenBasis = frameGeometry();
             }
+            profilFlaecheNachpruefen();
             leistenBasisMerken();   // jetzt ruht alles
             m_fremdeBewegungAnhaengig = false;
             schwebendeAusDemSchutzrahmenHolen();
@@ -18481,6 +18482,21 @@ QRect MainWindow::platzFuerSchwebende(const QScreen* schirm) const
     return frei.united(frameGeometry().intersected(schirm->geometry()));
 }
 
+void MainWindow::profilFlaecheNachpruefen()
+{
+    if (m_shuttingDown || m_profilNachfrist.hasExpired() || isMinimized()) { return; }
+    const QRect rahmen = frameGeometry();
+    const QMargins leisten = leistenRaender();
+    const QRect flaeche = rahmen.marginsRemoved(leisten);
+    if (leisten.isNull() || flaeche == m_profilFlaeche) { return; }
+    // Die Anteile stammen noch aus dem Profil (m_mitziehBasis); was
+    // inzwischen jemand verschoben hat, wird neu gemessen und bleibt.
+    const int bewegt = schwebendeUmrechnen(rahmen, rahmen, leisten, false);
+    qCInfo(lcContainer) << "Arbeitsflaeche" << m_profilFlaeche << "->" << flaeche
+                        << "nach dem Profil:" << bewegt << "schwebende Fenster nachgerechnet";
+    m_profilFlaeche = flaeche;
+}
+
 void MainWindow::leistenBasisMerken()
 {
     // Leer heisst „noch nicht aufgebaut", nicht „keine Leisten".
@@ -18499,6 +18515,7 @@ void MainWindow::leistenBasisBaldNachfuehren()
             // Raender noch nicht zur Grundlage -- der Nachlauf holt sie.
             if (!m_shuttingDown && !m_fremdeBewegungAnhaengig
                 && frameGeometry() == m_hauptrahmenBasis) {
+                profilFlaecheNachpruefen();
                 leistenBasisMerken();
             }
         });
@@ -18575,6 +18592,8 @@ bool MainWindow::schwebendeNachProfilrahmen()
         altLeisten.setTop(qMax(0, altLeisten.top() - titel));
     }
     const int bewegt = schwebendeUmrechnen(m_profilRahmen, neu, altLeisten, true);
+    m_profilFlaeche = neu.marginsRemoved(leistenRaender());
+    m_profilNachfrist.setRemainingTime(10000);
     qCInfo(lcContainer) << "Profilrahmen" << m_profilRahmen << "->" << neu << ":"
                         << bewegt << "schwebende Fenster umgerechnet";
     return true;

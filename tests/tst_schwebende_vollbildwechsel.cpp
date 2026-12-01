@@ -313,6 +313,64 @@ private slots:
         warte();
     }
 
+    // ── Fall 1c: beim Start kommt die Titelleiste erst nach dem Profil ───
+    // 2026-12-01, dritter Befund am Geraet: im Vollbild gesichert, normal
+    // gestartet -- das Profil wurde umgerechnet, bevor die Titelleiste
+    // vermessen war (oberer Rand 91 statt 123). Panadapter und „Combined"
+    // lagen danach auf der Befehlsleiste.
+    void spaeteTitelleisteBeimStartWirdNachgerechnet()
+    {
+        stelleAusgangslage();
+        // Der Stand im Profil: gross, ohne Titelleiste.
+        wechsle(true, QSize(1440, 896));
+        const QRect profilRahmen = m_mw->frameGeometry();
+        const QMargins profilLeisten = m_mw->leistenRaenderForTest();
+        const QRect alt = arbeitsflaeche();
+        const QList<QRect> gesichert = lagen();
+
+        // „Start": klein, noch ohne Titelleiste; das Profil stellt die
+        // gesicherten Punkte und rechnet um.
+        {
+            const EigeneBewegung wirSelbst;
+            m_mw->resize(1104, 784);
+        }
+        warte();
+        {
+            const EigeneBewegung wirSelbst;
+            for (int i = 0; i < alle().size(); ++i) {
+                alle().at(i)->setGeometry(gesichert.at(i));
+            }
+        }
+        QTest::qWait(350);
+        m_mw->vergissMitziehBasisForTest();
+        m_mw->setProfilRahmenForTest(profilRahmen, profilLeisten);
+        QVERIFY(m_mw->schwebendeNachProfilrahmenForTest());
+        QTest::qWait(500);
+
+        // Jetzt erst kommt die Titelleiste.
+        m_titel->setVisible(true);
+        warte();
+
+        const QRect neu = arbeitsflaeche();
+        const QList<QRect> n = lagen();
+        const QString zeugen =
+            QStringLiteral("Flaeche %1..%2 -> %3..%4; Profil %5; jetzt %6")
+                .arg(alt.top()).arg(alt.bottom()).arg(neu.top()).arg(neu.bottom())
+                .arg(text(gesichert), text(n));
+        const double fy = double(neu.height()) / double(alt.height());
+        for (int i = 0; i < n.size(); ++i) {
+            QVERIFY2(n.at(i).y() >= neu.y(), qPrintable(zeugen));
+            const double soll = neu.y() + (gesichert.at(i).y() - alt.y()) * fy;
+            QVERIFY2(qAbs(n.at(i).y() - soll) <= kLinieToleranz, qPrintable(zeugen));
+        }
+        QVERIFY2(n.at(3).y() == n.at(0).y(), qPrintable(zeugen));
+        QVERIFY2(n.at(3).bottom() == n.at(2).bottom(), qPrintable(zeugen));
+        for (int i = 0; i + 1 < m_stapel.size(); ++i) {
+            QVERIFY2(n.at(i + 1).y() - (n.at(i).y() + n.at(i).height()) == kLuft,
+                     qPrintable(zeugen));
+        }
+    }
+
     // ── Fall 2: hin und zurueck, mehrfach, ohne Wandern ──────────────────
     void mehrfachHinUndZurueckWandertNichts()
     {

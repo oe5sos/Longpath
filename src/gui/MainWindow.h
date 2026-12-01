@@ -70,6 +70,7 @@
 //============================================================================================//
 
 #include <optional>
+#include <QDeadlineTimer>
 #include <memory>
 #include <QMainWindow>
 #include <QLabel>
@@ -649,6 +650,14 @@ public:
     QRect m_profilRahmen;
     std::optional<QMargins> m_profilLeisten;   // fehlt in aelteren Profilen
     bool  m_profilRahmenOffen{false};
+    // ── Die Titelleiste kommt beim Start spaeter (2026-12-01) ────────
+    // Am Geraet: umgerechnet mit oberem Rand 91, danach waren es 123 --
+    // Panadapter und „Combined" lagen auf der Befehlsleiste. Eine kurze
+    // Frist lang wird nachgerechnet, wenn sich die Arbeitsflaeche nach
+    // dem Umrechnen noch aendert.
+    QRect m_profilFlaeche;
+    QDeadlineTimer m_profilNachfrist{0};
+    void profilFlaecheNachpruefen();
     /// Rechnet um, sobald Hauptfenster und schwebende Fenster stehen.
     /// true, wenn es getan ist (dann ist nichts mehr offen).
     bool schwebendeNachProfilrahmen();
@@ -714,6 +723,11 @@ public:
         m_profilRahmen = r;
         m_profilLeisten.reset();
         m_profilRahmenOffen = r.isValid();
+    }
+    void setProfilRahmenForTest(const QRect& r, const QMargins& leisten)
+    {
+        setProfilRahmenForTest(r);
+        m_profilLeisten = leisten;
     }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
