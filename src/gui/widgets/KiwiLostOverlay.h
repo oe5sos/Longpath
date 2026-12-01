@@ -34,9 +34,11 @@ public:
 
     // Kurzer Titel fuer eine Absage des Servers: reason ist der Schluessel
     // aus KiwiSdrClient::stateChanged ("ip_limit=120", "badp=1" ...). Ohne
-    // bekannten Schluessel der erste Satz von detail (gekuerzt), ohne beides
+    // bekannten Schluessel der ganze Text von detail, ohne beides
     // leer -- dann bleibt es beim allgemeinen Titel des Aufrufers.
     static QString reasonTitle(const QString& reason, const QString& detail);
+    // Hoehe, die Titel und Knopf bei dieser Breite ganz brauchen (0 = weg).
+    int benoetigteHoehe(int breite) const;
 
 signals:
     void chooseRequested();

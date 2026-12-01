@@ -16,6 +16,7 @@
 // Longpath-eigener Pruefstand, kein Port.
 #include <QFontMetrics>
 #include <QLabel>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -38,8 +39,11 @@ namespace {
 class FakeKiwi : public QObject
 {
 public:
-    explicit FakeKiwi(const QByteArray& absage)
-        : m_absage(absage),
+    // statusStumm: jede HTTP-Anfrage wird ohne Antwort geschlossen -- wie ein
+    // Kiwi, dessen Statusseite nicht antwortet (live 01.12.: „Operation
+    // timed out“).
+    explicit FakeKiwi(const QByteArray& absage, bool statusStumm = false)
+        : m_absage(absage), m_statusStumm(statusStumm),
           m_ws(QStringLiteral("FakeKiwi"), QWebSocketServer::NonSecureMode)
     {
         connect(&m_tcp, &QTcpServer::newConnection, this, [this]() {
@@ -63,6 +67,7 @@ public:
 private:
     void anfrage(QTcpSocket* s)
     {
+        if (m_statusStumm) { s->abort(); return; }
         const QByteArray kopf = s->peek(8192);
         if (!kopf.contains("\r\n\r\n")) { return; }
         disconnect(s, &QTcpSocket::readyRead, this, nullptr);
@@ -79,10 +84,41 @@ private:
     }
 
     QByteArray m_absage;
+    bool m_statusStumm{false};
     QTcpServer m_tcp;
     QWebSocketServer m_ws;
     int m_websockets{0};
 };
+
+// Der Titel steht GANZ da: kein „…“, jede Zeile passt in die Breite, und
+// der Streifen ist hoch genug fuer Titel und Knopf.
+void pruefeGanz(KiwiWaterfallStripWidget* strip, int breite, const QString& erwartet)
+{
+    strip->resize(breite, 92);
+    QCoreApplication::processEvents();
+    strip->resize(breite, strip->minimumHeight());
+    QCoreApplication::processEvents();
+    KiwiLostOverlay* overlay = strip->lostOverlayForTest();
+    QVERIFY(!overlay->isHidden());
+    auto* titel = overlay->findChild<QLabel*>(QStringLiteral("kiwiLostTitle"));
+    auto* knopf = overlay->findChild<QPushButton*>(QStringLiteral("kiwiLostChoose"));
+    QVERIFY(titel && knopf);
+    const QString text = titel->text();
+    QCOMPARE(text, erwartet);
+    QVERIFY2(!text.contains(QStringLiteral("…")), qPrintable(text));
+    const QRect noetig = titel->fontMetrics().boundingRect(
+        QRect(0, 0, titel->width(), 10000), Qt::TextWordWrap | Qt::AlignCenter, text);
+    const QString lage = QStringLiteral("Breite %1: Text braucht %2x%3, Label %4x%5, "
+                                        "Knopf unten %6, Hinweis %7 hoch, Streifen %8")
+        .arg(breite).arg(noetig.width()).arg(noetig.height())
+        .arg(titel->width()).arg(titel->height())
+        .arg(knopf->geometry().bottom()).arg(overlay->height()).arg(strip->height());
+    QVERIFY2(titel->geometry().right() < overlay->width(), qPrintable(lage));
+    QVERIFY2(noetig.width() <= titel->width(), qPrintable(lage));
+    QVERIFY2(noetig.height() <= titel->height(), qPrintable(lage));
+    QVERIFY2(knopf->geometry().bottom() < overlay->height(), qPrintable(lage));
+    QVERIFY2(overlay->geometry().bottom() < strip->height(), qPrintable(lage));
+}
 
 void clearProfiles(KiwiSdrManager* mgr)
 {
@@ -150,6 +186,63 @@ private slots:
         clearProfiles(mgr);
     }
 
+    // Live 01.12., Panel ~237 px: „Couldn't verify this KiwiSDR's access
+    // policy (status page error: Operation timed out), so…“ -- nach drei
+    // Zeilen abgeschnitten. Jetzt: kurzer Titel, und auch der lange
+    // Servertext steht ganz da, der Streifen waechst nach unten.
+    void stummeStatusseiteKurzUndGanz()
+    {
+        FakeKiwi kiwi(QByteArray(), /*statusStumm=*/true);
+        QVERIFY(kiwi.starte());
+
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+        const QString a = mgr->addProfile(
+            QStringLiteral("Stumm"), QStringLiteral("127.0.0.1:%1").arg(kiwi.port()));
+        mw->setKiwiOwnSignalProfileForTest(a);
+        mw->setKiwiOwnSignalForTest(true);
+
+        QTRY_VERIFY_WITH_TIMEOUT(mgr->state(a) == KiwiSdrClient::State::Error, 20000);
+        QCOMPARE(mgr->stateReason(a), QStringLiteral("status_unreachable"));
+        const QString detail = mgr->stateDetail(a);
+        QVERIFY2(detail.startsWith(QStringLiteral("Couldn't verify this KiwiSDR's access policy")),
+                 qPrintable(detail));
+
+        KiwiWaterfallStripWidget* imPanel = mw->kiwiWaterfallPanelForTest()->stripForTest(a);
+        QVERIFY(imPanel);
+        QTRY_VERIFY(!imPanel->lostOverlayForTest()->isHidden());
+        const QString kurz = imPanel->lostOverlayForTest()->title();
+        QVERIFY2(kurz.contains(QStringLiteral("status page does not answer")), qPrintable(kurz));
+        mw->setKiwiOwnSignalForTest(false);
+        clearProfiles(mgr);
+
+        // Schmal, wie in Martins Panel -- der kurze Titel und, als Rueckfall,
+        // der ganze Servertext.
+        KiwiWaterfallStripWidget strip(QStringLiteral("s"), QStringLiteral("Stumm"));
+        strip.show();
+        for (int breite : {200, 237}) {
+            strip.setLost(kurz, detail);
+            pruefeGanz(&strip, breite, kurz);
+            if (QTest::currentTestFailed()) { return; }
+            const QString lang = KiwiLostOverlay::reasonTitle(QString(), detail);
+            QVERIFY2(lang.endsWith(QStringLiteral("Try again later.")), qPrintable(lang));
+            strip.setLost(lang, detail);
+            pruefeGanz(&strip, breite, lang);
+            if (QTest::currentTestFailed()) { return; }
+            QVERIFY2(strip.minimumHeight() > 92,
+                     qPrintable(QStringLiteral("Streifen waechst nicht: %1")
+                                    .arg(strip.minimumHeight())));
+        }
+        // Grund weg: wieder die alte Mindesthoehe.
+        strip.setLost(QString());
+        QCOMPARE(strip.minimumHeight(), 92);
+    }
+
     void jederBekannteGrundHatEinenKurzenTitel()
     {
         struct Fall { const char* reason; const char* erwartet; };
@@ -167,6 +260,9 @@ private slots:
             {"inactivity_timeout=30", "Session time limit reached (30 min)"},
             {"exclusive_use", "exclusive use"},
             {"kiwi_kick", "operator"},
+            {"status_unreachable", "status page does not answer"},
+            {"status_http=403", "refuses access (HTTP 403)"},
+            {"status_http=500", "reports an error (HTTP 500)"},
         };
         for (const Fall& f : faelle) {
             const QString t = KiwiLostOverlay::reasonTitle(QString::fromLatin1(f.reason),
@@ -175,14 +271,9 @@ private slots:
                      qPrintable(QStringLiteral("%1 -> %2").arg(QString::fromLatin1(f.reason), t)));
         }
 
-        // Rueckfall: der Servertext, erster Satz, gekuerzt -- nicht "Fehler".
-        QCOMPARE(KiwiLostOverlay::reasonTitle(
-                     QString(), QStringLiteral("KiwiSDR sound connection closed during "
-                                               "setup. Identity: OE5SOS.")),
-                 QStringLiteral("KiwiSDR sound connection closed during setup."));
-        const QString lang = KiwiLostOverlay::reasonTitle(
-            QString(), QString(QStringLiteral("wort ")).repeated(40));
-        QVERIFY2(lang.size() <= 90 && lang.endsWith(QStringLiteral("…")), qPrintable(lang));
+        // Rueckfall: der ganze Servertext, nie gekuerzt -- nicht "Fehler".
+        const QString lang = QString(QStringLiteral("wort ")).repeated(40).trimmed();
+        QCOMPARE(KiwiLostOverlay::reasonTitle(QString(), lang), lang);
         QVERIFY(KiwiLostOverlay::reasonTitle(QString(), QString()).isEmpty());
     }
 };

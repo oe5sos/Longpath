@@ -8957,5 +8957,17 @@ Das bisherige behält seinen Aufbau — wie „Speichern unter“.</translation>
         <source>Disconnected by the Kiwi&apos;s operator</source>
         <translation>Vom Betreiber des Kiwi getrennt</translation>
     </message>
+    <message>
+        <source>This Kiwi&apos;s status page does not answer – try again later or choose another Kiwi</source>
+        <translation>Statusseite des Kiwi antwortet nicht – später erneut versuchen oder anderen Kiwi wählen</translation>
+    </message>
+    <message>
+        <source>This Kiwi&apos;s status page refuses access (HTTP %1)</source>
+        <translation>Statusseite des Kiwi verweigert den Zugang (HTTP %1)</translation>
+    </message>
+    <message>
+        <source>This Kiwi&apos;s status page reports an error (HTTP %1)</source>
+        <translation>Statusseite des Kiwi meldet einen Fehler (HTTP %1)</translation>
+    </message>
 </context>
 </TS>

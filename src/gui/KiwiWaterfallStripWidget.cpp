@@ -4,6 +4,7 @@
 // 2026-08-27-kiwisdr-self-report-concept.md, Variante C.
 //
 //   2026-08-27 — Neu angelegt.
+//   2026-12-01 — waechst nach unten, wenn ein langer Trenngrund umbricht.
 
 #include "gui/KiwiWaterfallStripWidget.h"
 
@@ -35,6 +36,7 @@ QString ink()   { return Style::role("text",       Style::kTextPrimary); }
 QString scale() { return Style::role("text-scale", Style::kTextScale);   }
 QString trace() { return Style::role("trace",      Style::kSpectrumTrace); }
 QString border(){ return Style::role("border",     Style::kBorder);      }
+constexpr int kMindestHoehe = 92;
 } // namespace
 
 KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
@@ -208,7 +210,7 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
     // Waechst mit dem Fenster (Betreiber 2026-11-25: "die Fenster oben soll
     // man groesser machen koennen").
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setMinimumHeight(92);
+    setMinimumHeight(kMindestHoehe);
     loadOptions();
 
     newHistory(1);
@@ -221,6 +223,7 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
 void KiwiWaterfallStripWidget::setLost(const QString& title, const QString& detail)
 {
     m_lost->setLost(title, detail);
+    ordneKopf();
 }
 
 void KiwiWaterfallStripWidget::resizeEvent(QResizeEvent* event)
@@ -298,6 +301,10 @@ void KiwiWaterfallStripWidget::ordneKopf()
 
     // Alles unter dem Kopf (Bild und Achse).
     m_lost->setGeometry(1, bildOben() - 2, width() - 2, height() - bildOben() + 1);
+    // Ein langer Grund bricht um und braucht Hoehe: der Streifen waechst
+    // nach unten, statt den Text abzuschneiden (Betreiber 2026-12-01).
+    setMinimumHeight(qMax(kMindestHoehe,
+                          bildOben() - 1 + m_lost->benoetigteHoehe(width() - 2)));
 }
 
 void KiwiWaterfallStripWidget::setDisplayName(const QString& name)
