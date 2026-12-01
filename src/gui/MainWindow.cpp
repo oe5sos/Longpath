@@ -2133,9 +2133,39 @@ void MainWindow::moveAllAppletsToCanvas()
 }
 
 void MainWindow::detachApplet(AppletWidget* applet, int dockIndex,
-                              const QRect& rect, const QString& screenKey)
+                              const QRect& rectAusProfil, const QString& screenKey)
 {
     if (!applet || !m_appletPanel) { return; }
+    // ── Keine Briefmarke aus dem Profil (2026-12-01) ─────────────────
+    //
+    // Betreiber an der Flex: das RTTY-Fenster ging nach dem RTTY-Klick
+    // als ~160x80 auf -- Kopf, Mark/Space und dB sichtbar, Text, Bedienung
+    // und Senden weg. Das Rechteck kam aus dem Layoutprofil, und das gilt
+    // hier unbesehen („eine gespeicherte Lage gehoert dem Betreiber");
+    // die Startgroesse (applyDefaultSize) wurde dann uebersprungen. Ein so
+    // kleines Rechteck hat der Betreiber nicht gezogen: es entsteht beim
+    // Andocken in ein schmales Combined-Feld, wenn das Fenster kurz
+    // zusammenfaellt -- dieselbe Falle, gegen die AppletFensterMasse::merke
+    // sich schon wehrt.
+    //
+    // Ein Profilrechteck, das deutlich unter dem liegt, was der Inhalt
+    // mindestens braucht, gilt darum als keins. Kleine Instrumente
+    // (Frequenz, S-Meter) bleiben unberuehrt: ihr Inhalt braucht wenig,
+    // ihr gespeichertes Rechteck liegt darueber.
+    QRect rect = rectAusProfil;
+    if (rect.isValid()) {
+        const QSize inhalt = applet->minimumSizeHint();
+        const int kopf = 22;   // Titelleiste des schwebenden Fensters
+        const bool zuSchmal = rect.width() < (inhalt.width() * 3) / 4;
+        const bool zuNiedrig = rect.height() < inhalt.height() / 2 + kopf;
+        if (zuSchmal || zuNiedrig) {
+            qCInfo(lcContainer).noquote()
+                << "Profilrechteck fuer" << applet->appletId() << rect.width() << "x"
+                << rect.height() << "liegt unter dem Inhalt (" << inhalt.width() << "x"
+                << inhalt.height() << ") — Startgroesse statt Briefmarke.";
+            rect = QRect();
+        }
+    }
     // Die PANELKENNUNG, nicht die Eigenkennung. Unter ihr steht die
     // Sichtbarkeit, unter ihr wird das Profil geschrieben — siehe den
     // Abschnitt „EINE Kennung, nicht zwei" in MainWindow.h. Hier stand
@@ -21428,6 +21458,11 @@ void MainWindow::bereiteContestFensterVor()
 void MainWindow::detachAppletForTest(AppletWidget* applet)
 {
     detachApplet(applet, 0);
+}
+
+void MainWindow::detachAppletMitRechteckForTest(AppletWidget* applet, const QRect& rect)
+{
+    detachApplet(applet, 0, rect, QString());
 }
 
 void MainWindow::fuelleContestPanelMenu(QMenu* menu)

@@ -319,6 +319,8 @@ public:
     void holeContestInsKombiFeldForTest(const QString& id, bool zweites = false)
     { holeContestInsKombiFeld(zweites ? m_kombiApplet2 : m_kombiApplet, id); }
     void detachAppletForTest(class AppletWidget* applet);
+    /// Wie aus dem Layoutprofil, mit einem gespeicherten Rechteck (2026-12-01).
+    void detachAppletMitRechteckForTest(class AppletWidget* applet, const QRect& rect);
     class KombiApplet* kombiFeldForTest(int nr) const { return nr == 2 ? m_kombiApplet2 : m_kombiApplet; }
     QStringList kombiListeForTest(class KombiApplet* feld);
     bool waehleKombiEintragForTest(class KombiApplet* feld, const QString& text);

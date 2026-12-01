@@ -6106,6 +6106,9 @@ longpath_add_test(tst_rtty_schmal)
 # 2026-12-01: Flex-Ton erreicht den Lautsprecher auch nach einem
 # gescheiterten OpenHPSDR-Versuch (Betreiber: gar kein Ton an der Flex).
 longpath_add_test(tst_flex_ton_nach_fremdversuch)
+# 2026-12-01: ein schwebendes Fenster geht nicht als Briefmarke auf, wenn
+# das Profil ein winziges Rechteck traegt (Betreiber: RTTY-Fenster 160x80).
+longpath_add_test(tst_schwebend_keine_briefmarke)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
