@@ -8893,5 +8893,69 @@ Das bisherige behält seinen Aufbau — wie „Speichern unter“.</translation>
         <source>Choose another Kiwi</source>
         <translation>Anderen Kiwi wählen</translation>
     </message>
+    <message>
+        <source>Daily limit reached on this Kiwi (%1 min per 24 h)</source>
+        <translation>Tageslimit dieses Kiwi erreicht (%1 min pro 24 h)</translation>
+    </message>
+    <message>
+        <source>Daily limit reached on this Kiwi</source>
+        <translation>Tageslimit dieses Kiwi erreicht</translation>
+    </message>
+    <message>
+        <source>Session time limit reached (%1 min)</source>
+        <translation>Zeitlimit der Sitzung erreicht (%1 min)</translation>
+    </message>
+    <message>
+        <source>Session time limit reached</source>
+        <translation>Zeitlimit der Sitzung erreicht</translation>
+    </message>
+    <message>
+        <source>This Kiwi needs a password</source>
+        <translation>Dieser Kiwi braucht ein Passwort</translation>
+    </message>
+    <message>
+        <source>This Kiwi is still checking access – try again shortly</source>
+        <translation>Dieser Kiwi prüft noch den Zugang – gleich noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi blocks your IP address</source>
+        <translation>Dieser Kiwi sperrt deine IP-Adresse</translation>
+    </message>
+    <message>
+        <source>This Kiwi refuses public access</source>
+        <translation>Dieser Kiwi lässt keinen öffentlichen Zugang zu</translation>
+    </message>
+    <message>
+        <source>This Kiwi is under maintenance – try again later</source>
+        <translation>Dieser Kiwi wird gerade gewartet – später noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi refused access</source>
+        <translation>Dieser Kiwi verweigert den Zugang</translation>
+    </message>
+    <message>
+        <source>This Kiwi is switched off by its operator</source>
+        <translation>Dieser Kiwi ist vom Betreiber abgeschaltet</translation>
+    </message>
+    <message>
+        <source>This Kiwi does not admit programs like Longpath</source>
+        <translation>Dieser Kiwi lässt keine Programme wie Longpath zu</translation>
+    </message>
+    <message>
+        <source>This Kiwi is set up for wideband use only</source>
+        <translation>Dieser Kiwi ist nur für Breitband eingerichtet</translation>
+    </message>
+    <message>
+        <source>This Kiwi is in exclusive use – try again later</source>
+        <translation>Dieser Kiwi ist gerade exklusiv belegt – später noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi redirects elsewhere</source>
+        <translation>Dieser Kiwi leitet anderswohin um</translation>
+    </message>
+    <message>
+        <source>Disconnected by the Kiwi&apos;s operator</source>
+        <translation>Vom Betreiber des Kiwi getrennt</translation>
+    </message>
 </context>
 </TS>

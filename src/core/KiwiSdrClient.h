@@ -158,8 +158,11 @@ public slots:
     void setDecodeAudioWhenInactive(bool decode);
 
 signals:
+    // reason: kurzer Schluessel der Server-Absage (z. B. "ip_limit=120",
+    // "badp=1"), leer, wenn der Server keinen Grund nannte. Daraus macht
+    // die Oberflaeche einen kurzen Titel (KiwiLostOverlay::reasonTitle).
     void stateChanged(Longpath::KiwiSdrClient::State state,
-                      const QString& detail);
+                      const QString& detail, const QString& reason);
     void audioActiveChanged(bool active);
     void trackedSliceChanged(int sliceId, double frequencyMhz,
                              const QString& mode, int filterLowHz,
@@ -205,7 +208,8 @@ private:
     static bool parseEndpoint(const QString& endpoint, QString* host, quint16* port);
     static QString stateLabel(State state);
     static QString streamLabel(StreamKind stream);
-    void setState(State state, const QString& detail);
+    void setState(State state, const QString& detail,
+                  const QString& reason = QString());
     void cleanupSockets();
     void sendSoundSetupCommands();
     void sendSoundAudioRateAck();

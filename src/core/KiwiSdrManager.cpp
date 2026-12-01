@@ -469,6 +469,11 @@ QString KiwiSdrManager::stateDetail(const QString& id) const
     return m_stateDetails.value(id);
 }
 
+QString KiwiSdrManager::stateReason(const QString& id) const
+{
+    return m_stateReasons.value(id);
+}
+
 KiwiSdrReceiverTelemetry KiwiSdrManager::telemetry(const QString& id) const
 {
     return m_telemetry.value(id);
@@ -871,6 +876,7 @@ void KiwiSdrManager::removeProfile(const QString& id)
     }
 
     m_stateDetails.remove(id);
+    m_stateReasons.remove(id);
     m_states.remove(id);
     m_clientHasTrackedSlice.remove(id);
     m_telemetry.remove(id);
@@ -1329,12 +1335,14 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
     m_states.insert(id, KiwiSdrClient::State::Disconnected);
     m_clientHasTrackedSlice.insert(id, false);
     connect(c, &KiwiSdrClient::stateChanged,
-            this, [this, id, c](KiwiSdrClient::State state, const QString& detail) {
+            this, [this, id, c](KiwiSdrClient::State state, const QString& detail,
+                                const QString& reason) {
         if (client(id) != c) {
             return;
         }
         m_states.insert(id, state);
         m_stateDetails.insert(id, detail);
+        m_stateReasons.insert(id, reason);
         qCInfo(lcKiwiSdr).noquote()
             << "State" << displayName(id) << "->" << static_cast<int>(state)
             << (detail.isEmpty() ? QString() : QStringLiteral("(") + detail + QStringLiteral(")"));
@@ -1536,6 +1544,7 @@ void KiwiSdrManager::destroyClient(const QString& id, bool blocking)
     c->disconnect(this);
     m_states.remove(id);
     m_stateDetails.remove(id);
+    m_stateReasons.remove(id);
     m_clientHasTrackedSlice.remove(id);
     m_telemetry.remove(id);
     m_waterfallAvailable.remove(id);
