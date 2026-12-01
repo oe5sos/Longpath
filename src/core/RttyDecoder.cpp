@@ -93,6 +93,12 @@ void RttyDecoder::stop()
     qCDebug(lcDsp) << "RttyDecoder: stopped";
 }
 
+int RttyDecoder::ausstehendeProben() const
+{
+    QMutexLocker lock(&m_bufMutex);
+    return static_cast<int>(m_ringBuf.size() / static_cast<int>(sizeof(float)));
+}
+
 void RttyDecoder::setMarkFreqHz(int hz)
 {
     if (m_markFreqHz.load() == hz) { return; }

@@ -24,6 +24,7 @@
 
 #include <QtTest/QtTest>
 
+#include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QSlider>
 #include <QSignalSpy>
@@ -84,7 +85,13 @@ QString fahre(RttyDecoderApplet& a, const std::vector<float>& mono)
     for (size_t i = 0; i < mono.size(); i += stueck) {
         const int n = int(std::min<size_t>(stueck, mono.size() - i));
         d->feedAudio(st.data() + 2 * i, n);
-        QTest::qWait(5);
+        // Nie mehr als eine Viertelsekunde vorauslaufen: auf einem
+        // langsamen CI-Laeufer lief der Ring (4 s) sonst ueber, der Dekoder
+        // setzte zurueck und las an der Naht ein Zeichen Salat („V" vor dem
+        // CQ, Linux-CI 01.12.) -- ein Fehler des Laufs, nicht des Dekoders.
+        QElapsedTimer frist;
+        frist.start();
+        while (d->ausstehendeProben() >= 12000 && frist.elapsed() < 5000) { QTest::qWait(2); }
     }
     // Der Dekoder rechnet in 10-ms-Stuecken auf seinem Faden; die Zeichen
     // kommen ueber die Ereignisschleife.
@@ -127,7 +134,9 @@ private slots:
             const std::vector<float> st = stereo(v);
             for (size_t i = 0; i < v.size(); i += 4800) {
                 d.feedAudio(st.data() + 2 * i, int(std::min<size_t>(4800, v.size() - i)));
-                QTest::qWait(5);
+                QElapsedTimer frist;
+                frist.start();
+                while (d.ausstehendeProben() >= 12000 && frist.elapsed() < 5000) { QTest::qWait(2); }
             }
             QTest::qWait(1500);
             d.stop();
