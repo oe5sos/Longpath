@@ -29,6 +29,9 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QThread>
+
+#include <iterator>
 
 #include "core/AppSettings.h"
 #include "core/UpdateChecker.h"
@@ -79,26 +82,43 @@ const QByteArray kChangelog = QByteArrayLiteral(
 #if defined(Q_OS_MAC)
 // Helfer fuer die DMG-Faelle in TstUpdateChecker (2026-12-01).
 namespace {
-// Ein winziges "Programmpaket" in ein DMG packen. Leer heisst: ging nicht.
-QString packeEinDmg(const QTemporaryDir& work)
+// Ein winziges "Programmpaket" in ein DMG packen. Leer heisst: ging
+// nicht, und <warum> sagt, was hdiutil meldete.
+//
+// `hdiutil create` ist hier nur Aufbau, nicht das Gepruefte -- und es
+// scheitert am belegten Disk-Image-Dienst genauso wie `attach`: CI-Lauf
+// 44996704135 (macOS 1/2) fiel am alten `QCOMPARE(mk.exitCode(), 0)`,
+// bevor UpdateInstaller ueberhaupt lief. Darum dieselbe Wiederholung
+// wie im Installer (0,5/1/2 s), und die Ausgabe von hdiutil kommt mit.
+QString packeEinDmg(const QTemporaryDir& work, QString* warum)
 {
     const QString stage = work.filePath(QStringLiteral("stage"));
     QDir().mkpath(stage + QStringLiteral("/Longpath.app/Contents/MacOS"));
     {
         QFile f(stage + QStringLiteral("/Longpath.app/Contents/MacOS/Longpath"));
-        if (!f.open(QIODevice::WriteOnly)) { return {}; }
+        if (!f.open(QIODevice::WriteOnly)) { *warum = QStringLiteral("stage"); return {}; }
         f.write("#!/bin/sh\necho new\n"); f.close();
         QFile p(stage + QStringLiteral("/Longpath.app/Contents/Info.plist"));
-        if (!p.open(QIODevice::WriteOnly)) { return {}; }
+        if (!p.open(QIODevice::WriteOnly)) { *warum = QStringLiteral("stage"); return {}; }
         p.write("<plist/>"); p.close();
     }
     const QString dmg = work.filePath(QStringLiteral("Longpath-9.9.9-macOS-apple-silicon.dmg"));
-    QProcess mk;
-    mk.start(QStringLiteral("/usr/bin/hdiutil"),
-             {QStringLiteral("create"), QStringLiteral("-quiet"), QStringLiteral("-srcfolder"), stage,
-              QStringLiteral("-volname"), QStringLiteral("Longpath"), QStringLiteral("-format"), QStringLiteral("UDZO"), dmg});
-    if (!mk.waitForFinished(60000) || mk.exitCode() != 0) { return {}; }
-    return dmg;
+    static constexpr int kPausenMs[] = {500, 1000, 2000};
+    for (int versuch = 0;; ++versuch) {
+        QFile::remove(dmg);
+        QProcess mk;
+        mk.setProcessChannelMode(QProcess::MergedChannels);
+        mk.start(QStringLiteral("/usr/bin/hdiutil"),
+                 {QStringLiteral("create"), QStringLiteral("-quiet"), QStringLiteral("-srcfolder"), stage,
+                  QStringLiteral("-volname"), QStringLiteral("Longpath"), QStringLiteral("-format"), QStringLiteral("UDZO"), dmg});
+        const bool fertig = mk.waitForFinished(60000);
+        if (fertig && mk.exitStatus() == QProcess::NormalExit && mk.exitCode() == 0) { return dmg; }
+        *warum = QStringLiteral("hdiutil create (Versuch %1): %2")
+                     .arg(versuch + 1)
+                     .arg(fertig ? QString::fromUtf8(mk.readAll()).trimmed() : QStringLiteral("timed out"));
+        if (versuch >= int(std::size(kPausenMs))) { return {}; }
+        QThread::msleep(kPausenMs[versuch]);
+    }
 }
 
 // Ein Stellvertreter fuer hdiutil: die ersten <belegt> `attach`
@@ -698,8 +718,9 @@ private slots:
         QSKIP("hdiutil/ditto: macOS only");
 #else
         QTemporaryDir work;
-        const QString dmg = packeEinDmg(work);
-        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
+        QString warum;
+        const QString dmg = packeEinDmg(work, &warum);
+        QVERIFY2(!dmg.isEmpty(), qPrintable(warum));
 
         // ... und in ein Wegwerf-Ziel einspielen, wo schon ein "altes" liegt.
         const QString target = work.filePath(QStringLiteral("dest/Longpath.app"));
@@ -735,8 +756,9 @@ private slots:
         QSKIP("hdiutil/ditto: macOS only");
 #else
         QTemporaryDir work;
-        const QString dmg = packeEinDmg(work);
-        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
+        QString warum;
+        const QString dmg = packeEinDmg(work, &warum);
+        QVERIFY2(!dmg.isEmpty(), qPrintable(warum));
         const QString fake = belegterHdiutil(work, 2);
         QVERIFY(!fake.isEmpty());
 
@@ -769,8 +791,9 @@ private slots:
         QSKIP("hdiutil/ditto: macOS only");
 #else
         QTemporaryDir work;
-        const QString dmg = packeEinDmg(work);
-        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
+        QString warum;
+        const QString dmg = packeEinDmg(work, &warum);
+        QVERIFY2(!dmg.isEmpty(), qPrintable(warum));
         const QString fake = belegterHdiutil(work, 1000);
         QVERIFY(!fake.isEmpty());
 
