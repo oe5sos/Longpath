@@ -6093,6 +6093,9 @@ longpath_add_test(tst_digi_frequenzen)
 # herrichtet -- Modus, Anrufstelle, Filter, Fenster. Mit Fenster,
 # darum nicht APPLESS.
 longpath_add_test(tst_digi_in_einem_griff)
+# 2026-12-01: ein schwebendes Fenster geht nicht als Briefmarke auf, wenn
+# das Profil ein winziges Rechteck traegt (Betreiber: RTTY-Fenster 160x80).
+longpath_add_test(tst_schwebend_keine_briefmarke)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
