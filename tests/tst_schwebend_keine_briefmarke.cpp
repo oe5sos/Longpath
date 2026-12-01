@@ -68,7 +68,7 @@ private slots:
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw));
         rttyBereit(mw);
-        RttyDecoderApplet* a = mw.rttyAppletForTest();
+        RttyDecoderApplet* a = mw.findChild<RttyDecoderApplet*>();
         QVERIFY(a);
         const QSize inhalt = a->minimumSizeHint();
 
@@ -92,7 +92,7 @@ private slots:
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw));
         rttyBereit(mw);
-        RttyDecoderApplet* a = mw.rttyAppletForTest();
+        RttyDecoderApplet* a = mw.findChild<RttyDecoderApplet*>();
         QVERIFY(a);
         const QRect gezogen(220, 180, 520, 460);
         mw.detachAppletMitRechteckForTest(a, gezogen);
