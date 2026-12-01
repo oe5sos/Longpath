@@ -17,6 +17,9 @@
 //                 AI-assisted via Anthropic Claude.
 //   2026-11-04 -- Dritter Weg ueber CHANGELOG.md, by Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude.
+//   2026-12-01 -- Belegter Disk-Image-Dienst: zwei Faelle mit einem
+//                 vorgespielten hdiutil. Martin Fischer (OE5SOS),
+//                 KI-gestuetzt mit Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -72,6 +75,67 @@ const QByteArray kChangelog = QByteArrayLiteral(
     "Aelter, darf nicht gewinnen.\n"
 );
 } // namespace
+
+#if defined(Q_OS_MAC)
+// Helfer fuer die DMG-Faelle in TstUpdateChecker (2026-12-01).
+namespace {
+// Ein winziges "Programmpaket" in ein DMG packen. Leer heisst: ging nicht.
+QString packeEinDmg(const QTemporaryDir& work)
+{
+    const QString stage = work.filePath(QStringLiteral("stage"));
+    QDir().mkpath(stage + QStringLiteral("/Longpath.app/Contents/MacOS"));
+    {
+        QFile f(stage + QStringLiteral("/Longpath.app/Contents/MacOS/Longpath"));
+        if (!f.open(QIODevice::WriteOnly)) { return {}; }
+        f.write("#!/bin/sh\necho new\n"); f.close();
+        QFile p(stage + QStringLiteral("/Longpath.app/Contents/Info.plist"));
+        if (!p.open(QIODevice::WriteOnly)) { return {}; }
+        p.write("<plist/>"); p.close();
+    }
+    const QString dmg = work.filePath(QStringLiteral("Longpath-9.9.9-macOS-apple-silicon.dmg"));
+    QProcess mk;
+    mk.start(QStringLiteral("/usr/bin/hdiutil"),
+             {QStringLiteral("create"), QStringLiteral("-quiet"), QStringLiteral("-srcfolder"), stage,
+              QStringLiteral("-volname"), QStringLiteral("Longpath"), QStringLiteral("-format"), QStringLiteral("UDZO"), dmg});
+    if (!mk.waitForFinished(60000) || mk.exitCode() != 0) { return {}; }
+    return dmg;
+}
+
+// Ein Stellvertreter fuer hdiutil: die ersten <belegt> `attach`
+// scheitern so, wie es der Disk-Image-Dienst tut, wenn er belegt ist
+// (Ausgangscode 1, "Resource temporarily unavailable"), alles andere
+// geht an das echte /usr/bin/hdiutil. Jeder Aufruf von `attach` steht
+// als Zeile in <zaehler>. So wird der belegte Dienst VORGESPIELT,
+// statt ihn mit gleichzeitigen Anhaengen herbeizuzwingen.
+QString belegterHdiutil(const QTemporaryDir& work, int belegt)
+{
+    const QString pfad = work.filePath(QStringLiteral("hdiutil-belegt"));
+    const QString zaehler = work.filePath(QStringLiteral("attach-versuche"));
+    QFile f(pfad);
+    if (!f.open(QIODevice::WriteOnly)) { return {}; }
+    f.write(QStringLiteral(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = attach ]; then\n"
+        "  echo x >> '%1'\n"
+        "  if [ $(wc -l < '%1') -le %2 ]; then\n"
+        "    echo 'hdiutil: attach failed - Resource temporarily unavailable' >&2\n"
+        "    exit 1\n"
+        "  fi\n"
+        "fi\n"
+        "exec /usr/bin/hdiutil \"$@\"\n").arg(zaehler).arg(belegt).toUtf8());
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+    return pfad;
+}
+
+int attachVersuche(const QTemporaryDir& work)
+{
+    QFile f(work.filePath(QStringLiteral("attach-versuche")));
+    if (!f.open(QIODevice::ReadOnly)) { return 0; }
+    return f.readAll().count('\n');
+}
+} // namespace
+#endif
 
 class TstUpdateChecker : public QObject {
     Q_OBJECT
@@ -633,23 +697,9 @@ private slots:
 #if !defined(Q_OS_MAC)
         QSKIP("hdiutil/ditto: macOS only");
 #else
-        // Ein winziges "Programmpaket" in ein DMG packen ...
         QTemporaryDir work;
-        const QString stage = work.filePath(QStringLiteral("stage"));
-        QDir().mkpath(stage + QStringLiteral("/Longpath.app/Contents/MacOS"));
-        {
-            QFile f(stage + QStringLiteral("/Longpath.app/Contents/MacOS/Longpath"));
-            QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\necho new\n"); f.close();
-            QFile p(stage + QStringLiteral("/Longpath.app/Contents/Info.plist"));
-            QVERIFY(p.open(QIODevice::WriteOnly)); p.write("<plist/>"); p.close();
-        }
-        const QString dmg = work.filePath(QStringLiteral("Longpath-9.9.9-macOS-apple-silicon.dmg"));
-        QProcess mk;
-        mk.start(QStringLiteral("/usr/bin/hdiutil"),
-                 {QStringLiteral("create"), QStringLiteral("-quiet"), QStringLiteral("-srcfolder"), stage,
-                  QStringLiteral("-volname"), QStringLiteral("Longpath"), QStringLiteral("-format"), QStringLiteral("UDZO"), dmg});
-        QVERIFY(mk.waitForFinished(60000));
-        QCOMPARE(mk.exitCode(), 0);
+        const QString dmg = packeEinDmg(work);
+        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
 
         // ... und in ein Wegwerf-Ziel einspielen, wo schon ein "altes" liegt.
         const QString target = work.filePath(QStringLiteral("dest/Longpath.app"));
@@ -670,6 +720,79 @@ private slots:
         // Das Alte ist weg, nichts liegt daneben.
         const QStringList left = QDir(work.filePath(QStringLiteral("dest"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
         QCOMPARE(left, QStringList{QStringLiteral("Longpath.app")});
+#endif
+    }
+
+    // CI-Lauf 44345665036 (Versuch 2, macOS 1/2): der Fall
+    // oben fiel mit "hdiutil attach: ... Resource temporarily
+    // unavailable" -- der Disk-Image-Dienst war belegt, der naechste
+    // Versuch gruen. Ein Betreiber traefe das genauso beim Update. Hier
+    // ist der Dienst zweimal belegt, dann frei: das Update muss trotzdem
+    // durchgehen, mit dem echten hdiutil und ditto danach.
+    void aBusyDiskImageServiceIsTriedAgain()
+    {
+#if !defined(Q_OS_MAC)
+        QSKIP("hdiutil/ditto: macOS only");
+#else
+        QTemporaryDir work;
+        const QString dmg = packeEinDmg(work);
+        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
+        const QString fake = belegterHdiutil(work, 2);
+        QVERIFY(!fake.isEmpty());
+
+        const QString target = work.filePath(QStringLiteral("dest/Longpath.app"));
+        QDir().mkpath(target + QStringLiteral("/Contents/MacOS"));
+        { QFile f(target + QStringLiteral("/Contents/MacOS/Longpath")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("old"); f.close(); }
+        qputenv("LONGPATH_UPDATE_TARGET", target.toUtf8());
+        qputenv("LONGPATH_UPDATE_HDIUTIL", fake.toUtf8());
+        UpdateInstaller inst;
+        QSignalSpy installed(&inst, &UpdateInstaller::installed);
+        QSignalSpy failed(&inst, &UpdateInstaller::failed);
+        inst.installAndRelaunch(dmg);
+        qunsetenv("LONGPATH_UPDATE_HDIUTIL");
+        qunsetenv("LONGPATH_UPDATE_TARGET");
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed.first().first().toString()));
+        QCOMPARE(attachVersuche(work), 3);
+        QCOMPARE(installed.count(), 1);
+        QFile got(target + QStringLiteral("/Contents/MacOS/Longpath"));
+        QVERIFY(got.open(QIODevice::ReadOnly));
+        QVERIFY(got.readAll().contains("echo new"));
+#endif
+    }
+
+    // Die Kehrseite: bleibt der Dienst belegt, wird nicht endlos
+    // gewartet -- nach vier Versuchen kommt die Meldung von hdiutil, und
+    // das alte Programm bleibt unangetastet.
+    void aDiskImageThatNeverMountsIsReported()
+    {
+#if !defined(Q_OS_MAC)
+        QSKIP("hdiutil/ditto: macOS only");
+#else
+        QTemporaryDir work;
+        const QString dmg = packeEinDmg(work);
+        QVERIFY2(!dmg.isEmpty(), "hdiutil create ging nicht");
+        const QString fake = belegterHdiutil(work, 1000);
+        QVERIFY(!fake.isEmpty());
+
+        const QString target = work.filePath(QStringLiteral("dest/Longpath.app"));
+        QDir().mkpath(target + QStringLiteral("/Contents/MacOS"));
+        { QFile f(target + QStringLiteral("/Contents/MacOS/Longpath")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("old"); f.close(); }
+        qputenv("LONGPATH_UPDATE_TARGET", target.toUtf8());
+        qputenv("LONGPATH_UPDATE_HDIUTIL", fake.toUtf8());
+        UpdateInstaller inst;
+        QSignalSpy installed(&inst, &UpdateInstaller::installed);
+        QSignalSpy failed(&inst, &UpdateInstaller::failed);
+        inst.installAndRelaunch(dmg);
+        qunsetenv("LONGPATH_UPDATE_HDIUTIL");
+        qunsetenv("LONGPATH_UPDATE_TARGET");
+        QCOMPARE(installed.count(), 0);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY2(failed.first().first().toString().contains(QStringLiteral("Resource temporarily unavailable")),
+                 qPrintable(failed.first().first().toString()));
+        QCOMPARE(attachVersuche(work), 4);
+        QFile got(target + QStringLiteral("/Contents/MacOS/Longpath"));
+        QVERIFY(got.open(QIODevice::ReadOnly));
+        QCOMPARE(got.readAll(), QByteArray("old"));
 #endif
     }
 };
