@@ -35,7 +35,8 @@ def pruefe(gut, was):
 
 
 class FalscheFlex:
-    def __init__(self, beim_anmelden=(), anfang_mode="USB"):
+    def __init__(self, beim_anmelden=(), anfang_mode="USB", ablehnen=()):
+        self.ablehnen = set(ablehnen)
         self.beim_anmelden = beim_anmelden
         self.anfang_mode = anfang_mode
         self.befehle = []
@@ -63,7 +64,8 @@ class FalscheFlex:
                 antwort = "4000008"
             elif befehl.startswith("client udpport"):
                 self.udp_port = int(befehl.split()[-1])
-            w.write(f"R{nr}|0|{antwort}\n".encode())
+            code = "5000002D" if befehl in self.ablehnen else "0"
+            w.write(f"R{nr}|{code}|{antwort}\n".encode())
             if befehl == "sub client all":
                 for m in self.beim_anmelden:
                     self.melde(m)
@@ -440,6 +442,28 @@ def tunebef(flex):
     return [b for b in flex.befehle if b.startswith("transmit tune") or b.startswith("xmit")]
 
 
+async def timeout_rueckfall(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2),
+           "30000 abgelehnt -> 60000 -> getastet")
+    pruefe("interlock set timeout=60000" in flex.befehle, "Rueckfall 60000 geschickt")
+    pruefe(await warte(lambda: any(x.startswith("tx_sensors:0,") for x in t.texte), 1),
+           "beim TUNE kommen tx_sensors (Leistung/SWR)")
+    t.sende("tune:0,false;")
+    pruefe(await warte(lambda: "transmit tune 0" in flex.befehle, 2), "aus")
+    udp.close()
+
+
+async def timeout_geht_nicht(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: any("tx_err:tx-timeout nicht gesetzt" in x for x in t.texte), 2),
+           "beide Timeouts abgelehnt -> nicht getastet")
+    pruefe("transmit tune 1" not in flex.befehle, "kein transmit tune 1")
+    udp.close()
+
+
 async def tune_gesperrt(flex, t):
     udp, _ = await mit_sender(flex, t, erlaubt=False)
     t.sende("tune:0,true;")
@@ -624,6 +648,11 @@ async def haupt():
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
     await fall("Senden: falsche Betriebsart", FalscheFlex(), senden_falsche_betriebsart)
     await fall("TUNE: Riegel", FalscheFlex(), tune_gesperrt)
+    await fall("Timeout: Rueckfall 1 min",
+               FalscheFlex(ablehnen={"interlock set timeout=30000"}), timeout_rueckfall)
+    await fall("Timeout: geht gar nicht",
+               FalscheFlex(ablehnen={"interlock set timeout=30000",
+                                     "interlock set timeout=60000"}), timeout_geht_nicht)
     await fall("TUNE: Ablauf", FalscheFlex(), tune_ablauf)
     await fall("TUNE: ohne Herzschlag", FalscheFlex(), tune_ohne_herz)
     await fall("TUNE: Hoechstzeit", FalscheFlex(), tune_hoechstens)

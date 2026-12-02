@@ -79,6 +79,9 @@ TUNE_HOECHSTENS_S = 20.0
 # (RadioSetupDialog: `interlock set timeout=<ms>`, TransmitModel:
 # `transmit set rfpower=`/`tunepower=`). Bleibt an der Flex so stehen.
 FLEX_TX_TIMEOUT_MS = 30000
+# 30000 lehnte die FLEX-8400 am 02.12. mit 0x5000002D ab; SmartSDR zeigt den
+# Timeout in Minuten -- darum als Rueckfall 60000 (1 min), nie mehr.
+FLEX_TX_TIMEOUT_RUECKFALL_MS = 60000
 SENDE_LEISTUNG_MAX = 10
 TUNE_HERZ_S = 2.5            # so lange ohne erneutes tune:..,true -> loesen
 NACHLAUF_S = 20.0
@@ -312,6 +315,9 @@ class Flex(asyncio.DatagramProtocol):
         self.scheiben, self.pans, self.meter = {}, {}, {}
         self.speicher = {}             # Speicherplatz -> Felder (memory <nr> ...)
         self.sendestatus = {}          # transmit ... (mic_selection usw.)
+        self.sperrstatus = {}          # interlock ... (timeout in ms usw.)
+        self.tx_watt = 0.0             # FWDPWR beim Senden
+        self.tx_swr = 1.0              # SWR beim Senden
         self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
         self.sendet = False
         self.tunt = False
@@ -440,6 +446,7 @@ class Flex(asyncio.DatagramProtocol):
         if VERBOTEN.match(text) and not (darf_senden and (
                 text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0")
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_MS}"
+                or text == f"interlock set timeout={FLEX_TX_TIMEOUT_RUECKFALL_MS}"
                 or text == f"transmit set rfpower={SENDE_LEISTUNG_MAX}"
                 or text == f"transmit set tunepower={SENDE_LEISTUNG_MAX}")):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
@@ -522,6 +529,9 @@ class Flex(asyncio.DatagramProtocol):
             rest = teile[3:]
         elif teile and teile[0] == "transmit":
             ziel = self.sendestatus
+            rest = teile[1:]
+        elif teile and teile[0] == "interlock":
+            ziel = self.sperrstatus
             rest = teile[1:]
         elif len(teile) >= 2 and teile[0] == "memory" and teile[1].isdigit():
             # Speicherplaetze der Flex (2026-11-30), Format nach AetherSDR
@@ -622,10 +632,21 @@ class Flex(asyncio.DatagramProtocol):
     async def absichern(self):
         """TX-Timeout 30 s, Leistung hoechstens 10. Gibt einen Grund zurueck,
         wenn die Flex es nicht annimmt -- dann wird NICHT getastet."""
-        code, _ = await self.befehl(f"interlock set timeout={FLEX_TX_TIMEOUT_MS}",
-                                    darf_senden=True)
-        if code != 0:
-            return f"tx-timeout nicht gesetzt {code}"
+        try:
+            bisher = int(self.sperrstatus.get("timeout", "-1"))
+        except ValueError:
+            bisher = -1
+        if not 0 < bisher <= FLEX_TX_TIMEOUT_RUECKFALL_MS:
+            code = None
+            for ms in (FLEX_TX_TIMEOUT_MS, FLEX_TX_TIMEOUT_RUECKFALL_MS):
+                code, _ = await self.befehl(f"interlock set timeout={ms}", darf_senden=True)
+                if code == 0:
+                    self.sperrstatus["timeout"] = str(ms)
+                    log.warning("TX-Timeout der Flex auf %d ms gesetzt (vorher %s)",
+                                ms, bisher if bisher >= 0 else "unbekannt")
+                    break
+            if code != 0:
+                return f"tx-timeout nicht gesetzt {code}"
         for feld in ("rfpower", "tunepower"):
             try:
                 jetzt = int(float(self.sendestatus.get(feld, "999")))
@@ -737,9 +758,19 @@ class Flex(asyncio.DatagramProtocol):
             for i in range(KOPF_VITA, ende - 3, 4):
                 nr, roh = struct.unpack_from(">Hh", d, i)
                 m = self.meter.get(nr)
-                if (m and m.get("nam") == "LEVEL"
+                if not m:
+                    continue
+                if (m.get("nam") == "LEVEL"
                         and m.get("num") == str(self.slice_nr)):
                     self.smeter_dbm = roh / 128.0
+                # Leistung und SWR wie AetherSDR (MeterModel::convertRaw,
+                # FlexLib Meter.cs): dBm und SWR roh/128, FWDPWR in dBm -> W.
+                elif m.get("src", "").startswith("TX") and m.get("nam") == "FWDPWR":
+                    w = roh / 128.0 if m.get("unit") == "dBm" else float(roh)
+                    self.tx_watt = (10 ** (w / 10) / 1000
+                                    if m.get("unit") == "dBm" else w)
+                elif m.get("src", "").startswith("TX") and m.get("nam") == "SWR":
+                    self.tx_swr = roh / 128.0
 
     def _ton(self, d, ende):
         n = (ende - KOPF_VITA) // 8
@@ -1229,6 +1260,7 @@ class Hub:
             g.text(f"tx_err:{grund};")
             g.text(f"{art}:0,false;")
             return
+        f.tx_watt, f.tx_swr = 0.0, 1.0
         jetzt = time.monotonic()
         self.tx_art = art
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
@@ -1358,6 +1390,11 @@ class Hub:
                 if not g.bereit:
                     continue
                 g.zustand()
+                if self.sender is not None:
+                    # Beim Senden und TUNE: Leistung und SWR (TCI tx_sensors,
+                    # wie Longpath TciSensorManager::formatTxSensors).
+                    w = f.tx_watt if f.tx_watt > 0.0011 else 0.0
+                    g.text(f"tx_sensors:0,-100.0,{w:.1f},{w:.1f},{f.tx_swr:.2f};")
                 if g.meter_an and f.smeter_dbm is not None:
                     g.text(f"rx_sensors:0,{f.smeter_dbm:.1f};")
 
