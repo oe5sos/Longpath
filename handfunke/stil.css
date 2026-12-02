@@ -1433,3 +1433,23 @@ body.nb svg .tlK{display:none}
   body.nb .spZ{grid-template-columns:minmax(0,1fr) 64px 34px 46px}
   body.nb .spZ .q{display:none}
 }
+
+/* ═══ Wie Longpath, Runde 5 (2026-12-02): Pillenleiste ueber die ganze Breite ═══
+   Betreiber: „die anordnung der pillen bitte ansehen". Am Mac reicht die
+   Leiste bis an den rechten Rand, alle Pillen gleich breit, gleiche Abstaende
+   zwischen den Gruppen. desktop.js gibt jeder Gruppe flex = Spaltenzahl. */
+@media (min-width: 900px){
+  body.nb #dtBar{gap:0;padding:4px 8px}
+  body.nb .dtGruppe{min-width:0;padding:0 8px}
+  body.nb .dtGruppe:first-child{padding-left:0}
+  body.nb .dtGruppe:last-child{padding-right:0}
+  body.nb .dtGruppe > .chips{width:100%}
+  body.nb #dtBar .chip{width:auto!important;min-width:0}
+  body.nb .dtGruppe + .dtGruppe{padding-left:8px}
+}
+/* LOCK steht in der Schritt-Gruppe als vierte Pille genau unter 100 Hz und
+   ist so breit wie die anderen. Die Handy-Regel (margin-left:auto, weite
+   Laufweite) schob es im Raster nach rechts und liess es auf 44 px schrumpfen. */
+@media (min-width: 900px){
+  body.nb #schritte .chip.sperre{margin-left:0;letter-spacing:.01em}
+}

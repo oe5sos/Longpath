@@ -148,7 +148,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           const sp = String(Math.max(1, Math.ceil(n / 2)));
           if (c.dataset.spalten !== sp) {
             c.dataset.spalten = sp;
-            c.style.gridTemplateColumns = 'repeat(' + sp + ', 67px)';
+            // Wie Longpath (2026-12-02): die Leiste fuellt die ganze Breite,
+            // jede Pille gleich breit. Die Gruppe waechst mit ihrer
+            // Spaltenzahl, die Spalten teilen sich die Gruppe.
+            c.style.gridTemplateColumns = 'repeat(' + sp + ', minmax(0, 1fr))';
+            if (c.parentElement) { c.parentElement.style.flex = sp + ' 1 0'; }
           }
         });
       };
