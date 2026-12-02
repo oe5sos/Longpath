@@ -92,6 +92,14 @@ TUNE_LEISTUNG = 1
 # SWR nur bei anliegendem Traeger uebernehmen: beim Auf- und Abtasten liefert
 # die Flex Ausreisser (02.12.: App 4,7, Longpath 1,x).
 SWR_AB_WATT = 0.3
+# Sendeton vom Telefon anheben (02.12.2026, Martin: „Ja, anheben"). Am
+# Telefon kam Sprache mit ~-20 dBFS Spitze an; bei mic_level 40 zeigte die
+# Flex dann hoechstens 0,02 W statt der eingestellten 10 W. +15 dB bringen
+# die Spitzen nahe Vollaussteuerung; der Begrenzer darueber haelt laute
+# Stellen weich unter SENDE_DECKE, statt hart abzuschneiden. Bewusst hier
+# und nicht `mic_level` an der Flex: den benutzt Longpath am Mac mit.
+SENDE_ANHEBUNG_DB = 15.0
+SENDE_DECKE = 0.9
 TUNE_HERZ_S = 2.5            # so lange ohne erneutes tune:..,true -> loesen
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
@@ -301,6 +309,24 @@ for _b in range(256):
     _u = ~_b & 0xFF
     _t = (((_u & 0x0F) << 3) + 0x84) << ((_u & 0x70) >> 4)
     MULAW_ZURUECK[_b] = ((0x84 - _t) if _u & 0x80 else (_t - 0x84)) / 32768.0
+
+
+def anheben(werte, db=None):
+    """Sendeton um SENDE_ANHEBUNG_DB lauter, weich begrenzt auf SENDE_DECKE.
+    Unterhalb der halben Decke linear; darueber tanh-Knie, nie ueber die
+    Decke (kein hartes Abschneiden, keine Oberwellen-Kanten)."""
+    g = 10 ** ((SENDE_ANHEBUNG_DB if db is None else db) / 20.0)
+    knie = SENDE_DECKE * 0.5
+    rest = SENDE_DECKE - knie
+    aus = []
+    for v in werte:
+        x = v * g
+        b = abs(x)
+        if b > knie:
+            b = knie + rest * math.tanh((b - knie) / rest)
+            x = b if x > 0 else -b
+        aus.append(x)
+    return aus
 
 
 def leistung_erlaubt(text):
@@ -1390,9 +1416,11 @@ class Hub:
                 log.warning("xmit 0 nicht angekommen: %s", e)
         log.warning("%s aus (%s)", "TUNE" if self.tx_art == "tune" else "SENDEN", grund)
         z = self.tx_zaehler
-        log.info("Durchgang: %d Tonrahmen vom Telefon (Spitze %.0f dBFS), %d Opus-Pakete "
-                 "an die Flex, hoechste Leistung %.2f W",
+        aus_sp = z.get("spitze_aus", 0.0)
+        log.info("Durchgang: %d Tonrahmen vom Telefon (Spitze %.0f dBFS, angehoben %.0f dBFS), "
+                 "%d Opus-Pakete an die Flex, hoechste Leistung %.2f W",
                  z["rahmen"], 20 * math.log10(z["spitze"]) if z["spitze"] > 0 else -120,
+                 20 * math.log10(aus_sp) if aus_sp > 0 else -120,
                  z["pakete"], z["watt"])
         if f is not None and f.tx_swr_proben:
             p = f.tx_swr_proben
@@ -1428,6 +1456,9 @@ class Hub:
         if werte:
             self.tx_zaehler["spitze"] = max(self.tx_zaehler["spitze"],
                                             max(abs(v) for v in werte))
+            werte = anheben(werte)
+            self.tx_zaehler["spitze_aus"] = max(self.tx_zaehler.get("spitze_aus", 0.0),
+                                                max(abs(v) for v in werte))
         # Linear auf 24 kHz; die gebrochene Position traegt in den naechsten
         # Rahmen (wie tx-ton.js wandleRate).
         schritt = rate / 24000.0

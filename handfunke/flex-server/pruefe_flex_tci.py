@@ -681,7 +681,19 @@ async def senden_geraet_weg(flex, t):
     udp.close()
 
 
+def sendepegel():
+    print("Sendepegel")
+    a = bruecke.anheben([0.1, -0.1, 0.01, 0.0, 1.0, -1.0])
+    pruefe(0.5 < a[0] < 0.6 and a[1] == -a[0], "-20 dBFS -> etwa -5 dBFS, beide Vorzeichen")
+    pruefe(abs(a[2] - 0.01 * 10 ** (15 / 20)) < 1e-9, "leise Stellen linear +15 dB")
+    pruefe(a[3] == 0.0, "Stille bleibt Stille")
+    pruefe(max(abs(x) for x in a) <= bruecke.SENDE_DECKE, "nie ueber die Decke")
+    alle = bruecke.anheben([i / 1000 for i in range(-1000, 1001)])
+    pruefe(all(alle[i] <= alle[i + 1] for i in range(len(alle) - 1)), "Kennlinie steigt stetig")
+
+
 async def haupt():
+    sendepegel()
     await fall("Der Mac ist schon da", FalscheFlex([MAC]), schon_da)
     await fall("Der Mac kommt dazu", FalscheFlex(), kommt_dazu)
     eigen = ("client 0x11111111 connected client_id=%s program=Longpath station=LongpathServer"
