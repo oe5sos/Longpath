@@ -5734,6 +5734,11 @@ target_link_libraries(tst_whisper_server_launcher PRIVATE Qt6::Network)
 #    an einer festen Schwelle (im Pileup lief jeder Abschnitt bis zum
 #    20-s-Deckel), und die Sprache hinter dem Zahnrad der Mitschrift. --
 longpath_add_test(tst_asr_rauschboden)
+# -- Rufzeichen aus der Mitschrift (2026-12-02): SparkGaps Regeln
+#    (voice/voice_spot.py) nach C++ uebertragen. Die Erwartungswerte sind
+#    die Ausgabe des Originals auf denselben Saetzen.
+longpath_add_test(tst_rufzeichen_leser)
+longpath_add_test(tst_asr_rufzeichenzeile)
 # ── Roundtable (2026-11-14): Draht und Stationsschluessel gegen Upstreams
 #    Pruefdaten (roundtable/conformance/v1, byte fuer byte uebernommen).
 longpath_add_test(tst_roundtable_wire)
