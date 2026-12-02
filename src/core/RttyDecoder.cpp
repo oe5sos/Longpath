@@ -247,6 +247,8 @@ void RttyDecoder::decodeLoop()
     // Durchgang in Buchstaben, auch wenn das Rauschen zuletzt ein FIGS
     // gelesen hatte (sonst „:1 535 $3" statt „CQ TEST DE").
     constexpr double kRuheGuete = 0.15;               // deutlich unter jedem Signal
+    // Lock-Grenze als Guete: 10*log10((1+g)/(1-g)) = kLockSchwelleDb (1,76 dB) <=> g = 0,2.
+    constexpr double kWechselGuete = 0.2;
     const int        kRuheProben = static_cast<int>(kSampleRate * 0.25);
     int              ruheProben  = 0;
 
@@ -354,7 +356,15 @@ void RttyDecoder::decodeLoop()
                         if (shiftReg == kBaudotLtrs) {
                             figsMode = false;
                         } else if (shiftReg == kBaudotFigs) {
-                            figsMode = true;
+                            // Ein FIGS gilt nur, wenn der Lock ueber das
+                            // ganze Zeichen stand (2026-12-02). Linux-CI
+                            // sah „:1 TEST" statt „CQ TEST": das Rauschen
+                            // vor dem Signal ergab ein FIGS, das selbst
+                            // als Wechselzeichen nie durch die Sperre
+                            // ging, aber die naechsten Buchstaben in
+                            // Ziffern verdrehte. LTRS gilt immer -- das
+                            // ist die sichere Richtung.
+                            if (minGueteImZeichen >= kWechselGuete) { figsMode = true; }
                         } else if (shiftReg != kBaudotNull) {
                             char ch = baudotToAscii(shiftReg, figsMode);
                             if (ch != '\0' && ch != '\a') {

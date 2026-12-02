@@ -6105,7 +6105,9 @@ longpath_add_test(tst_rtty_contest)
 longpath_add_test(tst_rtty_rauschsperre)
 # Zwanzig Rauschsaaten je Fall (2026-12-01) -- lokal ~46 s, auf langsamen
 # CI-Laeufern mehr als die 120 s der Vorgabe.
-set_tests_properties(tst_rtty_rauschsperre PROPERTIES TIMEOUT 300)
+if(TEST tst_rtty_rauschsperre)
+    set_tests_properties(tst_rtty_rauschsperre PROPERTIES TIMEOUT 300)
+endif()
 # 2026-12-01: der Flex-Ton kommt beim RTTY-Dekoder an, auch wenn die
 # Verbindung erst nach dem Fenster entsteht (Betreiber: Statistik stand still).
 longpath_add_test(tst_rtty_flex_ton)
