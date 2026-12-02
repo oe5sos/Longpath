@@ -3323,7 +3323,16 @@ function antZeigen() {
 }
 
 function antBlattFuellen() {
+  // Nur neu bauen, wenn sich Liste oder Auswahl geaendert hat (02.12.2026).
+  // Vorher wurden die Knoepfe bei JEDER Statuszeile (S-Meter, mehrmals je
+  // Sekunde) ersetzt; ein Tipp, der in so einen Neubau fiel, ging verloren --
+  // Betreiber: "man muss oefters klicken".
+  const st0 = ant.stand || {};
+  const schluessel = JSON.stringify([ant.liste, st0.rx, st0.tx]);
+  const neu = schluessel !== ant.gebaut;
+  ant.gebaut = schluessel;
   const reihe = (ziel, liste, an, senden) => {
+    if (!neu) { return; }
     const el = $(ziel);
     el.innerHTML = '';
     for (const n of liste) {
@@ -3373,6 +3382,7 @@ function antAuf() {
 
 function antZu() {
   ant.offen = false;
+  ant.gebaut = null;
   $('antBlatt').hidden = true;
   $('antSchleier').hidden = true;
   $('antPille').classList.remove('on');
