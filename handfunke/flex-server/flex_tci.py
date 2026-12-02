@@ -73,6 +73,13 @@ SENDE_ANLAUF_S = 3.0          # bis der erste Ton da ist (Mikrofon startet)
 # Darum kurz gedeckelt und nur, solange das Telefon jede Sekunde meldet,
 # dass der Finger noch drauf ist.
 TUNE_HOECHSTENS_S = 20.0
+# Vor jedem Tasten (Martin 02.12.2026: "bitte mache du das"): TX-Timeout der
+# Flex auf 30 s -- die einzige Sicherung, wenn die Standortleitung reisst --
+# und Leistung/Tune-Leistung hoechstens 10 %. Befehle wie AetherSDR
+# (RadioSetupDialog: `interlock set timeout=<ms>`, TransmitModel:
+# `transmit set rfpower=`/`tunepower=`). Bleibt an der Flex so stehen.
+FLEX_TX_TIMEOUT_MS = 30000
+SENDE_LEISTUNG_MAX = 10
 TUNE_HERZ_S = 2.5            # so lange ohne erneutes tune:..,true -> loesen
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
@@ -431,7 +438,10 @@ class Flex(asyncio.DatagramProtocol):
         # Nur tasten() und loesen() duerfen `xmit` schicken -- alles andere,
         # was senden koennte, bleibt verboten (VERBOTEN).
         if VERBOTEN.match(text) and not (darf_senden and (
-                text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0"))):
+                text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0")
+                or text == f"interlock set timeout={FLEX_TX_TIMEOUT_MS}"
+                or text == f"transmit set rfpower={SENDE_LEISTUNG_MAX}"
+                or text == f"transmit set tunepower={SENDE_LEISTUNG_MAX}")):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
             return None, "zu"
@@ -589,6 +599,9 @@ class Flex(asyncio.DatagramProtocol):
         """Die eigene Scheibe senden lassen (AetherSDR: remote_audio_tx mit
         Opus, slice set tx=1, mic input PC, xmit 1). Gibt einen Grund zurueck,
         wenn es nicht ging."""
+        grund = await self.absichern()
+        if grund:
+            return grund
         if self.tx_strom is None:
             code, text = await self.befehl(
                 "stream create type=remote_audio_tx compression=opus")
@@ -606,9 +619,32 @@ class Flex(asyncio.DatagramProtocol):
         self.sendet = True
         return None
 
+    async def absichern(self):
+        """TX-Timeout 30 s, Leistung hoechstens 10. Gibt einen Grund zurueck,
+        wenn die Flex es nicht annimmt -- dann wird NICHT getastet."""
+        code, _ = await self.befehl(f"interlock set timeout={FLEX_TX_TIMEOUT_MS}",
+                                    darf_senden=True)
+        if code != 0:
+            return f"tx-timeout nicht gesetzt {code}"
+        for feld in ("rfpower", "tunepower"):
+            try:
+                jetzt = int(float(self.sendestatus.get(feld, "999")))
+            except ValueError:
+                jetzt = 999
+            if jetzt > SENDE_LEISTUNG_MAX:
+                code, _ = await self.befehl(f"transmit set {feld}={SENDE_LEISTUNG_MAX}",
+                                            darf_senden=True)
+                if code != 0:
+                    return f"{feld} nicht gesenkt {code}"
+                self.sendestatus[feld] = str(SENDE_LEISTUNG_MAX)
+        return None
+
     async def tunen(self):
         """TUNE wie AetherSDR (TransmitModel::startTune): `transmit tune 1`
         auf der eigenen Scheibe. Kein Sendestrom, kein Mikrofon."""
+        grund = await self.absichern()
+        if grund:
+            return grund
         await self.befehl(f"slice set {self.slice_nr} tx=1")
         code, text = await self.befehl("transmit tune 1", darf_senden=True)
         if code != 0:

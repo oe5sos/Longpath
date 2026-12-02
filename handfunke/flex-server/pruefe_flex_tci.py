@@ -408,7 +408,7 @@ async def mit_sender(flex, t, erlaubt=True, mode=None):
     pruefe(await warte(lambda: "ready;" in t.texte and flex.udp_port), "verbunden")
     if mode:
         flex.melde(f"slice 0 mode={mode}")
-    flex.melde("transmit mic_selection=MIC rfpower=10")
+    flex.melde("transmit mic_selection=MIC rfpower=50 tunepower=40")
     await asyncio.sleep(0.3)
     return udp, faenger
 
@@ -453,6 +453,9 @@ async def tune_ablauf(flex, t):
     udp, _ = await mit_sender(flex, t, mode="AM")
     t.sende("tune:0,true;")
     pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1 (auch in AM)")
+    i = flex.befehle.index("transmit tune 1")
+    pruefe("interlock set timeout=30000" in flex.befehle[:i], "TUNE: Timeout vorher")
+    pruefe("transmit set tunepower=10" in flex.befehle[:i], "TUNE: Tune-Leistung auf 10")
     pruefe(flex.hat("slice set 0 tx=1"), "eigene Scheibe")
     pruefe(not flex.hat("stream create type=remote_audio_tx"), "kein Sendestrom")
     pruefe(any("tune:0,true" in x for x in t.texte), "tune:0,true an alle")
@@ -522,6 +525,9 @@ async def senden_ablauf(flex, t):
     udp, faenger = await mit_sender(flex, t)
     t.sende("trx:0,true;")
     pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1 an der Flex")
+    i = flex.befehle.index("xmit 1")
+    pruefe("interlock set timeout=30000" in flex.befehle[:i], "TX-Timeout 30 s VOR dem Tasten")
+    pruefe("transmit set rfpower=10" in flex.befehle[:i], "Leistung 50 -> 10 gesenkt")
     pruefe(flex.hat("stream create type=remote_audio_tx compression=opus"), "Opus-Sendestrom")
     pruefe(flex.hat("slice set 0 tx=1"), "eigene Scheibe sendet")
     pruefe("mic input PC" in flex.befehle, "Mikrofon auf PC")
