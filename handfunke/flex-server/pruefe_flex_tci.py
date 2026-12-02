@@ -436,12 +436,82 @@ async def senden_falsche_betriebsart(flex, t):
     udp.close()
 
 
-async def tune_abgelehnt(flex, t):
+def tunebef(flex):
+    return [b for b in flex.befehle if b.startswith("transmit tune") or b.startswith("xmit")]
+
+
+async def tune_gesperrt(flex, t):
+    udp, _ = await mit_sender(flex, t, erlaubt=False)
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: any("tx_err:senden am server gesperrt" in x for x in t.texte), 2),
+           "TUNE: Riegel am Server")
+    pruefe(not tunebef(flex), "kein transmit tune an der Flex")
+    udp.close()
+
+
+async def tune_ablauf(flex, t):
+    udp, _ = await mit_sender(flex, t, mode="AM")
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1 (auch in AM)")
+    pruefe(flex.hat("slice set 0 tx=1"), "eigene Scheibe")
+    pruefe(not flex.hat("stream create type=remote_audio_tx"), "kein Sendestrom")
+    pruefe(any("tune:0,true" in x for x in t.texte), "tune:0,true an alle")
+    for _ in range(6):                 # 1,5 s Herzschlag
+        await asyncio.sleep(0.25)
+        t.sende("tune:0,true;")
+    pruefe(tunebef(flex)[-1:] == ["transmit tune 1"], "mit Herzschlag noch an")
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: any("tx_err:erst loslassen" in x for x in t.texte), 2),
+           "SENDEN waehrend TUNE abgelehnt")
+    pruefe(tunebef(flex)[-1:] == ["transmit tune 1"], "TUNE laeuft weiter")
+    t.sende("tune:0,false;")
+    pruefe(await warte(lambda: tunebef(flex)[-2:] == ["transmit tune 0", "xmit 0"], 2),
+           "los -> transmit tune 0, xmit 0")
+    pruefe(await warte(lambda: any("tune:0,false" in x for x in t.texte), 1), "tune:0,false an alle")
+    udp.close()
+
+
+async def tune_ohne_herz(flex, t):
     udp, _ = await mit_sender(flex, t)
     t.sende("tune:0,true;")
-    pruefe(await warte(lambda: any("tx_err:tune nur am mac" in x for x in t.texte), 2),
-           "TUNE bleibt am Mac")
-    pruefe(not xmit(flex), "kein xmit")
+    pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1")
+    await asyncio.sleep(1.5)
+    pruefe(tunebef(flex)[-1:] == ["transmit tune 1"], "nach 1,5 s noch an")
+    pruefe(await warte(lambda: "transmit tune 0" in flex.befehle, 2.0), "ohne Herzschlag -> aus")
+    pruefe(any("tx_err:telefon meldet sich nicht" in x for x in t.texte), "Grund ans Telefon")
+    udp.close()
+
+
+async def tune_hoechstens(flex, t):
+    alt = bruecke.TUNE_HOECHSTENS_S
+    bruecke.TUNE_HOECHSTENS_S = 0.6
+    try:
+        udp, _ = await mit_sender(flex, t)
+        t.sende("tune:0,true;")
+        pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1")
+        for _ in range(12):
+            await asyncio.sleep(0.2)
+            t.sende("tune:0,true;")
+        pruefe("transmit tune 0" in flex.befehle, "Deckel -> aus trotz Herzschlag")
+        pruefe(any("tx_err:tune hoechstens" in x for x in t.texte), "Grund ans Telefon")
+        pruefe(flex.befehle.count("transmit tune 1") == 1, "Herzschlag tastet nicht neu")
+        t.sende("tune:0,false;")
+        await asyncio.sleep(0.2)
+        t.sende("tune:0,true;")
+        pruefe(await warte(lambda: flex.befehle.count("transmit tune 1") == 2, 2),
+               "nach Loslassen geht ein neuer Druck")
+        t.sende("tune:0,false;")
+        udp.close()
+    finally:
+        bruecke.TUNE_HOECHSTENS_S = alt
+
+
+async def tune_geraet_weg(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1")
+    t.w.close()
+    pruefe(await warte(lambda: "transmit tune 0" in flex.befehle, 1.5), "Geraet weg -> aus")
     udp.close()
 
 
@@ -547,7 +617,11 @@ async def haupt():
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
     await fall("Senden: falsche Betriebsart", FalscheFlex(), senden_falsche_betriebsart)
-    await fall("Senden: TUNE", FalscheFlex(), tune_abgelehnt)
+    await fall("TUNE: Riegel", FalscheFlex(), tune_gesperrt)
+    await fall("TUNE: Ablauf", FalscheFlex(), tune_ablauf)
+    await fall("TUNE: ohne Herzschlag", FalscheFlex(), tune_ohne_herz)
+    await fall("TUNE: Hoechstzeit", FalscheFlex(), tune_hoechstens)
+    await fall("TUNE: Geraet weg", FalscheFlex(), tune_geraet_weg)
     await fall("Senden: Ablauf", FalscheFlex(), senden_ablauf)
     await fall("Senden: Stille", FalscheFlex(), senden_stille)
     await fall("Senden: Hoechstzeit", FalscheFlex(), senden_hoechstens)

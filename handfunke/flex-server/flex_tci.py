@@ -68,6 +68,12 @@ SENDE_MODI = {"USB", "LSB", "DIGU", "DIGL"}
 SENDE_HOECHSTENS_S = 180.0
 SENDE_STILLE_S = 1.0          # so lange ohne Ton vom Telefon -> loesen
 SENDE_ANLAUF_S = 3.0          # bis der erste Ton da ist (Mikrofon startet)
+# TUNE (Martin 02.12.2026, auf sein Ja nach dem Hinweis): ein Traeger, der
+# bei abgerissener Standortleitung bis zum TX-Timeout der Flex weiterlaeuft.
+# Darum kurz gedeckelt und nur, solange das Telefon jede Sekunde meldet,
+# dass der Finger noch drauf ist.
+TUNE_HOECHSTENS_S = 20.0
+TUNE_HERZ_S = 2.5            # so lange ohne erneutes tune:..,true -> loesen
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
 VERBOTEN = re.compile(r"^\s*(xmit|transmit|atu|cw|cwx|interlock)\b", re.I)
@@ -301,6 +307,7 @@ class Flex(asyncio.DatagramProtocol):
         self.sendestatus = {}          # transmit ... (mic_selection usw.)
         self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
         self.sendet = False
+        self.tunt = False
         self.mic_vorher = None
         self.slice_nr = None
         self.pan_id = None
@@ -423,7 +430,8 @@ class Flex(asyncio.DatagramProtocol):
     async def befehl(self, text, darf_senden=False):
         # Nur tasten() und loesen() duerfen `xmit` schicken -- alles andere,
         # was senden koennte, bleibt verboten (VERBOTEN).
-        if VERBOTEN.match(text) and not (darf_senden and text.startswith("xmit ")):
+        if VERBOTEN.match(text) and not (darf_senden and (
+                text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0"))):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
             return None, "zu"
@@ -598,8 +606,23 @@ class Flex(asyncio.DatagramProtocol):
         self.sendet = True
         return None
 
+    async def tunen(self):
+        """TUNE wie AetherSDR (TransmitModel::startTune): `transmit tune 1`
+        auf der eigenen Scheibe. Kein Sendestrom, kein Mikrofon."""
+        await self.befehl(f"slice set {self.slice_nr} tx=1")
+        code, text = await self.befehl("transmit tune 1", darf_senden=True)
+        if code != 0:
+            await self.loesen()
+            return f"flex lehnt tune ab {code}"
+        self.sendet = self.tunt = True
+        return None
+
     async def loesen(self):
-        """Immer `xmit 0`, auch wenn wir glauben, nicht zu senden."""
+        """Immer `xmit 0`, auch wenn wir glauben, nicht zu senden; nach TUNE
+        vorher `transmit tune 0` (AetherSDR stopTune)."""
+        if self.offen and self.tunt:
+            await self.befehl("transmit tune 0", darf_senden=True)
+        self.tunt = False
         if self.offen:
             await self.befehl("xmit 0", darf_senden=True)
         self.sendet = False
@@ -891,15 +914,23 @@ class Geraet:
         elif name == "agc_mode" and nur_erste and zwei.lower() in AGC_ZU_FLEX:
             await f.befehl(f"slice set {nr} "
                            f"agc_mode={AGC_ZU_FLEX[zwei.lower()]}")
-        elif name == "tune" and an:
+        elif name == "tune" and nur_erste:
             # TUNE ist ein Traeger -- der sendet auch ohne Ton weiter, wenn die
-            # Leitung reisst. Bleibt am Mac.
-            self.text("tx_err:tune nur am mac;")
-            self.text("tune:0,false;")
+            # Leitung reisst. Darum Herzschlag + 20-s-Deckel (TUNE_*), und der
+            # TX-Timeout der Flex ist die letzte Sicherung.
+            if an:
+                await self.hub.tasten(self, "tune")
+            elif not an and getattr(self, "tune_sperre", False):
+                self.tune_sperre = False
+                self.text("tune:0,false;")
+            elif self.hub.sender is self and self.hub.tx_art == "tune":
+                await self.hub.loesen("taste los")
+            else:
+                self.text("tune:0,false;")
         elif name == "trx" and nur_erste:
             if an:
                 await self.hub.tasten(self)
-            elif self.hub.sender is self:
+            elif self.hub.sender is self and self.hub.tx_art == "trx":
                 await self.hub.loesen("taste los")
             else:
                 self.text("trx:0,false;")
@@ -1063,6 +1094,7 @@ class Hub:
         self._abschied = None
         # Senden (2026-12-01): hoechstens EIN Geraet zur Zeit.
         self.sender = None
+        self.tx_art = "trx"           # "trx" oder "tune"
         self.tx_start = self.tx_ton = 0.0
         self.tx_puffer = []            # fertige Opus-Pakete, je 10 ms
         self.tx_rest = []              # 24-kHz-Werte, die noch keinen Rahmen fuellen
@@ -1124,15 +1156,27 @@ class Hub:
         for g in list(self.geraete):
             g.schreiber.close()
 
-    async def tasten(self, g):
+    async def tasten(self, g, art="trx"):
         f = self.flex
         grund = None
+        if self.sender is g and art == "tune" and self.tx_art == "tune":
+            self.tx_ton = time.monotonic()      # Herzschlag vom Telefon
+            return
+        if art == "tune" and getattr(g, "tune_sperre", False):
+            # Nach einem erzwungenen Ende tastet der naechste Herzschlag der
+            # noch gehaltenen Taste NICHT neu: erst loslassen.
+            g.text("tune:0,false;")
+            return
         if not SENDEN_ERLAUBT:
             grund = "senden am server gesperrt"
         elif f is None or not f.offen:
             grund = "keine flex"
         elif self.sender is not None and self.sender is not g:
             grund = "anderes geraet sendet"
+        elif self.sender is g and self.tx_art != art:
+            grund = "erst loslassen"
+        elif art == "tune":
+            pass
         elif (f.scheibe.get("mode") or "").upper() not in SENDE_MODI:
             grund = "nur in usb lsb digu digl"
         else:
@@ -1143,16 +1187,21 @@ class Hub:
         if grund is None and self.sender is g:
             return
         if grund is None:
-            grund = await f.tasten()
+            grund = await (f.tunen() if art == "tune" else f.tasten())
         if grund:
-            log.info("Tasten abgelehnt: %s", grund)
+            log.info("Tasten abgelehnt (%s): %s", art, grund)
             g.text(f"tx_err:{grund};")
-            g.text("trx:0,false;")
+            g.text(f"{art}:0,false;")
             return
         jetzt = time.monotonic()
+        self.tx_art = art
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
         self.tx_hatte_ton = False
         self.tx_puffer, self.tx_rest, self.tx_wandel = [], [], [0.0, None]
+        if art == "tune":
+            log.warning("TUNE an")
+            self.allen("tune:0,true;")
+            return
         self.tx_takt = asyncio.ensure_future(self._sendetakt())
         log.warning("SENDEN an (%s)", f.scheibe.get("mode"))
         self.allen("trx:0,true;")
@@ -1169,10 +1218,12 @@ class Hub:
                 await f.loesen()
             except (OSError, ConnectionError, PermissionError) as e:
                 log.warning("xmit 0 nicht angekommen: %s", e)
-        log.warning("SENDEN aus (%s)", grund)
-        self.allen("trx:0,false;")
+        log.warning("%s aus (%s)", "TUNE" if self.tx_art == "tune" else "SENDEN", grund)
+        self.allen(f"{self.tx_art}:0,false;")
         if g is not None and grund != "taste los":
             g.text(f"tx_err:{grund};")
+            if self.tx_art == "tune":
+                g.tune_sperre = True
 
     def ton_von(self, nutz):
         """Ein TCI-Sendetonrahmen (64 Byte Kopf, Stromart 2) -> Opus-Pakete."""
@@ -1258,7 +1309,12 @@ class Hub:
             if self.sender is not None:
                 jetzt = time.monotonic()
                 frist = SENDE_STILLE_S if self.tx_hatte_ton else SENDE_ANLAUF_S
-                if jetzt - self.tx_ton > frist:
+                if self.tx_art == "tune":
+                    if jetzt - self.tx_ton > TUNE_HERZ_S:
+                        await self.loesen("telefon meldet sich nicht")
+                    elif jetzt - self.tx_start > TUNE_HOECHSTENS_S:
+                        await self.loesen("tune hoechstens 20 s")
+                elif jetzt - self.tx_ton > frist:
                     await self.loesen("kein ton vom telefon")
                 elif jetzt - self.tx_start > SENDE_HOECHSTENS_S:
                     await self.loesen("hoechstens 180 s")
