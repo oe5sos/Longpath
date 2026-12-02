@@ -3952,11 +3952,16 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     if (!haelt || !mik.strecke) { return; }
     const sp = mik.strecke.spitzeAblesen();
     const eff = mik.strecke.effektiv;
-    balken.style.width = Math.min(100, eff * 140).toFixed(0) + '%';
+    // dB-Skala wie ein Aussteuerungsmesser (02.12.2026): -60..0 dBFS ueber
+    // die ganze Breite. Linear sah normale Sprache (-30 dBFS) fast leer aus.
+    const db = (x) => (x > 0 ? 20 * Math.log10(x) : -120);
+    const lage = (x) => Math.max(0, Math.min(1, (db(x) + 60) / 60));
+    balken.style.width = (lage(eff) * 100).toFixed(0) + '%';
     spitzeHalten = Math.max(spitzeHalten * 0.93, sp);
-    spitzeE.style.left = Math.min(99, spitzeHalten * 100).toFixed(0) + '%';
+    spitzeE.style.left = Math.min(99, lage(spitzeHalten) * 100).toFixed(0) + '%';
+    const spDb = Math.round(db(spitzeHalten));
     meldung.textContent = sp >= 0.99 ? 'ÜBERSTEUERT — LEISER SPRECHEN'
-                                     : 'NIMMT AUF …';
+      : `NIMMT AUF … SPITZE ${spDb > -100 ? spDb : '–'} dBFS`;
     meldung.className = sp >= 0.99 ? 'mikmeldung warn' : 'mikmeldung';
   }, 100);
 }
