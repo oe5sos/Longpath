@@ -358,7 +358,10 @@ class Flex(asyncio.DatagramProtocol):
         self.sendestatus = {}          # transmit ... (mic_selection usw.)
         self.sperrstatus = {}          # interlock ... (timeout in ms usw.)
         self.tx_watt = 0.0             # FWDPWR beim Senden
-        self.tx_swr = 1.0              # SWR beim Senden
+        # SWR beim Senden; 0.0 = noch nicht gemessen. Die App zeigt dann
+        # „—" statt einer erfundenen 1,0 (02.12.2026: vor dem ersten Wert
+        # ueber SWR_AB_WATT stand dort „1.0 ~").
+        self.tx_swr = 0.0
         self.tx_swr_proben = []        # fuers Protokoll je Durchgang
         self._swr_fenster = []         # (Zeit, SWR) der letzten Sekunde
         self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
@@ -1387,7 +1390,7 @@ class Hub:
             g.text(f"tx_err:{grund};")
             g.text(f"{art}:0,false;")
             return
-        f.tx_watt, f.tx_swr, f.tx_swr_proben, f._swr_fenster = 0.0, 1.0, [], []
+        f.tx_watt, f.tx_swr, f.tx_swr_proben, f._swr_fenster = 0.0, 0.0, [], []
         self.tx_zaehler = {"rahmen": 0, "pakete": 0, "spitze": 0.0, "watt": 0.0}
         jetzt = time.monotonic()
         self.tx_art = art

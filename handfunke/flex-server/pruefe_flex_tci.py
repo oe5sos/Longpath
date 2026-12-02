@@ -450,6 +450,9 @@ async def timeout_rueckfall(flex, t):
     pruefe("interlock set timeout=60000" in flex.befehle, "Rueckfall 60000 geschickt")
     pruefe(await warte(lambda: any(x.startswith("tx_sensors:0,") for x in t.texte), 1),
            "beim TUNE kommen tx_sensors (Leistung/SWR)")
+    erste = next(x for x in t.texte if x.startswith("tx_sensors:0,"))
+    pruefe(erste.rstrip(";").split(",")[4] == "0.00",
+           "ohne Messwert SWR 0 (App zeigt —), keine erfundene 1,0")
     t.sende("tune:0,false;")
     pruefe(await warte(lambda: "transmit tune 0" in flex.befehle, 2), "aus")
     udp.close()
