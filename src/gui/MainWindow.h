@@ -1885,6 +1885,9 @@ private:
     // Neue Sprache aus dem ⚙ der Mitschrift: laeuft sie, mit der neuen
     // Sprache neu aufsetzen (MainWindow_Asr.cpp, 2026-11-11).
     void uebernehmeAsrSprache();
+    // Der CQ-Rufer aus der Mitschrift als Spot auf der gehoerten
+    // Frequenz (MainWindow_Asr.cpp, 2026-12-02).
+    void meldeMitschriftSpot(const QString& call, double khz);
 
     // SunSDR — siehe MainWindow_SunSdr.cpp.
     void wireSunSdr();

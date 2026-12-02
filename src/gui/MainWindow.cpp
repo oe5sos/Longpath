@@ -9369,6 +9369,18 @@ void MainWindow::populateDefaultMeter()
             this, &MainWindow::setAsrEnabled);
     connect(m_asrApplet, &AsrApplet::languageChanged,
             this, [this](const QString&) { uebernehmeAsrSprache(); });
+    // Rufzeichen aus der Mitschrift (2026-12-02): ein Klick ist derselbe
+    // Weg wie "Take Spot" — die Eingabezeile wird gefuellt, der Betreiber
+    // prueft und loggt selbst, der Rotor dreht nicht.
+    connect(m_asrApplet, &AsrApplet::callsignPicked,
+            this, [this](const QString& call) {
+                if (RotorLogbookPanel* p = ensureRotorPanel()) {
+                    raiseRotorPanel();
+                    p->takeSpot(call);
+                }
+            });
+    connect(m_asrApplet, &AsrApplet::runnerSpotted,
+            this, &MainWindow::meldeMitschriftSpot);
 
     // Phase 23: TCI applets — live in Container #0 below the existing applets.
     // Visibility is now managed by AppletVisibilityController below
