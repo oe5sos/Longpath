@@ -76,3 +76,14 @@ Bilder: `16-gebaut-runde3-*.png`, `ausschnitte/vergleich-r3-*.png`.
 
 Im Combined fehlt noch, was die App gar nicht bedienen kann: Mode-Klappliste, SNB/APF, L/R,
 SQL-Regler, S-ATT, AGC-T-Regler, MUTE/BIN als Text. Das wären neue Bedienelemente samt TCI-Befehlen.
+
+## Runde 4 (Martin: „instrumente sind katastrophal“ — Bild von rv.longpath.at mit Runde 2)
+
+Live lief Runde 2: die andere Sitzung hat `fix/app-ton-neu-aufbauen` bis `a6abe0b3e` übernommen und
+ausgeliefert. Dort waren die Skalenzahlen 28 px groß (Entwurf 13) und die linke Spalte 460 px breit.
+
+Jetzt nach `NeedleInstrument.cpp` / `InstrumentPainter.cpp` / `InstrumentFooter.cpp` statt nach Augenmaß:
+linke Spalte 290 px (am Mac ~18 %), Bogen knapp halb so breit wie das Panel, Skalenzahlen 9 px
+Monospace in Grau (wachsen nicht mit), Fußzeile Versal · „LIM 2.5“ in kAmberDim · Wert 22 px.
+Spot-Liste ohne Quellen-Spalte. Vergleich: `ausschnitte/vergleich-r4-instrumente.png`.
+Fehlt noch: PK-Wert (Spitzenhaltung) — die App hat keinen.

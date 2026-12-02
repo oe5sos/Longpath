@@ -1412,9 +1412,12 @@ body.nb svg .tlK{display:none}
 @media (min-width: 900px){
   body.nb #dtGitter{grid-template-columns:290px 1fr 340px}
   body.nb #instrumente svg,body.nb #instrumente .ring,body.nb #instrumente #swrBox #swrSvg{
-    width:100%!important;max-width:none!important;margin:4px 0 0!important}
+    width:150px!important;max-width:none!important;margin:2px auto 0!important;display:block}
+  /* Mass vom Mac: der Bogen ist knapp halb so breit wie das Panel (das
+     Panel ist flach, der Radius kommt aus der Hoehe). 150 px Bild = viewBox
+     328 -> 9 px Schrift sind dort 20 Einheiten. */
   body.nb #instrumente svg text,body.nb #instrumente .ring text,body.nb #instrumente svg .tlV text{
-    font:500 11px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#7e7e85!important}
+    font:500 20px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#a0a0a6!important}
   body.nb #instrumente .meter,body.nb #instrumente .instr{padding-bottom:36px!important}
   body.nb #instrumente .kopf .chipw{font:600 22px/1 ui-monospace,"SF Mono",Menlo,monospace!important;
     right:14px!important;bottom:8px!important}
