@@ -564,6 +564,11 @@ class Flex(asyncio.DatagramProtocol):
         for t in rest:
             if "=" in t:
                 k, v = t.split("=", 1)
+                # Pruefhilfe 02.12.2026: TX-Antenne springt zurueck -- wer?
+                if (k == "txant" and ziel.get(k) not in (None, v)
+                        and ziel is self.scheiben.get(self.slice_nr)):
+                    log.info("Flex meldet Sendeantenne %s -> %s (%s)",
+                             ziel.get(k), v, s[:120])
                 ziel[k] = v
         if ziel is self.scheiben.get(self.slice_nr):
             self._durchlass_richten(ziel)
@@ -1099,8 +1104,6 @@ class Geraet:
                 log.info("Sendeantenne %s gewuenscht -> Flex %s", wahl, code)
                 self.text(f"antenna_ok:tx,0,{wahl};" if code == 0
                           else "antenna_err:0,flex lehnt ab;")
-                await asyncio.sleep(1.0)
-                log.info("Sendeantenne laut Flex jetzt: %s", f.scheibe.get("txant"))
             self.text(self._antenne_ist(f))
         # -- Speicherkanaele (2026-11-30) ------------------------------------
         #     memory_list:;          -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
