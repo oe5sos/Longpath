@@ -1334,3 +1334,16 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
   body.nb #dtPanKopf{border:1px solid #2c2c31;border-bottom-color:#0d0d0f!important}
   body.nb .schicht{border-radius:4px;box-shadow:none;background:#0c0c0e}
 }
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 10-pillenleiste (2026-12-02) ═══ */
+/* Runde 2, Entwurf 10 — Pillenleiste wie Longpath: kein Kasten um die
+   Leiste, Pillen grau erhaben (kGlassBtn* etwas heller, Rand sichtbar),
+   Schrift weiss fett, Gruppenstrich Bernstein. Baender mit „m" (app.js). */
+@media (min-width: 900px){
+  body.nb #dtBar{background:none!important;border:0!important;box-shadow:none!important;padding:4px 8px}
+  body.nb #dtBar .chip:not(.on){background:linear-gradient(180deg,#2e2e33 0%,#222226 100%);
+    border:1px solid #3c3c42;color:#ececf0;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  body.nb #dtBar .chip{height:20px;width:62px;font-size:10.5px;border-radius:5px}
+  body.nb #dtBar .chips{grid-template-rows:repeat(2,20px);gap:6px 6px}
+  body.nb .dtGruppe + .dtGruppe{border-left:2px solid rgba(240,168,44,.75)}
+}

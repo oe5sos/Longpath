@@ -568,7 +568,8 @@ function zeichneBedienung() {
     sicht.forEach(b => {
       const el = document.createElement('div');
       el.className = 'chip' + (hz >= b.von && hz <= b.bis ? ' on' : '');
-      el.textContent = b.n;
+      // Breit wie Longpath mit Einheit („160m"); am Telefon fehlt der Platz.
+      el.textContent = breit ? b.n + 'm' : b.n;
       el.onclick = () => { if (!bandDruecken(b)) { return; }
         if (state.alleBaender) { state.alleBaender = false; $('bands').dataset.schl = ''; zeichneBedienung(); } };
       $('bands').appendChild(el);
