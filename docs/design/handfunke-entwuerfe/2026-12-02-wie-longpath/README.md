@@ -62,3 +62,17 @@ Gebaut: `14-gebaut-runde2-*.png` (Notebook, Handy, Tablet quer). Am Handy änder
 Noch nicht wie Longpath: Combined-Inhalt (Longpath: Mode-Klappliste, LAUTSTÄRKE/RAUSCHMINDERUNG,
 MUTE/BIN), Panel-Symbole (Schloss, ⚙, ↗, ×), PK-/LIM-Zeile an den Instrumenten (die App bekommt
 keinen Spitzenwert), Bandplan-Leiste und Zeitskala am Wasserfall, Gerätechip in der Fußzeile.
+
+## Runde 3 (Martin: „Ja, Combined“, „das rot im wasserfalls usw. geht auch ab“, „swr und stehwelle sieht auch anders aus“)
+
+| Was | Datei |
+| --- | --- |
+| Wasserfall überall mit Longpaths Default-Rampe bis Rot; Spanne vom Rauschboden bis zum geglätteten Stärksten (wie die Wasserfall-AGC in `SpectrumWidget.cpp`), mindestens 30 dB | app.js |
+| Kurve am Handy und Tablet Messing ohne Füllung wie am Mac (vorher blau gefüllt) | app.js |
+| Stehwelle/S-Meter: volle Teilung wie `ReadingSource.cpp` am Notebook, kein Rotbereich ab 2,5 mehr (wie `InstrumentPainter.cpp`), dünne Schwellenmarke | instrument.js, stil.css |
+| Combined: Abschnitte LAUTSTÄRKE / FILTER / REGELUNG, AF-Regler im Panel, schwarze Knöpfe mit hellem Rand, Werte in Blau | desktop.js, stil.css |
+
+Bilder: `16-gebaut-runde3-*.png`, `ausschnitte/vergleich-r3-*.png`.
+
+Im Combined fehlt noch, was die App gar nicht bedienen kann: Mode-Klappliste, SNB/APF, L/R,
+SQL-Regler, S-ATT, AGC-T-Regler, MUTE/BIN als Text. Das wären neue Bedienelemente samt TCI-Befehlen.
