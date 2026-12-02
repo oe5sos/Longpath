@@ -4246,7 +4246,11 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const sendet = link.ready && (link.st.mox || link.st.tune);
     const frisch = performance.now() - (link.st.txSensorZeit || 0) < 1500;
     if (sendet && frisch && v !== null && v >= 1) {
-      $('swrWert').textContent = v.toFixed(1);
+      // Unter 3 W misst der Koppler der Flex vor allem sein Rauschen
+      // (02.12.2026: 1 W TUNE -> 1,0..4,7, auch in Longpath ~4,3).
+      const klein = link.st.txPower !== null && link.st.txPower < 3;
+      $('swrWert').textContent = v.toFixed(1) + (klein ? ' ~' : '');
+      $('swrWert').title = klein ? 'bei kleiner Leistung ungenau' : '';
       zeigerW(Math.min(v, 3));
     } else {
       $('swrWert').textContent = '—';
