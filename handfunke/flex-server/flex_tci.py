@@ -325,6 +325,7 @@ class Flex(asyncio.DatagramProtocol):
         self.tx_watt = 0.0             # FWDPWR beim Senden
         self.tx_swr = 1.0              # SWR beim Senden
         self.tx_swr_proben = []        # fuers Protokoll je Durchgang
+        self._swr_fenster = []         # (Zeit, SWR) der letzten Sekunde
         self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
         self.sendet = False
         self.tunt = False
@@ -795,8 +796,16 @@ class Flex(asyncio.DatagramProtocol):
                                     if m.get("unit") == "dBm" else w)
                 elif m.get("src", "").startswith("TX") and m.get("nam") == "SWR":
                     if self.tx_watt >= SWR_AB_WATT:
-                        self.tx_swr = roh / 128.0
-                        self.tx_swr_proben.append(round(self.tx_swr, 2))
+                        jetzt = time.monotonic()
+                        wert = roh / 128.0
+                        self.tx_swr_proben.append(round(wert, 2))
+                        # Median der letzten Sekunde: bei kleiner Leistung
+                        # springt der Wert der Flex (02.12.: 1,00..4,68).
+                        self._swr_fenster.append((jetzt, wert))
+                        while self._swr_fenster and jetzt - self._swr_fenster[0][0] > 1.0:
+                            self._swr_fenster.pop(0)
+                        w = sorted(x for _, x in self._swr_fenster)
+                        self.tx_swr = w[len(w) // 2]
 
     def _ton(self, d, ende):
         n = (ende - KOPF_VITA) // 8
@@ -1286,7 +1295,7 @@ class Hub:
             g.text(f"tx_err:{grund};")
             g.text(f"{art}:0,false;")
             return
-        f.tx_watt, f.tx_swr, f.tx_swr_proben = 0.0, 1.0, []
+        f.tx_watt, f.tx_swr, f.tx_swr_proben, f._swr_fenster = 0.0, 1.0, [], []
         jetzt = time.monotonic()
         self.tx_art = art
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
@@ -1315,8 +1324,9 @@ class Hub:
         log.warning("%s aus (%s)", "TUNE" if self.tx_art == "tune" else "SENDEN", grund)
         if f is not None and f.tx_swr_proben:
             p = f.tx_swr_proben
-            log.info("SWR in diesem Durchgang: %d Werte, min %.2f, max %.2f, zuletzt %.2f",
-                     len(p), min(p), max(p), p[-1])
+            log.info("SWR in diesem Durchgang: %d Werte, min %.2f, max %.2f, "
+                     "Median %.2f, zuletzt gezeigt %.2f, Leistung %.2f W",
+                     len(p), min(p), max(p), sorted(p)[len(p) // 2], f.tx_swr, f.tx_watt)
         self.allen(f"{self.tx_art}:0,false;")
         if g is not None and grund != "taste los":
             g.text(f"tx_err:{grund};")
