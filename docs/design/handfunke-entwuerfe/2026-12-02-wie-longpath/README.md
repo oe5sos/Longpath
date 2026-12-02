@@ -43,3 +43,22 @@ Je Entwurf ein Commit auf `app-design-longpath`, nur `handfunke/stil.css` (Absch
 gleicher Text wie `css/*.css`). Jeder Entwurf lässt sich einzeln zurücknehmen (`git revert`).
 Keine Änderung an `app.js`, `tci.js`, `mikrofon.js`, `sendetaste.js`; `SENDEN_FREIGABE` bleibt `false`.
 Nicht gepusht, nicht ausgeliefert.
+
+## Runde 2 (Martin: „ziel wäre, fast 1:1 das gleiche wie bei longpath zu haben“)
+
+Die Blätter der ersten Runde sahen im ganzen Fenster alle gleich aus. Dazu kamen
+`ausschnitte/*-heute-neu.png` (Ausschnitt, oben heute, unten neu) und
+`ausschnitte/vergleich-*.png` (oben Longpath vom 30.11., unten die App).
+
+| Entwurf | Was | Commit |
+| --- | --- | --- |
+| 9 | jedes Panel mit Kopfleiste im Verlauf, Messingstrich ganz links über die volle Höhe | stil.css |
+| 10 | Pillenleiste ohne Kasten, graue erhabene Pillen, Bänder „160m“ (app.js: nur die Beschriftung, nur breit) | stil.css + app.js |
+| 11 | Kopfzeile: „Longpath“ mittig in Blau, Gerät und UTC daneben | stil.css |
+| 13 | Skalenzahlen an Stehwelle und S-Meter lesbar | stil.css |
+
+Gebaut: `14-gebaut-runde2-*.png` (Notebook, Handy, Tablet quer). Am Handy ändert Runde 2 nichts.
+
+Noch nicht wie Longpath: Combined-Inhalt (Longpath: Mode-Klappliste, LAUTSTÄRKE/RAUSCHMINDERUNG,
+MUTE/BIN), Panel-Symbole (Schloss, ⚙, ↗, ×), PK-/LIM-Zeile an den Instrumenten (die App bekommt
+keinen Spitzenwert), Bandplan-Leiste und Zeitskala am Wasserfall, Gerätechip in der Fußzeile.
