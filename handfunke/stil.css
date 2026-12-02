@@ -1291,3 +1291,15 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
 .cursor::before{left:-6px!important;top:0!important;width:0!important;height:0!important;border-radius:0!important;
   background:none!important;box-shadow:none!important;
   border-left:6.5px solid transparent;border-right:6.5px solid transparent;border-top:9px solid #00b4d8}
+
+/* ═══ Wie Longpath, Entwurf 6-fusszeile (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 6 — Fusszeile wie Longpath (ChromeBar): Zustaende gross in der
+   Systemschrift mit Punkten dazwischen, TCI zweizeilig klein, ON AIR rechts. */
+@media (min-width: 900px){
+  body.nb footer{height:34px;background:#0a0a0c;border-top:1px solid #1f1f23}
+  body.nb footer .dtZustaende{gap:10px}
+  body.nb footer .dtZustaende b{font:600 15px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.06em;color:#58585e}
+  body.nb footer .dtZustaende b + b::before{content:"•";margin-right:10px;color:#3a3a40;font-size:12px;vertical-align:2px}
+  body.nb footer .dtZustaende b.an{color:#f0a82c}
+  body.nb footer #onAir{font:600 13px/1 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+}
