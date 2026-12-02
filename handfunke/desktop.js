@@ -219,6 +219,24 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       for (const id of ['bands', 'modes', 'filters', 'schritte', 'dsp']) { hin($(id), p); }
       rechts.append(p);
     }
+    if (nb) {
+      // Combined wie am Mac (2026-12-02, Betreiber: „fast 1:1 das gleiche wie
+      // bei longpath"): Abschnitte mit Versalkopf, die Lautstaerke als erster
+      // Abschnitt im Panel (am Mac: LAUTSTÄRKE · AF · MUTE). Es wandern nur
+      // vorhandene Elemente samt ihren Hoerern; PWR bleibt im Reglerfeld.
+      const abschnitt = (text, vor) => {
+        const k = mk('<div class="caps dtAbschnitt"></div>');
+        k.textContent = text;
+        comb.insertBefore(k, vor);
+        gebaut.push(k);
+      };
+      const ersteFb = comb.querySelector('.dtFb');
+      const afZeile = document.querySelector('.sliders .sl');
+      abschnitt('Lautstärke', ersteFb);
+      hin(afZeile, comb, ersteFb);
+      abschnitt('Filter', ersteFb);
+      abschnitt('Regelung', comb.querySelector('.dtAgc'));
+    }
     hin(document.querySelector('.sliders'), rechts);
     // Antenne (2026-11-29): als Zeile in „Combined", die Leiste oben ist voll.
     const ant = mk('<div class="dtZeile dtAnt"><span class="caps">Antenne</span></div>');
