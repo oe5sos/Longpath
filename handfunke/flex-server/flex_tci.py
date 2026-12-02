@@ -64,7 +64,9 @@ FLEX_TON_PORT = 4991                # VITA-49 zur Flex (AetherSDR)
 # Standortleitung mitten im Senden ab (30.11.: 49 Ausfaelle in vier Stunden),
 # erreicht kein `xmit 0` die Flex -- in SSB/DIGI sendet sie dann Stille.
 # AM, FM, CW und TUNE haben einen Traeger und bleiben am Mac.
-SENDE_MODI = {"USB", "LSB", "DIGU", "DIGL"}
+# DIGU/DIGL raus (02.12.2026): dort nimmt die Flex den Sendeton von DAX, nicht
+# vom PC-Mikrofon -- vier Durchgaenge in DIGL ohne ein Watt.
+SENDE_MODI = {"USB", "LSB"}
 SENDE_HOECHSTENS_S = 180.0
 SENDE_STILLE_S = 1.0          # so lange ohne Ton vom Telefon -> loesen
 SENDE_ANLAUF_S = 3.0          # bis der erste Ton da ist (Mikrofon startet)
@@ -300,6 +302,12 @@ for _b in range(256):
     MULAW_ZURUECK[_b] = ((0x84 - _t) if _u & 0x80 else (_t - 0x84)) / 32768.0
 
 
+def leistung_erlaubt(text):
+    """`transmit set rfpower=N` / `tunepower=N` nur bis SENDE_LEISTUNG_MAX."""
+    m = re.fullmatch(r"transmit set (rfpower|tunepower)=(\d+)", text)
+    return bool(m) and int(m[2]) <= SENDE_LEISTUNG_MAX
+
+
 def zahl(text, sonst=0.0):
     try:
         return float(text)
@@ -455,9 +463,7 @@ class Flex(asyncio.DatagramProtocol):
                 text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0")
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_MS}"
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_RUECKFALL_MS}"
-                or text == f"transmit set rfpower={SENDE_LEISTUNG_MAX}"
-                or text == f"transmit set tunepower={SENDE_LEISTUNG_MAX}"
-                or text == f"transmit set tunepower={TUNE_LEISTUNG}")):
+                or leistung_erlaubt(text))):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
             return None, "zu"
@@ -1013,6 +1019,15 @@ class Geraet:
         elif name == "agc_gain" and nur_erste and zwei:
             wert = max(0, min(100, int(round(zahl(zwei)))))
             await f.befehl(f"slice set {nr} agc_threshold={wert}")
+        # PWR-Regler der App (02.12.2026): TCI drive in Prozent = rfpower der
+        # Flex, hier hoechstens SENDE_LEISTUNG_MAX. Nur mit Riegel offen.
+        elif name == "drive" and nur_erste and zwei:
+            if SENDEN_ERLAUBT and f.offen:
+                wert = max(0, min(SENDE_LEISTUNG_MAX, int(round(zahl(zwei)))))
+                code, _ = await f.befehl(f"transmit set rfpower={wert}", darf_senden=True)
+                if code == 0:
+                    f.sendestatus["rfpower"] = str(wert)
+            self.gemeldet.pop("drive", None)
         elif name == "agc_mode" and nur_erste and zwei.lower() in AGC_ZU_FLEX:
             await f.befehl(f"slice set {nr} "
                            f"agc_mode={AGC_ZU_FLEX[zwei.lower()]}")
@@ -1159,6 +1174,8 @@ class Geraet:
             "agc_gain": "agc_gain:0,%d;" % zahl(s.get("agc_threshold"), 65),
             "agc": f"agc_mode:0,{AGC_ZU_TCI.get(s.get('agc_mode'), 'normal')};",
             "antenne": self._antenne_ist(f),
+            "drive": "drive:0,%d;" % zahl(f.sendestatus.get("rfpower"), 0),
+            "tune_drive": "tune_drive:0,%d;" % zahl(f.sendestatus.get("tunepower"), 0),
         }
         if self.bild_an:
             zeilen["spectrum_span"] = f"spectrum_span:0,{f.spanne_hz()};"

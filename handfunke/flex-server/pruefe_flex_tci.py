@@ -464,6 +464,33 @@ async def timeout_geht_nicht(flex, t):
     udp.close()
 
 
+async def leistung_regler(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    t.sende("drive:0,50;")
+    pruefe(await warte(lambda: "transmit set rfpower=10" in flex.befehle, 2),
+           "PWR 50 -> hoechstens 10")
+    t.sende("drive:0,4;")
+    pruefe(await warte(lambda: "transmit set rfpower=4" in flex.befehle, 2), "PWR 4 -> 4")
+    pruefe(await warte(lambda: any("drive:0,4;" in x for x in t.texte), 1), "Regler zeigt 4")
+    t.sende("modulation:0,digl;")
+    await asyncio.sleep(0.3)
+    flex.melde("slice 0 mode=DIGL")
+    await asyncio.sleep(0.3)
+    t.sende("trx:0,true;")
+    pruefe(await warte(lambda: any("tx_err:nur in usb" in x for x in t.texte), 2),
+           "DIGL wird fuer SENDEN abgelehnt")
+    udp.close()
+
+
+async def leistung_gesperrt(flex, t):
+    udp, _ = await mit_sender(flex, t, erlaubt=False)
+    t.sende("drive:0,5;")
+    await asyncio.sleep(0.5)
+    pruefe(not any(b.startswith("transmit set rfpower") for b in flex.befehle),
+           "Riegel zu -> PWR aendert nichts")
+    udp.close()
+
+
 async def tune_gesperrt(flex, t):
     udp, _ = await mit_sender(flex, t, erlaubt=False)
     t.sende("tune:0,true;")
@@ -647,6 +674,8 @@ async def haupt():
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
     await fall("Senden: falsche Betriebsart", FalscheFlex(), senden_falsche_betriebsart)
+    await fall("PWR-Regler", FalscheFlex(), leistung_regler)
+    await fall("PWR gesperrt", FalscheFlex(), leistung_gesperrt)
     await fall("TUNE: Riegel", FalscheFlex(), tune_gesperrt)
     await fall("Timeout: Rueckfall 1 min",
                FalscheFlex(ablehnen={"interlock set timeout=30000"}), timeout_rueckfall)
