@@ -1297,7 +1297,7 @@ class Hub:
         elif art == "tune":
             pass
         elif (f.scheibe.get("mode") or "").upper() not in SENDE_MODI:
-            grund = "nur in usb lsb digu digl"
+            grund = "nur in usb oder lsb"
         else:
             if self._koder is None:
                 self._koder = OpusKoder()
