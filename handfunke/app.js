@@ -4035,7 +4035,13 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
       if (m) { m.className = 'mikmeldung warn';
                m.textContent = 'SENDEN ABGELEHNT \u2014 ' + ablehnText(e.detail && e.detail.text); }
     });
-    setInterval(() => { if (taste.takt(jetzt())) { zeigen(); } }, 250);
+    // TUNE ist ein Traeger: die Flex-Bruecke laesst los, wenn sich das
+    // Telefon 2,5 s nicht meldet. Solange der Finger drauf ist, jede Sekunde
+    // erneut `tune:…,true` (02.12.2026).
+    setInterval(() => {
+      if (taste.takt(jetzt())) { zeigen(); }
+      taste.herzschlag(jetzt());
+    }, 250);
   }
 }
 
