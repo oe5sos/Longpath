@@ -979,6 +979,16 @@ const istNb = () => document.body.classList.contains('nb');
 const PAN_BG = getComputedStyle(document.documentElement)
                  .getPropertyValue('--pan-bg').trim() || '#08080a';
 const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
+// Spanne des Wasserfalls wie Longpaths Wasserfall-AGC (SpectrumWidget.cpp,
+// m_wfAgcRunMin/Max): unten unter dem Rauschboden, oben am geglaetteten
+// Staerksten -- der lauteste Traeger erreicht das Rot der Rampe, das Rauschen
+// liegt im Blau. Vorher: Boden + 42 dB fest, dort kam fast nichts ins Rot.
+// Mindestens 30 dB, damit ein leeres Band nicht bunt wird.
+function wfSpanne() {
+  const lo = state.wfBoden - 10;
+  const ueber = state.hfAbstand === null ? 32 : state.hfAbstand - 2;
+  return [lo, state.wfBoden + Math.max(20, ueber)];
+}
 function rampe(t) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const S = rampeStops;
@@ -1152,7 +1162,9 @@ function zeichneBild() {
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
   // Kurve endet darueber.
   const nb = istNb();
-  rampeStops = nb ? STOPS_NB : STOPS;
+  // Ueberall Longpaths Default-Rampe mit Rot oben (2026-12-02, Betreiber:
+  // „das rot im wasserfall usw. geht auch ab"). Vorher nur am Notebook.
+  rampeStops = STOPS_NB;
   const SKALA = nb ? 18 : 0;
   const H = panHoehe - SKALA;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
@@ -1270,14 +1282,9 @@ function zeichneBild() {
     }
   }
 
-  // Notebook ohne Fuellung: Martins Longpath hat DisplayPanFill=False.
-  if (!nb) {
-    const g = panCtx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(0,150,255,.62)'); g.addColorStop(1, 'rgba(0,70,190,.28)');
-    panCtx.beginPath(); panCtx.moveTo(0, H);
-    for (let x = 0; x < W; x++) panCtx.lineTo(x, y(spitze[x]));
-    panCtx.lineTo(W, H); panCtx.closePath(); panCtx.fillStyle = g; panCtx.fill();
-  }
+  // Ohne Fuellung, ueberall: Martins Longpath hat DisplayPanFill=False.
+  // Bis 2026-12-02 hatten Handy und Tablet eine blaue Fuellung und eine
+  // hellblaue Kurve (Betreiber: „fast 1:1 das gleiche wie bei longpath").
 
   panCtx.beginPath();
   for (let x = 0; x < W; x++) {
@@ -1286,7 +1293,7 @@ function zeichneBild() {
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
   // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
-  panCtx.strokeStyle = nb ? '#c2924f' : '#8fd8ff'; panCtx.lineWidth = 1; panCtx.stroke();
+  panCtx.strokeStyle = '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
 
   panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
   if (nb) {
@@ -1426,7 +1433,7 @@ function zeichneBild() {
   // Raumbild: dieselben Zeilen, nur anders gezeigt. Die Spanne ist die
   // des Wasserfalls, damit beide Ansichten dasselbe Band zeigen.
   if (raumZeigen && raumbild) {
-    const rLo = state.wfBoden - 3, rHi = rLo + 42;
+    const [rLo, rHi] = wfSpanne();
     while (neueZeilen > 0) {
       neueZeilen--;
       raumbild.zeileAufnehmen(spitze.subarray ? spitze.subarray(0, W) : spitze);
@@ -1457,7 +1464,7 @@ function zeichneBild() {
     // und wäre kaum zu sehen. Am Pult haben Panadapter und Wasserfall aus
     // demselben Grund getrennte Regler; hier nehmen wir den Rauschboden plus
     // 55 dB, was in der Praxis vom Grundrauschen bis zum lauten Träger reicht.
-    const wfLo = state.wfBoden - 3, wfHi = wfLo + 42;
+    const [wfLo, wfHi] = wfSpanne();
     const d = zeile.data;
     for (let x = 0; x < wf.width; x++) {
       const db = spitze[Math.min(W - 1, Math.floor((x + 0.5) * W / wf.width))];
