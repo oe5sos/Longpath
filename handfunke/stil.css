@@ -1366,3 +1366,13 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
 @media (min-width: 900px){
   body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#c4c4ca!important}
 }
+
+/* ═══ Wie Longpath, Runde 3 (2026-12-02): Teilung der Zeigerinstrumente ═══
+   instrument.js zeichnet zwei Teilungen: knapp (tlK) fuers Telefon, voll wie
+   am Mac (tlV: 1·3·5·7·9·+20·+40·+60 bzw. 1·1.5·2·2.5·3) fuers Notebook. */
+.ring .tlV,svg .tlV{display:none}
+body.nb svg .tlV{display:inline}
+body.nb svg .tlK{display:none}
+@media (min-width: 900px){
+  body.nb #instrumente svg .tlV text{font-size:24px!important}
+}
