@@ -176,10 +176,20 @@ export class Mikrofon {
         },
       });
     } catch (e) {
-      this.fehler = (e && e.name === 'NotAllowedError')
-        ? 'Mikrofon abgelehnt'
-        : ('Mikrofon nicht verfuegbar: ' + (e && e.name ? e.name : e));
-      return false;
+      if (e && e.name === 'NotAllowedError') {
+        this.fehler = 'Mikrofon abgelehnt';
+        return false;
+      }
+      // Rueckfall: manche Telefone (iPhone) nehmen die Wuensche oben nicht
+      // an. Lieber mit Aufbereitung senden als gar nicht.
+      try {
+        this._strom = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e2) {
+        const n = (x) => (x && x.name ? x.name : String(x));
+        this.fehler = 'Mikrofon nicht verfuegbar: ' + n(e2)
+          + (n(e2) !== n(e) ? ' (zuerst ' + n(e) + ')' : '');
+        return false;
+      }
     }
 
     this._ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
