@@ -339,6 +339,7 @@ class Flex(asyncio.DatagramProtocol):
         self.sendet = False
         self.tunt = False
         self.mic_vorher = None
+        self.dax_vorher = None
         self.slice_nr = None
         self.pan_id = None
         self.ton_strom = None
@@ -464,6 +465,7 @@ class Flex(asyncio.DatagramProtocol):
                 text.startswith("xmit ") or text in ("transmit tune 1", "transmit tune 0")
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_MS}"
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_RUECKFALL_MS}"
+                or text in ("transmit set dax=0", "transmit set dax=1")
                 or leistung_erlaubt(text))):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
@@ -643,6 +645,19 @@ class Flex(asyncio.DatagramProtocol):
         self.mic_vorher = self.sendestatus.get("mic_selection")
         if (self.mic_vorher or "").upper() != "PC":
             await self.befehl("mic input PC")
+        # dax=1 laesst die Flex den Ton vom DAX-Strom nehmen und jedes
+        # remote_audio_tx-Paket verwerfen (AetherSDR TciServer.cpp,
+        # requestTciPttOn: "dax=0 keeps the radio on the physical mic ...").
+        # Nach DIGL/FT8-Betrieb bleibt dax=1 an der Flex stehen; dann kam
+        # bei SENDEN keine Leistung heraus (02.12.2026, 0,01 W trotz Ton).
+        self.dax_vorher = self.sendestatus.get("dax")
+        if self.dax_vorher != "0":
+            code, _ = await self.befehl("transmit set dax=0", darf_senden=True)
+            if code == 0:
+                self.sendestatus["dax"] = "0"
+        log.info("Sendeweg: mic_selection=%s mic_level=%s dax=%s (vorher %s)",
+                 self.sendestatus.get("mic_selection"), self.sendestatus.get("mic_level"),
+                 self.sendestatus.get("dax"), self.dax_vorher)
         code, text = await self.befehl("xmit 1", darf_senden=True)
         if code != 0:
             await self.loesen()
@@ -723,6 +738,9 @@ class Flex(asyncio.DatagramProtocol):
         if self.offen and self.mic_vorher and self.mic_vorher.upper() != "PC":
             await self.befehl(f"mic input {self.mic_vorher}")
         self.mic_vorher = None
+        if self.offen and getattr(self, "dax_vorher", None) not in (None, "0"):
+            await self.befehl(f"transmit set dax={self.dax_vorher}", darf_senden=True)
+        self.dax_vorher = None
 
     def sendeton(self, nutz):
         if self.tx_strom is not None and self._udp:

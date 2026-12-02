@@ -597,9 +597,12 @@ async def senden_ablauf(flex, t):
         pruefe(True, "keine libopus hier -- Fall uebersprungen")
         return
     udp, faenger = await mit_sender(flex, t)
+    flex.melde("transmit dax=1")      # nach DIGL/FT8 bleibt das stehen
+    await asyncio.sleep(0.1)
     t.sende("trx:0,true;")
     pruefe(await warte(lambda: "xmit 1" in flex.befehle, 2), "xmit 1 an der Flex")
     i = flex.befehle.index("xmit 1")
+    pruefe("transmit set dax=0" in flex.befehle[:i], "dax=0 VOR dem Tasten (sonst verwirft die Flex den Ton)")
     pruefe("interlock set timeout=30000" in flex.befehle[:i], "TX-Timeout 30 s VOR dem Tasten")
     pruefe("transmit set rfpower=10" in flex.befehle[:i], "Leistung 50 -> 10 gesenkt")
     pruefe(flex.hat("stream create type=remote_audio_tx compression=opus"), "Opus-Sendestrom")
@@ -620,6 +623,7 @@ async def senden_ablauf(flex, t):
     t.sende("trx:0,false;")
     pruefe(await warte(lambda: xmit(flex)[-1:] == ["xmit 0"], 2), "Taste los -> xmit 0")
     pruefe(await warte(lambda: "mic input MIC" in flex.befehle, 2), "Mikrofon zurueck auf MIC")
+    pruefe(await warte(lambda: "transmit set dax=1" in flex.befehle, 2), "dax zurueck auf 1")
     udp.close()
 
 
