@@ -1359,3 +1359,10 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
   body.nb .dtGeraet{font:600 13px/1 -apple-system,system-ui,sans-serif!important;color:#c8ccd2}
   body.nb .dtUhr{font:500 13px/1 ui-monospace,Menlo,monospace!important;color:#e6e6ea}
 }
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 13-skalenzahlen (2026-12-02) ═══ */
+/* Runde 2, Entwurf 13 — Skalenzahlen wie Longpath: gross und fett genug, dass
+   man 1 / 1.5 / 2 bzw. 1 / 5 / 9 / +40 ohne Lupe liest (am Mac etwa 13 px). */
+@media (min-width: 900px){
+  body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#c4c4ca!important}
+}
