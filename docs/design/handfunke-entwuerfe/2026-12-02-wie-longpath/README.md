@@ -1,0 +1,45 @@
+# App wie Longpath — Unterschiede und Entwürfe (2026-12-02)
+
+Maßstab: Longpath am Mac (Bildschirmfoto 30.11., `werkzeug/entwuerfe-tx-flaeche-2026-11-30/vorlage.webp`),
+`src/gui/StyleConstants.h`, `ContainerWidget.cpp` (Kopfleiste). Alle Bilder sind die **echte Seite gegen
+`attrappe.py`**, gerendert in Chrome ohne Fenster (Notebook 1440 × 900, Handy 393 × 852 in dreifacher Auflösung).
+Longpath selbst wurde nicht gestartet.
+
+## Sichtbare Unterschiede App ↔ Longpath
+
+| # | Stelle | Longpath | App bisher | Entwurf |
+| --- | --- | --- | --- | --- |
+| 1 | Panelköpfe | Messingstrich 3 px links vor jedem Titel (`kAmberText` #d8a55f), Kopfleiste im Verlauf `kTitleGrad*`, enge Ecken | kein Strich, Köpfe nur bei Panadapter/Combined abgesetzt, Ecken 10 px | **1** |
+| 2 | Schrift auf Knöpfen/Pillen | Systemschrift fett | Monospace normal | **2** |
+| 3 | Instrumente | Bezeichnung unten links, Wert groß (22 px, Orange) unten rechts, Skalenzahlen lesbar | Wert klein im Chip oben rechts, Skalenzahlen fast unsichtbar | **3** (nur Notebook) |
+| 4 | Frequenz | alle Stellen gleich groß, „MHZ“ versal grau | die letzten drei Stellen kleiner und dunkler | **4** |
+| 5 | Abstimmmarke | cyanes Dreieck oben, cyaner Strich | blauer Punkt, grauer Strich | **5** |
+| 6 | Fußzeile | MOX • VOX • TUNE groß in Systemschrift, ON AIR versal | klein in Monospace, ohne Trennpunkte | **6** |
+| 7 | Kurve am Handy | Messing #c2924f ohne Füllung | blau mit blauer Füllung (bewusste Wahl aus #510, Notebook ist schon Messing) | nicht angefasst — eigene Entscheidung |
+| 8 | Kopfzeile | „Longpath“ mittig, Gerät + Temperatur, Uhr, Lautstärke | links: LONGPATH · Longpath · Gerät · Uhr | nicht angefasst |
+| 9 | Panadapter-Skala | dB-Skala rechts (+40 … S1), Zeitskala am Wasserfall (0 s / 5 s / 10 s), Bandplan-Leiste | nur S5/S3/S1, keine Zeitskala, kein Bandplan | nicht angefasst (Canvas-Zeichnung, braucht Daten) |
+| 10 | Bandbeschriftung | „160m“, „40m“ | „160“, „40“ | nicht angefasst |
+| 11 | SWR-Bogen | ohne roten Bereich | Bereich über der Schwelle in gedämpftem Rot (#a86b6d, 42 %) | nicht angefasst — gegen die Regel „kein kräftiges Rot“ prüfen |
+
+## Blätter
+
+| Blatt | |
+| --- | --- |
+| `0-heute-notebook-1440x900.png`, `0-heute-handy-393x852.png` | Stand vorher |
+| `1-panelkoepfe-notebook.png` / `-handy.png` | Messingstrich + Kopfleiste |
+| `2-schrift-pillen-notebook.png` / `-handy.png` | Systemschrift fett auf Knöpfen |
+| `3-instrumente-wertzeile-notebook.png`, `…-swr-1.42.png` | Wertzeile; zweites Blatt mit einem SWR-Wert (nur der Wert ist eingesetzt, der Zeiger steht still) |
+| `4-frequenz-einheitlich-notebook.png` / `-handy.png` | Frequenz einheitlich |
+| `5-panadapter-marke-notebook.png` / `-handy.png` | cyanes Dreieck |
+| `6-fusszeile-notebook.png` | Fußzeile |
+| `7-alle-zusammen-*.png` | 1–6 zusammen: Notebook, Handy 393, Handy 375, Tablet quer |
+| `8-gebaut-*.png` | dasselbe mit dem echten `stil.css` auf dem Zweig, ohne eingesetzte Stile |
+
+Geprüft: bei 375, 393 und 430 pt läuft nichts über den Rand (gemessen: keine Breite über dem Fenster).
+
+## Umsetzung
+
+Je Entwurf ein Commit auf `app-design-longpath`, nur `handfunke/stil.css` (Abschnitte am Dateiende,
+gleicher Text wie `css/*.css`). Jeder Entwurf lässt sich einzeln zurücknehmen (`git revert`).
+Keine Änderung an `app.js`, `tci.js`, `mikrofon.js`, `sendetaste.js`; `SENDEN_FREIGABE` bleibt `false`.
+Nicht gepusht, nicht ausgeliefert.
