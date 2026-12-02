@@ -63,10 +63,19 @@ std::vector<float> rtty(const QString& text)
 /// Signalleistung 0,125 (Sinus 0,5), Rauschleistung in 3 kHz = s²/8.
 void rauschen(std::vector<float>& v, double snrDb, unsigned saat)
 {
+    // Box-Muller von Hand (2026-12-02): std::normal_distribution rechnet
+    // unter libstdc++ (Linux-CI) anders als unter libc++ (Mac) -- dieselbe
+    // Saat gab zwei verschiedene Rauschfolgen, und ein Befund der CI war
+    // am Mac nicht nachzustellen. mt19937 selbst ist genormt.
     std::mt19937 gen(saat);
     const double sigma = std::sqrt(1.0 / std::pow(10.0, snrDb / 10.0));
-    std::normal_distribution<double> n(0.0, sigma);
-    for (float& x : v) { x += static_cast<float>(n(gen)); }
+    const auto gleich = [&gen] { return (double(gen()) + 0.5) / 4294967296.0; };
+    for (size_t i = 0; i < v.size(); i += 2) {
+        const double r = sigma * std::sqrt(-2.0 * std::log(gleich()));
+        const double w = 2.0 * M_PI * gleich();
+        v[i] += static_cast<float>(r * std::cos(w));
+        if (i + 1 < v.size()) { v[i + 1] += static_cast<float>(r * std::sin(w)); }
+    }
 }
 
 std::vector<float> stereo(const std::vector<float>& mono)
@@ -231,6 +240,33 @@ private slots:
         qInfo().noquote() << "0 dB, im Feld:" << t;
         QVERIFY2(t.startsWith(QStringLiteral("CQ TEST DE DL1ABC")),
                  qPrintable(QStringLiteral("Anfang fehlt oder Salat davor: »%1«").arg(t)));
+    }
+
+    // ── Ziffern bleiben Ziffern (2026-12-02) ────────────────────────
+    //
+    // Seit 2026-12-02 gilt ein FIGS nur mit Lock ueber das ganze Zeichen
+    // (Linux-CI sah „:1 TEST" -- das Rauschen am Uebergang hatte ein FIGS
+    // ergeben; nachgestellt in zwanzigSaaten, Saat 110). Ein echtes FIGS
+    // am Anfang eines Durchgangs muss trotzdem gelten. Und „001" nach dem
+    // Leerzeichen braucht ein neues FIGS vom Sender, weil der Empfaenger
+    // nach dem Leerzeichen wieder in Buchstaben steht.
+    //
+    // Gegenprobe (alte Fassung): »599 PPQ TEST«.
+    void echteZiffernAmAnfangBleiben()
+    {
+        for (unsigned saat : {41u, 42u, 43u}) {
+            RadioModel radio;
+            RttyDecoderApplet a(&radio);
+            std::vector<float> v(size_t(kRate * 1.5), 0.0f);
+            const std::vector<float> sig = rtty(QStringLiteral("599 001 TEST "));
+            v.insert(v.end(), sig.begin(), sig.end());
+            v.insert(v.end(), size_t(kRate * 1.5), 0.0f);
+            rauschen(v, 6.0, saat);
+            const QString t = fahre(a, v).simplified();
+            qInfo().noquote() << "Saat" << saat << "im Feld:" << t;
+            QVERIFY2(t.startsWith(QStringLiteral("599 001 TEST")),
+                     qPrintable(QStringLiteral("Saat %1: »%2«").arg(saat).arg(t)));
+        }
     }
 
     // ── Die Vorgabe ist an und wird gespeichert ─────────────────────
