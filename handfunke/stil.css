@@ -1243,3 +1243,16 @@ body.nb .dtReiter.an,.stationLs.stumm{background:linear-gradient(180deg,#f0b44c 
 }
 /* Koepfe, die selbst Flex mit Luecke sind (FT8, Speicher): Strich naeher an den Titel. */
 .ft8Kopf::before{margin-right:-4px!important}
+
+/* ═══ Wie Longpath, Entwurf 2-schrift-pillen (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 2 — Schrift wie Longpath: Knoepfe und Pillen in der Systemschrift,
+   fett (Qt-Standard, STYLEGUIDE „Button text: bold"); Monospace bleibt nur
+   fuer Zahlen, die man liest (Frequenz, Werte, Listen). */
+.chip,.dtReiter,button.tonAn,.mikhalt,.rotorDreh,.rotorStop,.rotorPeilen,.ft8Dreh,.logAuf,
+footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif!important;
+  font-weight:700!important;letter-spacing:.01em}
+.chip{color:#c8ccd2}
+.chip.on{color:#17130a}
+@media (min-width: 900px){
+  body.nb #dtBar .chip{border-radius:5px;font-size:10.5px}
+}
