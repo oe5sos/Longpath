@@ -479,7 +479,7 @@ async def tune_ablauf(flex, t):
     pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "transmit tune 1 (auch in AM)")
     i = flex.befehle.index("transmit tune 1")
     pruefe("interlock set timeout=30000" in flex.befehle[:i], "TUNE: Timeout vorher")
-    pruefe("transmit set tunepower=10" in flex.befehle[:i], "TUNE: Tune-Leistung auf 10")
+    pruefe("transmit set tunepower=1" in flex.befehle[:i], "TUNE: Tune-Leistung immer 1 W")
     pruefe(flex.hat("slice set 0 tx=1"), "eigene Scheibe")
     pruefe(not flex.hat("stream create type=remote_audio_tx"), "kein Sendestrom")
     pruefe(any("tune:0,true" in x for x in t.texte), "tune:0,true an alle")

@@ -83,6 +83,12 @@ FLEX_TX_TIMEOUT_MS = 30000
 # Timeout in Minuten -- darum als Rueckfall 60000 (1 min), nie mehr.
 FLEX_TX_TIMEOUT_RUECKFALL_MS = 60000
 SENDE_LEISTUNG_MAX = 10
+# Martin 02.12.2026: "tune leistung bitte immer bei app 1 watt!" -- vor JEDEM
+# TUNE tunepower=1 (Prozent; FLEX-8400 = 100 W, also 1 W).
+TUNE_LEISTUNG = 1
+# SWR nur bei anliegendem Traeger uebernehmen: beim Auf- und Abtasten liefert
+# die Flex Ausreisser (02.12.: App 4,7, Longpath 1,x).
+SWR_AB_WATT = 0.3
 TUNE_HERZ_S = 2.5            # so lange ohne erneutes tune:..,true -> loesen
 NACHLAUF_S = 20.0
 STILLE_S = 8.0          # so lange ohne ein Paket gilt die Flex als weg
@@ -318,6 +324,7 @@ class Flex(asyncio.DatagramProtocol):
         self.sperrstatus = {}          # interlock ... (timeout in ms usw.)
         self.tx_watt = 0.0             # FWDPWR beim Senden
         self.tx_swr = 1.0              # SWR beim Senden
+        self.tx_swr_proben = []        # fuers Protokoll je Durchgang
         self.tx_strom = None           # remote_audio_tx, erst beim ersten Tasten
         self.sendet = False
         self.tunt = False
@@ -448,7 +455,8 @@ class Flex(asyncio.DatagramProtocol):
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_MS}"
                 or text == f"interlock set timeout={FLEX_TX_TIMEOUT_RUECKFALL_MS}"
                 or text == f"transmit set rfpower={SENDE_LEISTUNG_MAX}"
-                or text == f"transmit set tunepower={SENDE_LEISTUNG_MAX}")):
+                or text == f"transmit set tunepower={SENDE_LEISTUNG_MAX}"
+                or text == f"transmit set tunepower={TUNE_LEISTUNG}")):
             raise PermissionError(f"Sendebefehl verweigert: {text}")
         if not self.offen:
             return None, "zu"
@@ -660,12 +668,28 @@ class Flex(asyncio.DatagramProtocol):
                 self.sendestatus[feld] = str(SENDE_LEISTUNG_MAX)
         return None
 
+    def _swr_quellen_melden(self):
+        """Einmal ins Protokoll: welche TX-Meter die Flex fuer Leistung/SWR
+        anbietet (Pruefhilfe, 02.12.2026)."""
+        if getattr(self, "_quellen_gemeldet", False):
+            return
+        self._quellen_gemeldet = True
+        for nr, m in sorted(self.meter.items()):
+            if m.get("nam") in ("SWR", "FWDPWR", "REFPWR"):
+                log.info("Meter %d: src=%s num=%s nam=%s unit=%s",
+                         nr, m.get("src"), m.get("num"), m.get("nam"), m.get("unit"))
+
     async def tunen(self):
         """TUNE wie AetherSDR (TransmitModel::startTune): `transmit tune 1`
         auf der eigenen Scheibe. Kein Sendestrom, kein Mikrofon."""
         grund = await self.absichern()
         if grund:
             return grund
+        code, _ = await self.befehl(f"transmit set tunepower={TUNE_LEISTUNG}", darf_senden=True)
+        if code != 0:
+            return f"tune-leistung nicht gesetzt {code}"
+        self.sendestatus["tunepower"] = str(TUNE_LEISTUNG)
+        self._swr_quellen_melden()
         await self.befehl(f"slice set {self.slice_nr} tx=1")
         code, text = await self.befehl("transmit tune 1", darf_senden=True)
         if code != 0:
@@ -770,7 +794,9 @@ class Flex(asyncio.DatagramProtocol):
                     self.tx_watt = (10 ** (w / 10) / 1000
                                     if m.get("unit") == "dBm" else w)
                 elif m.get("src", "").startswith("TX") and m.get("nam") == "SWR":
-                    self.tx_swr = roh / 128.0
+                    if self.tx_watt >= SWR_AB_WATT:
+                        self.tx_swr = roh / 128.0
+                        self.tx_swr_proben.append(round(self.tx_swr, 2))
 
     def _ton(self, d, ende):
         n = (ende - KOPF_VITA) // 8
@@ -1260,7 +1286,7 @@ class Hub:
             g.text(f"tx_err:{grund};")
             g.text(f"{art}:0,false;")
             return
-        f.tx_watt, f.tx_swr = 0.0, 1.0
+        f.tx_watt, f.tx_swr, f.tx_swr_proben = 0.0, 1.0, []
         jetzt = time.monotonic()
         self.tx_art = art
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
@@ -1287,6 +1313,10 @@ class Hub:
             except (OSError, ConnectionError, PermissionError) as e:
                 log.warning("xmit 0 nicht angekommen: %s", e)
         log.warning("%s aus (%s)", "TUNE" if self.tx_art == "tune" else "SENDEN", grund)
+        if f is not None and f.tx_swr_proben:
+            p = f.tx_swr_proben
+            log.info("SWR in diesem Durchgang: %d Werte, min %.2f, max %.2f, zuletzt %.2f",
+                     len(p), min(p), max(p), p[-1])
         self.allen(f"{self.tx_art}:0,false;")
         if g is not None and grund != "taste los":
             g.text(f"tx_err:{grund};")
