@@ -1082,7 +1082,11 @@ class Geraet:
                 code, _ = await f.befehl(f"slice set {nr} rxant={wahl}")
                 self.text(f"antenna_ok:rx,0,{wahl};" if code == 0
                           else "antenna_err:0,flex lehnt ab;")
-        elif name == "antenna_tx" and nur_erste and zwei:
+        elif name == "antenna_tx":
+            log.info("antenna_tx angekommen: %s", ",".join(a))
+            if not (nur_erste and zwei):
+                self.text("antenna_err:0,unvollstaendig;")
+                return
             wahl = next((n for n in f.sendeantennen() if n.lower() == zwei.lower()), None)
             if not SENDEN_ERLAUBT:
                 self.text("antenna_err:0,senden am server gesperrt;")
@@ -1092,8 +1096,11 @@ class Geraet:
                 self.text(f"antenna_err:0,unbekannte antenne {zwei};")
             else:
                 code, _ = await f.befehl(f"slice set {nr} txant={wahl}")
+                log.info("Sendeantenne %s gewuenscht -> Flex %s", wahl, code)
                 self.text(f"antenna_ok:tx,0,{wahl};" if code == 0
                           else "antenna_err:0,flex lehnt ab;")
+                await asyncio.sleep(1.0)
+                log.info("Sendeantenne laut Flex jetzt: %s", f.scheibe.get("txant"))
             self.text(self._antenne_ist(f))
         # -- Speicherkanaele (2026-11-30) ------------------------------------
         #     memory_list:;          -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
