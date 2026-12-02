@@ -41,6 +41,7 @@ import ctypes.util
 import glob
 import hashlib
 import logging
+import math
 import re
 import struct
 import time
@@ -745,6 +746,11 @@ class Flex(asyncio.DatagramProtocol):
         roh = self.scheibe.get("ant_list", "")
         return [n for n in roh.split(",") if n]
 
+    def sendeantennen(self):
+        """Die Sendeantennen der Scheibe (tx_ant_list der Flex)."""
+        roh = self.scheibe.get("tx_ant_list", "")
+        return [n for n in roh.split(",") if n]
+
     @property
     def scheibe(self):
         return self.scheiben.get(self.slice_nr, {})
@@ -1062,7 +1068,10 @@ class Geraet:
         # sendet nicht: nur die EMPFANGSantenne ist umschaltbar, und nur auf
         # Namen, die die Flex selbst nennt (ant_list).
         elif name == "antenna_list":
-            self.text(f"antenna_list:{'|'.join(f.antennen())},;")
+            # Sendeantennen nur, solange Senden am Server erlaubt ist
+            # (02.12.2026, Martin: "baue antenne 1 und antenne 2").
+            tx = "|".join(f.sendeantennen()) if SENDEN_ERLAUBT else ""
+            self.text(f"antenna_list:{'|'.join(f.antennen())},{tx};")
         elif name == "antenna":
             self.text(self._antenne_ist(f))
         elif name == "antenna_rx" and nur_erste and zwei:
@@ -1073,8 +1082,19 @@ class Geraet:
                 code, _ = await f.befehl(f"slice set {nr} rxant={wahl}")
                 self.text(f"antenna_ok:rx,0,{wahl};" if code == 0
                           else "antenna_err:0,flex lehnt ab;")
-        elif name == "antenna_tx":
-            self.text("antenna_err:0,nur empfang;")
+        elif name == "antenna_tx" and nur_erste and zwei:
+            wahl = next((n for n in f.sendeantennen() if n.lower() == zwei.lower()), None)
+            if not SENDEN_ERLAUBT:
+                self.text("antenna_err:0,senden am server gesperrt;")
+            elif self.hub.sender is not None:
+                self.text("antenna_err:0,senden laeuft;")
+            elif not wahl:
+                self.text(f"antenna_err:0,unbekannte antenne {zwei};")
+            else:
+                code, _ = await f.befehl(f"slice set {nr} txant={wahl}")
+                self.text(f"antenna_ok:tx,0,{wahl};" if code == 0
+                          else "antenna_err:0,flex lehnt ab;")
+            self.text(self._antenne_ist(f))
         # -- Speicherkanaele (2026-11-30) ------------------------------------
         #     memory_list:;          -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
         #                               memory_list_ok:<anzahl>;
@@ -1221,6 +1241,7 @@ class Hub:
         self.tx_takt = None
         self._koder = None
         self.tx_hatte_ton = False
+        self.tx_zaehler = {"rahmen": 0, "pakete": 0, "spitze": 0.0, "watt": 0.0}
 
     def allen(self, zeile):
         for g in self.geraete:
@@ -1313,6 +1334,7 @@ class Hub:
             g.text(f"{art}:0,false;")
             return
         f.tx_watt, f.tx_swr, f.tx_swr_proben, f._swr_fenster = 0.0, 1.0, [], []
+        self.tx_zaehler = {"rahmen": 0, "pakete": 0, "spitze": 0.0, "watt": 0.0}
         jetzt = time.monotonic()
         self.tx_art = art
         self.sender, self.tx_start, self.tx_ton = g, jetzt, jetzt
@@ -1339,6 +1361,11 @@ class Hub:
             except (OSError, ConnectionError, PermissionError) as e:
                 log.warning("xmit 0 nicht angekommen: %s", e)
         log.warning("%s aus (%s)", "TUNE" if self.tx_art == "tune" else "SENDEN", grund)
+        z = self.tx_zaehler
+        log.info("Durchgang: %d Tonrahmen vom Telefon (Spitze %.0f dBFS), %d Opus-Pakete "
+                 "an die Flex, hoechste Leistung %.2f W",
+                 z["rahmen"], 20 * math.log10(z["spitze"]) if z["spitze"] > 0 else -120,
+                 z["pakete"], z["watt"])
         if f is not None and f.tx_swr_proben:
             p = f.tx_swr_proben
             log.info("SWR in diesem Durchgang: %d Werte, min %.2f, max %.2f, "
@@ -1369,6 +1396,10 @@ class Hub:
             return
         self.tx_ton = time.monotonic()
         self.tx_hatte_ton = True
+        self.tx_zaehler["rahmen"] += 1
+        if werte:
+            self.tx_zaehler["spitze"] = max(self.tx_zaehler["spitze"],
+                                            max(abs(v) for v in werte))
         # Linear auf 24 kHz; die gebrochene Position traegt in den naechsten
         # Rahmen (wie tx-ton.js wandleRate).
         schritt = rate / 24000.0
@@ -1408,6 +1439,7 @@ class Hub:
             f = self.flex
             if self.tx_puffer and f is not None:
                 f.sendeton(self.tx_puffer.pop(0))
+                self.tx_zaehler["pakete"] += 1
             naechste += 0.010
             await asyncio.sleep(max(0.0, naechste - time.monotonic()))
 
@@ -1434,6 +1466,7 @@ class Hub:
             if self.sender is not None:
                 jetzt = time.monotonic()
                 frist = SENDE_STILLE_S if self.tx_hatte_ton else SENDE_ANLAUF_S
+                self.tx_zaehler["watt"] = max(self.tx_zaehler["watt"], f.tx_watt)
                 if self.tx_art == "tune":
                     if jetzt - self.tx_ton > TUNE_HERZ_S:
                         await self.loesen("telefon meldet sich nicht")

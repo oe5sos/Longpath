@@ -248,8 +248,8 @@ async def antenne(flex, t):
     pruefe(await warte(lambda: "antenna_err:0,unbekannte antenne ANT3;" in t.texte, 2),
            "unbekannte Antenne abgelehnt")
     t.sende("antenna_tx:0,ANT2;")
-    pruefe(await warte(lambda: "antenna_err:0,nur empfang;" in t.texte, 2),
-           "Sendeantenne abgelehnt")
+    pruefe(await warte(lambda: "antenna_err:0,senden am server gesperrt;" in t.texte, 2),
+           "Sendeantenne abgelehnt (Riegel zu)")
     pruefe(not flex.hat("slice set 0 txant"), "keine Sendeantenne an die Flex")
 
 
@@ -491,6 +491,29 @@ async def leistung_gesperrt(flex, t):
     udp.close()
 
 
+async def sendeantenne(flex, t):
+    udp, _ = await mit_sender(flex, t)
+    flex.melde("slice 0 ant_list=ANT1,ANT2,RX_A tx_ant_list=ANT1,ANT2 rxant=ANT1 txant=ANT1")
+    await asyncio.sleep(0.3)
+    t.sende("antenna_list:;")
+    pruefe(await warte(lambda: "antenna_list:ANT1|ANT2|RX_A,ANT1|ANT2;" in t.texte, 2),
+           "Riegel offen: Sendeliste ANT1|ANT2")
+    t.sende("antenna_tx:0,ant2;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 txant=ANT2"), 2), "TX ANT2 an die Flex")
+    pruefe(await warte(lambda: "antenna_ok:tx,0,ANT2;" in t.texte, 2), "bestaetigt")
+    t.sende("antenna_tx:0,RX_A;")
+    pruefe(await warte(lambda: "antenna_err:0,unbekannte antenne RX_A;" in t.texte, 2),
+           "RX_A ist keine Sendeantenne")
+    t.sende("tune:0,true;")
+    pruefe(await warte(lambda: "transmit tune 1" in flex.befehle, 2), "TUNE an")
+    t.sende("antenna_tx:0,ANT1;")
+    pruefe(await warte(lambda: "antenna_err:0,senden laeuft;" in t.texte, 2),
+           "beim Senden nicht umschalten")
+    pruefe(not flex.hat("slice set 0 txant=ANT1"), "kein Umschalten unter Last")
+    t.sende("tune:0,false;")
+    udp.close()
+
+
 async def tune_gesperrt(flex, t):
     udp, _ = await mit_sender(flex, t, erlaubt=False)
     t.sende("tune:0,true;")
@@ -674,6 +697,7 @@ async def haupt():
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
     await fall("Senden: falsche Betriebsart", FalscheFlex(), senden_falsche_betriebsart)
+    await fall("Sendeantenne", FalscheFlex(), sendeantenne)
     await fall("PWR-Regler", FalscheFlex(), leistung_regler)
     await fall("PWR gesperrt", FalscheFlex(), leistung_gesperrt)
     await fall("TUNE: Riegel", FalscheFlex(), tune_gesperrt)
