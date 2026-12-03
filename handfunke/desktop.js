@@ -120,6 +120,23 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<span class="caps">Panadapter · <span id="dtPanHz">—</span></span></div>');
       mitte.insertBefore(kopf, mitte.firstChild);
       gebaut.push(kopf);
+      // „Ton" rechts im Kopf wie am Mac (2026-12-03): leuchtet, solange der
+      // Ton laeuft. Er tippt TON EIN an -- kein zweiter Weg. Ausschalten kann
+      // die App den Ton nicht, darum tut der leuchtende Knopf nichts.
+      const ton = mk('<button type="button" class="dtReiter dtTon">Ton</button>');
+      kopf.append(ton);
+      ton.addEventListener('click', () => {
+        const k = $('tonAn');
+        if (k && !k.hidden) { k.click(); }
+      });
+      const tonTakt = setInterval(() => {
+        const k = $('tonAn');
+        const laeuft = !!k && k.hidden;
+        ton.classList.toggle('an', laeuft);
+        ton.textContent = !laeuft && k && k.textContent === 'TON?' ? 'Ton?' : 'Ton';
+        ton.title = laeuft ? 'Ton läuft' : 'Ton einschalten';
+      }, 250);
+      gebaut.push({ remove: () => clearInterval(tonTakt) });
       hin(document.querySelector('.vfo'), mitte, kopf.nextSibling);
       const titel = comb.querySelector('.caps');
       titel.classList.add('dtKopf');

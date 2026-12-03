@@ -3987,7 +3987,7 @@ function schleife(t) {
   const tonKbs = fern ? fern.tonKbs : r.audio;
   $('fussTon').textContent = state.tonFehler
     ? state.tonFehler
-    : !state.node ? 'Ton aus — auf TON EIN tippen'
+    : !state.node ? (istNb() ? 'Ton aus — auf „Ton" tippen' : 'Ton aus — auf TON EIN tippen')
     : (tonKbs ? tonKbs + ' kB/s ton' + (fern ? ' (opus)' : '')
                  + (state.tonWeg === 'scriptprocessor' ? ' (ersatzweg)' : '')
                : '');

@@ -1533,3 +1533,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtBal > .caps{font:600 10px/1 -apple-system,system-ui,sans-serif;color:#909096}
   body.nb .dtBal .dtSchieber .dtW{min-width:28px}
 }
+
+/* Runde 10 (2026-12-03): „Ton" im Panadapter-Kopf wie am Mac; TON EIN oben
+   entfaellt am Notebook, der Knopf im Kopf tippt ihn an. */
+@media (min-width:900px){
+  body.nb #tonAn{display:none!important}
+  body.nb .dtTon.an{cursor:default}
+}
