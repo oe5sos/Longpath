@@ -1025,6 +1025,10 @@ body.tabQuer .dtFb{display:none}
 body.tabQuer .tabPills{display:flex;flex-direction:column;gap:8px}
 body.tabQuer .tabPills .chips{flex-wrap:wrap;gap:6px}
 body.tabQuer .tabPills .chip{flex:1 0 calc(20% - 6px);height:40px;font-size:var(--f-small)}
+/* Baender: Wachsen 0 -- die einzelne Pille der letzten Reihe (6m) zog sich
+   sonst ueber die ganze Breite; am Mac sind alle gleich breit. 5 je Reihe,
+   4 Luecken a 6 px. Kurze Reihen (Schritt, DSP) fuellen weiter die Breite. */
+body.tabQuer .tabPills #bands .chip{flex:0 0 calc(20% - 4.8px)}
 body.tabQuer .tabPills .chip.more{display:none}
 body.tabQuer #dtRechts .sliders{flex-direction:row;gap:14px}
 body.tabQuer #dtRechts .sliders .sl .v{display:none}
