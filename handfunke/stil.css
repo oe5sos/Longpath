@@ -1846,3 +1846,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb.dt #instrumente .dtGross > #gaugeSvg,body.nb.dt #instrumente .dtGross > #swrSvg,
   body.nb.dt #dtLinks .dtGross > svg{max-width:none!important;width:100%!important}
 }
+
+/* Runde 24 (2026-12-03): Trennbalken ziehbar. Ohne min-height:0 gilt die
+   Pixelhoehe der Zeichenflaeche als Untergrenze -- der Panadapter waechst
+   dann nur, schrumpft nie. */
+@media (min-width:900px){
+  body.nb #pan{min-height:0}
+}

@@ -887,10 +887,19 @@ const raumFl = document.createElement('canvas');
 const raumCtx = raumFl.getContext('2d');
 let wfLeer = true;          // noch keine Zeile da: die erste fuellt den ganzen Puffer
 let wfDreck = true;        // der Puffer hat sich geaendert -> neu auf die Anzeige
+let panAnteil = (() => { try { return Number(localStorage.getItem('handfunke.panAnteil')) || 0; } catch (e) { return 0; } })();
+let balkenZieh = null;
+// Teilung Panadapter/Wasserfall (Trennbalken, siehe unten), gemerkt im Browser.
+function panAnteilAnwenden() {
+  if (document.body.classList.contains('nb') && panAnteil >= 20 && panAnteil <= 85) {
+    pan.style.setProperty('flex', '0 0 ' + panAnteil + '%', 'important');
+  } else { pan.style.removeProperty('flex'); }
+}
 let panBreite = DATENPUNKTE, panHoehe = 96, wfAnzHoehe = 104, anzDpr = 1;
 
 /** Groesse der Zeichenflaechen an die Anzeige anpassen -- nur bei Aenderung. */
 function anzeigeAnpassen() {
+  panAnteilAnwenden();   // zuerst teilen, dann messen
   const dpr = window.devicePixelRatio || 1;
   const rp = pan.getBoundingClientRect();
   const rw = wfAnz.getBoundingClientRect();
@@ -1107,19 +1116,58 @@ wfAnz.addEventListener('pointermove', (e) => {
   if (!wfZieh) { return; }
   e.stopPropagation(); wfZieh = null;
 }));
+// Lage im Panadapter aus clientX/Y: offsetX/Y stimmt bei skalierter
+// Darstellung nicht (gemessen 2026-12-03: 60 statt 329 px).
+const panPunkt = (e) => { const b = pan.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
 const imLiveKnopf = (e) => {
   if (!wfRing || !istNb()) { return false; }
   const r = liveKnopfRechteck(panBreite, panHoehe - 32);
-  return e.offsetX >= r.x && e.offsetX <= r.x + r.w && e.offsetY >= r.y && e.offsetY <= r.y + r.h;
+  const [x, y] = panPunkt(e);
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+};
+// ── Trennbalken ziehen wie am Mac (2026-12-03) ─────────────────────────────
+// SpectrumWidget: der 4-px-Balken (kDividerH) zwischen Kurve und Skala setzt
+// m_spectrumFrac. Hier: Anteil des Panadapters an der Flaeche, 20..85 %,
+// gemerkt im Browser. Greifzone 4 px Balken plus je 3 px.
+const imBalken = (e) => {
+  if (!istNb()) { return false; }
+  const y0 = panHoehe - 32;
+  const y = panPunkt(e)[1];
+  return y >= y0 - 3 && y <= y0 + 4 + 3;
 };
 pan.addEventListener('pointerdown', (e) => {
-  if (!imLiveKnopf(e)) { return; }
-  e.stopPropagation(); e.preventDefault();
-  wfLiveSetzen(true);
+  if (imLiveKnopf(e)) {
+    e.stopPropagation(); e.preventDefault();
+    wfLiveSetzen(true);
+    return;
+  }
+  if (imBalken(e)) {
+    e.stopPropagation(); e.preventDefault();
+    try { pan.setPointerCapture(e.pointerId); } catch (x) {}
+    balkenZieh = { id: e.pointerId };
+  }
 });
 pan.addEventListener('pointermove', (e) => {
-  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : '';
+  if (balkenZieh) {
+    e.stopPropagation();
+    const r = $('scope').getBoundingClientRect();
+    // Unterkante des Panadapters = Balken + Skala darunter (32 px)
+    const anteil = (e.clientY - r.top + 32) / r.height * 100;
+    const neu = Math.round(Math.max(20, Math.min(85, anteil)));
+    if (neu !== panAnteil) {
+      panAnteil = neu;
+      panAnteilAnwenden();
+      anzeigeAnpassen();   // der Beobachter sieht nur .scope, nicht die Teilung
+    }
+    return;
+  }
+  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize' : '';
 });
+['pointerup', 'pointercancel'].forEach((ev) => pan.addEventListener(ev, (e) => {
+  if (!balkenZieh) { return; }
+  e.stopPropagation(); balkenZieh = null;
+  try { localStorage.setItem('handfunke.panAnteil', String(panAnteil)); } catch (x) {}
+}));
 const N = 1024;
 const fft = new Fft(N);
 const spec = new Float32Array(N);

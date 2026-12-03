@@ -333,3 +333,11 @@ stellt die Flex auf die Fensterbreite (xpixels).
   Arbeitsfläche, ⤡ stellt zurück; Zeigerinstrumente und Panadapter wachsen
   mit. 🔒 ⚙ ↙ ✕ bleiben Bild.
 - Kein Überlauf bei 1200/1440; Handy/Tablet unverändert.
+
+## Runde 24 (2026-12-03) — allein gearbeitet: Trennbalken, Menüs, Panels
+
+- **Trennbalken ziehbar** (`SpectrumWidget` kDividerH, m_spectrumFrac): der
+  4-px-Balken über der Frequenzskala teilt Panadapter und Wasserfall,
+  20–85 %, gemerkt im Browser. Greifzone Balken ±3 px, Zeiger `row-resize`.
+  Treffer jetzt aus clientX/Y statt offsetX/Y (bei skalierter Darstellung
+  gemessen 60 statt 329 px daneben) — gilt auch für den LIVE-Knopf.
