@@ -13,6 +13,9 @@
 //                Namensraum AetherSDR -> Longpath, Kopfdatei-Pfade auf
 //                unsere Ablage. Sonst zeichengetreu — dies spricht mit
 //                fremden Geraeten.
+//   2026-11-25 — Kommen Bildzeilen, gilt der Wasserfall als vorhanden,
+//                auch wenn rx_chan >= wf_chans (Betreiber: Kiwi zeigte
+//                Bild und darueber "nur Ton").
 // =================================================================
 
 #include "core/KiwiSdrClient.h"
@@ -404,6 +407,24 @@ KiwiSdrClient::KiwiSdrClient(QObject* parent)
 
         setState(State::Error, setupTimeoutDetail());
         cleanupSockets();
+        emit setupTransportFailed();
+    });
+
+    m_stallTimer = new QTimer(this);
+    m_stallTimer->setInterval(5000);
+    connect(m_stallTimer, &QTimer::timeout, this, [this]() {
+        if (m_userDisconnecting
+            || !soundStreamStalled(m_state, m_lastSoundFrameUtcMs,
+                                   QDateTime::currentMSecsSinceEpoch())) {
+            return;
+        }
+        const QString detail = tr("KiwiSDR sound stream stalled.");
+        qCWarning(lcKiwiSdr).noquote()
+            << "KiwiSDR SND stalled"
+            << QStringLiteral("endpoint=%1").arg(logEndpoint());
+        setState(State::Error, detail);
+        cleanupSockets();
+        emit recoverableDisconnect(detail);
     });
 
     m_waterfallRowFlushTimer = new QTimer(this);
@@ -538,6 +559,7 @@ void KiwiSdrClient::connectToEndpoint(const QString& endpoint,
     m_waterfallRequestLowMhz = 0.0;
     m_waterfallRequestHighMhz = 0.0;
     m_waterfallAvailable = true;
+    m_waterfallRows = 0;
     m_waterfallAvailabilityDetail.clear();
     m_waterfallRxChannel = -1;
     m_waterfallChannelCount = -1;
@@ -786,6 +808,11 @@ void KiwiSdrClient::handleStatusPreflightFinished(QNetworkReply* reply)
                                           httpStatus,
                                           errorText));
         cleanupSockets();
+        // Beide Male keine Antwort ueberhaupt: ein Netzfehler, dem weitere
+        // Versuche folgen duerfen. Eine Absage (HTTP-Status) bleibt eine.
+        if (m_statusPreflightFirstHttpStatus <= 0 && httpStatus <= 0) {
+            emit setupTransportFailed();
+        }
         return;
     }
 
@@ -862,6 +889,7 @@ void KiwiSdrClient::openWebSockets()
                          tr("KiwiSDR sound connection closed during setup. %1")
                              .arg(identityDiagnosticText()));
                 cleanupSockets();
+                emit setupTransportFailed();
             } else if (m_state == State::Camping) {
                 const QString detail =
                     tr("KiwiSDR monitor audio connection closed.");
@@ -944,6 +972,14 @@ void KiwiSdrClient::openWebSockets()
             if (retryWithSecureWebSocket(m_waterfallSocketConnected)) {
                 return;
             }
+            if (m_state == State::Connected) {
+                // Nur das Bild ist weg; der Ton laeuft weiter (2026-11-27).
+                qCWarning(lcKiwiSdr).noquote()
+                    << "KiwiSDR W/F lost, sound continues"
+                    << QStringLiteral("endpoint=%1").arg(logEndpoint());
+                markWaterfallLost();
+                return;
+            }
             const QString detail = tr("KiwiSDR waterfall connection closed.");
             const bool wasConnected = m_state == State::Connected;
             setState(State::Error, detail);
@@ -959,6 +995,12 @@ void KiwiSdrClient::openWebSockets()
         const QString error = m_waterfallSocket
             ? m_waterfallSocket->errorString()
             : QString();
+        if (m_state == State::Connected) {
+            qCWarning(lcKiwiSdr).noquote()
+                << "KiwiSDR W/F error, sound continues"
+                << QStringLiteral("endpoint=%1").arg(logEndpoint()) << error;
+            return;
+        }
         handleSocketError(error.isEmpty()
                               ? tr("KiwiSDR waterfall socket error.")
                               : tr("KiwiSDR waterfall socket error: %1")
@@ -976,6 +1018,9 @@ void KiwiSdrClient::openWebSockets()
         << QStringLiteral("endpoint=%1").arg(logEndpoint())
         << waterfallUrl;
     m_waterfallSocket->open(kiwiWebSocketRequest(waterfallUrl, origin));
+    // Das Zeitlimit laeuft schon ab hier: bleibt der WebSocket-Aufbau
+    // haengen, kam "connected" nie, und es hiess ewig "Connecting".
+    m_audioReadyTimer->start();
 }
 #endif
 
@@ -1227,6 +1272,9 @@ void KiwiSdrClient::cleanupSockets()
     if (m_audioReadyTimer) {
         m_audioReadyTimer->stop();
     }
+    if (m_stallTimer) {
+        m_stallTimer->stop();
+    }
     m_soundAudioReady = false;
     m_soundAudioRateAcked = false;
     m_soundSampleRateCommandsSent = false;
@@ -1276,6 +1324,7 @@ void KiwiSdrClient::cleanupSockets()
         m_waterfallRowFlushTimer->stop();
     }
     m_waterfallAvailable = true;
+    m_waterfallRows = 0;
     m_waterfallAvailabilityDetail.clear();
     m_waterfallRxChannel = -1;
     m_waterfallChannelCount = -1;
@@ -1292,6 +1341,7 @@ void KiwiSdrClient::cleanupSockets()
     m_waterfallAutoScalePending = true;
     m_lastEmittedWaterfallRangeValid = false;
     m_lastEmittedWaterfallAutoRange = false;
+    m_waterfallLost = false;
     emit waterfallAvailabilityChanged(true, QString());
 
 #ifdef HAVE_WEBSOCKETS
@@ -1366,6 +1416,14 @@ void KiwiSdrClient::sendSoundSampleRateCommands()
     sendSoundCommand(KiwiSdrProtocol::formatAgcCommand(
         c.agcEnabled, c.agcHang, c.agcThresholdDb,
         c.agcGainDb, c.agcDecayMs));
+    if ((m_trackedSliceId < 0 || m_trackedFrequencyMhz <= 0.0)
+        && !receiverControlSuppressed()) {
+        // Ohne "SET mod" schickt ein KiwiSDR keinen Ton und kein Bild
+        // ("no SND audio frames arrived", 2026-11-27 ohne Sendescheibe).
+        // Die erste echte Abstimmung ueberschreibt das sofort.
+        sendSoundCommand(QStringLiteral(
+            "SET mod=lsb low_cut=-2700 high_cut=-300 freq=7100.000"));
+    }
     sendTrackedSliceToServer();
     sendKeepalive();
 }
@@ -2084,6 +2142,9 @@ void KiwiSdrClient::handleSoundFrame(const QByteArray& frame)
         meterReading.squelchStateKnown = true;
         meterReading.squelched = header.squelched;
     }
+    // SND_FLAG_ADC_OVFL des KiwiSDR-Servers (rx_sound.cpp): sein Wandler
+    // uebersteuert.
+    meterReading.adcOverload = (header.flags & 0x02) != 0;
     markSoundAudioReady();
     KiwiSdrProtocol::SoundFrameDecodeResult decodedSound;
     const bool decodeForAudio =
@@ -2288,6 +2349,12 @@ void KiwiSdrClient::handleWaterfallFrame(const QByteArray& frame)
     if (rawBins.isEmpty()) {
         return;
     }
+    // Longpath: neuere Server bedienen auch Plaetze jenseits von wf_chans
+    // (gemeinsamer Wasserfall). Was ankommt, zaehlt -- nicht die Rechnung.
+    if (!m_monitorMode && m_waterfallRows < kRowsProveWaterfall
+        && ++m_waterfallRows == kRowsProveWaterfall) {
+        updateWaterfallAvailability();
+    }
     if (updateWaterfallFftBins(rawBins.size())) {
         return;
     }
@@ -2301,13 +2368,15 @@ void KiwiSdrClient::handleWaterfallFrame(const QByteArray& frame)
     recordWaterfallAutoScaleRow(bins);
     updateWaterfallAutoScale();
 
-    const QString panId = !m_waterfallRequestPanId.isEmpty()
+    QString panId = !m_waterfallRequestPanId.isEmpty()
         ? m_waterfallRequestPanId
         : (!m_waterfallViewPanId.isEmpty()
               ? m_waterfallViewPanId
               : m_trackedPanId);
     if (panId.isEmpty()) {
-        return;
+        // Frisch angelegte Scheiben haben noch keinen Panadapter; die
+        // Zeilen laufen je Profil ins Kiwi-Fenster und gingen verloren.
+        panId = QStringLiteral("kiwi");
     }
     double rowLowMhz = m_waterfallRequestLowMhz;
     double rowHighMhz = m_waterfallRequestHighMhz;
@@ -2438,6 +2507,16 @@ void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
                 setState(State::Error,
                          tr("This KiwiSDR operator does not allow external API "
                             "clients such as Longpath."));
+            } else if (m_state == State::Connected && busyOk && busyValue > 0) {
+                // Der Server entscheidet nach 10 s, ob ein Client ein Browser
+                // ist, und wirft Fremdprogramme hinaus, wenn das Limit des
+                // Betreibers (ext_api) voll ist: KiwiSDR support/stats.cpp,
+                // EXT_API_DECISION_SECS. Nicht umgehen -- klar sagen, warum.
+                setState(State::Busy,
+                         tr("This KiwiSDR allows only %1 programs (not browsers) at "
+                            "once, and they are all taken; it disconnected Longpath "
+                            "after 10 seconds. Choose another receiver.")
+                             .arg(busyValue));
             } else {
                 setState(State::Busy,
                          busyOk && busyValue > 0
@@ -2906,19 +2985,36 @@ bool KiwiSdrClient::updateWaterfallFftBins(int binCount)
     return true;
 }
 
+QString KiwiSdrClient::waterfallLostDetail()
+{
+    return tr("The picture connection to this Kiwi closed. Sound continues.");
+}
+
+void KiwiSdrClient::markWaterfallLost()
+{
+    m_waterfallLost = true;
+    updateWaterfallAvailability();
+}
+
 void KiwiSdrClient::updateWaterfallAvailability()
 {
     bool available = true;
     QString detail;
-    if (m_waterfallRxChannel >= 0 && m_waterfallChannelCount > 0
+    const bool rowsArrive = m_waterfallRows >= kRowsProveWaterfall;
+    if (!rowsArrive && m_waterfallRxChannel >= 0 && m_waterfallChannelCount > 0
         && m_waterfallRxChannel >= m_waterfallChannelCount) {
         available = false;
         detail = tr("No KiwiSDR waterfall channel is available. Audio is connected on receiver slot %1, but this server only provides %2 waterfall channels.")
             .arg(m_waterfallRxChannel + 1)
             .arg(m_waterfallChannelCount);
-    } else if (m_waterfallRxChannel >= 0 && m_waterfallChannelCount == 0) {
+    } else if (!rowsArrive && m_waterfallRxChannel >= 0
+               && m_waterfallChannelCount == 0) {
         available = false;
         detail = tr("No KiwiSDR waterfall channel is available for this receiver slot.");
+    }
+    if (m_waterfallLost) {
+        available = false;
+        detail = waterfallLostDetail();
     }
 
     if (m_waterfallAvailable == available
@@ -3223,6 +3319,9 @@ void KiwiSdrClient::markSoundAudioReady()
     }
 
     setState(State::Connected, tr("Connected to %1.").arg(m_endpoint));
+    if (m_stallTimer) {
+        m_stallTimer->start();
+    }
 }
 
 QString KiwiSdrClient::logEndpoint() const
@@ -3714,10 +3813,13 @@ void KiwiSdrClient::handleSocketError(const QString& detail,
             return;
         }
         const bool wasConnected = m_state == State::Connected;
+        const bool wasConnecting = m_state == State::Connecting;
         setState(State::Error, detail);
         cleanupSockets();
         if (wasConnected) {
             emit recoverableDisconnect(detail);
+        } else if (wasConnecting) {
+            emit setupTransportFailed();
         }
     }
 }
@@ -3749,6 +3851,13 @@ QString KiwiSdrClient::stateLabel(State state)
 bool KiwiSdrClient::stateHasReceiveAudio(State state)
 {
     return state == State::Connected || state == State::Camping;
+}
+
+bool KiwiSdrClient::soundStreamStalled(State state, qint64 lastFrameUtcMs,
+                                       qint64 nowUtcMs)
+{
+    return state == State::Connected && lastFrameUtcMs > 0
+        && nowUtcMs - lastFrameUtcMs > kSoundStallTimeoutMs;
 }
 
 bool KiwiSdrClient::stateAllowsReceiverControl(State state)

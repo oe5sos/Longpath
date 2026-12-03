@@ -110,7 +110,7 @@ Q_LOGGING_CATEGORY(lcFlexGui, "longpath.flex.gui", QtInfoMsg)
 constexpr int kFlexAudioRateHz = 24000;
 
 // Auf welche Mitte das Fenster gestellt wird, wenn es der Maschine
-// folgt. Steht das Digi-Bild (FT8/FT4), bleibt seine Mitte -- die
+// folgt. Steht das Digi-Bild (FT8/FT4/FT2), bleibt seine Mitte -- die
 // Mitte der Maschine ist die Skala, und die liegt am linken Rand des
 // Bandes, nicht in seiner Mitte (2026-11-18, siehe
 // `FlexFensterZug::fensterMitteBeimFolgen`).
@@ -122,7 +122,9 @@ double fensterZielMitte(double maschinenMitteHz, double skalaHz,
     const bool aufStelle =
         DigiFrequenzen::stehtSchonDort(skala, DigiFrequenzen::Digimodus::Ft8)
         || DigiFrequenzen::stehtSchonDort(skala,
-                                          DigiFrequenzen::Digimodus::Ft4);
+                                          DigiFrequenzen::Digimodus::Ft4)
+        || DigiFrequenzen::stehtSchonDort(skala,
+                                          DigiFrequenzen::Digimodus::Ft2);
     return FlexFensterZug::fensterMitteBeimFolgen(
         maschinenMitteHz, fensterBreiteHz, a.mitteHz, a.breiteHz, aufStelle);
 }
@@ -213,6 +215,26 @@ void MainWindow::wireFlex()
         }
 
         m_flexTargetSliceId = ziel->sliceIndex();
+
+        // ── Die Scheibe gehoert jetzt der Flex -- auch eine uebernommene
+        //    (2026-12-01) ─────────────────────────────────────────────
+        //
+        // Betreiber an der FLEX-8400: GAR KEIN Ton. Vorher war ein
+        // Verbinden mit der (ausgeschalteten) Anvelina gescheitert. Der
+        // Versuch hatte den Strompool eingerichtet und die Frequenzwache
+        // von RadioModel an Scheibe 0 gehaengt; beides blieb. Die Flex
+        // nahm Scheibe 0, „die Maschine gewinnt" setzte ihre Frequenz --
+        // und die alte Wache legte die Scheibe dabei auf einen echten Strom
+        // („Placement: slice 0 … NewStream stream=0"). Ab da verwarf
+        // flexControllableSlice() sie: kein Ton, kein Abstimmen, keine NR.
+        //
+        // Fuer eine Scheibe, die die Flex SELBST anlegt, gab es den Schutz
+        // schon (`suppressAutoStreamBinding`, siehe oben); fuer eine
+        // uebernommene fehlte er. Ein echtes Geraet, das sich wirklich
+        // verbindet, hebt die Sperre weiter auf (bindUnboundSlices) -- das
+        // ist die gewollte Uebernahme, und nur sie.
+        m_flexSperreVorher = ziel->suppressAutoStreamBinding();
+        ziel->setSuppressAutoStreamBinding(true);
 
         // ── Und sie muss die AKTIVE Scheibe sein (2026-10-22) ────────
         //
@@ -1237,6 +1259,7 @@ void MainWindow::wireFlex()
         // Der Panadapter zeigt ab jetzt die fremde Quelle; Bins vom
         // (nicht vorhandenen) Geraet werden damit verworfen.
         if (SpectrumWidget* sw = m_radioModel->spectrumWidget()) {
+            sw->setFremdbildVomGeraet(true);
             sw->setKiwiDisplaySource(true);
         }
     });
@@ -1515,6 +1538,7 @@ void MainWindow::wireFlex()
         for (int i = 0; i < roh.size(); ++i) {
             intensitaet[i] = FlexVita::tileColourValue(roh[i]);
         }
+        sw->setForeignRowThrottle(true);
         sw->zeigeFremdeWasserfallzeile(intensitaet, lowFreqMhz * 1.0e6,
                                        highFreqMhz * 1.0e6);
 
@@ -1741,15 +1765,22 @@ void MainWindow::wireFlex()
             ae->removeFlexAudioSource(m_flexTargetSliceId);
         }
         if (SpectrumWidget* sw = m_radioModel ? m_radioModel->spectrumWidget() : nullptr) {
+            sw->setFremdbildVomGeraet(false);
             sw->setKiwiDisplaySource(false);
         }
         qCInfo(lcFlexGui) << "Flex-Ton von Scheibe" << m_flexTargetSliceId
                           << "geloest";
         // Nur die eigene wieder wegraeumen. Eine Scheibe, die der
-        // Betreiber selbst hatte, bleibt stehen.
+        // Betreiber selbst hatte, bleibt stehen -- und bekommt ihre
+        // Sperre zurueck, wie sie vor der Flex war (2026-12-01).
         if (m_flexSliceWasCreated && m_radioModel) {
             m_radioModel->removeSlice(m_flexTargetSliceId);
+        } else if (m_radioModel) {
+            if (SliceModel* s = m_radioModel->sliceById(m_flexTargetSliceId)) {
+                s->setSuppressAutoStreamBinding(m_flexSperreVorher);
+            }
         }
+        m_flexSperreVorher = false;
         // Senden abbauen (Stufe 2). Die Baender bleiben haengen, ihre
         // Lambdas kehren aber ohne Zielscheibe sofort um; die Pumpe
         // muss ausdruecklich stehen, sonst zieht sie weiter Mikrofonton
