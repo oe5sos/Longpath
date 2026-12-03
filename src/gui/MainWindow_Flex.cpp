@@ -110,7 +110,7 @@ Q_LOGGING_CATEGORY(lcFlexGui, "longpath.flex.gui", QtInfoMsg)
 constexpr int kFlexAudioRateHz = 24000;
 
 // Auf welche Mitte das Fenster gestellt wird, wenn es der Maschine
-// folgt. Steht das Digi-Bild (FT8/FT4), bleibt seine Mitte -- die
+// folgt. Steht das Digi-Bild (FT8/FT4/FT2), bleibt seine Mitte -- die
 // Mitte der Maschine ist die Skala, und die liegt am linken Rand des
 // Bandes, nicht in seiner Mitte (2026-11-18, siehe
 // `FlexFensterZug::fensterMitteBeimFolgen`).
@@ -122,7 +122,9 @@ double fensterZielMitte(double maschinenMitteHz, double skalaHz,
     const bool aufStelle =
         DigiFrequenzen::stehtSchonDort(skala, DigiFrequenzen::Digimodus::Ft8)
         || DigiFrequenzen::stehtSchonDort(skala,
-                                          DigiFrequenzen::Digimodus::Ft4);
+                                          DigiFrequenzen::Digimodus::Ft4)
+        || DigiFrequenzen::stehtSchonDort(skala,
+                                          DigiFrequenzen::Digimodus::Ft2);
     return FlexFensterZug::fensterMitteBeimFolgen(
         maschinenMitteHz, fensterBreiteHz, a.mitteHz, a.breiteHz, aufStelle);
 }
@@ -1237,6 +1239,7 @@ void MainWindow::wireFlex()
         // Der Panadapter zeigt ab jetzt die fremde Quelle; Bins vom
         // (nicht vorhandenen) Geraet werden damit verworfen.
         if (SpectrumWidget* sw = m_radioModel->spectrumWidget()) {
+            sw->setFremdbildVomGeraet(true);
             sw->setKiwiDisplaySource(true);
         }
     });
@@ -1515,6 +1518,7 @@ void MainWindow::wireFlex()
         for (int i = 0; i < roh.size(); ++i) {
             intensitaet[i] = FlexVita::tileColourValue(roh[i]);
         }
+        sw->setForeignRowThrottle(true);
         sw->zeigeFremdeWasserfallzeile(intensitaet, lowFreqMhz * 1.0e6,
                                        highFreqMhz * 1.0e6);
 
@@ -1741,6 +1745,7 @@ void MainWindow::wireFlex()
             ae->removeFlexAudioSource(m_flexTargetSliceId);
         }
         if (SpectrumWidget* sw = m_radioModel ? m_radioModel->spectrumWidget() : nullptr) {
+            sw->setFremdbildVomGeraet(false);
             sw->setKiwiDisplaySource(false);
         }
         qCInfo(lcFlexGui) << "Flex-Ton von Scheibe" << m_flexTargetSliceId

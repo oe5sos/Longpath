@@ -123,16 +123,31 @@ public:
 
     KiwiSdrClient::State state(const QString& id) const;
     QString stateDetail(const QString& id) const;
+    // Kurzer Schluessel der letzten Server-Absage (siehe
+    // KiwiSdrClient::stateChanged), leer ohne genannten Grund.
+    QString stateReason(const QString& id) const;
     KiwiSdrReceiverTelemetry telemetry(const QString& id) const;
     KiwiSdrProtocol::ReceiverMetadata receiverMetadata(const QString& id) const;
     KiwiSdrProtocol::ProtocolState protocolState(const QString& id) const;
     bool waterfallAvailable(const QString& id) const;
+    // Pruefstand: Zustand und Wasserfall-Kanal wie vom Client gemeldet.
+    void setStateForTest(const QString& id, KiwiSdrClient::State state)
+    {
+        m_states.insert(id, state);
+        emit profileStateChanged(id, state, QString());
+    }
+    void setWaterfallAvailableForTest(const QString& id, bool available)
+    {
+        m_waterfallAvailable.insert(id, available);
+        emit profileWaterfallAvailabilityChanged(id, available, QString());
+    }
     QString waterfallDetail(const QString& id) const;
     KiwiSdrWaterfallDisplayRange waterfallDisplayRange(
         const QString& id) const;
     bool isConnected(const QString& id) const;
     bool reconnectRecommended(const QString& id) const;
     bool waterfallPreviewEnabled(const QString& id) const;
+    bool isProfileListener(const QString& id) const { return m_listeners.contains(id); }
 
     QString assignedProfileForSlice(int sliceId) const;
     int assignedSliceForProfile(const QString& id) const;
@@ -152,6 +167,11 @@ public slots:
     void disconnectAll();
     void setOperatorCallsign(const QString& callsign);
     void startAutoConnect();
+    // Pruefstand: die zuletzt vorgegebene Frequenz (0: keine).
+    double primedFrequencyMhzForTest(const QString& id) const
+    {
+        return m_primedMhz.value(id, 0.0);
+    }
     void primeProfileTracking(const QString& id, int sliceId,
                               double frequencyMhz, const QString& mode,
                               int filterLowHz, int filterHighHz,
@@ -184,6 +204,33 @@ public slots:
     // the connection (shouldMaintainProfileConnection) — a profile that is
     // also assigned to a slice, or has autoConnect set, stays connected.
     void setWaterfallPreviewEnabled(const QString& id, bool enabled);
+
+    // ── Mithoerer (Longpath 2026-11-25, "Wo werde ich gehoert") ───────
+    //
+    // Ein Mithoerer ist ein Kiwi, der verbunden bleibt, ohne einer Scheibe
+    // zugeordnet zu sein: nur Wasserfall (und, auf Wunsch, ein Mitschnitt),
+    // KEIN Ton in der Mischung. Er beruehrt darum nie eine Scheibe und
+    // kann die Sicherheitsschranke (kiwiControllableSlice) nicht beruehren.
+    // Wird nicht gespeichert: nach einem Neustart ist keiner verbunden.
+    // Frequenz und Ansicht gibt man ihm mit primeProfileTracking().
+    void setProfileListener(const QString& id, bool enabled);
+    // Dekodiert den Ton fuer einen Mitschnitt (decodedAudioReady), ohne ihn
+    // in eine Scheibe zu fuehren. Nur sinnvoll, solange id Mithoerer ist.
+    void setListenerRecording(const QString& id, bool enabled);
+
+public:
+    // Wartezeit vor dem naechsten Versuch nach so vielen Fehlschlaegen;
+    // -1: aufgeben (kein Kiwi wird endlos angefragt).
+    static int reconnectDelayMs(int failedAttempts);
+    // Reisst ein Kiwi gleich nach dem Verbinden wieder ab, zaehlt das wie ein
+    // Fehlschlag: sonst entstand alle drei Sekunden eine neue Verbindung, ohne
+    // Ende (2026-11-28). Eine Sitzung ab kStableSessionMs setzt die Reihe
+    // zurueck. delayAfterDropMs(n) ist -1, wenn aufgegeben wird.
+    static constexpr qint64 kStableSessionMs = 60000;
+    static int shortSessionCount(int before, qint64 sessionMs)
+    { return sessionMs < kStableSessionMs ? before + 1 : 0; }
+    static int delayAfterDropMs(int shortCount)
+    { return reconnectDelayMs(shortCount > 0 ? shortCount - 1 : 0); }
 
 signals:
     void profilesChanged();
@@ -243,7 +290,7 @@ private:
     void ensureClientThread();
     void invokeClient(const QString& id, std::function<void(KiwiSdrClient*)> fn);
     void destroyClient(const QString& id, bool blocking = false);
-    void scheduleReconnect(const QString& id);
+    void scheduleReconnect(const QString& id, int delayMs = -1);
     void scheduleWaitingReconnectIfRecommended(const QString& id);
     void cancelReconnect(const QString& id);
     static QString sanitizedName(const QString& name, const QString& endpoint);
@@ -253,9 +300,17 @@ private:
     QHash<QString, KiwiSdrClient::State> m_states;
     QHash<QString, bool> m_clientHasTrackedSlice;
     QHash<QString, QTimer*> m_reconnectTimers;
+    // Laufende Wiederverbindung nach einem Abriss: Zahl der Fehlschlaege.
+    QHash<QString, int> m_reconnectAttempts;
+    // Seit wann die Sitzung Ton liefert, und wie viele Sitzungen in Folge
+    // gleich wieder abrissen.
+    QHash<QString, qint64> m_sessionStartMs;
+    QHash<QString, int> m_shortSessions;
     QHash<QString, QString> m_stateDetails;
+    QHash<QString, QString> m_stateReasons;
     QHash<QString, KiwiSdrReceiverTelemetry> m_telemetry;
     QHash<QString, bool> m_waterfallAvailable;
+    QHash<QString, double> m_primedMhz;
     QHash<QString, QString> m_waterfallDetails;
     QHash<QString, KiwiSdrWaterfallDisplayRange> m_waterfallDisplayRanges;
     QHash<int, QString> m_sliceAssignments;
@@ -272,6 +327,7 @@ private:
     QSet<QString> m_loadedProfilePasswords;
     QSet<QString> m_loadingProfilePasswords;
     QSet<QString> m_pendingPasswordConnects;
+    QSet<QString> m_listeners;
     std::shared_ptr<IKiwiSdrCredentialStore> m_credentialStore;
     QString m_operatorCallsign;
     QThread* m_clientThread{nullptr};
