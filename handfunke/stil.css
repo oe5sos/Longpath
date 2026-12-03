@@ -959,6 +959,9 @@ footer #onAir.an{color:var(--tx-border)}
 #instrumente:has(#kompassBox[hidden]){grid-template-columns:1fr}
 #instrumente .meter{grid-column:1;grid-row:1;display:flex;flex-direction:column}
 #instrumente .meter .ring,#instrumente #gaugeSvg{margin:auto!important;max-width:160px!important}
+/* Am Tablet hochkant ist das Feld 430 px breit; mit 160 px sass das S-Meter
+   verloren darin. Am Mac ist der Bogen knapp halb so breit wie das Panel. */
+body.tabHoch #instrumente .meter .ring,body.tabHoch #instrumente #gaugeSvg{max-width:220px!important}
 #instrumente #swrBox{grid-column:1;grid-row:2;display:flex;flex-direction:row;gap:10px;align-items:center;padding:8px 10px}
 #instrumente #swrBox .kopf,#instrumente #swrBox .kopf.fuss{flex:1;margin:0}
 #instrumente #swrBox .caps{letter-spacing:.12em}
