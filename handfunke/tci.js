@@ -558,11 +558,15 @@ export class TciLink extends EventTarget {
     if (!this._lastTick) { this._lastTick = now; return this.rate; }
     const dt = (now - this._lastTick) / 1000;
     if (dt < 1) return this.rate;
+    // Was ueberhaupt ankam, zaehlt mindestens 1 kB/s. Gerundet stand ein
+    // langsames Bild (unter 512 B/s, etwa in den ersten Sekunden) als 0 da,
+    // und die Fusszeile meldete "kein bild", waehrend der Wasserfall lief.
+    const kb = (b) => (b > 0 ? Math.max(1, Math.round(b / dt / 1024)) : 0);
     this.rate = {
-      iq:    Math.round(this.bytes.iq    / dt / 1024),
-      audio: Math.round(this.bytes.audio / dt / 1024),
-      spec:  Math.round(this.bytes.spec  / dt / 1024),
-      text:  Math.round(this.bytes.text  / dt / 1024),
+      iq:    kb(this.bytes.iq),
+      audio: kb(this.bytes.audio),
+      spec:  kb(this.bytes.spec),
+      text:  kb(this.bytes.text),
     };
     this.bytes = { iq: 0, audio: 0, spec: 0, text: 0 };
     this._lastTick = now;

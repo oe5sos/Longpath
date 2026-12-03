@@ -3606,6 +3606,10 @@ link.addEventListener('spectrum', (e) => {
   hatSpektrum = true;
 });
 link.addEventListener('ready', () => zeichneBedienung());
+// Wann die Verbindung stand: "kein bild" erst, wenn das Bild nach drei
+// Sekunden noch fehlt -- vorher ist es schlicht noch nicht da.
+let bereitSeit = 0;
+link.addEventListener('ready', () => { bereitSeit = performance.now(); });
 link.addEventListener('ready', () => spotsBaldHolen(300));
 
 // ── Der Rotor (2026-10-05) ────────────────────────────────────────────────
@@ -4238,12 +4242,12 @@ function schleife(t) {
   const sendetGerade = link.ready && (link.st.mox || link.st.tune);
   const nurRauschen = bildLaeuft && !sendetGerade && state.hfAbstand !== null
                       && state.hfAbstand < 15;
-  $('fussBild').className = (!bildLaeuft || nurRauschen) ? 'warn' : '';
+  $('fussBild').className = ((!bildLaeuft && performance.now() - bereitSeit > 3000) || nurRauschen) ? 'warn' : '';
   $('fussBild').textContent =
       nurRauschen ? ('nur rauschen (' + state.hfAbstand.toFixed(0) + ' dB) — antenne?')
     : r.spec ? (r.spec + ' kB/s bild')
     : r.iq   ? (r.iq + ' kB/s bild (roh)')
-    : link.ready ? 'kein bild — funkgerät verbunden?'
+    : link.ready && performance.now() - bereitSeit > 3000 ? 'kein bild — funkgerät verbunden?'
     : '';
   // Der Ton bekommt die Wahrheit, nicht nur eine Byte-Zahl: eine Datenrate
   // ohne hoerbaren Ton hat am 2026-09-30 eine ganze Messreihe wertlos
