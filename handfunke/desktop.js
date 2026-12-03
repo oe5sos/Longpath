@@ -23,6 +23,7 @@ const TABLET = '(min-width: 700px)';
 const NOTEBOOK = '(min-width: 1200px)';
 const HOCH = '(orientation: portrait)';
 const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
+let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 
 export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
@@ -198,7 +199,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Geraet, UTC-Uhr; LOG und TON bleiben rechts.
       hin(kopfzeile, gitter);
       const zusatz = mk('<span class="dtKopfMitte"><span class="dtMarke">Longpath</span>' +
-        '<span class="dtGeraet" id="dtGeraet"></span><span class="dtUhr" id="dtUhr"></span></span>');
+        '<span class="dtGeraet" id="dtGeraet"></span><span class="dtTemp" id="dtTemp" hidden><b></b></span>' +
+        '<span class="dtUhr" id="dtUhr"></span></span>');
       kopfzeile.insertBefore(zusatz, kopfzeile.querySelector('.spacer'));
       gebaut.push(zusatz);
       // Fusszeile wie in Longpath: links die Zustaende, rechts TCI.
@@ -207,7 +209,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<b id="dtLock">LOCK</b></span>');
       // PA-Zeile wie SystemTile am Mac („PA 13.8V 31.0°C"); nur, wenn die
       // Station sie meldet (Flex-Bruecke pa_sensors), sonst unsichtbar.
-      const fr = mk('<span class="dtTci"><span class="dtPa" id="dtPa" hidden>PA <b id="dtPaW"></b></span>TCI <b id="dtTciW">—</b></span>');
+      // Gestapelt wie die Anzeigen am Mac (MainWindow makeIndicator: oben die
+      // Beschriftung, darunter der Wert), getrennt durch einen Strich (makeSep).
+      const fr = mk('<span class="dtTci"><span class="dtKachel">TCI<b id="dtTciW">—</b></span>' +
+        '<span class="dtPa" id="dtPa" hidden><i class="dtTrenn"></i><span class="dtPaZeile">PA <b id="dtPaW"></b></span></span></span>');
       fuss.insertBefore(fl, fuss.firstChild);
       fuss.insertBefore(fr, $('onAir'));
       gebaut.push(fl, fr);
@@ -495,6 +500,21 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const pt = teile.join(' ');
         pa.hidden = !pt;
         if (pw.textContent !== pt) { pw.textContent = pt; }
+      }
+      // „20°C" hinter dem Geraetenamen wie DeviceTemperatureStrip am Mac: ganze Grad,
+      // die Zahl bleibt stehen, bis die Messung mehr als 0,75 Grad abweicht.
+      const tk = document.getElementById('dtTemp');
+      if (tk) {
+        const st = link.st, frisch = link.ready && st.paZeit && Date.now() - st.paZeit < 5000;
+        if (!frisch || st.paTemp == null) { tk.hidden = true; kopfGrad = null; }
+        else {
+          if (kopfGrad === null || Math.abs(st.paTemp - kopfGrad) > 0.75) { kopfGrad = Math.round(st.paTemp); }
+          // Der Geraetename steht schon links daneben; nur die Zahl, sonst
+          // stuende „FLEX-8400 FLEX 20°C" da.
+          const b = tk.querySelector('b'), w = kopfGrad + '°C';
+          if (b.textContent !== w) { b.textContent = w; }
+          tk.hidden = false;
+        }
       }
     }
     const ph = document.getElementById('dtPanHz');

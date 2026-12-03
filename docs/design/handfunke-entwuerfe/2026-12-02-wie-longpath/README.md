@@ -154,3 +154,14 @@ Am Handy unverändert. Passt bei 1200 × 760 (612/612). Bild: `24-gebaut-runde10
 
 Abweichung: die App kann die Bildmitte nicht verschieben, ohne abzustimmen. B/S wählen deshalb die
 kleinste Spanne (6–192 kHz), die den Abschnitt um die jetzige Mitte ganz zeigt. Am Handy unverändert.
+
+## Runde 12 (2026-12-03, Martin: „1" — Flex-Werte über die Brücke)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Brücke liest RAD:+13.8A (Volts /256) und RAD:PATEMP (degC /64), schickt `pa_sensors:<volt>,<grad>;` einmal je Sekunde | AetherSDR `MeterModel::convertRaw` | flex_tci.py (nur lokal + Server, nie gepusht) |
+| Fußzeile: Kachel „TCI" über „On" wie `makeIndicator`, Trennstrich wie `makeSep`, dann „PA 13.8V 31.0°C" wie `SystemTile` | `MainWindow.cpp`, `SystemTile.cpp`, `MetricLabel.cpp` | desktop.js, stil.css, tci.js, attrappe.py |
+| Kopfzeile: ganze Grad in Bernstein hinter dem Gerätenamen, bleibt stehen bis 0,75 Grad Abweichung | `DeviceTemperatureStrip.cpp` (Dock) | desktop.js, stil.css |
+
+Abweichung: am Mac steht „FLEX 20°C"; die App zeigt den Gerätenamen schon daneben und hängt nur „20°C" an.
+Ohne Meldung der Station bleiben PA-Zeile und Grad unsichtbar. Ob die Flex beide Meter liefert, ist live noch offen.
