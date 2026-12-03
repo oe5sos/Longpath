@@ -86,6 +86,11 @@ void activateThisApplication();
 /// vom Seitenbereich: ein Fenster, das ueber ihm LOSGELASSEN wird, legt
 /// sich hinein (2026-09-25).
 bool anyMouseButtonDown();
+/// Die Fensterebene, auf der macOS `window` gerade fuehrt (0 normal, 3
+/// schwebend), -1 ohne Cocoa oder ohne natives Fenster. Fuers Protokoll:
+/// der Kanalzug blieb am 2026-11-30 hinter den Paletten, ohne dass zu
+/// sehen war, auf welcher Ebene er lag.
+int fensterEbene(QWidget* window);
 }
 #else
 #include <QGuiApplication>
@@ -94,6 +99,7 @@ inline void enableFullScreenAuxiliaryBehavior(QWidget*) {}
 inline void setPaletteWindowLevel(QWidget*, bool) {}
 inline void ordneUeber(QWidget*, QWidget*) {}
 inline void activateThisApplication() {}
+inline int fensterEbene(QWidget*) { return -1; }
 inline bool anyMouseButtonDown()
 { return QGuiApplication::mouseButtons() != Qt::NoButton; }
 }
