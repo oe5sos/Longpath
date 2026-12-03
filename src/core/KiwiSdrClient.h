@@ -103,6 +103,18 @@ public:
     KiwiSdrReceiverControls receiverControls() const { return m_receiverControls; }
     KiwiSdrReceiverTelemetry telemetry() const { return m_telemetry; }
     bool waterfallAvailable() const { return m_waterfallAvailable; }
+    // Meldetext, wenn die Bildverbindung abreisst und der Ton weiterlaeuft.
+    static QString waterfallLostDetail();
+    void markWaterfallLostForTest() { markWaterfallLost(); }
+    // Pruefstand: eine Textmeldung bzw. ein Bild-Rahmen des W/F-Stroms.
+    void feedWaterfallTextForTest(const QString& text)
+    {
+        handleTextMessage(StreamKind::Waterfall, text);
+    }
+    void feedWaterfallFrameForTest(const QByteArray& frame)
+    {
+        handleWaterfallFrame(frame);
+    }
     QString waterfallAvailabilityDetail() const
     {
         return m_waterfallAvailabilityDetail;
@@ -112,6 +124,11 @@ public:
     static bool diagnosticWaterfallCompressionRequested();
     static bool stateHasReceiveAudio(State state);
     static bool stateAllowsReceiverControl(State state);
+    // Verbunden, aber seit mehr als kSoundStallTimeoutMs kein Tonrahmen mehr:
+    // der Strom steht, ohne dass der Server die Verbindung schliesst.
+    static constexpr qint64 kSoundStallTimeoutMs = 15000;
+    static bool soundStreamStalled(State state, qint64 lastFrameUtcMs,
+                                   qint64 nowUtcMs);
 
 public slots:
     void setOperatorCallsign(const QString& callsign);
@@ -158,6 +175,9 @@ signals:
     void telemetryChanged(const Longpath::KiwiSdrReceiverTelemetry& telemetry);
     void waterfallAvailabilityChanged(bool available, const QString& detail);
     void recoverableDisconnect(const QString& detail);
+    // Ein Verbindungsaufbau scheiterte am Netz (Zeitlimit, Socket) -- nicht,
+    // weil der Server abgelehnt hat.
+    void setupTransportFailed();
 
 private:
     enum class StreamKind {
@@ -221,6 +241,7 @@ private:
     bool updateWaterfallFftBins(int binCount);
     bool updateCampStatusFromMetadata(const KiwiSdrProtocol::MsgToken& token);
     void updateWaterfallAvailability();
+    void markWaterfallLost();
     void resetCapabilityState();
     void updateProtocolStateFromMetadata();
     void mergeReceiverMetadata(
@@ -392,7 +413,12 @@ private:
     bool m_lastEmittedWaterfallAutoRange{false};
     int m_waterfallRateOverride{0};
     int m_displayWaterfallRate{100};
+    bool m_waterfallLost{false};
     bool m_waterfallAvailable{true};
+    // Longpath 2026-11-25: so viele Bildzeilen seit dem Verbinden (gezaehlt
+    // bis kRowsProveWaterfall).
+    static constexpr int kRowsProveWaterfall = 3;
+    int m_waterfallRows{0};
     QString m_waterfallAvailabilityDetail;
     int m_waterfallRxChannel{-1};
     int m_waterfallChannelCount{-1};
@@ -409,6 +435,7 @@ private:
     bool m_lastWaterfallRowValid{false};
     QTimer* m_keepaliveTimer{nullptr};
     QTimer* m_audioReadyTimer{nullptr};
+    QTimer* m_stallTimer{nullptr};     // siehe soundStreamStalled
     QTimer* m_waterfallRowFlushTimer{nullptr};
     bool m_waterfallRowPending{false};
     QString m_pendingWaterfallPanId;
