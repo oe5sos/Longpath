@@ -1590,6 +1590,9 @@ longpath_add_test(tst_audio_engine_multi_slice_mix)
 # for, which the retired slice-0 gate used to guarantee).
 longpath_add_test(tst_audio_engine_antivox_mix)
 
+# ── 2026-11-28: Kiwi-/Flex-/RADE-Ton wird dem Misch-Thread nachgereicht ──
+longpath_add_test(tst_audio_engine_one_mix_thread)
+
 # ── Phase 3O Sub-Phase 3: PortAudioBus ────────────────────────────────────
 longpath_add_test(tst_port_audio_bus)
 
@@ -2903,6 +2906,13 @@ if(TEST tst_kombi_feld)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+longpath_add_test(tst_kombi_blaetter_rx_phone)
+longpath_add_test(tst_kombi_ausrichtung_rx_phone)
+if(TEST tst_kombi_ausrichtung_rx_phone)
+    set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+
 longpath_add_test(tst_flex_socketmeldung)
 
 longpath_add_test(tst_flex_leistung_je_band)
@@ -3234,6 +3244,10 @@ longpath_add_test(tst_tx_applet_rf_power_per_band)
 # APD-Knopf im Sendefeld (Flex, 2026-11-28): nur sichtbar, wenn die Maschine
 # eine Vorverzerrung meldet; die Stellung kommt aus ihrer Meldung.
 longpath_add_test(tst_tx_applet_apd)
+
+# 2-Tone-Knopf an der Flex (2026-11-29): stellt den Zweiton der Maschine
+# und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
+longpath_add_test(tst_flex_zweiton_knopf)
 
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
@@ -5273,6 +5287,16 @@ longpath_add_test(tst_metric_label)
 # CPU survives PA updates, clearing both hides row one, PA label override.
 longpath_add_test(tst_system_tile)
 
+# ── Temperaturen der Geraete im Kopf (2026-11-18) ─────────────────────────
+# DeviceTemperatureStrip + DeviceTemperatureFeed + ihr Platz in TitleBar:
+# ohne Messwert steht nichts da, mit Messwert erscheint der Eintrag, ohne
+# verschwindet er, mehrere Geraete stehen in fester Reihenfolge
+# nebeneinander, eine Warnstufe nur auf Meldung des Geraets (SPE). Dazu
+# ein Zeichenwerkzeug (`blaetter`), das den Kopf mit Beispielwerten als
+# PNG ablegt; es braucht LONGPATH_GRAB_DIR UND LONGPATH_ENTWURF=1 (die CI
+# setzt den ersten global) und ueberspringt sich sonst.
+longpath_add_test(tst_device_temperature_strip)
+
 # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
 # 5 tests: default/setRadioName/empty-name appearance switching, click +
 # right-click signal emission gated on appearance.
@@ -5923,6 +5947,11 @@ longpath_add_test(tst_kiwi_tracking_follows_the_slice)
 # mich"-Messung, Tonhalt, Aufnahme, Streifenbild -- ohne Hauptfenster.
 longpath_add_test(tst_kiwi_own_signal)
 longpath_add_test(tst_kiwi_own_signal_window)
+longpath_add_test(tst_kiwi_world_map)
+longpath_add_test(tst_kiwi_group)
+longpath_add_test(tst_kiwi_group_window)
+longpath_add_test(tst_kiwi_waterfall_strips)
+longpath_add_test(tst_kiwi_profile_dedup)
 # 2026-09-21: Nebenfenster (Channel Strip, Logbuch, Setup, Meldungen) auf
 # die Ebene der schwebenden Paletten -- welche Fenster der Filter anfasst.
 longpath_add_test(tst_auxiliary_window_leveler)
@@ -5962,6 +5991,10 @@ longpath_add_test(tst_dxcluster_wiederanlauf)
 # toter Schalter, die echte Auswahl lag acht Klicks tief, und die Wahl
 # wirkt erst beim Start. Dieser Lauf haelt beides nach.
 longpath_add_test(tst_palette_im_menue)
+# 2026-11-24: Blau-Gold steht auch auf der Seite Setup > Colors & Theme.
+longpath_add_test(tst_palette_im_setup)
+target_compile_definitions(tst_palette_im_setup PRIVATE
+    LONGPATH_SRC_DIR="${CMAKE_SOURCE_DIR}")
 # 2026-10-15: „zwischen windows ... ein minimaler automatischer
 # Abstand ... dann sieht es besser aus und gleich." Dieser Lauf misst
 # die Luecken am echten Hauptfenster.
@@ -5988,6 +6021,9 @@ longpath_add_test(tst_skala_enden_lesbar)
 # 2026-10-15: ein Eintrag fuer das Feldbetrieb-Bild — und der Nachweis,
 # dass er in ein EIGENES Profil schreibt.
 longpath_add_test(tst_feldbetrieb)
+# 2026-11-24: Containers → „RX + TX in einem Fenster“: RX und TX aufgeklappt in
+# Combined 2, und das Feld ist wirklich zu sehen (ensureVisible statt setVisible).
+longpath_add_test(tst_rx_tx_ein_fenster)
 # 2026-11-12: beim Start IMMER Profil 1 („bei mir N muss immer das
 # Startprofil sein") -- im echten MainWindow, zwei Starts hintereinander.
 longpath_add_test(tst_startprofil)
@@ -6028,6 +6064,9 @@ longpath_add_test(tst_scheibenflagge)
 # 2026-10-15: FT8/FT4 nativ — Nachricht hin, Nachricht zurueck, ohne
 # Tondatei und ohne Funkgeraet.
 longpath_add_test(tst_ft8_dekodiert)
+# 2026-11-17: FT2 -- FT4 im doppelten Tempo. Gegen MSHVs eigene
+# Tonfolgen und dessen GFSK-Rechnung, dazu Takt, Sendeplan, Anrufstellen.
+longpath_add_test(tst_ft2)
 # ── 2026-10-31: die dB-Spalte war der Sync-Score ────────────────────
 # Gegen Signale mit BEKANNTEM Stoerabstand gefahren (0 bis −19 dB),
 # damit eine neue Rechnung nicht wieder bloss plausibel aussieht.
