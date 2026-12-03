@@ -1375,7 +1375,9 @@ function peakAnzeige(W, H, werte) {
   const c = panCtx;
   c.font = 'bold 11px -apple-system,system-ui,sans-serif';
   const pad = 6, rand = 6, tw = c.measureText(peakText).width + pad * 2, th = 13 + pad;
-  const x = W - tw - rand, yy = H - th - rand;
+  // Rechts endet das Feld vor dem dBm-Streifen (36 px, kDbmStripW) wie am
+  // Mac; bis 03.12. lag es ueber der Marke „S1" (Bild von der Flex).
+  const x = W - 36 - tw, yy = H - th - rand;
   c.fillStyle = 'rgba(16,21,32,' + (180 / 255).toFixed(3) + ')';
   c.fillRect(x, yy, tw, th);
   c.fillStyle = '#1e90ff';
