@@ -872,7 +872,10 @@ class Flex(asyncio.DatagramProtocol):
                     self.smeter_dbm = roh / 128.0
                 elif m.get("src", "").startswith("RAD") and m.get("nam") == "+13.8A":
                     self.pa_volt = roh / 256.0
-                elif m.get("src", "").startswith("RAD") and m.get("nam") == "PATEMP":
+                # Die FLEX-8400 meldet PATEMP unter src=TX- (Protokoll 03.12.,
+                # Meter 11), nicht unter RAD wie AetherSDR annimmt -- darum
+                # nur nach dem Namen.
+                elif m.get("nam") == "PATEMP":
                     self.pa_temp = (roh / 64.0 if m.get("unit") == "degC"
                                     else (roh / 64.0 - 32.0) * 5.0 / 9.0)
                 # Leistung und SWR wie AetherSDR (MeterModel::convertRaw,
