@@ -469,7 +469,26 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
+    if (nb) { fensterKnoepfe(gitter); }
     // Sendeleiste und Fusszeile bleiben, wo sie sind (fest unten).
+  }
+
+  // Fensterknoepfe wie am Mac (WindowChrome.cpp WindowTitleBar, 2026-12-03):
+  // rechts in jedem Panelkopf Schloss, ⚙ (nur wo es Optionen gibt), ⤢, ↙, ✕
+  // -- 16x16, 11 px, kTextPrimary #dcdce1. Die App kennt keine losen
+  // Fenster; die Knoepfe sind Bild, keine Bedienung, und sagen das im Titel.
+  function fensterKnoepfe(gitter) {
+    const koepfe = gitter.querySelectorAll(
+      '.dtKopf, #instrumente .kopf:not(.fuss), #ft8Kopf, .dtLogKopf, #rotorKopf');
+    for (const k of koepfe) {
+      if (k.querySelector('.dtFk')) { continue; }
+      const mitOpt = !(k.id === 'dtPanKopf' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
+      const fk = mk('<span class="dtFk" title="Fensterknöpfe wie am Mac — in der App ohne Funktion">' +
+        '<i class="dtFkSchloss">🔒</i>' + (mitOpt ? '<i>⚙</i>' : '') +
+        '<i>⤢</i><i>↙</i><i>✕</i></span>');
+      k.append(fk);
+      gebaut.push(fk);
+    }
   }
 
   function aufraeumen() {

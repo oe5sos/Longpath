@@ -260,3 +260,18 @@ bleibt leise zwischen Kasten und CAT, weil sie sagt, warum etwas fehlt.
 Unter 1360 px fallen CWX/DVK/FDX und CAT weg (wie die Faltleiste am Mac),
 sonst ragte die Leiste bei 1200 px 53 px hinaus. Am Notebook ist die Leiste
 38 px hoch (vorher 34), LOCK steht nur noch oben in der Pillenleiste.
+
+## Runde 19 (2026-12-03) — Fensterknöpfe und Größengriff
+
+Vorlage: jeder Panelkopf am Mac trägt rechts 🔒 ⚙ ⤢ ↙ ✕
+(`WindowChrome.cpp` WindowTitleBar: 16×16, 11 px, kTextPrimary #dcdce1,
+Abstand 6, Schloss 9 px); Panadapter und Combined ohne ⚙. Die linken
+Kacheln haben unten rechts den Größengriff (`ResizeGrip::paintEvent`:
+Schrägstriche off 4/8, 1 px, kTextPrimary).
+
+- App: dieselben Knöpfe in allen Notebook-Köpfen (STEHWELLE, S-METER, FT8,
+  SPOTS, PANADAPTER, COMBINED), Griff in den linken Kacheln.
+- Nur Bild: die App hat keine losen Fenster; Titel sagt „in der App ohne Funktion".
+- Combined enger gesetzt (Reiter ohne Laufweite, nie umbrechen), damit drei
+  Reiter plus Knöpfe bei 1200 und 1440 ohne Überlauf passen (gemessen: 0 px).
+- Handy und Tablet unverändert (keine Knöpfe, kein Griff).

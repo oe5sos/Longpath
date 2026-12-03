@@ -1716,3 +1716,34 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
 @media (min-width: 900px) and (max-width: 1359px){
   body.nb footer .dtNyi,body.nb footer .dtCat{display:none!important}
 }
+
+/* ═══ Runde 19 (2026-12-03) — Fensterknoepfe wie am Mac ═══
+   WindowChrome.cpp WindowTitleBar: Schloss (9 px), ⚙ ⤢ ↙ ✕ je 16x16,
+   11 px, kTextPrimary #dcdce1, Abstand 6, rechter Rand 4. Nur Bild. */
+@media (min-width: 900px){
+  body.nb .dtFk{display:flex;align-items:center;gap:6px;margin-left:auto;margin-right:-6px;flex:none;
+    cursor:default;user-select:none;-webkit-user-select:none}
+  body.nb .dtReiter ~ .dtFk,body.nb .dtKopfMitte ~ .dtFk{margin-left:8px}
+  body.nb .dtFk i{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
+    font:400 11px/1 -apple-system,system-ui,sans-serif;font-style:normal;letter-spacing:0;
+    color:#dcdce1;text-transform:none}
+  body.nb .dtFk i.dtFkSchloss{font-size:9px}
+}
+@media (min-width: 900px){
+  /* Combined traegt drei Reiter UND die Fensterknoepfe: enger setzen,
+     Reiter nie umbrechen (sonst „Rotor / Log" zweizeilig). */
+  body.nb .dtKopf .dtReiter{white-space:nowrap}
+  body.nb .dtKopf:has(.dtReiter[data-reiter]){gap:5px}
+  body.nb .dtKopf:has(.dtReiter[data-reiter]) .dtReiter{padding-left:6px;padding-right:6px}
+  body.nb .dtKopf:has(.dtReiter[data-reiter]) .dtFk{gap:3px;margin-left:4px}
+}
+@media (min-width: 900px){
+  body.nb .dtKopf:has(.dtReiter[data-reiter]) .dtReiter{letter-spacing:0}
+  body.nb .dtKopf:has(.dtReiter[data-reiter]) .dtFk i{width:14px}
+}
+@media (min-width: 900px){
+  /* Groessengriff wie am Mac (WindowChrome.cpp ResizeGrip): 16x16 unten
+     rechts, Schraegstriche off 4 und 8 in kTextPrimary, 1 px. Nur Bild. */
+  body.nb #dtLinks .schicht:not([hidden]){
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M9.5 13.5L13.5 9.5M5.5 13.5L13.5 5.5' stroke='%23dcdce1' stroke-width='1'/%3E%3C/svg%3E") no-repeat right 1px bottom 1px,#0c0c0e}
+}
