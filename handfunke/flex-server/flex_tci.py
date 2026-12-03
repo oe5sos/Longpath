@@ -1144,6 +1144,10 @@ class Geraet:
                 await self.hub.loesen("taste los")
             else:
                 self.text("trx:0,false;")
+        elif name == "ping":
+            # Laufzeitmessung der App (Verbindungsanzeige "NN ms" wie am Mac):
+            # sofort zurueck, ohne die Flex zu fragen.
+            self.text(f"pong:{a[0] if a else ''};")
         elif name == "spots":
             self.text("spots_ok:0;")
         elif name == "log_last":
