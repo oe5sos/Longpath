@@ -373,6 +373,10 @@ class Flex(asyncio.DatagramProtocol):
         self.pan_id = None
         self.ton_strom = None
         self.smeter_dbm = None
+        # PA-Versorgung und -Temperatur (RAD:+13.8A Volts /256, RAD:PATEMP
+        # degC /64 -- AetherSDR MeterModel::convertRaw, FlexLib Meter.cs).
+        self.pa_volt = None
+        self.pa_temp = None
         self.offen = False
         self._richtet = False          # ein filt zum Richten ist unterwegs
         self._nr = 0
@@ -852,6 +856,11 @@ class Flex(asyncio.DatagramProtocol):
                 if (m.get("nam") == "LEVEL"
                         and m.get("num") == str(self.slice_nr)):
                     self.smeter_dbm = roh / 128.0
+                elif m.get("src", "").startswith("RAD") and m.get("nam") == "+13.8A":
+                    self.pa_volt = roh / 256.0
+                elif m.get("src", "").startswith("RAD") and m.get("nam") == "PATEMP":
+                    self.pa_temp = (roh / 64.0 if m.get("unit") == "degC"
+                                    else (roh / 64.0 - 32.0) * 5.0 / 9.0)
                 # Leistung und SWR wie AetherSDR (MeterModel::convertRaw,
                 # FlexLib Meter.cs): dBm und SWR roh/128, FWDPWR in dBm -> W.
                 elif m.get("src", "").startswith("TX") and m.get("nam") == "FWDPWR":
@@ -1561,6 +1570,13 @@ class Hub:
                     g.text(f"tx_sensors:0,-100.0,{w:.1f},{w:.1f},{f.tx_swr:.2f};")
                 if g.meter_an and f.smeter_dbm is not None:
                     g.text(f"rx_sensors:0,{f.smeter_dbm:.1f};")
+                # PA-Zeile der App (kein TCI-Befehl, eigener): einmal je Sekunde.
+                if ((f.pa_volt is not None or f.pa_temp is not None)
+                        and time.monotonic() - getattr(g, "pa_zeit", 0.0) > 1.0):
+                    g.pa_zeit = time.monotonic()
+                    v = "" if f.pa_volt is None else f"{f.pa_volt:.2f}"
+                    c = "" if f.pa_temp is None else f"{f.pa_temp:.1f}"
+                    g.text(f"pa_sensors:{v},{c};")
 
     async def bediene(self, leser, schreiber):
         g = Geraet(self, leser, schreiber)
