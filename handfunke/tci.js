@@ -341,6 +341,9 @@ export class TciLink extends EventTarget {
       case 'rx_bin_enable': { const t = int(0); if (t !== null && t < 2) s.bin[t] = bool(1); break; }
       // L/R (rx_balance:rx,kanal,-40..40); Longpath schickt beide Kanaele gleich.
       case 'rx_balance':    { const t = int(0); if (t !== null && t < 2 && int(1) === 0) s.balance[t] = num(2); break; }
+      // PA-Spannung und -Temperatur (2026-12-03): kein TCI-Befehl, die Flex-Bruecke
+      // schickt sie aus den Flex-Metern RAD:+13.8A / RAD:PATEMP. Leer = unbekannt.
+      case 'pa_sensors':    { s.paVolt = num(0); s.paTemp = num(1); s.paZeit = Date.now(); break; }
       case 'rx_anf_enable': { const t = int(0); if (t !== null && t < 2) s.anf[t] = bool(1); break; }
       case 'rx_nr_enable':  { const t = int(0); if (t !== null && t < 2) s.nr[t]  = bool(1); break; }
       case 'rx_nr_enable_ex': {

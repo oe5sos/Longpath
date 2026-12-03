@@ -947,6 +947,10 @@ class Verbindung(threading.Thread):
                 if getattr(self, 'alc_an', False):
                     self.sende_text('tx_alc:0,%.1f;' % (-2.0 + 1.5 * math.sin(jetzt * 1.7)))
 
+            # PA-Werte wie die Flex-Bruecke (pa_sensors:<volt>,<grad>;), einmal je Sekunde.
+            if jetzt - getattr(self, 'pa_zeit', 0) > 1.0:
+                self.pa_zeit = jetzt
+                self.sende_text('pa_sensors:%.1f,%.1f;' % (13.8 + 0.1 * math.sin(jetzt / 7), 31.0 + math.sin(jetzt / 11)))
             if self.rx_sensors_an and jetzt - smeter_zeit > self.rx_sensors_ms / 1000.0:
                 smeter_zeit = jetzt
                 dbm = -83 + 9 * math.sin(jetzt / 2.2) + random.gauss(0, 1.2)

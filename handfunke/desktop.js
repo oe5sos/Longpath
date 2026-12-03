@@ -205,7 +205,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const fuss = document.querySelector('footer');
       const fl = mk('<span class="dtZustaende"><b id="dtMox">MOX</b><b id="dtTune">TUNE</b>' +
         '<b id="dtLock">LOCK</b></span>');
-      const fr = mk('<span class="dtTci">TCI <b id="dtTciW">—</b></span>');
+      // PA-Zeile wie SystemTile am Mac („PA 13.8V 31.0°C"); nur, wenn die
+      // Station sie meldet (Flex-Bruecke pa_sensors), sonst unsichtbar.
+      const fr = mk('<span class="dtTci"><span class="dtPa" id="dtPa" hidden>PA <b id="dtPaW"></b></span>TCI <b id="dtTciW">—</b></span>');
       fuss.insertBefore(fl, fuss.firstChild);
       fuss.insertBefore(fr, $('onAir'));
       gebaut.push(fl, fr);
@@ -484,6 +486,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const tw = document.getElementById('dtTciW');
       const tt = link.ready ? 'On' : 'Off';
       if (tw && tw.textContent !== tt) { tw.textContent = tt; tw.classList.toggle('an', link.ready); }
+      const pa = document.getElementById('dtPa'), pw = document.getElementById('dtPaW');
+      if (pa && pw) {
+        const st = link.st, frisch = link.ready && st.paZeit && Date.now() - st.paZeit < 5000;
+        const teile = [];
+        if (frisch && st.paVolt != null) { teile.push(st.paVolt.toFixed(1) + 'V'); }
+        if (frisch && st.paTemp != null) { teile.push(st.paTemp.toFixed(1) + '°C'); }
+        const pt = teile.join(' ');
+        pa.hidden = !pt;
+        if (pw.textContent !== pt) { pw.textContent = pt; }
+      }
     }
     const ph = document.getElementById('dtPanHz');
     if (ph) {

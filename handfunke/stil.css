@@ -1140,6 +1140,9 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.nb footer .dtTci{margin-left:auto;margin-right:14px;font-size:10px;color:#6b6b71;letter-spacing:.1em}
   body.nb footer .dtTci b{color:#6b6b71}
   body.nb footer .dtTci b.an{color:#4caf7a}
+  /* PA-Zeile wie MetricLabel am Mac: Beschriftung #607080 9px, Wert #8aa8c0 11px */
+  body.nb footer .dtTci .dtPa{margin-right:16px;font-size:9px;color:#607080;letter-spacing:.05em}
+  body.nb footer .dtTci .dtPa b{color:#8aa8c0;font-size:11px;font-weight:600;letter-spacing:0}
 }
 @media (min-width: 900px){
   body.nb #dtGitter > header{grid-row:1}
