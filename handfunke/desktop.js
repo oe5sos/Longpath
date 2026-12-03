@@ -557,13 +557,14 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const balZiel = mk('<div class="dtBal"><span class="caps">L</span></div>');
       comb.insertBefore(balZiel, ersteFb);
       gebaut.push(balZiel);
-      abschnitt('Squelch', ersteFb);
+      // Runde 24: am Mac stehen SQL und AGC ohne eigene Ueberschrift.
+      abschnitt('Squelch', ersteFb).classList.add('dtOhneKopf');
       spiegel(['sql']);
       // Am Mac gibt es keinen Abschnitt FILTER: die Breite steht oben in der
       // Kopfzeile, der Schritt in der Pillenleiste. Die Zeilen bleiben im
       // Baum (fbText wird weiter gefuellt), nur unsichtbar.
       abschnitt('Filter', ersteFb).classList.add('dtFilterKopf');
-      abschnitt('Regelung', comb.querySelector('.dtAgc'));
+      abschnitt('Regelung', comb.querySelector('.dtAgc')).classList.add('dtOhneKopf');
       // Schieber fuer SQL (neben dem Knopf) und AGC-T (unter der AGC-Zeile)
       // wie am Mac. Waehrend des Ziehens hoechstens alle 100 ms senden, beim
       // Loslassen den Endwert; angezeigt wird, was die Station meldet.
@@ -597,6 +598,45 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const sqlNach = schieber('sql', sqlZeile, null);
       const agcZeile = comb.querySelector('.dtAgc');
       const agcNach = schieber('agc', comb, agcZeile.nextSibling, 'AGC-T');
+      // AGC-Zeile wie am Mac (Vorlage 30.11.): Auswahl „Med ▾", daneben
+      // AGC-T mit dem Wert rechts, der Schieber darunter ueber die ganze
+      // Breite. Die Auswahl tippt die AGC-Pille an und liest ihren Zustand.
+      {
+        const agcSchieber = agcZeile.nextSibling;
+        const wahl = document.createElement('select');
+        wahl.className = 'dtAgcWahl';
+        // Das Combined haengt hier noch nicht im Dokument: $('agc') waere
+        // null und der ganze Aufbau braeche ab. Also aus der Zeile selbst.
+        const agcPillen = agcZeile.querySelector('#agc');
+        for (const c of (agcPillen ? agcPillen.querySelectorAll('.chip') : [])) {
+          const o = document.createElement('option'); o.textContent = c.textContent.trim(); wahl.append(o);
+        }
+        wahl.addEventListener('change', () => {
+          const c = agcPillen && [...agcPillen.querySelectorAll('.chip')].find((x) => x.textContent.trim() === wahl.value);
+          if (c) { c.click(); }
+        });
+        agcZeile.prepend(wahl);
+        gebaut.push(wahl);
+        if (agcSchieber && agcSchieber.classList.contains('dtSchieber')) {
+          const n = agcSchieber.querySelector('.caps'), w = agcSchieber.querySelector('.dtW');
+          if (n) { agcZeile.append(n); gebaut.push(n); }
+          if (w) { agcZeile.append(w); gebaut.push(w); }
+          agcSchieber.classList.add('dtVoll');
+        }
+        const agcTakt = setInterval(() => {
+          // Pillen koennen spaeter kommen (Fassung des Servers): nachziehen.
+          const namen = agcPillen ? [...agcPillen.querySelectorAll('.chip')].map((x) => x.textContent.trim()) : [];
+          if (wahl.dataset.namen !== namen.join(',')) {
+            wahl.dataset.namen = namen.join(',');
+            wahl.replaceChildren(...namen.map((n) => { const o = document.createElement('option'); o.textContent = n; return o; }));
+          }
+          const an = agcPillen && agcPillen.querySelector('.chip.on');
+          const t = an ? an.textContent.trim() : '';
+          if (t && wahl.value !== t && document.activeElement !== wahl) { wahl.value = t; }
+        }, 250);
+        gebaut.push({ remove: () => clearInterval(agcTakt) });
+      }
+      comb.querySelector('[data-spiegel="nb"]').parentNode.classList.add('dtKlein');
       const balNach = schieber('bal', balZiel, null);
       balZiel.insertAdjacentHTML('beforeend', '<span class="caps">R</span>');
       const schieberTakt = setInterval(() => {

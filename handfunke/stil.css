@@ -1905,3 +1905,23 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtFlKn b.aus{opacity:.35;cursor:default}
   body.nb .dtFk .dtFkOpt.an{color:#c8d8e8}
 }
+
+/* Runde 24: Combined wie die Vorlage vom 30.11. — SQL und AGC ohne
+   Ueberschrift, NB/APF als kleine Knoepfe, AGC-Zeile „Med ▾ · AGC-T · Wert"
+   mit dem Schieber darunter ueber die volle Breite. */
+.dtAgcWahl{display:none}
+@media (min-width:900px){
+  body.nb .dtAbschnitt.dtOhneKopf{display:none}
+  body.nb .dtDspZeile.dtKlein{justify-content:flex-start}
+  body.nb .dtDspZeile.dtKlein .chip{flex:0 0 auto;min-width:46px;padding:0 10px}
+  body.nb .dtAgc > span.caps:first-of-type{display:none}
+  body.nb .dtAgc #agc,body.nb .dtAgc #agcWert{display:none!important}
+  body.nb .dtAgc{display:flex;align-items:center;gap:8px;margin-top:6px}
+  body.nb .dtAgcWahl{display:block;height:24px;min-width:74px;padding:0 24px 0 10px;
+    background:#1a1a1e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23c8c8ce'/%3E%3C/svg%3E") no-repeat right 8px center;
+    border:1px solid #2c2c31;border-radius:6px;color:#e6e6ea;font:600 12px/1 -apple-system,system-ui,sans-serif;
+    -webkit-appearance:none;appearance:none}
+  body.nb .dtAgc > .dtW{margin-left:auto}
+  body.nb .dtSchieber.dtVoll{display:flex}
+  body.nb .dtSchieber.dtVoll input{flex:1 1 auto;width:100%}
+}

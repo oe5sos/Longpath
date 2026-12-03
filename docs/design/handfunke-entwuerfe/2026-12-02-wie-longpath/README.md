@@ -366,3 +366,9 @@ stellt die Flex auf die Fensterbreite (xpixels).
   1 s/3 s/8 s (`PeakHold` kShortMs/kMediumMs/kLongMs, Grund 3 s), Reset
   (`PeakHold::reset`). Die „PK"-Fußzeile folgt. Gemerkt im Browser.
   Die Klapptafel teilen sich ⚙ Panadapter und ⚙ S-Meter (`klappTafel`).
+- **Combined näher an der Vorlage vom 30.11.**: SQL und AGC ohne eigene
+  Überschrift; NB/APF als kleine Knöpfe links (wie NB · SNB · APF); die
+  AGC-Zeile als Auswahl „Med ▾" · AGC-T · Wert rechts, der Schieber
+  darunter über die ganze Breite. Die Auswahl tippt die AGC-Pille an und
+  liest ihren Zustand — kein zweiter Weg. BIN stand schon neben MUTE.
+  SNB und S-ATT fehlen weiter, TCI kennt sie nicht.
