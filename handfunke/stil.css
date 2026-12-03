@@ -1424,8 +1424,7 @@ body.nb svg .tlK{display:none}
   body.nb #instrumente .kopf .chipw.aus{color:#6b5630!important}
   body.nb #instrumente .meter::after,body.nb #swrBox::after{left:12px!important;bottom:14px!important;
     font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.18em!important;color:#909096!important}
-  body.nb #swrBox::before{content:"LIM 2.5";position:absolute;left:58px;bottom:13px;
-    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630}
+  /* PK/LIM jetzt als echtes Feld (#sPkLim, #swrPkLim), weil PK sich bewegt. */
 }
 /* Spot-Liste in der schmalen Spalte: ohne die Quellen-Spalte, sonst lief
    das Alter 38 px ueber den Rand (gemessen bei 1440 px). */
@@ -1452,4 +1451,15 @@ body.nb svg .tlK{display:none}
    Laufweite) schob es im Raster nach rechts und liess es auf 44 px schrumpfen. */
 @media (min-width: 900px){
   body.nb #schritte .chip.sperre{margin-left:0;letter-spacing:.01em}
+}
+
+/* ═══ Wie Longpath, Runde 6 (2026-12-03): PK in der Fusszeile, Nachlaufzeiger ═══
+   InstrumentFooter: Versal links, Mitte „PK … · LIM …" Monospace 11 px in
+   kAmberDim, Wert rechts. Am Handy keine Fusszeile -- dort bleibt der Chip. */
+.pkLim{display:none}
+@media (min-width: 900px){
+  body.nb #instrumente .pkLim{display:block;position:absolute;bottom:13px;
+    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630;white-space:nowrap}
+  body.nb #sPkLim{left:74px}
+  body.nb #swrPkLim{left:52px}
 }

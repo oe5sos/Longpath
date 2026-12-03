@@ -17,7 +17,7 @@ import { bildIstAlt } from './aufwachen.js';
 import { desktopStarten } from './desktop.js';
 import { listeLesen, istLesen, pillenText, fehlerText as antFehlerText,
          ALT_HINWEIS, WARTE_MS as ANT_WARTE_MS } from './antenne.js';
-import { zeiger as zeigerBauen, sEinheiten, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
+import { zeiger as zeigerBauen, sEinheiten, sText, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
 import { standLesen, zustandText, fehlerText as rotorFehlerText,
          peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung as RotorSicherung,
          DREHT } from './rotor.js';
@@ -4243,6 +4243,10 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const w = parseFloat($('sbar').style.width) || 0;
     const dbmS = (link.ready && link.st.vfo[state.trx] && link.st.vfo[state.trx][0]) ? link.st.smeter[state.trx] : null;
     zeigerS(dbmS === null || dbmS === undefined ? null : sEinheiten(dbmS));
+    // Fusszeile wie InstrumentFooter am Mac: „PK S9+10" (gehaltene Spitze).
+    const pkS = zeigerS.spitze();
+    const pkSt = 'PK ' + (pkS === null ? '—' : sText(pkS));
+    if ($('sPkLim').textContent !== pkSt) { $('sPkLim').textContent = pkSt; }
     for (const id of ['sval', 'swrWert', 'rotorGradK']) {
       const e = $(id); if (e) { e.classList.toggle('aus', !e.textContent.trim() || e.textContent.trim() === '—'); }
     }
@@ -4274,6 +4278,11 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
       $('swrWert').textContent = '—';
       zeigerW(null);
     }
+    // „PK 1.4 · LIM 2.5" wie am Mac; LIM ist eine Eigenschaft der Skala und
+    // bleibt auch ohne Messung stehen (NeedleInstrument::refreshFooter).
+    const pkW = zeigerW.spitze();
+    const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(1)) + ' · LIM 2.5';
+    if ($('swrPkLim').textContent !== pkWt) { $('swrPkLim').textContent = pkWt; }
     // Leistung daneben, nach derselben Regel: nur beim Senden und nur frisch.
     const p = link.st.txPower;
     const pw = (sendet && frisch && p !== null && p >= 0)

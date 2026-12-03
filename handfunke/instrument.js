@@ -20,10 +20,14 @@ const el = (t, a) => { const e = document.createElementNS(NS, t);
 
 // Mass der Vorlage
 const CX = 260, CY = 168, R = 148, W = 13, D0 = 168, D1 = 12;
+/** Haltezeit der Spitze, wie PeakHold::kMediumMs am Mac. */
+export const SPITZE_HALTEN_MS = 3000;
 export const ZEIGER_VIEWBOX = '96 8 328 172';
 
 /** dBm -> S-Einheiten (S9 = -73 dBm, 6 dB je Stufe, darueber 10 dB). */
 export const sEinheiten = (dbm) => (dbm <= -73 ? (dbm + 127) / 6 : 9 + (dbm + 73) / 10);
+/** S-Einheiten als Text wie am Mac: S7, S9, S9+20. */
+export const sText = (s) => (s <= 9 ? 'S' + Math.max(0, Math.round(s)) : 'S9+' + Math.round((s - 9) * 10));
 const sigFrac = (s) => (s <= 9 ? (s / 9) * 0.66 : 0.66 + ((s - 9) / 6) * 0.34);
 
 export const SIG_KLEIN = {
@@ -92,13 +96,29 @@ export function zeiger(svg, cfg, kennung) {
   if (cfg.voll) { teilung(cfg.voll.ticks, cfg.voll.minor, 'tlV'); }
   const edge = el('line', { stroke: C.meas, 'stroke-width': 1.8, opacity: '.75' });
   const needle = el('line', { stroke: C.meas, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
+  // Nachlaufzeiger wie am Mac (InstrumentPainter.cpp paintPeakNeedle):
+  // kurzer Strich am aeusseren Rand, 13 Einheiten lang, 2 breit, matt
+  // (kAmberDim, Deckkraft 0,6). Haltezeit wie PeakHold.h: 3 s, kein
+  // Abklingen -- nach der Haltezeit faellt die Spitze auf den Messwert.
+  const spitzeStrich = el('line', { stroke: C.dim, 'stroke-width': 2, 'stroke-linecap': 'round', opacity: '.6', visibility: 'hidden' });
+  svg.appendChild(spitzeStrich);
   svg.appendChild(edge); svg.appendChild(needle);
   svg.appendChild(el('circle', { cx: CX, cy: CY, r: 7, fill: '#15151a', stroke: C.dim, 'stroke-width': 1.4 }));
-  return (v) => {
+  let pk = null, pkZeit = 0;
+  const update = (v) => {
     if (v === null || v === undefined || isNaN(v)) {          // ohne Messung nur das Zifferblatt
       fill.setAttribute('d', ''); needle.setAttribute('visibility', 'hidden'); edge.setAttribute('visibility', 'hidden');
+      spitzeStrich.setAttribute('visibility', 'hidden'); pk = null;   // wie PeakHold::forget()
       glow.setAttribute('opacity', '.55'); return;
     }
+    const jetzt = performance.now();
+    if (pk === null || v >= pk || jetzt - pkZeit > SPITZE_HALTEN_MS) { pk = v; pkZeit = jetzt; }
+    if (pk > v) {
+      const ap = deg(pk), r0 = R - W / 2 - 3, q0 = pt(r0 - 13, ap), q1 = pt(r0, ap);
+      spitzeStrich.setAttribute('x1', q0[0].toFixed(1)); spitzeStrich.setAttribute('y1', q0[1].toFixed(1));
+      spitzeStrich.setAttribute('x2', q1[0].toFixed(1)); spitzeStrich.setAttribute('y2', q1[1].toFixed(1));
+      spitzeStrich.removeAttribute('visibility');
+    } else { spitzeStrich.setAttribute('visibility', 'hidden'); }
     needle.removeAttribute('visibility'); edge.removeAttribute('visibility');
     const a = deg(v), over = cfg.threshold != null && v > cfg.threshold, col = over ? C.danger : C.meas;
     fill.setAttribute('d', sector(R - W / 2 - 2, 12, D0, a));
@@ -111,6 +131,9 @@ export function zeiger(svg, cfg, kennung) {
     edge.setAttribute('x1', e0[0].toFixed(1)); edge.setAttribute('y1', e0[1].toFixed(1));
     edge.setAttribute('x2', e1[0].toFixed(1)); edge.setAttribute('y2', e1[1].toFixed(1)); edge.setAttribute('stroke', col);
   };
+  /** Die gehaltene Spitze (null ohne Messung) -- fuer „PK" in der Fusszeile. */
+  update.spitze = () => pk;
+  return update;
 }
 
 /**

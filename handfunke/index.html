@@ -157,6 +157,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 <div class="meter schicht">
   <div class="kopf"><span class="caps">S-Meter</span><span class="chipw" id="sval">—</span></div>
   <svg class="ring" id="gaugeSvg" aria-label="S-Meter"></svg>
+  <span class="pkLim" id="sPkLim">PK —</span>
   <div class="sdb" id="sdb" hidden></div>
   <div class="row">
     <span class="caps">Signal</span>
@@ -170,6 +171,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 <div class="schicht instr" id="swrBox">
   <div class="kopf"><span class="caps">SWR</span><span class="chipw aus" id="swrWert">—</span></div>
   <svg class="ring" id="swrSvg" aria-label="SWR"></svg>
+  <span class="pkLim" id="swrPkLim">PK — · LIM 2.5</span>
   <!-- Sendeleistung neben dem SWR (2026-11-25): tx_sensors Feld 2 (rms-Watt).
        Wie das SWR nur beim Senden, sonst „—". ALC liefert Longpath ueber TCI
        nicht in tx_sensors; sie kommt als eigene Zeile darunter. -->
