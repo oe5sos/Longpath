@@ -96,8 +96,12 @@ export function marken(zeilen, mitteHz, spanneHz, breitePx,
     const anfang = m.x - beschriftungPx / 2;
     let r = 0;
     while (r < reihen && anfang < endet[r]) r++;
+    // Kein Platz in den Reihen: `uebrig` -- das Bild sammelt solche Marken
+    // wie am Mac in ein "+N"-Abzeichen, statt Schrift auf Schrift zu legen
+    // (2026-12-03, am Handy lagen DL1BBB, S57CCC und G4LMN uebereinander).
+    m.uebrig = r >= reihen;
     m.reihe = Math.min(r, reihen - 1);
-    endet[m.reihe] = m.x + beschriftungPx / 2;
+    if (!m.uebrig) endet[m.reihe] = m.x + beschriftungPx / 2;
   }
   return aus;
 }

@@ -1612,6 +1612,7 @@ function zeichneBild() {
       } else for (const m of spotMarken) {
         // Die hervorgehobene Station zeichnet der Block danach, oben auf.
         if (ft8MarkiertIst(m.ruf)) { continue; }
+        if (m.uebrig) { continue; }   // kommt ins "+N" darunter
         const unterDemRegler = (m.x + 27) > sperrVonX;
         const oben = unterDemRegler ? sperrBisY + ersteZeile : ersteZeile;
         const y = oben + m.reihe * 11;       // Schriftgrundlinie
@@ -1638,6 +1639,37 @@ function zeichneBild() {
         panCtx.fillText(m.ruf, m.x, y);
       }
       panCtx.globalAlpha = 1;
+      // "+N" am Handy wie am Mac: was in drei Reihen keinen Platz fand, wird
+      // je 40 px gesammelt und als Abzeichen in die letzte Reihe gesetzt,
+      // rechts neben die Schrift, die dort schon steht. Antippen klappt die
+      // Liste auf (dieselbe spotGruppen-Abfrage wie am Notebook).
+      if (!istNb()) {
+        const ueber = new Map();
+        for (const m of spotMarken) {
+          if (!m.uebrig || ft8MarkiertIst(m.ruf)) { continue; }
+          const fach = Math.floor(m.x / 40);
+          if (!ueber.has(fach)) { ueber.set(fach, []); }
+          ueber.get(fach).push(m);
+        }
+        const belegt = spotMarken.filter((m) => m.kasten && !m.uebrig).map((m) => m.kasten);
+        for (const liste of ueber.values()) {
+          const x = liste.reduce((s, m) => s + m.x, 0) / liste.length;
+          const t = `+${liste.length}`;
+          const unterDemRegler = (x + 27) > sperrVonX;
+          const y = (unterDemRegler ? sperrBisY + ersteZeile : ersteZeile) + 2 * 11;
+          const r = { x: 0, y: y - hoch - 1, b: panCtx.measureText(t).width + 8, h: hoch + 3 };
+          r.x = Math.max(0, Math.min(W - r.b, x - r.b / 2));
+          const schneidet = (q) => r.x < q.x + q.b && q.x < r.x + r.b && r.y < q.y + q.h && q.y < r.y + r.h;
+          for (let q = belegt.find(schneidet); q; q = belegt.find(schneidet)) { r.x = q.x + q.b + 3; }
+          if (r.x + r.b > W) { continue; }
+          belegt.push(r);
+          spotGruppen.push({ kasten: r, spots: liste });
+          panCtx.fillStyle = 'rgba(48,80,112,0.78)';
+          panCtx.beginPath(); panCtx.roundRect(r.x, r.y, r.b, r.h, 3); panCtx.fill();
+          panCtx.fillStyle = '#d8a55f';
+          panCtx.fillText(t, r.x + r.b / 2, y);
+        }
+      }
       panCtx.textAlign = 'left';
     }
     // ── Aus der FT8-Liste angetippt (2026-11-26) ───────────────────────
