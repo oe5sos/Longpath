@@ -909,7 +909,8 @@ function wfZeigen() {
   }
   wfAnzCtx.imageSmoothingEnabled = true;
   wfAnzCtx.imageSmoothingQuality = 'high';
-  wfAnzCtx.drawImage(wf, 0, 0, wf.width, wf.height, 0, 0, wfAnz.width, wfAnz.height);
+  if (!wfLive && wfRing && istNb()) { ringZeigen(); }
+  else { wfAnzCtx.drawImage(wf, 0, 0, wf.width, wf.height, 0, 0, wfAnz.width, wfAnz.height); }
   if (istNb()) { zeitStreifen(); }
 }
 
@@ -918,27 +919,31 @@ function wfZeigen() {
 // halbdurchsichtig in kPanelBg (Alpha 220), keine Trennlinie; alle 5 s ein
 // 4 px langer Strich in kTextTertiary und „Ns" in kSpectrumGridText, Schrift
 // kFontMicro (7 px). Die Zeit je Zeile misst die App selbst, weil die
-// Bildrate vom Geraet abhaengt (Flex ~12/s, Longpath-TCI anders). Den
-// LIVE-Knopf gibt es nicht: die App kann den Wasserfall nicht anhalten.
+// Bildrate vom Geraet abhaengt (Flex ~12/s, Longpath-TCI anders). LIVE und
+// Zuruecklaufen siehe unten (wfRing).
 const wfZeilenZeiten = [];
 function wfZeileGezaehlt() {
   const t = performance.now();
   wfZeilenZeiten.push(t);
   while (wfZeilenZeiten.length > 2 && t - wfZeilenZeiten[0] > 3000) { wfZeilenZeiten.shift(); }
 }
-function zeitStreifen() {
+function msJeWfZeile() {
   const n = wfZeilenZeiten.length;
-  if (n < 3) { return; }
-  const msJeZeile = (wfZeilenZeiten[n - 1] - wfZeilenZeiten[0]) / (n - 1);
+  return n < 3 ? 0 : (wfZeilenZeiten[n - 1] - wfZeilenZeiten[0]) / (n - 1);
+}
+function zeitStreifen() {
+  const msJeZeile = msJeWfZeile();
+  if (!(msJeZeile > 0)) { return; }
   const dpr = anzDpr, h = wfAnzHoehe;
   const gesamtS = WF_ZEILEN * msJeZeile / 1000;          // so viel Zeit zeigt das Bild
   if (!(gesamtS > 0)) { return; }
   const c = wfAnzCtx;
   c.save();
   c.scale(dpr, dpr);
-  const x0 = panBreite - 36;
+  const sb = zeitStreifenBreite();
+  const x0 = panBreite - sb;
   c.fillStyle = 'rgba(12,12,14,' + (220 / 255).toFixed(3) + ')';
-  c.fillRect(x0, 0, 36, h);
+  c.fillRect(x0, 0, sb, h);
   c.font = '7px -apple-system, system-ui, sans-serif';
   c.textBaseline = 'middle';
   const oben = 4, hoehe = h - oben;
@@ -946,10 +951,147 @@ function zeitStreifen() {
     const y = oben + Math.round(sek / gesamtS * hoehe);
     if (y > h - 5) { continue; }
     c.fillStyle = '#909096'; c.fillRect(x0, y, 4, 1);
-    c.fillStyle = '#9aa0a8'; c.fillText(sek + 's', x0 + 6, y);
+    c.fillStyle = '#9aa0a8';
+    if (wfLive) {
+      c.fillText(sek + 's', x0 + 6, y);
+    } else {
+      // Angehalten: die UTC-Zeit der Zeile, rechtsbuendig, wie
+      // pausedTimeLabelForAge ("-HH:mm:ssZ").
+      const t = ringZeitFuerAlter(wfVersatz + Math.round(sek * 1000 / msJeZeile));
+      if (t) {
+        const d = new Date(t), zz = (v) => String(v).padStart(2, '0');
+        const txt = '-' + zz(d.getUTCHours()) + ':' + zz(d.getUTCMinutes()) + ':' + zz(d.getUTCSeconds()) + 'Z';
+        c.textAlign = 'right'; c.fillText(txt, panBreite - 4, y); c.textAlign = 'left';
+      }
+    }
   }
   c.restore();
 }
+
+// ── LIVE und Zuruecklaufen im Wasserfall wie am Mac (2026-12-03) ────────────
+//
+// SpectrumWidget (Sub-Epic E, aus AetherSDR): der Wasserfall merkt sich eine
+// lange Historie. Zieht man den Zeitstreifen rechts nach OBEN, laeuft das
+// Bild zurueck (die ganze Streifenhoehe = die ganze Historie); dann ist es
+// angehalten, der Streifen wird 72 px breit und zeigt UTC-Zeiten, und der
+// LIVE-Knopf leuchtet rot. Ein Klick auf LIVE kehrt zurueck. Angehalten
+// waechst der Versatz mit jeder neuen Zeile, damit das Bild wirklich steht.
+//
+// Abweichungen: der Mac haelt 20 min; hier 6000 Zeilen (an der Flex mit
+// ~12 Zeilen/s gut 8 min, 9 MB), und nur am Notebook, wo der Streifen
+// steht. Der LIVE-Knopf ist angehalten 40 x 16 statt 40 x 20, weil die
+// Frequenzskala der App 18 px hoch ist (am Mac 28).
+const WF_RING = 6000;
+let wfRing = null, wfRingCtx = null, ringKopf = 0, ringAnzahl = 0;
+const ringZeiten = new Float64Array(WF_RING);
+let wfLive = true, wfVersatz = 0;
+const zeitStreifenBreite = () => (wfLive ? 36 : 72);
+
+function ringBereit() {
+  if (wfRing || !istNb()) { return !!wfRing; }
+  wfRing = document.createElement('canvas');
+  wfRing.width = DATENPUNKTE; wfRing.height = WF_RING;
+  wfRingCtx = wfRing.getContext('2d');
+  wfRingCtx.fillStyle = WF_BG; wfRingCtx.fillRect(0, 0, wfRing.width, WF_RING);
+  return true;
+}
+/** Neueste Zeile oben: der Kopf laeuft rueckwaerts durch den Ring. */
+function ringZeile(bild) {
+  if (!ringBereit()) { return; }
+  ringKopf = (ringKopf - 1 + WF_RING) % WF_RING;
+  wfRingCtx.putImageData(bild, 0, ringKopf);
+  ringZeiten[ringKopf] = Date.now();
+  if (ringAnzahl < WF_RING) { ringAnzahl++; }
+  if (!wfLive) { wfVersatz = Math.min(wfVersatz + 1, maxVersatz()); }
+}
+const maxVersatz = () => Math.max(0, ringAnzahl - WF_ZEILEN);
+function ringZeitFuerAlter(alter) {
+  if (alter < 0 || alter >= ringAnzahl) { return 0; }
+  return ringZeiten[(ringKopf + alter) % WF_RING];
+}
+function ringLeeren() {
+  if (wfRing) { wfRingCtx.fillStyle = WF_BG; wfRingCtx.fillRect(0, 0, wfRing.width, WF_RING); }
+  ringAnzahl = 0; ringKopf = 0; ringZeiten.fill(0);
+  wfLive = true; wfVersatz = 0;
+}
+/** WF_ZEILEN Zeilen ab dem Versatz auf die Anzeige -- hoechstens zwei
+ *  Stuecke, weil der Ring am Ende umbricht. */
+function ringZeigen() {
+  const k = wfAnz.height / WF_ZEILEN;
+  wfAnzCtx.fillStyle = WF_BG; wfAnzCtx.fillRect(0, 0, wfAnz.width, wfAnz.height);
+  let start = (ringKopf + wfVersatz) % WF_RING, rest = WF_ZEILEN, dy = 0;
+  while (rest > 0) {
+    const n = Math.min(rest, WF_RING - start);
+    wfAnzCtx.drawImage(wfRing, 0, start, wfRing.width, n, 0, dy * k, wfAnz.width, n * k);
+    rest -= n; dy += n; start = 0;
+  }
+}
+function wfLiveSetzen(live) {
+  if (live) { wfVersatz = 0; }
+  if (wfLive === live) { return; }
+  wfLive = live; wfDreck = true;
+}
+/** LIVE-Knopf rechts in der Frequenzskala, wie waterfallLiveButtonRect. */
+function liveKnopfRechteck(W, y0) {
+  const w = wfLive ? 32 : 40, h = 16;
+  return { x: W - w - 2, y: y0 + 1, w, h };
+}
+function liveKnopfZeichnen(W, y0) {
+  const r = liveKnopfRechteck(W, y0), c = panCtx;
+  c.beginPath(); c.roundRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1, 6);
+  if (wfLive) {
+    const g = c.createLinearGradient(0, r.y, 0, r.y + r.h);
+    g.addColorStop(0, '#2a2a30'); g.addColorStop(1, '#1c1c21');
+    c.fillStyle = g; c.fill(); c.strokeStyle = '#3a3a42'; c.stroke();
+  } else {
+    c.fillStyle = '#c0392b'; c.fill(); c.strokeStyle = '#e05a4a'; c.stroke();
+  }
+  c.font = 'bold 7px -apple-system, system-ui, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = wfLive ? '#a6a6ac' : '#fff';
+  c.fillText('LIVE', r.x + r.w / 2, r.y + r.h / 2 + .5);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+}
+// Bedienung: vor den Abstimm-Handlern des Rahmens (#scope), darum hier am
+// Canvas selbst und mit stopPropagation -- ein Griff an den Zeitstreifen
+// darf nie das Geraet verstimmen.
+let wfZieh = null;
+const imStreifen = (e) => wfRing && istNb() && e.offsetX >= panBreite - zeitStreifenBreite();
+wfAnz.addEventListener('pointerdown', (e) => {
+  if (!imStreifen(e)) { return; }
+  e.stopPropagation(); e.preventDefault();
+  wfZieh = { y: e.clientY, v: wfVersatz };
+  wfAnz.setPointerCapture(e.pointerId);
+});
+wfAnz.addEventListener('pointermove', (e) => {
+  if (!wfZieh) { wfAnz.style.cursor = imStreifen(e) ? 'ns-resize' : ''; return; }
+  e.stopPropagation();
+  const max = maxVersatz();
+  const dy = wfZieh.y - e.clientY;                 // nach oben = zurueck
+  const neu = Math.max(0, Math.min(max, wfZieh.v + Math.round(dy / Math.max(1, wfAnzHoehe) * max)));
+  if (neu !== wfVersatz) {
+    wfVersatz = neu;
+    if (neu > 0) { wfLive = false; }
+    wfDreck = true;
+  }
+});
+['pointerup', 'pointercancel'].forEach((ev) => wfAnz.addEventListener(ev, (e) => {
+  if (!wfZieh) { return; }
+  e.stopPropagation(); wfZieh = null;
+}));
+const imLiveKnopf = (e) => {
+  if (!wfRing || !istNb()) { return false; }
+  const r = liveKnopfRechteck(panBreite, panHoehe - 18);
+  return e.offsetX >= r.x && e.offsetX <= r.x + r.w && e.offsetY >= r.y && e.offsetY <= r.y + r.h;
+};
+pan.addEventListener('pointerdown', (e) => {
+  if (!imLiveKnopf(e)) { return; }
+  e.stopPropagation(); e.preventDefault();
+  wfLiveSetzen(true);
+});
+pan.addEventListener('pointermove', (e) => {
+  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : '';
+});
 const N = 1024;
 const fft = new Fft(N);
 const spec = new Float32Array(N);
@@ -1080,6 +1222,7 @@ function wasserfallLeeren() {
     wfCtx.fillRect(0, 0, wf.width, wf.height);
     wfDreck = true; wfLeer = true;
   } catch (e) { /* vor dem ersten Zeichnen */ }
+  ringLeeren();
   neueZeilen = 0;
 }
 
@@ -1111,6 +1254,14 @@ function wasserfallSchieben(dHz) {
     wfCtx.fillStyle = WF_BG;
     wfCtx.fillRect(0, 0, wf.width, wf.height);
     wfCtx.drawImage(wfPuff, dx, 0);
+    if (wfRing) {
+      // Die Historie steht genauso falsch wie das sichtbare Bild.
+      const tmp = document.createElement('canvas');
+      tmp.width = wfRing.width; tmp.height = WF_RING;
+      tmp.getContext('2d').drawImage(wfRing, 0, 0);
+      wfRingCtx.fillStyle = WF_BG; wfRingCtx.fillRect(0, 0, wfRing.width, WF_RING);
+      wfRingCtx.drawImage(tmp, dx, 0);
+    }
     wfDreck = true;
   } catch (e) { /* vor dem ersten Zeichnen */ }
 }
@@ -1161,6 +1312,10 @@ function wasserfallSchnitt() {
   try {
     wfCtx.fillStyle = 'rgba(216,165,95,.55)';   // Bernstein, wie alles Gemessene
     wfCtx.fillRect(0, 0, wf.width, 2);
+    if (wfRing) {
+      wfRingCtx.fillStyle = 'rgba(216,165,95,.55)';
+      wfRingCtx.fillRect(0, ringKopf, wf.width, 1);
+    }
     wfDreck = true;
   } catch (e) { /* vor dem ersten Zeichnen */ }
 }
@@ -1668,6 +1823,7 @@ function zeichneBild() {
     peakAnzeige(W, H, spitze);
     lupeZeichnen(W, H, lupeNachfuehren(quelle));
     frequenzSkala(W, H, SKALA);
+    if (wfRing) { liveKnopfZeichnen(W, H); }
   } else {
     for (let i = 0; i <= 3; i++) {
       const db = Math.round(hi - (hi - lo) * i / 3);
@@ -1868,6 +2024,7 @@ function zeichneBild() {
       d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2]; d[o+3] = 255;
     }
     wfCtx.putImageData(zeile, 0, 0);
+    ringZeile(zeile);
     wfZeileGezaehlt();
     // Die allererste Zeile fuellt den ganzen Puffer: statt einer leeren
     // dunkelblauen Flaeche, die erst nach gut einer Minute von oben her

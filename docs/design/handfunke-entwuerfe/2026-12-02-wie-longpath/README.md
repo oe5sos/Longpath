@@ -190,3 +190,22 @@ Bilder: `25-gebaut-runde13-*.jpg` (gegen die Attrappe).
 
 Abweichung: rechts rückt die Lupe unter den Feinschritt-Kasten und wird nie höher als bis zur ersten Spot-Reihe.
 Nur am Notebook, gemerkt im Browser (`handfunke.lupe`).
+
+## Runde 15 — LIVE und Zurücklaufen im Wasserfall (03.12., abends)
+
+Nach `SpectrumWidget` (Sub-Epic E aus AetherSDR): Am Notebook merkt sich der
+Wasserfall jetzt 6000 Zeilen (an der Flex gut 8 Minuten). Den Zeitstreifen
+rechts nach **oben** ziehen läuft zurück; die ganze Streifenhöhe entspricht
+der ganzen Historie. Angehalten wird der Streifen 72 px breit und zeigt
+UTC-Zeiten („-HH:MM:SSZ“), der **LIVE**-Knopf rechts in der Frequenzskala
+leuchtet rot, ein Klick darauf kehrt zurück. Neue Zeilen laufen weiter in
+die Historie, das angehaltene Bild bleibt stehen. Ein Griff an den Streifen
+verstimmt das Gerät nie.
+
+Abweichungen vom Mac: 6000 Zeilen statt 20 Minuten; der Knopf ist angehalten
+40 × 16 statt 40 × 20 (die Skala der App ist 18 px hoch); Handy und Tablet
+haben keinen Zeitstreifen und darum auch kein Zurücklaufen.
+
+Dazu: Die Fußzeile meldete in den ersten Sekunden nach dem Verbinden „kein
+bild — funkgerät verbunden?“, obwohl der Wasserfall schon lief (ein langsames
+Bild wurde auf 0 kB/s gerundet). Behoben in 19240b258.
