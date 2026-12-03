@@ -1009,6 +1009,10 @@ body.tabHoch #ft8Feld{margin-top:10px}
 #tabRaster .spalte{display:flex;flex-direction:column;gap:10px;min-width:0}
 #tabRaster .spalte > *{margin:0!important}
 #tabRaster .chip.more{flex:0 0 44px}
+/* Fuenf Pillen + „…" (44 px) + fuenf Luecken: die allgemeine Formel rechnet
+   mit 38 px und vier Luecken -- am Tablet hochkant rutschte „…" darum allein
+   in eine zweite Reihe (2026-12-03). */
+#tabRaster .chips.alle .chip:not(.more){flex:0 0 calc((100% - 5 * 6px - 44px) / 5)}
 
 /* Tablet quer (A): Bild links, darunter Instrumente und FT8; rechts Kopf,
    Combined, alle Pillen als Block, AF/PWR, Mikrofon. Keine Leiste oben. */
