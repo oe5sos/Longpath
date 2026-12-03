@@ -209,3 +209,17 @@ haben keinen Zeitstreifen und darum auch kein Zurücklaufen.
 Dazu: Die Fußzeile meldete in den ersten Sekunden nach dem Verbinden „kein
 bild — funkgerät verbunden?“, obwohl der Wasserfall schon lief (ein langsames
 Bild wurde auf 0 kB/s gerundet). Behoben in 19240b258.
+
+## Runde 16 — Verbindungsanzeige im Kopf (03.12., abends)
+
+Links in der Kopfzeile wie `ConnectionSegment` (TitleBar.cpp): Zustandspunkt
+(verbunden grün pulsierend #6fa384/#33684c, verbindend blau, abgerissen
+Messing, getrennt grau), „▲ … Mbps" (was die App hinausschickt: Befehle und
+Mikrofon), „— ms", „▼ … Mbps" (alles, was hereinkommt). Hintergrund kAppBg,
+Ecke 3 px, Mono halbfett, Raten #6fa384, ms in kTextGroupHead.
+Die kB/s rechts oben entfallen am Notebook.
+
+Abweichungen: zwei Nachkommastellen statt einer (die App braucht 0,03 bis
+0,2 Mbps; mit einer Stelle stünde immer 0.0 da). Die Laufzeit bleibt „— ms":
+TCI kennt kein Ping, und die Brücke beantwortet keine Abfragen. Für eine
+echte Zahl müsste die Brücke einen Ping-Befehl bekommen.

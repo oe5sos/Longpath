@@ -217,6 +217,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<span class="dtUhr" id="dtUhr"></span></span>');
       kopfzeile.insertBefore(zusatz, kopfzeile.querySelector('.spacer'));
       gebaut.push(zusatz);
+      // Verbindungsanzeige links wie ConnectionSegment am Mac: Zustandspunkt,
+      // ▲ was hinausgeht, Laufzeit, ▼ was hereinkommt (Mbps, eine Stelle).
+      // Die Laufzeit kann die App nicht messen -- TCI kennt kein Ping, und
+      // die Bruecke beantwortet keine Abfragen. Dann zeigt auch der Mac
+      // „— ms".
+      const netz = mk('<span class="dtNetz"><i id="dtNetzPunkt"></i>' +
+        '<span id="dtNetzAuf">▲ 0.00 Mbps</span><span class="dtNetzMs">— ms</span>' +
+        '<span id="dtNetzAb">▼ 0.00 Mbps</span></span>');
+      kopfzeile.insertBefore(netz, kopfzeile.firstChild);
+      gebaut.push(netz);
       // Fusszeile wie in Longpath: links die Zustaende, rechts TCI.
       const fuss = document.querySelector('footer');
       const fl = mk('<span class="dtZustaende"><b id="dtMox">MOX</b><b id="dtTune">TUNE</b>' +
@@ -502,6 +512,26 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const an = (id, w) => { const e = document.getElementById(id); if (e) { e.classList.toggle('an', !!w); } };
       an('dtMox', link.st.mox); an('dtTune', link.st.tune);
       an('dtLock', link.st.lock && link.st.lock[0]);
+      const np = document.getElementById('dtNetzPunkt');
+      if (np) {
+        // stateDotColor: verbunden gruen pulsierend, verbindend blau,
+        // abgerissen messing, getrennt grau.
+        const puls = Math.floor(Date.now() / 600) % 2 === 0;
+        const ws = link.ws && link.ws.readyState;
+        const farbe = link.ready ? (puls ? '#6fa384' : '#33684c')
+          : ws === 0 ? (puls ? '#4a7ba8' : '#2a4560')
+          : link.st.device ? (puls ? '#c2924f' : '#6b5426')
+          : '#4a4a52';
+        if (np.dataset.f !== farbe) { np.dataset.f = farbe; np.style.background = farbe; }
+        const r = link.rate || {};
+        // Zwei Stellen statt einer: die App braucht 0,03 bis 0,2 Mbps, mit einer
+        // Stelle stuende dauerhaft 0.0 da (Abweichung vom Mac, der I/Q in Mbps fuehrt).
+        const mb = (bps) => ((bps || 0) * 8 / 1e6).toFixed(2) + ' Mbps';
+        const auf = '▲ ' + mb(r.ausBps), ab = '▼ ' + mb(r.einBps);
+        const ea = document.getElementById('dtNetzAuf'), eb = document.getElementById('dtNetzAb');
+        if (ea.textContent !== auf) { ea.textContent = auf; }
+        if (eb.textContent !== ab) { eb.textContent = ab; }
+      }
       const tw = document.getElementById('dtTciW');
       const tt = link.ready ? 'On' : 'Off';
       if (tw && tw.textContent !== tt) { tw.textContent = tt; tw.classList.toggle('an', link.ready); }

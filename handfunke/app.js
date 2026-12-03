@@ -4522,7 +4522,7 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
   const mik = new Mikrofon((rahmen) => {
     // Rohe Rahmen gehen am Textkanal vorbei direkt auf den Socket — `send()`
     // haengt ein Semikolon an und ist nur fuer Befehle.
-    if (link.ws && link.ws.readyState === 1) { link.ws.send(rahmen); }
+    if (link.ws && link.ws.readyState === 1) { link.bytesAus += rahmen.byteLength || rahmen.length || 0; link.ws.send(rahmen); }
   });
 
   // Erst sagen, DASS es nicht geht, dann eine Taste anbieten. Eine Taste,

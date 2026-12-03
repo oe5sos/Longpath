@@ -1388,6 +1388,14 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
   body.nb .dtMarke{font:700 19px/1 -apple-system,system-ui,sans-serif!important;color:#5f8fcf}
   body.nb .dtGeraet{font:600 13px/1 -apple-system,system-ui,sans-serif!important;color:#c8ccd2}
   body.nb .dtUhr{font:500 13px/1 ui-monospace,Menlo,monospace!important;color:#e6e6ea}
+  /* Verbindungsanzeige wie ConnectionSegment am Mac: kAppBg, Ecke 3 px,
+     Punkt 10 px, Mono 10 pt halbfett, Raten #6fa384, „— ms" kTextGroupHead,
+     10 px Abstand. Die kB/s rechts entfallen -- das sagt jetzt der ▼. */
+  body.nb .dtNetz{display:inline-flex;align-items:center;gap:10px;height:22px;padding:0 10px 0 8px;
+    background:#08080a;border-radius:3px;font:600 12px/1 ui-monospace,Menlo,monospace;color:#6fa384;white-space:nowrap}
+  body.nb .dtNetz i{display:block;width:10px;height:10px;border-radius:50%;background:#4a4a52;margin-right:-2px}
+  body.nb .dtNetz .dtNetzMs{color:#5c5c60}
+  body.nb header #rate{display:none}
 }
 
 /* ═══ Wie Longpath, Runde 2, Entwurf 13-skalenzahlen (2026-12-02) ═══ */
@@ -1626,3 +1634,6 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dbmPfeile button:active{color:var(--accent)}
   body.nb .feinschritt{top:20px;right:40px}  /* unter die Pfeilreihe, links vom dBm-Streifen */
 }
+
+/* Verbindungsanzeige nur am Notebook (siehe body.nb .dtNetz). */
+.dtNetz{display:none}

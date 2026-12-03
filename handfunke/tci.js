@@ -112,7 +112,10 @@ export class TciLink extends EventTarget {
     // Datenzaehler fuer die Fusszeile — was die Leitung wirklich kostet.
     this.bytes = { iq: 0, audio: 0, spec: 0, text: 0 };
     this._lastTick = 0;
-    this.rate = { iq: 0, audio: 0, spec: 0, text: 0 };
+    this.rate = { iq: 0, audio: 0, spec: 0, text: 0, einBps: 0, ausBps: 0 };
+    // Was die App selbst hinausschickt (Befehle, Mikrofon) -- fuer das
+    // ▲ in der Kopfzeile wie ConnectionSegment am Mac.
+    this.bytesAus = 0;
   }
 
   // ── Verbindung ────────────────────────────────────────────────────────────
@@ -232,7 +235,9 @@ export class TciLink extends EventTarget {
 
   send(cmd) {
     if (this.ws && this.ws.readyState === 1) {
-      this.ws.send(cmd.endsWith(';') ? cmd : cmd + ';');
+      const t = cmd.endsWith(';') ? cmd : cmd + ';';
+      this.bytesAus += t.length;
+      this.ws.send(t);
     }
   }
 
@@ -567,7 +572,10 @@ export class TciLink extends EventTarget {
       audio: kb(this.bytes.audio),
       spec:  kb(this.bytes.spec),
       text:  kb(this.bytes.text),
+      einBps: (this.bytes.iq + this.bytes.audio + this.bytes.spec + this.bytes.text) / dt,
+      ausBps: this.bytesAus / dt,
     };
+    this.bytesAus = 0;
     this.bytes = { iq: 0, audio: 0, spec: 0, text: 0 };
     this._lastTick = now;
     return this.rate;
