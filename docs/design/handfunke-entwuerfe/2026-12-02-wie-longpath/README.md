@@ -87,3 +87,19 @@ linke Spalte 290 px (am Mac ~18 %), Bogen knapp halb so breit wie das Panel, Ska
 Monospace in Grau (wachsen nicht mit), Fußzeile Versal · „LIM 2.5“ in kAmberDim · Wert 22 px.
 Spot-Liste ohne Quellen-Spalte. Vergleich: `ausschnitte/vergleich-r4-instrumente.png`.
 Fehlt noch: PK-Wert (Spitzenhaltung) — die App hat keinen.
+
+## Runde 6 (2026-12-03, Martin: „dachte du arbeitest weiter an der app“)
+
+Vorlage: das Bildschirmfoto vom 30.11. (`werkzeug/entwuerfe-tx-flaeche-2026-11-30/vorlage.webp`).
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Spitzenhaltung: Nachlaufstrich am Rand, „PK S8“ bzw. „PK 1.57 · LIM 2.5“ in der Fußzeile, 3 s halten, kein Abklingen | `PeakHold.h`, `InstrumentPainter.cpp` paintPeakNeedle, `InstrumentFooter.cpp` | instrument.js, app.js, index.html, stil.css |
+| Zeitstreifen rechts am Wasserfall: 0s, 5s, 10s … (Zeit je Zeile misst die App), ohne LIVE-Knopf, weil die App nicht anhalten kann | `SpectrumWidget::drawTimeScale` | app.js |
+| Bandplan-Leiste unten im Panadapter, IARU Region 1, weiße Merkpunkte | `SpectrumWidget::drawBandPlan`, `resources/bandplans/iaru-region1.json` | bandplan.js, app.js |
+| SWR mit zwei Nachkommastellen („1.00“) | Vorlage 30.11. | app.js |
+
+Bild: `20-gebaut-runde6-notebook-1440x900.jpg` (gegen die Attrappe, Ton ein).
+
+Nicht gebaut: der Gerätechip der Mac-Fußzeile („FLEX-8400 (Martin) · on · click to switch off“). Den
+Gerätenamen zeigt die Kopfzeile schon, und Ausschalten kann die App nicht.
