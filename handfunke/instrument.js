@@ -30,11 +30,17 @@ export const SIG_KLEIN = {
   threshold: null, frac: sigFrac,
   ticks: [[1, '1'], [5, '5'], [9, '9'], [13, '+40']],
   minor: [2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15], label: 26,
+  // Volle Teilung wie am Mac (ReadingSource.cpp, S-Meter): ab 900 px Breite.
+  voll: { ticks: [[1, '1'], [3, '3'], [5, '5'], [7, '7'], [9, '9'], [11, '+20'], [13, '+40'], [15, '+60']],
+          minor: [2, 4, 6, 8, 10, 12, 14] },
 };
 export const SWR_KLEIN = {
   threshold: 2.5, frac: (v) => (v - 1) / 2,
   ticks: [[1, '1'], [2, '2'], [3, '3']],
   minor: [1.25, 1.5, 1.75, 2.25, 2.5, 2.75], label: 26,
+  // Volle Teilung wie am Mac (ReadingSource.cpp, TX: SWR).
+  voll: { ticks: [[1, '1'], [1.5, '1.5'], [2, '2'], [2.5, '2.5'], [3, '3']],
+          minor: [1.25, 1.75, 2.25, 2.75] },
 };
 
 /** Baut ein Zeigerinstrument in das svg; gibt update(wert|null) zurueck. */
@@ -60,17 +66,30 @@ export function zeiger(svg, cfg, kennung) {
   const glow = el('path', { d: sector(R * 0.62, 0, D0, D1), fill: `url(#${kennung}glow)` }); svg.appendChild(glow);
   svg.appendChild(el('path', { d: arc(R, D0, D1), fill: 'none', stroke: C.inset, 'stroke-width': W }));
   svg.appendChild(el('path', { d: arc(R + W / 2 - 1.1, D0, D1), fill: 'none', stroke: '#000', 'stroke-width': 2.2, opacity: '.75' }));
+  // Kein eingefaerbter Bereich ab der Schwelle -- am Mac auf Wunsch des
+  // Betreibers entfernt (InstrumentPainter.cpp, 2026-08-23: „dieses jeweilige
+  // ende bitte immer weg"). Es bleibt eine duenne Schwellenmarke; was warnt,
+  // ist der Zeiger, wenn er dort ankommt.
   if (cfg.threshold != null) {
-    svg.appendChild(el('path', { d: arc(R, deg(cfg.threshold), D1), fill: 'none', stroke: C.danger, 'stroke-width': W, opacity: '.42' }));
+    const a = deg(cfg.threshold), p1 = pt(R + W / 2, a), p2 = pt(R - W / 2, a);
+    svg.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.danger, 'stroke-width': 1.6, opacity: '.8' }));
   }
   svg.appendChild(el('path', { d: arc(R, D0, D1), fill: 'none', stroke: C.arc, 'stroke-width': 1 }));
   const fill = el('path', { fill: `url(#${kennung}fade)` }); svg.appendChild(fill);
-  cfg.minor.forEach((v) => { const a = deg(v), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 5, a);
-    svg.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 1.2, opacity: '.55' })); });
-  cfg.ticks.forEach((t) => { const a = deg(t[0]), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 11, a), lp = pt(R - W / 2 - 28, a);
-    svg.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 2 }));
-    const tx = el('text', { x: lp[0].toFixed(1), y: (lp[1] + cfg.label * 0.35).toFixed(1), fill: C.face, 'font-size': cfg.label,
-      'font-family': 'ui-monospace, Menlo, monospace', 'text-anchor': 'middle' }); tx.textContent = t[1]; svg.appendChild(tx); });
+  // Zwei Teilungen, wenn es eine volle gibt: die knappe fuers Telefon
+  // (Klasse tlK), die volle wie am Mac (tlV). Welche sichtbar ist, sagt
+  // stil.css nach der Fassung (body.nb) -- kein Neubau beim Umschalten.
+  const teilung = (ticks, minor, klasse) => {
+    const g = el('g', klasse ? { class: klasse } : {}); svg.appendChild(g);
+    minor.forEach((v) => { const a = deg(v), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 5, a);
+      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 1.2, opacity: '.55' })); });
+    ticks.forEach((t) => { const a = deg(t[0]), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 11, a), lp = pt(R - W / 2 - 28, a);
+      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 2 }));
+      const tx = el('text', { x: lp[0].toFixed(1), y: (lp[1] + cfg.label * 0.35).toFixed(1), fill: C.face, 'font-size': cfg.label,
+        'font-family': 'ui-monospace, Menlo, monospace', 'text-anchor': 'middle' }); tx.textContent = t[1]; g.appendChild(tx); });
+  };
+  teilung(cfg.ticks, cfg.minor, cfg.voll ? 'tlK' : '');
+  if (cfg.voll) { teilung(cfg.voll.ticks, cfg.voll.minor, 'tlV'); }
   const edge = el('line', { stroke: C.meas, 'stroke-width': 1.8, opacity: '.75' });
   const needle = el('line', { stroke: C.meas, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
   svg.appendChild(edge); svg.appendChild(needle);
