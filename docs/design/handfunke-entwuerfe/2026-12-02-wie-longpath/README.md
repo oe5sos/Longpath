@@ -275,3 +275,16 @@ Schrägstriche off 4/8, 1 px, kTextPrimary).
 - Combined enger gesetzt (Reiter ohne Laufweite, nie umbrechen), damit drei
   Reiter plus Knöpfe bei 1200 und 1440 ohne Überlauf passen (gemessen: 0 px).
 - Handy und Tablet unverändert (keine Knöpfe, kein Griff).
+
+## Runde 20 (2026-12-03) — Panadapter mit zwei Kopfzeilen
+
+Vorlage: oben die Fensterleiste „PANADAPTER PAN-0" (🔒 ⤢ ↙ ✕), darunter die
+Appletzeile: kurzer Messing-Grip, grüner Punkt, „PANADAPTER · 7.160000 MHZ",
+rechts CH 0 (Glaschip 36×14, mono 9 fett #c4c4ca) und TX (60×14, #7a2c2e /
+#f0dcdc / Rand #c25a5c), Trennstrich, 2D · MAG · Ton (24 hoch, 12 px, Radius 4),
+⚙ und ↙ (`PanadapterApplet.cpp`, `SpectrumStatusOverlay.cpp`).
+
+- App: genau diese zwei Zeilen; 2D/MAG/Ton behalten ihre Funktion, CH 0/TX
+  sagen Zustand, ⚙ und ↙ sind nur Bild.
+- „TON EIN" bleibt, solange der Ton aus ist (Betreiberwunsch 03.12.).
+- Kein Überlauf bei 1200 und 1440; Handy/Tablet unverändert.

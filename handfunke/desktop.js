@@ -170,6 +170,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         ton.title = laeuft ? 'Ton läuft' : 'Ton einschalten';
       }, 250);
       gebaut.push({ remove: () => clearInterval(tonTakt) });
+      // Zwei Kopfzeilen wie am Mac (Runde 20, 2026-12-03): oben die
+      // Fensterleiste „PANADAPTER PAN-0" (WindowTitleBar), darunter die
+      // Appletzeile mit CH 0 und TX (SpectrumStatusOverlay), Trennstrich,
+      // 2D · MAG · Ton, dann ⚙ und ↙ (PanadapterApplet m_btnOptions,
+      // m_btnFloat). CH/TX sagen Zustand; ⚙ und ↙ sind nur Bild.
+      const fenster = mk('<div id="dtPanFenster" class="dtKopf"><span class="caps">Panadapter Pan-0</span></div>');
+      mitte.insertBefore(fenster, kopf);
+      gebaut.push(fenster);
+      const marken = mk('<span class="dtPanMarken"><span class="dtCh">CH 0</span><span class="dtTxPill">TX</span></span>');
+      kopf.insertBefore(marken, raum);
+      kopf.insertBefore(mk('<span class="dtPanTrenn"></span>'), raum);
+      kopf.append(mk('<span class="dtPanKnopf dtPanOpt" title="Anzeige-Optionen — am Mac; in der App ohne Funktion">⚙</span>'),
+        mk('<span class="dtPanKnopf" title="Ablösen — am Mac; in der App ohne Funktion">↙</span>'));
       hin(document.querySelector('.vfo'), mitte, kopf.nextSibling);
       const titel = comb.querySelector('.caps');
       titel.classList.add('dtKopf');
@@ -481,8 +494,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     const koepfe = gitter.querySelectorAll(
       '.dtKopf, #instrumente .kopf:not(.fuss), #ft8Kopf, .dtLogKopf, #rotorKopf');
     for (const k of koepfe) {
-      if (k.querySelector('.dtFk')) { continue; }
-      const mitOpt = !(k.id === 'dtPanKopf' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
+      if (k.id === 'dtPanKopf' || k.querySelector('.dtFk')) { continue; }
+      const mitOpt = !(k.id === 'dtPanFenster' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
       const fk = mk('<span class="dtFk" title="Fensterknöpfe wie am Mac — in der App ohne Funktion">' +
         '<i class="dtFkSchloss">🔒</i>' + (mitOpt ? '<i>⚙</i>' : '') +
         '<i>⤢</i><i>↙</i><i>✕</i></span>');
