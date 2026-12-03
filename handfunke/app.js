@@ -4375,7 +4375,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
       // Unter 3 W misst der Koppler der Flex vor allem sein Rauschen
       // (02.12.2026: 1 W TUNE -> 1,0..4,7, auch in Longpath ~4,3).
       const klein = link.st.txPower !== null && link.st.txPower < 3;
-      $('swrWert').textContent = v.toFixed(1) + (klein ? ' ~' : '');
+      $('swrWert').textContent = v.toFixed(2) + (klein ? ' ~' : '');   // „1.00“ wie am Mac
       $('swrWert').title = klein ? 'bei kleiner Leistung ungenau' : '';
       zeigerW(Math.min(v, 3));
     } else {
@@ -4385,7 +4385,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     // „PK 1.4 · LIM 2.5" wie am Mac; LIM ist eine Eigenschaft der Skala und
     // bleibt auch ohne Messung stehen (NeedleInstrument::refreshFooter).
     const pkW = zeigerW.spitze();
-    const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(1)) + ' · LIM 2.5';
+    const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(2)) + ' · LIM 2.5';
     if ($('swrPkLim').textContent !== pkWt) { $('swrPkLim').textContent = pkWt; }
     // Leistung daneben, nach derselben Regel: nur beim Senden und nur frisch.
     const p = link.st.txPower;
