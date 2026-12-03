@@ -236,3 +236,27 @@ wird das Mittel der letzten fünf, gefärbt wie `rttColor` am Mac (unter
   der Lautsprecherknopf der Station ist am Notebook ein Wortknopf „MUTE" im
   Stil von BIN (gedrückt messingfarben). Handy und Tablet behalten Symbol und %.
 - L/R: zwischen „L" und „R" steht keine Zahl mehr, wie am Mac.
+
+## Runde 18 — Fußzeile 1:1 wie Longpath (03.12., spät)
+
+Martin: „das design solle wie schon gesagt 1:1 wie bei longpath aussehen,
+sofern möglich". Die Fußzeile am Notebook ist jetzt die des Mac, mit den
+Werten aus den Quellen:
+
+- links ☰ (#8aa8c0, 16 px), TNF (kAccent, 11 px), die vier Sendeschalter
+  wie `TxSwitch` (Punkt 8/11 px, Text 16 px 600, gesperrt 2 px, kTextScale;
+  an: MOX/TUNE Messing #c2924f, VOX/PS kAccent), CWX DVK FDX (#3a4a5a), Strich;
+- Mitte der Gerätekasten wie `StationBlock` (Netzknopf 28 px mit Ring und ⏻,
+  Name Mono 13 fett, darunter „on"/„connecting…"/„off"; Rand Messing #c9a04e,
+  wenn verbunden);
+- rechts CAT | TCI | PA wie `makeIndicator`/`SystemTile`, dann ✓ PA
+  (StatusBadge On), OVERLOAD (AdcOverloadBadge, gedimmt 0,14), MIC (gedimmt),
+  ON AIR (StatusBadge Off, beim Senden Tx).
+
+Abweichungen: Der Kasten schaltet das Gerät nicht (TCI kann das nicht);
+VOX, PS, TNF, CAT, OVERLOAD und MIC meldet die Station der App nicht, sie
+stehen im Ruhezustand da. Die Zustandszeile der App (gekoppelt, Bild, Ton)
+bleibt leise zwischen Kasten und CAT, weil sie sagt, warum etwas fehlt.
+Unter 1360 px fallen CWX/DVK/FDX und CAT weg (wie die Faltleiste am Mac),
+sonst ragte die Leiste bei 1200 px 53 px hinaus. Am Notebook ist die Leiste
+38 px hoch (vorher 34), LOCK steht nur noch oben in der Pillenleiste.

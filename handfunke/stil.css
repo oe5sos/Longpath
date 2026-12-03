@@ -1049,7 +1049,7 @@ body.tabQuer .txrow{max-width:none;left:14px;right:14px}
 
 /* Notebook: Log nur so hoch wie seine Zeilen, FT8 und Spots teilen den Rest,
    das Bild reicht bis knapp ueber die Fusszeile. */
-body.nb #dtGitter{inset:0 0 34px 0}
+body.nb #dtGitter{inset:0 0 38px 0}
 body.nb #dtLinks{padding-bottom:64px}
 body.nb #dtLinks .dtLogPnl{flex:0 0 auto}
 body.nb #dtLinks #ft8Feld:not([hidden]){flex:1 1 0;max-height:none}
@@ -1150,9 +1150,6 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.nb .dtMarke{font:600 14px/1 -apple-system,system-ui,sans-serif;color:#5f8fcf;letter-spacing:.02em}
   body.nb .dtGeraet{font-size:11px;color:#c8ccd2;letter-spacing:.06em}
   body.nb .dtUhr{font-size:var(--f-small);color:#e6e6ea}
-  body.nb footer .dtZustaende{display:flex;gap:14px;margin-right:16px}
-  body.nb footer .dtZustaende b{font:600 13px/1 var(--mono);color:#3a3a40;letter-spacing:.08em}
-  body.nb footer .dtZustaende b.an{color:var(--or,#f0a82c)}
   body.nb footer .dtTci{margin-left:auto;margin-right:14px;font-size:10px;color:#6b6b71;letter-spacing:.1em}
   body.nb footer .dtTci b{color:#6b6b71}
   body.nb footer .dtTci b.an{color:#4caf7a}
@@ -1327,11 +1324,6 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
    Systemschrift mit Punkten dazwischen, TCI zweizeilig klein, ON AIR rechts. */
 @media (min-width: 900px){
   body.nb footer{height:34px;background:#0a0a0c;border-top:1px solid #1f1f23}
-  body.nb footer .dtZustaende{gap:10px}
-  body.nb footer .dtZustaende b{font:600 15px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.06em;color:#58585e}
-  body.nb footer .dtZustaende b + b::before{content:"•";margin-right:10px;color:#3a3a40;font-size:12px;vertical-align:2px}
-  body.nb footer .dtZustaende b.an{color:#f0a82c}
-  body.nb footer #onAir{font:600 13px/1 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 }
 
 /* ═══ Wie Longpath, Runde 2, Entwurf 9-kopfleisten (2026-12-02) ═══ */
@@ -1644,3 +1636,83 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
 
 /* Verbindungsanzeige nur am Notebook (siehe body.nb .dtNetz). */
 .dtNetz{display:none}
+
+/* ═══ Runde 18 (2026-12-03): Fusszeile 1:1 wie Longpath ═══
+   Werte aus MainWindow::buildStatusBar, chrome/TxSwitchBar.cpp,
+   widgets/StationBlock.cpp, StatusBadge.cpp, AdcOverloadBadge.cpp. */
+@media (min-width: 900px){
+  body.nb footer{height:38px;gap:12px;padding:0 10px}
+  body.nb footer .dtZustaende{display:flex;align-items:center;gap:6px;margin-right:4px}
+  body.nb footer .dtZustaende b{font-family:-apple-system,system-ui,sans-serif!important;letter-spacing:0}
+  /* ☰ #8aa8c0 fett 16 px; TNF aus: #3a4a5a 11 px fett durchgestrichen */
+  body.nb footer .dtMenue{color:#8aa8c0;font-size:16px!important;font-weight:700!important;margin-right:4px}
+  /* TNF wie am Mac im Grundzustand (alle Kerben an): kAccent, nicht durchgestrichen */
+  body.nb footer .dtTnf{color:#4a7ba8;font-size:11px!important;font-weight:700!important;margin-right:2px}
+  /* TxSwitch: Punkt 11 px breit (aus 8 px kTextInactive, an 11 px in der
+     Schalterfarbe), Text 16 px 600 gesperrt 2 px kTextScale, Polster 2/4 */
+  body.nb footer .dtSw{display:inline-flex;align-items:center;font:600 16px/1 -apple-system,system-ui,sans-serif!important;
+    letter-spacing:2px!important;color:#7e7e85!important;padding:2px 0}
+  body.nb footer .dtSw i{display:inline-block;width:11px;margin-right:5px;text-align:center;font-style:normal;
+    font-size:8px;color:#58585e;letter-spacing:0}
+  body.nb footer .dtSw.an{color:#4a7ba8!important}
+  body.nb footer .dtSw.an i{font-size:11px;color:#4a7ba8}
+  body.nb footer .dtSw.dtRf.an{color:#c2924f!important}
+  body.nb footer .dtSw.dtRf.an i{color:#c2924f}
+  body.nb footer .dtNyi{color:#3a4a5a;font-size:11px!important;font-weight:700!important}
+  body.nb footer .dtTrenn{display:block;width:1px;height:24px;background:#2c2c31;flex:none}
+  body.nb footer .dtZustaende .dtTrenn{margin-left:4px}
+  /* StationBlock: Rand 1 px, Grund kNetzFlaeche, Ecke 7, Polster 8/2/12/2,
+     Abstand 10, mind. 170 px; Name Mono 13 fett, Zustand 11 kNetzLeise */
+  body.nb footer .dtStation{display:inline-flex;align-items:center;gap:10px;min-width:170px;height:32px;box-sizing:border-box;
+    padding:2px 12px 2px 8px;border:1px solid #3a4656;border-radius:7px;background:#0a0a14;flex:none}
+  body.nb footer .dtStation[data-z="an"]{border-color:#c9a04e}
+  body.nb footer .dtStation[data-z="verbindet"]{border-color:#8a6a30}
+  body.nb footer .dtNetzKnopf{display:block;width:28px;height:28px;flex:none}
+  body.nb footer .dtNetzKnopf svg{display:block}
+  body.nb footer .dtNetzKnopf .halo{fill:none;stroke:none}
+  body.nb footer .dtNetzKnopf .ring{fill:#12161e;stroke:#3a4656;stroke-width:1}
+  body.nb footer .dtNetzKnopf .zeichen{fill:none;stroke:#6a7888;stroke-width:1.8;stroke-linecap:round}
+  body.nb footer .dtStation[data-z="an"] .halo{stroke:rgba(201,160,78,.235);stroke-width:3}
+  body.nb footer .dtStation[data-z="an"] .ring{fill:#1a1610;stroke:#c9a04e}
+  body.nb footer .dtStation[data-z="an"] .zeichen{stroke:#c9a04e}
+  body.nb footer .dtStation[data-z="verbindet"] .ring{stroke:#8a6a30}
+  body.nb footer .dtStation[data-z="verbindet"] .zeichen{stroke:#8a6a30}
+  body.nb footer .dtStText{display:flex;flex-direction:column;justify-content:center;line-height:1.2}
+  body.nb footer .dtStText b{font:700 13px/1.2 ui-monospace,Menlo,monospace;color:#8090a0;letter-spacing:0}
+  body.nb footer .dtStation[data-z="an"] .dtStText b,body.nb footer .dtStation[data-z="verbindet"] .dtStText b{color:#c8d8e8}
+  body.nb footer .dtStText small{font:400 11px/1.2 -apple-system,system-ui,sans-serif;color:#607080;letter-spacing:0}
+  body.nb footer .dtStation[data-z="verbindet"] .dtStText small{color:#8a6a30}
+  /* Zustandszeile der App: leise, damit sie nicht wie ein Mac-Element liest */
+  body.nb footer #fussStatus,body.nb footer #fussBild,body.nb footer #fussTon{font-size:10px;color:#607080}
+  body.nb footer .dtTci{margin-left:auto;gap:0}
+  body.nb footer .dtTci > .dtTrenn,body.nb footer .dtTci .dtPa .dtTrenn{margin:0 10px}
+  body.nb footer .dtTci .dtKachel{min-width:0;padding:0 4px;font-family:-apple-system,system-ui,sans-serif}
+  /* StatusBadge: Grund je Art, Ecke 6, Polster 6/2, Mono 13 600, Symbol 14 px */
+  body.nb footer .dtBadge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;margin-left:10px;border-radius:6px;
+    font:600 13px/1 ui-monospace,Menlo,monospace!important;letter-spacing:0!important;box-sizing:border-box}
+  body.nb footer .dtBadge.dtOk{background:#212b27;color:#6fa384}
+  body.nb footer .dtBadge.dtAus{background:#18181a;color:#58585e}
+  body.nb footer .dtPunkt{display:block;width:8px;height:8px;border-radius:50%;background:currentColor}
+  body.nb footer .dtDim{opacity:.14}
+  /* AdcOverloadBadge: Grund wie Warn, Ecke 6, Polster 8/1; Wort 11 px 800 */
+  body.nb footer .dtOvl{display:inline-flex;flex-direction:column;justify-content:center;height:24px;padding:1px 8px;margin-left:10px;
+    border-radius:6px;background:rgba(255,215,0,.118);color:#c2924f;box-sizing:border-box;
+    font:800 11px/1 ui-monospace,Menlo,monospace!important;letter-spacing:.5px!important}
+  body.nb footer .dtOvl small{font:600 9px/1 ui-monospace,Menlo,monospace;letter-spacing:1px}
+  body.nb footer .dtOvl small:empty{display:none}
+  /* ON AIR: StatusBadge Off mit Punkt; beim Senden Tx (kBadgeTxBg, kTxRed) */
+  body.nb footer #onAir{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;margin-left:10px;border-radius:6px;
+    background:#18181a;color:#58585e!important;font:600 13px/1 ui-monospace,Menlo,monospace!important;letter-spacing:0!important;
+    text-transform:uppercase}
+  body.nb footer #onAir.an{background:#3f2224;color:#c25a5c!important}
+}
+
+/* Schmales Notebook: wie die Faltleiste am Mac (ChromeFoldPlan) fallen
+   zuerst die Platzhalter weg -- CWX/DVK/FDX und CAT, die hier nie an sind. */
+@media (min-width: 900px){
+  body.nb footer .dtCat{display:flex;align-items:center}
+  body.nb footer .dtCat > .dtTrenn{margin:0 10px}
+}
+@media (min-width: 900px) and (max-width: 1359px){
+  body.nb footer .dtNyi,body.nb footer .dtCat{display:none!important}
+}

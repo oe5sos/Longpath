@@ -228,19 +228,40 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<span id="dtNetzAb">▼ 0.00 Mbps</span></span>');
       kopfzeile.insertBefore(netz, kopfzeile.firstChild);
       gebaut.push(netz);
-      // Fusszeile wie in Longpath: links die Zustaende, rechts TCI.
+      // Fusszeile 1:1 wie in Longpath (2026-12-03, Vorlage 30.11.).
+      // Links: ☰, TNF, die vier Sendeschalter (TxSwitch: Punkt + 16 px
+      // gesperrter Text, an = Messing bei MOX/TUNE, kAccent bei VOX/PS),
+      // CWX DVK FDX in #3a4a5a. Mitte: der Geraetekasten (StationBlock).
+      // Rechts: CAT | TCI | PA, dann ✓ PA, OVERLOAD, MIC, ON AIR
+      // (StatusBadge/AdcOverloadBadge; unbenutzte gedimmt auf 0,14).
+      // Die App kann das Geraet nicht ein- und ausschalten, darum steht im
+      // Kasten nur der Zustand; VOX, PS und TNF meldet TCI nicht -- sie
+      // stehen aus da, wie am Mac, wenn sie aus sind. Die Zustandszeile der
+      // App (gekoppelt, Bild, Ton) bleibt zwischen Kasten und CAT stehen:
+      // sie sagt, WARUM etwas fehlt, und das hat der Mac nicht noetig.
       const fuss = document.querySelector('footer');
-      const fl = mk('<span class="dtZustaende"><b id="dtMox">MOX</b><b id="dtTune">TUNE</b>' +
-        '<b id="dtLock">LOCK</b></span>');
+      const sw = (id, text, rf) => `<span class="dtSw${rf ? ' dtRf' : ''}" id="${id}"><i>●</i>${text}</span>`;
+      const fl = mk('<span class="dtZustaende"><b class="dtMenue">☰</b><b class="dtTnf">TNF</b>' +
+        sw('dtMox', 'MOX', true) + sw('dtVox', 'VOX', false) + sw('dtTune', 'TUNE', true) + sw('dtPs', 'PS', false) +
+        '<b class="dtNyi">CWX</b><b class="dtNyi">DVK</b><b class="dtNyi">FDX</b><i class="dtTrenn"></i></span>');
+      const station = mk('<span class="dtStation" id="dtStation"><i class="dtNetzKnopf">' +
+        '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle class="halo" cx="14" cy="14" r="12"/>' +
+        '<circle class="ring" cx="14" cy="14" r="11"/><path class="zeichen" d="M10.75 8.87A6.5 6.5 0 1 0 17.25 8.87M14 7V14.5"/></svg></i>' +
+        '<span class="dtStText"><b id="dtStName"></b><small id="dtStZust"></small></span></span>');
       // PA-Zeile wie SystemTile am Mac („PA 13.8V 31.0°C"); nur, wenn die
       // Station sie meldet (Flex-Bruecke pa_sensors), sonst unsichtbar.
-      // Gestapelt wie die Anzeigen am Mac (MainWindow makeIndicator: oben die
-      // Beschriftung, darunter der Wert), getrennt durch einen Strich (makeSep).
-      const fr = mk('<span class="dtTci"><span class="dtKachel">TCI<b id="dtTciW">—</b></span>' +
-        '<span class="dtPa" id="dtPa" hidden><i class="dtTrenn"></i><span class="dtPaZeile">PA <b id="dtPaW"></b></span></span></span>');
+      const fr = mk('<span class="dtTci"><span class="dtCat"><span class="dtKachel">CAT<b>Off</b></span><i class="dtTrenn"></i></span>' +
+        '<span class="dtKachel">TCI<b id="dtTciW">—</b></span>' +
+        '<span class="dtPa" id="dtPa" hidden><i class="dtTrenn"></i><span class="dtPaZeile">PA <b id="dtPaW"></b></span></span>' +
+        '<i class="dtTrenn"></i>' +
+        '<span class="dtBadge dtOk"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">' +
+        '<path d="M3 7.4l2.6 2.6L11 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>PA</span>' +
+        '<span class="dtOvl dtDim"><small></small>OVERLOAD</span>' +
+        '<span class="dtBadge dtAus dtDim"><i class="dtPunkt"></i>MIC</span></span>');
       fuss.insertBefore(fl, fuss.firstChild);
+      fuss.insertBefore(station, $('fussStatus'));
       fuss.insertBefore(fr, $('onAir'));
-      gebaut.push(fl, fr);
+      gebaut.push(fl, fr, station);
       gitter.append(bar);
       hin(logKnopf, log.querySelector('.dtLogKopf'));
       // Spot-Liste unter FT8: dieselben spot_zeile:-Meldungen, aus denen das
@@ -512,7 +533,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (g.textContent !== geraet) { g.textContent = geraet; }
       const an = (id, w) => { const e = document.getElementById(id); if (e) { e.classList.toggle('an', !!w); } };
       an('dtMox', link.st.mox); an('dtTune', link.st.tune);
-      an('dtLock', link.st.lock && link.st.lock[0]);
+      // Geraetekasten: an = Messing (kNetzEin), verbindet = kTxKeyBottom,
+      // aus = Schiefer. Name wie am Mac in Mono, darunter der Zustand.
+      const stb = document.getElementById('dtStation');
+      if (stb) {
+        const wsz = link.ws && link.ws.readyState;
+        const zust = link.ready ? 'an' : wsz === 0 ? 'verbindet' : 'aus';
+        if (stb.dataset.z !== zust) { stb.dataset.z = zust; }
+        const nm = link.st.device || (link.ready ? 'Station' : 'Station');
+        const zt = link.ready ? 'on' : wsz === 0 ? 'connecting…' : 'off';
+        const en = document.getElementById('dtStName'), ez = document.getElementById('dtStZust');
+        if (en.textContent !== nm) { en.textContent = nm; }
+        if (ez.textContent !== zt) { ez.textContent = zt; }
+      }
       const np = document.getElementById('dtNetzPunkt');
       if (np) {
         // stateDotColor: verbunden gruen pulsierend, verbindend blau,
