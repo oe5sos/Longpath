@@ -83,7 +83,7 @@ export class TciLink extends EventTarget {
       // dem Draht: 0 NR1, 1 NR2, 2 NR3, 3 NR4, 4 DFNR, 5 BNR, 6 MNR, 7 NNR
       // (RadioModel::rxNrIndex). agcMode wie gesendet: fast/normal/slow/long/off/custom.
       nb: [null, null], nr: [null, null], nrIdx: [null, null], anf: [null, null],
-      apf: [null, null], bin: [null, null],
+      apf: [null, null], bin: [null, null], balance: [null, null],
       sql: [null, null], sqlDb: [null, null],
       agcMode: [null, null], agcGain: [null, null],
       drive: null, tuneDrive: null,
@@ -339,6 +339,8 @@ export class TciLink extends EventTarget {
       // Flex-Bruecke nicht -- dann bleibt null und die App zeigt keinen Knopf.
       case 'rx_apf_enable': { const t = int(0); if (t !== null && t < 2) s.apf[t] = bool(1); break; }
       case 'rx_bin_enable': { const t = int(0); if (t !== null && t < 2) s.bin[t] = bool(1); break; }
+      // L/R (rx_balance:rx,kanal,-40..40); Longpath schickt beide Kanaele gleich.
+      case 'rx_balance':    { const t = int(0); if (t !== null && t < 2 && int(1) === 0) s.balance[t] = num(2); break; }
       case 'rx_anf_enable': { const t = int(0); if (t !== null && t < 2) s.anf[t] = bool(1); break; }
       case 'rx_nr_enable':  { const t = int(0); if (t !== null && t < 2) s.nr[t]  = bool(1); break; }
       case 'rx_nr_enable_ex': {

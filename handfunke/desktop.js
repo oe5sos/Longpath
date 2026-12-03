@@ -288,6 +288,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       spiegel(['nr', 'anf']);
       abschnitt('NB / APF', ersteFb);
       spiegel(['nb', 'apf']);
+      const balZiel = mk('<div class="dtBal"><span class="caps">L</span></div>');
+      comb.insertBefore(balZiel, ersteFb);
+      gebaut.push(balZiel);
       abschnitt('Squelch', ersteFb);
       spiegel(['sql']);
       abschnitt('Filter', ersteFb);
@@ -325,7 +328,12 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const sqlNach = schieber('sql', sqlZeile, null);
       const agcZeile = comb.querySelector('.dtAgc');
       const agcNach = schieber('agc', comb, agcZeile.nextSibling, 'AGC-T');
-      const schieberTakt = setInterval(() => { sqlNach(); agcNach(); }, 250);
+      const balNach = schieber('bal', balZiel, null);
+      balZiel.insertAdjacentHTML('beforeend', '<span class="caps">R</span>');
+      const schieberTakt = setInterval(() => {
+        sqlNach(); agcNach(); balNach();
+        balZiel.hidden = balZiel.querySelector('.dtSchieber').hidden;   // nichts gemeldet: keine Zeile
+      }, 250);
       gebaut.push({ remove: () => clearInterval(schieberTakt) });
       const takt = setInterval(() => {
         for (const b of comb.querySelectorAll('[data-spiegel]')) {

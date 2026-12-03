@@ -1469,7 +1469,7 @@ body.nb svg .tlK{display:none}
 .dtDspZeile{display:none}
 @media (min-width: 900px){
   body.nb .dtDspZeile{display:flex;gap:6px}
-  body.nb .dtDspZeile .chip{flex:1;justify-content:center;gap:6px;height:26px;min-height:0;padding-top:0;padding-bottom:0}
+  body.nb .dtDspZeile .chip{flex:1;justify-content:center;gap:6px;height:24px;min-height:0;padding-top:0;padding-bottom:0}
   body.nb .dtDspZeile .pWert{font-size:var(--f-caption);opacity:.8}
 }
 
@@ -1520,7 +1520,16 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
 /* Combined enger (2026-12-03): mit Mode, Rauschminderung, NB/APF, Squelch und
    AGC-T ragte die rechte Spalte bei 1200 x 760 um 31 px hinaus. */
 @media (min-width: 900px){
-  body.nb .dtPnl > .dtAbschnitt{margin:8px 0 4px}
+  body.nb .dtPnl > .dtAbschnitt{margin:7px 0 3px}
   body.nb .sl [data-spiegel]{flex:none;height:24px;min-height:0;padding:0 10px;gap:6px}
   body.nb .sl [data-spiegel][hidden]{display:none}
+}
+
+/* L/R wie am Mac: „L" — Schieber — „R" unter NB / APF. */
+.dtBal{display:none}
+@media (min-width: 900px){
+  body.nb .dtBal{display:flex;align-items:center;gap:8px;margin:3px 0 0;height:18px}
+  body.nb .dtBal[hidden]{display:none}
+  body.nb .dtBal > .caps{font:600 10px/1 -apple-system,system-ui,sans-serif;color:#909096}
+  body.nb .dtBal .dtSchieber .dtW{min-width:28px}
 }

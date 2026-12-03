@@ -4309,6 +4309,11 @@ const REGLER = {
   agc: { titel: 'AGC T', min: -20, max: 120, einheit: '',
          lesen: () => link.st.agcGain[state.trx],
          senden: (v) => link.send(`agc_gain:${state.trx},${v}`) },
+  // L/R (2026-12-03): TciProtocol::handleRxBalanceCommand, -40..40, beide
+  // Kanaele der Scheibe wie Longpaths eigene Meldung.
+  bal: { titel: 'L/R', min: -40, max: 40, einheit: '',
+         lesen: () => link.st.balance[state.trx],
+         senden: (v) => { link.send(`rx_balance:${state.trx},0,${v}`); link.send(`rx_balance:${state.trx},1,${v}`); } },
 };
 // An der Flex (2026-11-30): sql_level und agc_gain sind dort die Regler der
 // Flex selbst, squelch_level und agc_threshold, je 0..100 -- keine dB (so
@@ -4316,7 +4321,7 @@ const REGLER = {
 const istFlex = () => /^FLEX/i.test(link.st.device || '');
 function reglerBereich(art) {
   const r = REGLER[art];
-  return istFlex() ? { ...r, min: 0, max: 100, einheit: '' } : r;
+  return (istFlex() && art !== 'bal') ? { ...r, min: 0, max: 100, einheit: '' } : r;
 }
 let reglerArt = null, reglerZuletzt = 0, reglerWartet = null;
 function reglerText(v) { return String(Math.round(v)).replace('-', '\u2212') + reglerBereich(reglerArt).einheit; }
