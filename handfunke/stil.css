@@ -1540,3 +1540,20 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb #tonAn{display:none!important}
   body.nb .dtTon.an{cursor:default}
 }
+
+/* Runde 10: Kopfzeile im Combined wie am Mac — „A", Schloss, Filterbreite. */
+.dtSliceZeile{display:none}
+@media (min-width:900px){
+  body.nb .dtSliceZeile{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:6px;margin:2px 0 4px}
+  body.nb .dtSlice{display:inline-grid;place-items:center;width:22px;height:20px;border-radius:5px;
+    background:#1e90ff;color:#0a0a14;font:700 11px -apple-system,system-ui,sans-serif}
+  body.nb .dtSchloss{display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:0;
+    background:none;cursor:pointer}
+  body.nb .dtSchloss svg{stroke:#d8a55f;stroke-width:1.4;fill:none}
+  body.nb .dtSchloss svg rect{fill:none}
+  body.nb .dtSchloss.an svg rect{fill:#d8a55f}
+  body.nb .dtSliceFb{text-align:center;font-weight:600}
+}
+@media (min-width:900px){
+  body.nb .dtPnl .dtFilterKopf, body.nb .dtPnl > .dtFb{display:none}
+}

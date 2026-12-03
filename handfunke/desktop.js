@@ -250,12 +250,32 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         k.textContent = text;
         comb.insertBefore(k, vor);
         gebaut.push(k);
+        return k;
       };
       const ersteFb = comb.querySelector('.dtFb');
       const afZeile = document.querySelector('.sliders .sl');
       // Mode-Klappliste oben im Panel wie am Mac (2026-12-03). Sie waehlt
       // ueber die Mode-Pillen oben (kein zweiter Weg) und zeigt, was dort
       // aktiv ist.
+      // Kopfzeile wie am Mac (RxApplet: Scheibenknopf, Schloss, Breite):
+      // „A" (die App hat eine Scheibe), das Schloss tippt LOCK an, rechts
+      // daneben die Filterbreite. Gelesen, nie geschrieben.
+      const sz = mk('<div class="dtSliceZeile"><span class="dtSlice" title="Slice A">A</span>' +
+        '<button type="button" class="dtSchloss" aria-label="Frequenz sperren">' +
+        '<svg viewBox="0 0 12 14" width="12" height="14"><rect x="1" y="6" width="10" height="7.5" rx="1.2"/>' +
+        '<path d="M3.2 6V4.2a2.8 2.8 0 0 1 5.6 0V6" fill="none"/></svg></button>' +
+        '<span class="dtSliceFb dtW"></span></div>');
+      comb.insertBefore(sz, ersteFb);
+      gebaut.push(sz);
+      const schloss = sz.querySelector('.dtSchloss'), szFb = sz.querySelector('.dtSliceFb');
+      schloss.addEventListener('click', () => { const l = $('sperre'); if (l) { l.click(); } });
+      const szTakt = setInterval(() => {
+        const l = $('sperre');
+        schloss.classList.toggle('an', !!l && l.classList.contains('on'));
+        const fb = fbText ? fbText.textContent : '';
+        if (szFb.textContent !== fb) { szFb.textContent = fb; }
+      }, 250);
+      gebaut.push({ remove: () => clearInterval(szTakt) });
       const modeWahl = mk('<select class="dtModeWahl" aria-label="Mode"></select>');
       comb.insertBefore(modeWahl, ersteFb);
       gebaut.push(modeWahl);
@@ -310,7 +330,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       gebaut.push(balZiel);
       abschnitt('Squelch', ersteFb);
       spiegel(['sql']);
-      abschnitt('Filter', ersteFb);
+      // Am Mac gibt es keinen Abschnitt FILTER: die Breite steht oben in der
+      // Kopfzeile, der Schritt in der Pillenleiste. Die Zeilen bleiben im
+      // Baum (fbText wird weiter gefuellt), nur unsichtbar.
+      abschnitt('Filter', ersteFb).classList.add('dtFilterKopf');
       abschnitt('Regelung', comb.querySelector('.dtAgc'));
       // Schieber fuer SQL (neben dem Knopf) und AGC-T (unter der AGC-Zeile)
       // wie am Mac. Waehrend des Ziehens hoechstens alle 100 ms senden, beim

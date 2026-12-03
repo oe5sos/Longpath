@@ -132,3 +132,12 @@ Bild: `22-gebaut-runde8-notebook-1200x760.jpg`. Weiterhin nicht: SNB und S-ATT (
 | Spots im Panadapter am Notebook: Rufzeichen fett 16 px, erste Reihe auf halber Höhe, höchstens 3 Reihen, gepunktete Linie nach unten, kein Kasten; Überzählige als „+N“ (je 40 px) | `SpectrumWidget::drawSpotMarkers`, `SpotFontSize` 16, `SpotsStartingHeightPercentage` 50, `SpotsMaxLevel` 3 | app.js |
 
 Am Handy unverändert (dort oben, klein, mit Kasten). Bild: `23-gebaut-runde9-spots-notebook.jpg`.
+
+## Runde 10 (2026-12-03)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| „Ton“ rechts im Panadapter-Kopf, leuchtet solange Ton läuft; TON EIN oben entfällt am Notebook | Vorlage 30.11. (Panadapter-Kopf) | desktop.js, app.js, stil.css |
+| Kopfzeile im Combined: „A“, Schloss (tippt LOCK an), Filterbreite; Abschnitt FILTER entfällt (am Mac nicht vorhanden) | `RxApplet` Scheibenknopf, Vorlage 30.11. | desktop.js, stil.css |
+
+Am Handy unverändert. Passt bei 1200 × 760 (612/612). Bild: `24-gebaut-runde10-notebook-1200x760.jpg`.
