@@ -1463,3 +1463,12 @@ body.nb svg .tlK{display:none}
   body.nb #sPkLim{left:74px}
   body.nb #swrPkLim{left:52px}
 }
+
+/* Rauschminderung / NB / Squelch im Combined (2026-12-03): Knoepfe ueber
+   die volle Breite wie ANF am Mac, nebeneinander gleich breit. */
+.dtDspZeile{display:none}
+@media (min-width: 900px){
+  body.nb .dtDspZeile{display:flex;gap:6px}
+  body.nb .dtDspZeile .chip{flex:1;justify-content:center;gap:6px;height:26px;min-height:0;padding-top:0;padding-bottom:0}
+  body.nb .dtDspZeile .pWert{font-size:var(--f-caption);opacity:.8}
+}

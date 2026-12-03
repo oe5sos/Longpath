@@ -238,8 +238,45 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const afZeile = document.querySelector('.sliders .sl');
       abschnitt('Lautstärke', ersteFb);
       hin(afZeile, comb, ersteFb);
+      // Rauschminderung, NB und Squelch auch im Panel wie am Mac
+      // (2026-12-03, Vorlage 30.11.: RAUSCHMINDERUNG · ANF, NB / SNB / APF,
+      // SQL). Kein zweiter Weg: jeder Knopf tippt die Pille oben an, und
+      // sein Zustand wird von dort abgelesen. SNB, APF, BIN, L/R, S-ATT und
+      // AGC-T fehlen, weil die App dafuer keine TCI-Befehle sendet.
+      const spiegel = (arten) => {
+        const z = mk('<div class="dtDspZeile"></div>');
+        for (const art of arten) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'chip'; b.dataset.spiegel = art;
+          b.innerHTML = '<span class="pName"></span><span class="pWert"></span>';
+          b.querySelector('.pName').textContent = art.toUpperCase();
+          b.onclick = () => {
+            const q = $('dsp').querySelector(`[data-art="${art}"]`);
+            if (q) { q.click(); }
+          };
+          z.append(b);
+        }
+        comb.insertBefore(z, ersteFb);
+        gebaut.push(z);
+      };
+      abschnitt('Rauschminderung', ersteFb);
+      spiegel(['nr', 'anf']);
+      abschnitt('NB', ersteFb);
+      spiegel(['nb']);
+      abschnitt('Squelch', ersteFb);
+      spiegel(['sql']);
       abschnitt('Filter', ersteFb);
       abschnitt('Regelung', comb.querySelector('.dtAgc'));
+      const takt = setInterval(() => {
+        for (const b of comb.querySelectorAll('[data-spiegel]')) {
+          const q = $('dsp').querySelector(`[data-art="${b.dataset.spiegel}"]`);
+          if (!q) { continue; }
+          b.classList.toggle('on', q.classList.contains('on'));
+          const w = q.querySelector('.pWert'), bw = b.querySelector('.pWert');
+          if (w && bw.textContent !== w.textContent) { bw.textContent = w.textContent; }
+        }
+      }, 250);
+      gebaut.push({ remove: () => clearInterval(takt) });
     }
     hin(document.querySelector('.sliders'), rechts);
     // Antenne (2026-11-29): als Zeile in „Combined", die Leiste oben ist voll.
