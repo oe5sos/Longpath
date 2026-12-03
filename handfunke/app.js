@@ -1259,6 +1259,41 @@ function bandplanLeiste(W, yUnten) {
   c.textBaseline = 'alphabetic';
 }
 
+/**
+ * „Peak: -43.0 dBm @ 7.1750 MHz" wie am Mac (SpectrumWidget
+ * setShowPeakValueOverlay + drawTextOverlay; Martins Einstellung:
+ * DisplayShowPeakValueOverlay=True, Position 3 = unten rechts, Farbe
+ * DodgerBlue, alle 500 ms neu). Grund #101520 mit Alpha 180, 11 px fett,
+ * Polster 6, Rand 6. Nur wenn das Spektrum vom Server kommt -- nur dann sind
+ * die Werte dBm; die eigene FFT als Rueckfall hat keine Eichung.
+ */
+let peakText = '', peakZeit = 0;
+function peakAnzeige(W, H, werte) {
+  if (!state.hatSpektrumstrom) { peakText = ''; return; }
+  const jetzt = performance.now();
+  if (jetzt - peakZeit >= 500) {
+    peakZeit = jetzt;
+    const mitte = link.st.dds[state.trx], spanne = bildSpanneHz(0);
+    let m = -Infinity, px = 0;
+    for (let i = 0; i < werte.length; i++) { if (werte[i] > m) { m = werte[i]; px = i; } }
+    peakText = (mitte && spanne > 0 && isFinite(m))
+      ? 'Peak: ' + m.toFixed(1) + ' dBm @ '
+        + ((mitte - spanne / 2 + px * spanne / Math.max(1, werte.length - 1)) / 1e6).toFixed(4) + ' MHz'
+      : '';
+  }
+  if (!peakText) { return; }
+  const c = panCtx;
+  c.font = 'bold 11px -apple-system,system-ui,sans-serif';
+  const pad = 6, rand = 6, tw = c.measureText(peakText).width + pad * 2, th = 13 + pad;
+  const x = W - tw - rand, yy = H - th - rand;
+  c.fillStyle = 'rgba(16,21,32,' + (180 / 255).toFixed(3) + ')';
+  c.fillRect(x, yy, tw, th);
+  c.fillStyle = '#1e90ff';
+  c.textBaseline = 'middle';
+  c.fillText(peakText, x + pad, yy + th / 2);
+  c.textBaseline = 'alphabetic';
+}
+
 function zeichneBild() {
   const W = panBreite;
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
@@ -1410,6 +1445,7 @@ function zeichneBild() {
     }
     panCtx.textAlign = 'left';
     bandplanLeiste(W, H);
+    peakAnzeige(W, H, spitze);
     frequenzSkala(W, H, SKALA);
   } else {
     for (let i = 0; i <= 3; i++) {
