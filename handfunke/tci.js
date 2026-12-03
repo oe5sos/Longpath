@@ -348,6 +348,16 @@ export class TciLink extends EventTarget {
       case 'rx_balance':    { const t = int(0); if (t !== null && t < 2 && int(1) === 0) s.balance[t] = num(2); break; }
       // PA-Spannung und -Temperatur (2026-12-03): kein TCI-Befehl, die Flex-Bruecke
       // schickt sie aus den Flex-Metern RAD:+13.8A / RAD:PATEMP. Leer = unbekannt.
+      // Laufzeit (Bruecke/Attrappe antworten auf ping:<ms> sofort). Gemittelt
+      // ueber die letzten fuenf wie smoothedRttMs am Mac, damit die Zahl ruhig steht.
+      case 'pong': {
+        const t0 = num(0);
+        if (t0 !== null) {
+          s.rttListe = (s.rttListe || []).concat(Date.now() - t0).slice(-5);
+          s.rttZeit = Date.now();
+        }
+        break;
+      }
       case 'pa_sensors':    { s.paVolt = num(0); s.paTemp = num(1); s.paZeit = Date.now(); break; }
       case 'rx_anf_enable': { const t = int(0); if (t !== null && t < 2) s.anf[t] = bool(1); break; }
       case 'rx_nr_enable':  { const t = int(0); if (t !== null && t < 2) s.nr[t]  = bool(1); break; }

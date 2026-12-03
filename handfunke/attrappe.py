@@ -612,6 +612,9 @@ class Verbindung(threading.Thread):
                                 + ('' if ALTE_PEILUNG else f',{"locator" if loc else "land"}')
                                 + ';')
             print(f'  {self.addr[1]}: {zeile}')
+        elif name == 'ping':
+            # wie die Flex-Bruecke: sofort zurueck (Laufzeit in der Kopfzeile)
+            self.sende_text(f"pong:{args[0] if args else ''};")
         elif name == 'spots':
             # Longpath filtert auf den sichtbaren Ausschnitt. Die Attrappe
             # ist dabei absichtlich NICHT gutmuetiger: was ausserhalb der

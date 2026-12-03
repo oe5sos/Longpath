@@ -223,3 +223,9 @@ Abweichungen: zwei Nachkommastellen statt einer (die App braucht 0,03 bis
 0,2 Mbps; mit einer Stelle stünde immer 0.0 da). Die Laufzeit bleibt „— ms":
 TCI kennt kein Ping, und die Brücke beantwortet keine Abfragen. Für eine
 echte Zahl müsste die Brücke einen Ping-Befehl bekommen.
+
+Nachtrag Runde 16: Die Laufzeit ist jetzt echt. Die App schickt alle 2 s
+`ping:<ms>;`, Brücke und Attrappe antworten sofort mit `pong:<ms>;`. Gezeigt
+wird das Mittel der letzten fünf, gefärbt wie `rttColor` am Mac (unter
+50 ms grün, unter 150 ms Messing, darüber dunkles Messing). Ohne Antwort seit
+6 s steht wieder „— ms" (Longpath selbst kennt den Befehl nicht).

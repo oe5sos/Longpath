@@ -24,6 +24,7 @@ const NOTEBOOK = '(min-width: 1200px)';
 const HOCH = '(orientation: portrait)';
 const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
+let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
 export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
@@ -530,6 +531,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const auf = '▲ ' + mb(r.ausBps), ab = '▼ ' + mb(r.einBps);
         const ea = document.getElementById('dtNetzAuf'), eb = document.getElementById('dtNetzAb');
         if (ea.textContent !== auf) { ea.textContent = auf; }
+        // Laufzeit: alle 2 s ein ping; ohne Antwort seit 6 s wieder „— ms"
+        // (Longpath selbst kennt den Befehl nicht und schweigt).
+        if (link.ready && Date.now() - netzPingZeit > 2000) {
+          netzPingZeit = Date.now(); link.send('ping:' + netzPingZeit);
+        }
+        const em = document.querySelector('.dtNetzMs');
+        const rl = link.st.rttListe, frischR = link.ready && link.st.rttZeit && Date.now() - link.st.rttZeit < 6000;
+        const ms = frischR && rl && rl.length ? Math.round(rl.reduce((x, y) => x + y, 0) / rl.length) : -1;
+        const mt = ms < 0 ? '— ms' : ms + ' ms';
+        // rttColor: unter 50 gruen, unter 150 Messing, darueber dunkles Messing.
+        const mf = ms < 0 ? '#5c5c60' : ms < 50 ? '#6fa384' : ms < 150 ? '#c2924f' : '#a8853f';
+        if (em && em.textContent !== mt) { em.textContent = mt; }
+        if (em && em.style.color !== mf) { em.style.color = mf; }
         if (eb.textContent !== ab) { eb.textContent = ab; }
       }
       const tw = document.getElementById('dtTciW');
