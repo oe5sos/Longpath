@@ -10,6 +10,7 @@ import { TciLink, Fft, feld } from './tci.js';
 import { Mikrofon, mikrofonMoeglich } from './mikrofon.js';
 import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz }
   from './logbuch.js';
+import { ABSCHNITTE as BP_ABSCHNITTE, MERKPUNKTE as BP_PUNKTE } from './bandplan.js';
 import { ft8Liste, alterText, spotLesen, marken, trefferBei, trefferAufSchrift } from './spots.js';
 import { Sendetasten, SENDEN, TUNE, ablehnText } from './sendetaste.js';
 import { Zeichenbremse } from './ton-vorrang.js';
@@ -1196,6 +1197,68 @@ function frequenzSkala(W, y0, h) {
   panCtx.textAlign = 'left';
 }
 
+/**
+ * Bandplan-Leiste unten im Panadapter, nach SpectrumWidget::drawBandPlan:
+ * Hoehe Schrift + 4 (BandPlanFontSize 6 -> 10 px), Abschnittsfarbe mit
+ * kAppBg gemischt (Lizenz leer -> 0,5), links je ein Trennstrich in
+ * kBorderSubtle, Beschriftung weiss fett, wenn der Abschnitt breiter als
+ * 20 px ist; weisse Merkpunkte (r = 4), nicht unter einer Schrift und nicht
+ * naeher als 9 px beieinander. Durchlass::bandplanTextX fuer die Lage.
+ */
+const BP_SCHRIFT = 6, BP_HOEHE = BP_SCHRIFT + 4;
+function bandplanLeiste(W, yUnten) {
+  const mitte = link.st.dds[state.trx];
+  const spanne = bildSpanneHz(0);
+  if (!mitte || !(spanne > 0)) { return; }
+  const vonMhz = (mitte - spanne / 2) / 1e6, bisMhz = (mitte + spanne / 2) / 1e6;
+  const xVon = (mhz) => Math.round((mhz - vonMhz) / (bisMhz - vonMhz) * W);
+  const y0 = yUnten - BP_HOEHE;
+  const punktX = [];
+  for (const [mhz] of BP_PUNKTE) { if (mhz >= vonMhz && mhz <= bisMhz) { punktX.push(xVon(mhz)); } }
+  const verdeckt = punktX.map(() => false);
+  const c = panCtx;
+  c.font = `bold ${BP_SCHRIFT}px -apple-system,system-ui,sans-serif`;
+  c.textBaseline = 'middle';
+  const textX = (x1, x2, tw) => {
+    for (const k of [Math.trunc((x1 + x2 - tw) / 2), x1 + 4, x2 - 4 - tw]) {
+      if (k < x1 + 2 || k + tw > x2 - 2) { continue; }
+      if (!punktX.some((px) => px + 6 > k && px - 6 < k + tw)) { return k; }
+    }
+    return -1;
+  };
+  for (const [lo, hi, text, lic, farbe] of BP_ABSCHNITTE) {
+    if (hi <= vonMhz || lo >= bisMhz) { continue; }
+    const x1 = xVon(Math.max(lo, vonMhz)), x2 = xVon(Math.min(hi, bisMhz));
+    if (x2 <= x1) { continue; }
+    const b = lic === 'E' ? 0.2 : lic === 'E,G' ? 0.4 : lic.includes('T') ? 0.6 : lic === '' ? 0.5 : 0.6;
+    const r = parseInt(farbe.slice(1, 3), 16), g = parseInt(farbe.slice(3, 5), 16), bl = parseInt(farbe.slice(5, 7), 16);
+    c.fillStyle = `rgb(${Math.round(r * b + 8 * (1 - b))},${Math.round(g * b + 8 * (1 - b))},${Math.round(bl * b + 10 * (1 - b))})`;
+    c.fillRect(x1, y0, x2 - x1, BP_HOEHE);
+    c.fillStyle = 'rgba(31,31,35,' + (200 / 255).toFixed(3) + ')';
+    c.fillRect(x1, y0, 1, BP_HOEHE);
+    if (x2 - x1 > 20) {
+      const tw = c.measureText(text).width;
+      const lx = textX(x1, x2, tw);
+      c.fillStyle = '#fff';
+      if (lx >= 0) {
+        c.fillText(text, lx, y0 + BP_HOEHE / 2);
+      } else {
+        const tl = (x1 + x2 - tw) / 2;
+        c.fillText(text, tl, y0 + BP_HOEHE / 2);
+        punktX.forEach((px, i) => { if (px + 6 > tl && px - 6 < tl + tw) { verdeckt[i] = true; } });
+      }
+    }
+  }
+  c.fillStyle = '#fff';
+  let letzter = -1000;
+  punktX.forEach((px, i) => {
+    if (verdeckt[i] || Math.abs(px - letzter) < 9) { return; }
+    c.beginPath(); c.arc(px, y0 + BP_HOEHE / 2, 4, 0, Math.PI * 2); c.fill();
+    letzter = px;
+  });
+  c.textBaseline = 'alphabetic';
+}
+
 function zeichneBild() {
   const W = panBreite;
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
@@ -1346,6 +1409,7 @@ function zeichneBild() {
       if (yy > 46 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
     }
     panCtx.textAlign = 'left';
+    bandplanLeiste(W, H);
     frequenzSkala(W, H, SKALA);
   } else {
     for (let i = 0; i <= 3; i++) {
