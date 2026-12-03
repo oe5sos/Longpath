@@ -236,6 +236,28 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       };
       const ersteFb = comb.querySelector('.dtFb');
       const afZeile = document.querySelector('.sliders .sl');
+      // Mode-Klappliste oben im Panel wie am Mac (2026-12-03). Sie waehlt
+      // ueber die Mode-Pillen oben (kein zweiter Weg) und zeigt, was dort
+      // aktiv ist.
+      const modeWahl = mk('<select class="dtModeWahl" aria-label="Mode"></select>');
+      comb.insertBefore(modeWahl, ersteFb);
+      gebaut.push(modeWahl);
+      modeWahl.addEventListener('change', () => {
+        const p = [...$('modes').children].find((c) => c.textContent.trim() === modeWahl.value);
+        if (p) { p.click(); }
+      });
+      const modeTakt = setInterval(() => {
+        const pillen = [...$('modes').children].filter((c) => !c.classList.contains('more'));
+        const namen = pillen.map((c) => c.textContent.trim());
+        if (modeWahl.dataset.namen !== namen.join(',')) {
+          modeWahl.dataset.namen = namen.join(',');
+          modeWahl.replaceChildren(...namen.map((n) => { const o = document.createElement('option'); o.textContent = n; return o; }));
+        }
+        const an = pillen.find((c) => c.classList.contains('on'));
+        const w = an ? an.textContent.trim() : '';
+        if (document.activeElement !== modeWahl && modeWahl.value !== w) { modeWahl.value = w; }
+      }, 250);
+      gebaut.push({ remove: () => clearInterval(modeTakt) });
       abschnitt('Lautstärke', ersteFb);
       hin(afZeile, comb, ersteFb);
       // Rauschminderung, NB und Squelch auch im Panel wie am Mac

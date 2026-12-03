@@ -103,3 +103,15 @@ Bild: `20-gebaut-runde6-notebook-1440x900.jpg` (gegen die Attrappe, Ton ein).
 
 Nicht gebaut: der Gerätechip der Mac-Fußzeile („FLEX-8400 (Martin) · on · click to switch off“). Den
 Gerätenamen zeigt die Kopfzeile schon, und Ausschalten kann die App nicht.
+
+## Runde 7 (2026-12-03, Martin: „arbeite weiter, ich will dir das nicht nach jeder kleinigkeit sagen“)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| „Peak: -43.0 dBm @ 7.1750 MHz“ unten rechts im Panadapter, alle 500 ms, nur bei Spektrum vom Server (dBm) | `SpectrumWidget::setShowPeakValueOverlay` / `drawTextOverlay`, Martins Einstellungen | app.js |
+| Combined: Abschnitte RAUSCHMINDERUNG (NR, ANF), NB, SQUELCH mit breiten Knöpfen; sie tippen die Pillen oben an | Vorlage 30.11. | desktop.js, stil.css |
+| Mode-Klappliste oben im Combined, wählt über die Mode-Pillen | Vorlage 30.11. | desktop.js, stil.css |
+| SWR in der Frequenzzeile: „SWR“, Wert, Balken 120 × 8, grün / ab 2,5 Bernstein mit „!“ | `PanadapterApplet::aktualisiereAnzeigeSwr` | index.html, app.js, stil.css |
+
+Bild: `21-gebaut-runde7-notebook.jpg`. Weiterhin nicht: SNB, APF, BIN, L/R, S-ATT, AGC-T — dafür sendet
+die App keine TCI-Befehle.
