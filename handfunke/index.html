@@ -114,6 +114,9 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
        `lock:` true meldet; nimmt der vollen Zeile keine Breite weg. -->
   <span class="unit">MHz<span class="sperrMarke" id="sperrMarke" hidden>LOCK</span></span>
   <span class="spacer"></span>
+  <!-- SWR in der Frequenzzeile wie am Mac (PanadapterApplet, 2026-12-03):
+       „SWR" in kAmberDim, Wert, Balken 120 x 8. Nur am Notebook. -->
+  <span class="panSwr" id="panSwr"><span class="caps">SWR</span><span class="mono" id="panSwrW">—</span><span class="balken"><i id="panSwrB"></i></span><span class="warn" id="panSwrX"></span></span>
   <span class="b" id="band"></span>
   <button class="zoom" id="zoomRaus" aria-label="Ausschnitt vergroessern">−</button>
   <span class="b" id="spanne"></span>

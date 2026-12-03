@@ -1472,3 +1472,17 @@ body.nb svg .tlK{display:none}
   body.nb .dtDspZeile .chip{flex:1;justify-content:center;gap:6px;height:26px;min-height:0;padding-top:0;padding-bottom:0}
   body.nb .dtDspZeile .pWert{font-size:var(--f-caption);opacity:.8}
 }
+
+/* SWR in der Frequenzzeile wie am Mac (PanadapterApplet): Abstand 8,
+   „SWR" versal 9 px kAmberDim, Wert Monospace 22 px mind. 62 breit,
+   Balken 120 x 8 in kButtonBg mit kBorder-Rahmen, Ecken 4. */
+.panSwr{display:none}
+@media (min-width: 900px){
+  body.nb .vfo .panSwr{display:flex;align-items:center;gap:8px;margin:0 12px 0 auto}
+  body.nb .panSwr .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#6b5630}
+  body.nb #panSwrW{font:500 22px/1 ui-monospace,"SF Mono",Menlo,monospace;min-width:62px;color:#6b5630}
+  body.nb .panSwr .balken{width:120px;height:8px;box-sizing:border-box;background:#1a1a1e;
+    border:1px solid #2c2c31;border-radius:4px;overflow:hidden;display:block}
+  body.nb .panSwr .balken i{display:block;height:100%;width:0;border-radius:2px}
+  body.nb #panSwrX{width:10px;font-weight:700;color:#d8a55f}
+}

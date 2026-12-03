@@ -4418,6 +4418,20 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
       $('swrWert').textContent = '—';
       zeigerW(null);
     }
+    // Dasselbe SWR in der Frequenzzeile (PanadapterApplet::aktualisiereAnzeigeSwr):
+    // ohne Messung „—" in kAmberDim, sonst Gruen, ab der Schwelle 2,5
+    // kAmberText mit „!"; der Balken nach der Skala (1..3).
+    {
+      const gemessen = sendet && frisch && v !== null && v >= 1;
+      const warn = gemessen && v >= 2.5;
+      const farbe = !gemessen ? '#6b5630' : warn ? '#d8a55f' : '#6fa384';
+      const t = gemessen ? v.toFixed(2) : '—';
+      if ($('panSwrW').textContent !== t) { $('panSwrW').textContent = t; }
+      $('panSwrW').style.color = farbe;
+      $('panSwrB').style.background = farbe;
+      $('panSwrB').style.width = gemessen ? (Math.min(1, Math.max(0, (v - 1) / 2)) * 100).toFixed(1) + '%' : '0';
+      $('panSwrX').textContent = warn ? '!' : '';
+    }
     // „PK 1.4 · LIM 2.5" wie am Mac; LIM ist eine Eigenschaft der Skala und
     // bleibt auch ohne Messung stehen (NeedleInstrument::refreshFooter).
     const pkW = zeigerW.spitze();
