@@ -1561,3 +1561,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtTon.aus{border-color:#d8a55f;color:#f0c27a;animation:tonRuf 1.6s ease-in-out infinite}
   @keyframes tonRuf{50%{box-shadow:0 0 0 2px rgba(216,165,95,.35)}}
 }
+
+/* Spot-Gruppe "+N" (SpectrumWidget::showSpotClusterPopup): Flaeche app-bg,
+   Rahmen border, Eintrag 13px 4/12; Auswahl als Mulde, kein Blau. */
+#spotGruppe{position:fixed;z-index:60;background:var(--app-bg);border:1px solid var(--border);
+  padding:4px;display:flex;flex-direction:column;max-height:60vh;overflow:auto}
+#spotGruppe button{all:unset;color:var(--text);font:13px var(--mono);padding:4px 12px;white-space:pre;cursor:pointer}
+#spotGruppe button:hover,#spotGruppe button:active{background:var(--glass-sel-top);color:var(--glass-sel-text)}

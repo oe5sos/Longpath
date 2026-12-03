@@ -1232,6 +1232,7 @@ function spotsWieAmMac(W, H) {
   const unten = H - BP_HOEHE;
   const schneidet = (r, q) => r.x < q.x + q.b && q.x < r.x + r.b && r.y < q.y + q.h && q.y < r.y + r.h;
   const gesetzt = [], ueber = new Map();
+  spotGruppen = [];
   for (const m of spotMarken) {
     if (ft8MarkiertIst(m.ruf)) { continue; }
     const b = c.measureText(m.ruf).width + 6;
@@ -1271,6 +1272,7 @@ function spotsWieAmMac(W, H) {
       r.x = x - r.b / 2;
       for (const q of gesetzt) { if (schneidet(r, q)) { r.x = q.x + q.b + 3; } }
       gesetzt.push(r);
+      spotGruppen.push({ kasten: r, spots: liste });
       c.fillStyle = 'rgba(48,80,112,0.78)';
       c.beginPath();
       c.roundRect(r.x, r.y, r.b, r.h, 3);
@@ -1551,6 +1553,7 @@ function zeichneBild() {
   // etwas anderes, als das Auge sieht.
   {
     const mitteSpot = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
+    spotGruppen = [];
     spotMarken = mitteSpot
       ? marken(spotZeilen, mitteSpot, bildSpanneHz(192000), W)
       : [];
@@ -2537,7 +2540,8 @@ function hzAusEingabe(roh) {
 // dann hat sich der Ausschnitt verschoben und die alten Marken sitzen falsch.
 const spotSammler = new Sammelstelle();
 let spotZeilen = [];      // zuletzt vollstaendig empfangene Liste
-let spotMarken = [];      // daraus gerechnet, in Canvas-Einheiten
+let spotMarken = [];
+let spotGruppen = [];     // die "+N"-Abzeichen: { kasten, spots }      // daraus gerechnet, in Canvas-Einheiten
 let spotFrist = null;
 
 /** Alle so viele Millisekunden nachfragen, solange die Verbindung steht. */
@@ -3100,6 +3104,35 @@ $('qsy').addEventListener('click', (e) => { if (e.target === $('qsy')) qsySchlie
 // Wisch zieht wie bisher. Beide Canvas liegen im selben Element, also gilt
 // das fuer Spektrum und Wasserfall gleichermassen — und gerade im
 // Wasserfall sieht man eine Station oft zuerst.
+// Das Menue der Spot-Gruppe, nach SpectrumWidget::showSpotClusterPopup:
+// je Spot "RUF  kHz  Mode", ein Tipp stimmt auf die Frequenz ab.
+function spotGruppeZeigen(spots, cx, cy) {
+  spotGruppeSchliessen();
+  const m = document.createElement('div');
+  m.id = 'spotGruppe';
+  for (const s of spots) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${s.ruf.padEnd(10, '\u00a0')}  ${(s.hz / 1000).toFixed(1)} kHz${s.mode ? '  ' + s.mode : ''}`;
+    b.addEventListener('click', () => { spotGruppeSchliessen(); vfoSenden(s.hz); spotsBaldHolen(); });
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(cx, innerWidth - r.width - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 4)) + 'px';
+  setTimeout(() => document.addEventListener('pointerdown', spotGruppeAussen, true), 0);
+}
+function spotGruppeAussen(e) {
+  const m = $('spotGruppe');
+  if (m && !m.contains(e.target)) { spotGruppeSchliessen(); }
+}
+function spotGruppeSchliessen() {
+  const m = $('spotGruppe');
+  if (m) { m.remove(); }
+  document.removeEventListener('pointerdown', spotGruppeAussen, true);
+}
+
 function frequenzAnStelle(clientX) {
   const r = $('scope').getBoundingClientRect();
   if (!r.width) { return null; }
@@ -3137,6 +3170,16 @@ $('scope').addEventListener('pointerup', (e) => {
     // ist beides auf einem Telefon nicht zu unterscheiden. 280 ms ist das
     // uebliche Mass; darunter trennt es Doppeltipps von zittrigen Fingern
     // nicht mehr.
+    // Ein "+N"-Abzeichen klappt wie am Mac (showSpotClusterPopup) die
+    // Liste der Spots auf, die keinen Platz mehr fanden.
+    const gruppe = (r.width && rPan2.height)
+      ? spotGruppen.find((g) => xCanvas >= g.kasten.x - 4 && xCanvas <= g.kasten.x + g.kasten.b + 4
+        && yCanvas >= g.kasten.y - 4 && yCanvas <= g.kasten.y + g.kasten.h + 4) : null;
+    if (gruppe) {
+      wischVon = null;
+      spotGruppeZeigen(gruppe.spots, e.clientX, e.clientY);
+      return;
+    }
     const schrift = (r.width && rPan2.height)
       ? trefferAufSchrift(spotMarken, xCanvas, yCanvas) : null;
     if (schrift) {
