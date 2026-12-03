@@ -360,3 +360,9 @@ stellt die Flex auf die Fensterbreite (xpixels).
   offen 🔓, festgestellt 🔒; dann ist ⤢ blass und ohne Wirkung (ein schon
   großes Panel lässt sich noch zurückstellen) und der Anfasser unten rechts
   blass. ✕ bleibt wie am Mac. Gemerkt je Panel im Browser.
+- **⚙ am S-Meter** (`InstrumentApplet::buildContextMenu`): Source zeigt
+  „RX: Signal" — TCI meldet nur diesen einen Pegel (`rx_sensors`), Avg/Peak/
+  Max Bin stehen blass da statt erfunden. Peak hold Show/Hide, Hold
+  1 s/3 s/8 s (`PeakHold` kShortMs/kMediumMs/kLongMs, Grund 3 s), Reset
+  (`PeakHold::reset`). Die „PK"-Fußzeile folgt. Gemerkt im Browser.
+  Die Klapptafel teilen sich ⚙ Panadapter und ⚙ S-Meter (`klappTafel`).

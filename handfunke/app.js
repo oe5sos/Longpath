@@ -5026,7 +5026,22 @@ function langDruecken(el, tun) {
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(uhr); tun(); });
 }
 
+// S-Meter-Optionen (⚙ im S-Meter-Kopf, Runde 24): Spitzenhaltung wie
+// InstrumentApplet „Peak hold". Der Zeiger entsteht erst weiter unten;
+// bis dahin merkt sich sOptAnwenden nur die Werte.
+const sOpt = (() => {
+  const g = { zeigen: true, halten: 3000 };
+  try { return Object.assign(g, JSON.parse(localStorage.getItem('handfunke.smeter') || '{}')); } catch (e) { return g; }
+})();
+let sOptAnwenden = () => {}, sOptZurueck = () => {};
+function sOptSetzen(k, v) {
+  if (!(k in sOpt)) { return; }
+  sOpt[k] = v;
+  try { localStorage.setItem('handfunke.smeter', JSON.stringify(sOpt)); } catch (e) {}
+  sOptAnwenden();
+}
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
+  sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN) },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
@@ -5044,6 +5059,9 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   // Zeigerinstrumente nach Longpath (instrument.js): S-Meter und SWR.
   const zeigerS = zeigerBauen($('gaugeSvg'), SIG_KLEIN, 's');
   zeigerS(null);
+  sOptAnwenden = () => { zeigerS.halten(sOpt.halten); zeigerS.zeigen(sOpt.zeigen); };
+  sOptZurueck = () => zeigerS.zuruecksetzen();
+  sOptAnwenden();
   const rotorFeld = $('rotorFeld');
   $('rotorKopf').addEventListener('click', () => {
     const offen = rotorFeld.classList.toggle('offen');

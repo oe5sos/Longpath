@@ -104,16 +104,19 @@ export function zeiger(svg, cfg, kennung) {
   svg.appendChild(spitzeStrich);
   svg.appendChild(edge); svg.appendChild(needle);
   svg.appendChild(el('circle', { cx: CX, cy: CY, r: 7, fill: '#15151a', stroke: C.dim, 'stroke-width': 1.4 }));
-  let pk = null, pkZeit = 0;
+  let pk = null, pkZeit = 0, letzter = null;
+  // Einstellbar wie InstrumentApplet „Peak hold": Show, Hold 1/3/8 s, Reset.
+  let haltenMs = SPITZE_HALTEN_MS, spitzeZeigen = true;
   const update = (v) => {
+    letzter = (v === null || v === undefined || isNaN(v)) ? null : v;
     if (v === null || v === undefined || isNaN(v)) {          // ohne Messung nur das Zifferblatt
       fill.setAttribute('d', ''); needle.setAttribute('visibility', 'hidden'); edge.setAttribute('visibility', 'hidden');
       spitzeStrich.setAttribute('visibility', 'hidden'); pk = null;   // wie PeakHold::forget()
       glow.setAttribute('opacity', '.55'); return;
     }
     const jetzt = performance.now();
-    if (pk === null || v >= pk || jetzt - pkZeit > SPITZE_HALTEN_MS) { pk = v; pkZeit = jetzt; }
-    if (pk > v) {
+    if (pk === null || v >= pk || jetzt - pkZeit > haltenMs) { pk = v; pkZeit = jetzt; }
+    if (spitzeZeigen && pk > v) {
       const ap = deg(pk), r0 = R - W / 2 - 3, q0 = pt(r0 - 13, ap), q1 = pt(r0, ap);
       spitzeStrich.setAttribute('x1', q0[0].toFixed(1)); spitzeStrich.setAttribute('y1', q0[1].toFixed(1));
       spitzeStrich.setAttribute('x2', q1[0].toFixed(1)); spitzeStrich.setAttribute('y2', q1[1].toFixed(1));
@@ -132,7 +135,11 @@ export function zeiger(svg, cfg, kennung) {
     edge.setAttribute('x2', e1[0].toFixed(1)); edge.setAttribute('y2', e1[1].toFixed(1)); edge.setAttribute('stroke', col);
   };
   /** Die gehaltene Spitze (null ohne Messung) -- fuer „PK" in der Fusszeile. */
-  update.spitze = () => pk;
+  update.spitze = () => (spitzeZeigen ? pk : null);
+  update.halten = (ms) => { haltenMs = ms; };
+  update.zeigen = (an) => { spitzeZeigen = !!an; if (!an) { spitzeStrich.setAttribute('visibility', 'hidden'); } };
+  /** Reset wie PeakHold::reset(current): zurueck auf den Messwert. */
+  update.zuruecksetzen = () => { pk = letzter; pkZeit = performance.now(); spitzeStrich.setAttribute('visibility', 'hidden'); };
   return update;
 }
 
