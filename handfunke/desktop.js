@@ -608,6 +608,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     const t = (kopf.querySelector('.caps, .titel, b, span') || kopf).textContent || '';
     return t.replace(/[🔒⚙⤢⤡↙✕▸]/g, '').trim().split(/\s{2,}|\n/)[0].slice(0, 24) || 'Panel';
   };
+  const schlossGemerkt = () => { try { return JSON.parse(localStorage.getItem('handfunke.schloss') || '[]'); } catch (e) { return []; } };
   const zuGemerkt = () => { try { return JSON.parse(localStorage.getItem('handfunke.zu') || '[]'); } catch (e) { return []; } };
   function panelZu(name, zu) {
     const p = zuPanels.get(name);
@@ -662,7 +663,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const mitOpt = !(k.id === 'dtPanFenster' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
       const ohne = ' title="Wie am Mac — in der App ohne Funktion"';
       const fk = mk('<span class="dtFk">' +
-        '<i class="dtFkSchloss"' + ohne + '>🔒</i>' + (mitOpt ? '<i' + ohne + '>⚙</i>' : '') +
+        '<i class="dtFkSchloss">🔓</i>' + (mitOpt ? '<i' + ohne + '>⚙</i>' : '') +
         '<i class="dtFkZoom" title="Groß — über die ganze Fläche">⤢</i><i' + ohne + '>↙</i><i class="dtFkZu"' + ohne + '>✕</i></span>');
       k.append(fk);
       gebaut.push(fk);
@@ -683,9 +684,34 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Arbeitsflaeche, ⤡ stellt es zurueck. Nur Darstellung, nichts wandert.
       const zoom = fk.querySelector('.dtFkZoom');
       const panel = k.closest('#dtMitte') || k.closest('.schicht');
+      // 🔓/🔒 wie WindowTitleBar::setLocked/applyLockVisuals (Runde 24):
+      // festgestellt ist ⤢ aus („auch die volle Groesse ist eine
+      // Groessenaenderung") und der Anfasser blass; ✕ bleibt wie am Mac.
+      const schloss = fk.querySelector('.dtFkSchloss');
+      const schlKey = (panel && panelSchluessel(panel)) || k.id || panelTitel(k);
+      const schlZiel = panel || k.parentElement;
+      const schlMalen = (an) => {
+        schloss.textContent = an ? '🔒' : '🔓';
+        schloss.title = an ? 'Festgestellt — Klick löst. Größe bleibt, wie sie ist.'
+                           : 'Feststellen — dann behält das Panel seine Größe.';
+        schloss.classList.toggle('an', an);
+        zoom.classList.toggle('aus', an);
+        if (schlZiel) { schlZiel.classList.toggle('dtFest', an); }
+      };
+      schlMalen(schlossGemerkt().includes(schlKey));
+      schloss.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const an = !schloss.classList.contains('an');
+        const liste = new Set(schlossGemerkt());
+        an ? liste.add(schlKey) : liste.delete(schlKey);
+        try { localStorage.setItem('handfunke.schloss', JSON.stringify([...liste])); } catch (x) {}
+        schlMalen(an);
+      });
+      if (schlZiel) { gebaut.push({ remove: () => schlZiel.classList.remove('dtFest') }); }
       if (panel) {
         zoom.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (zoom.classList.contains('aus') && !panel.classList.contains('dtGross')) { return; }
           const an = !panel.classList.contains('dtGross');
           document.querySelectorAll('.dtGross').forEach((p) => {
             p.classList.remove('dtGross'); p.style.removeProperty('--gross-top');

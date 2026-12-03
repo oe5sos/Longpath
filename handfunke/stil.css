@@ -1892,3 +1892,12 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     padding:4px 8px;border-radius:3px;cursor:pointer;white-space:nowrap}
   body.nb .dtPlusEintrag:hover{background:rgba(30,40,55,.86)}
 }
+
+/* Runde 24: 🔓/🔒 wie WindowTitleBar. Festgestellt: ⤢ blass und ohne
+   Wirkung, Anfasser blass (ResizeGrip::setLocked -> update(), blass). */
+@media (min-width:900px){
+  body.nb .dtFk .dtFkSchloss{cursor:pointer;font-size:9px}
+  body.nb .dtFk i.aus{opacity:.3;cursor:default}
+  body.nb #dtLinks .schicht.dtFest:not([hidden]){
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M9.5 13.5L13.5 9.5M5.5 13.5L13.5 5.5' stroke='%23dcdce1' stroke-opacity='.3' stroke-width='1'/%3E%3C/svg%3E") no-repeat right 1px bottom 1px,#0c0c0e}
+}

@@ -356,3 +356,7 @@ stellt die Flex auf die Fensterbreite (xpixels).
   (linke Spalte) gehen zu, die übrigen wachsen nach; „+" am Ende der
   Bandleiste listet die geschlossenen („Alle Panels sichtbar", wenn keins).
   Gemerkt im Browser. Panadapter und Combined bleiben — ihr ✕ ist weiter Bild.
+- **🔓/🔒 mit Funktion** (`WindowTitleBar::setLocked`/`applyLockVisuals`):
+  offen 🔓, festgestellt 🔒; dann ist ⤢ blass und ohne Wirkung (ein schon
+  großes Panel lässt sich noch zurückstellen) und der Anfasser unten rechts
+  blass. ✕ bleibt wie am Mac. Gemerkt je Panel im Browser.
