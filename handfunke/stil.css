@@ -682,6 +682,11 @@ footer{position:fixed;left:0;right:0;bottom:0;height:24px;margin:0;z-index:6;
   background:#040405;border-top:1px solid #1a1a1e;padding:0 12px;gap:8px}
 footer span{font-weight:600;letter-spacing:.03em;white-space:nowrap}
 footer #onAir{margin-left:auto;color:#6b6b71}
+/* Am Handy (375 px) war die Fusszeile 474 px breit: der Tonhinweis lief
+   hinaus und „on air" lag ganz ausserhalb (2026-12-03). Die beiden Hinweise
+   duerfen schrumpfen (Auslassungspunkte), Kopplung und ON AIR nie. */
+footer #fussBild,footer #fussTon{min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+footer #fussStatus,footer #onAir{flex:none}
 footer #onAir.an{color:var(--tx-border)}
 /* Mikrofonpruefung: eine schmale Zeile statt eines grossen Knopfs */
 .mikrow{margin:8px 12px 0;gap:4px}
