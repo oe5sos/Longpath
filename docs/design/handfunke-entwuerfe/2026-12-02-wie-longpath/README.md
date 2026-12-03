@@ -149,6 +149,7 @@ Am Handy unverändert. Passt bei 1200 × 760 (612/612). Bild: `24-gebaut-runde10
 | „+N“ im Panadapter antippbar: Liste der versteckten Spots, Antippen stimmt ab | `SpectrumWidget` Spot-Gruppen | app.js, stil.css |
 | Zoomleiste S · B · − · + unten links im Wasserfall, 24 × 20, Ecken 6; B = ganzes Band, S = Bandplan-Abschnitt, 10 % Luft, Quelle bandplan.js | `SpectrumOverlayPanel` Zoomknöpfe, `MainWindow.cpp` fitSegments | index.html, app.js, stil.css |
 | „2D"/„3D" im Panadapter-Kopf vor „Ton", nennt den Zustand; der 3D-Knopf im Bild entfällt am Notebook | `PanadapterApplet` m_btn3d | desktop.js, stil.css |
+| ▲▼ oben rechts: Decke des Panadapters ±10 dB, Boden bleibt, mindestens 10 dB; nach dem ersten Druck hebt ein starker Träger die Decke nicht mehr an; gemerkt im Browser. Feinschritt rückt darunter | `SpectrumWidget` Pfeilreihe des dBm-Streifens (36 × 14) | index.html, app.js, stil.css |
 | Sendeleiste am Notebook 290 statt 460 px breit — ragte 160 px in den Wasserfall | Grundregel „nie hinausragen“ | stil.css |
 
 Abweichung: die App kann die Bildmitte nicht verschieben, ohne abzustimmen. B/S wählen deshalb die

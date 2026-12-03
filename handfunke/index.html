@@ -147,6 +147,11 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <!-- Zoomleiste S B − + wie am Mac (SpectrumOverlayPanel, unten links im
        Wasserfall, 2026-12-03). Nur am Notebook; am Handy bleiben − / + in
        der Frequenzzeile. -->
+  <!-- ▲▼ Decke des Panadapters ±10 dB, oben rechts wie am Mac. Nur Notebook. -->
+  <div class="dbmPfeile" id="dbmPfeile">
+    <button id="dbmAuf" aria-label="Raise top 10 dB" title="Raise top 10 dB">▲</button>
+    <button id="dbmAb" aria-label="Lower top 10 dB" title="Lower top 10 dB">▼</button>
+  </div>
   <div class="zoomLeiste" id="zoomLeiste">
     <button id="zoomS" aria-label="Zoom to segment" title="Segment zoom — fit visible slice passband">S</button>
     <button id="zoomB" aria-label="Zoom to band" title="Band zoom — fit entire amateur band">B</button>

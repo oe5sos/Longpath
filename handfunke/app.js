@@ -1220,6 +1220,18 @@ function frequenzSkala(W, y0, h) {
 // steht die Schrift frei. Was in drei Reihen keinen Platz findet, kommt wie
 // am Mac in ein Abzeichen "+N" (je 40 px gesammelt) unter der letzten Reihe.
 const NB_SPANNE_DB = 95;   // Martins DisplayGridMax - DisplayGridMin
+// ▲▼ oben rechts im Panadapter (2026-12-03) wie am Mac
+// (SpectrumWidget.cpp, Pfeilreihe des dBm-Streifens): ▲ hebt die Decke um
+// 10 dB, ▼ senkt sie, der Boden bleibt; mindestens 10 dB. Wer einmal
+// gedrueckt hat, stellt die Decke selbst -- ein starker Traeger hebt sie
+// dann nicht mehr an (am Mac auch nicht). Gemerkt im Browser.
+let nbDeckeDb = (() => { try { return Number(localStorage.getItem('handfunke.nbSpanne')) || 0; }
+                         catch (e) { return 0; } })();   // 0 = noch nie gedrueckt
+function nbDecke(d) {
+  nbDeckeDb = Math.max(10, (nbDeckeDb || NB_SPANNE_DB) + d);
+  try { localStorage.setItem('handfunke.nbSpanne', String(nbDeckeDb)); } catch (e) {}
+  zeichneBild();
+}
 const SPOT_SCHRIFT = 16, SPOT_START = 0.5, SPOT_REIHEN = 3;
 function spotsWieAmMac(W, H) {
   const c = panCtx;
@@ -1433,9 +1445,10 @@ function zeichneBild() {
   // 95 dB (DisplayGridMin -116.17 … DisplayGridMax -21.17). Hier dieselbe
   // Spanne; der Boden folgt dem Rauschen, das wie am Bild vom 30.11. im
   // unteren Sechstel liegt. Ein Traeger ueber der Decke hebt sie an.
-  const nbSpanne = istNb() ? NB_SPANNE_DB : 0;
-  const zielLo = nbSpanne ? min - nbSpanne / 6 : min - 6;
-  const zielHi = nbSpanne ? Math.max(zielLo + nbSpanne, max + 8) : max + 8;
+  const nbSpanne = istNb() ? (nbDeckeDb || NB_SPANNE_DB) : 0;
+  const zielLo = nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
+  const zielHi = !nbSpanne ? max + 8
+    : nbDeckeDb ? zielLo + nbSpanne : Math.max(zielLo + nbSpanne, max + 8);
   state.specMin = state.specMin * 0.9 + zielLo * 0.1;
   state.specMax = state.specMax * 0.9 + zielHi * 0.1;
   const lo = state.specMin, hi = Math.max(state.specMax, lo + 20);
@@ -2336,6 +2349,10 @@ function zoomAufBandplan(ganzesBand) {
   wasserfallSchnitt();
   zeichneKopf();
 }
+$('dbmAuf').addEventListener('click', () => nbDecke(+10));
+$('dbmAb').addEventListener('click', () => nbDecke(-10));
+['pointerdown', 'pointerup', 'pointermove'].forEach(ev =>
+  $('dbmPfeile').addEventListener(ev, (e) => e.stopPropagation()));
 $('zoomS').addEventListener('click', () => zoomAufBandplan(false));
 $('zoomB').addEventListener('click', () => zoomAufBandplan(true));
 $('zoomM').addEventListener('click', () => spanneStufe(+1));

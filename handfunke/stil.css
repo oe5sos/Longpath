@@ -1582,3 +1582,14 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .zoomLeiste button:active{border-color:var(--accent);color:var(--accent)}
   body.nb .raumknopf{display:none}  /* sitzt am Notebook als „2D"/„3D" im Panadapter-Kopf */
 }
+
+/* ▲▼ (2026-12-03): Pfeilreihe des dBm-Streifens am Mac, 36 x 14, zwei Haelften. */
+.dbmPfeile{display:none}
+@media (min-width:900px){
+  body.nb .dbmPfeile{display:flex;position:absolute;top:2px;right:0;width:36px;height:14px;z-index:3}
+  body.nb .dbmPfeile button{all:unset;box-sizing:border-box;flex:1;margin:0 1px;text-align:center;font:9px/12px var(--mono);
+    color:#c8ccd2;border:1px solid #3a3a40;border-radius:3px;background:rgba(20,20,24,.8);cursor:pointer}
+  body.nb .dbmPfeile button:hover{color:#c8ccd2}
+  body.nb .dbmPfeile button:active{color:var(--accent)}
+  body.nb .feinschritt{top:20px;right:40px}  /* unter die Pfeilreihe, links vom dBm-Streifen */
+}
