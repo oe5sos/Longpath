@@ -1068,6 +1068,15 @@ class Geraet:
             await f.befehl(f"slice set {nr} anf={int(an)}")
         elif name == "sql_enable" and nur_erste and zwei:
             await f.befehl(f"slice set {nr} squelch={int(an)}")
+        # APF und L/R (2026-12-03), wie AetherSDR SliceModel::setApf /
+        # setAudioPan @d58e2b8a9: apf=0|1, audio_pan 0..100 (50 = Mitte).
+        # TCI rx_balance ist -40..40 dB je Kanal wie bei Longpath; die Flex
+        # kennt nur eine Mischstellung, darum linear auf 0..100.
+        elif name == "rx_apf_enable" and nur_erste and zwei:
+            await f.befehl(f"slice set {nr} apf={int(an)}")
+        elif name == "rx_balance" and nur_erste and len(a) >= 3 and a[1] == "0":
+            bal = max(-40.0, min(40.0, zahl(a[2])))
+            await f.befehl(f"slice set {nr} audio_pan={int(round(50 + bal * 50 / 40))}")
         # SQL-Schwelle und AGC-T (2026-11-30). Wie AetherSDR (TciProtocol.cpp
         # cmdSqlLevel/cmdAgcGain @d58e2b8a9): der TCI-Wert ist der Wert der
         # Flex, squelch_level und agc_threshold, je 0..100 -- keine dB.
@@ -1247,6 +1256,9 @@ class Geraet:
             "nr": f"rx_nr_enable:0,{wahr('nr')};",
             "anf": f"rx_anf_enable:0,{wahr('anf')};",
             "sql": f"sql_enable:0,{wahr('squelch')};",
+            "apf": f"rx_apf_enable:0,{wahr('apf')};",
+            "balance": "rx_balance:0,0,%d;" % round(
+                (zahl(s.get("audio_pan"), 50) - 50) * 40 / 50),
             "sql_level": "sql_level:0,%d;" % zahl(s.get("squelch_level"), 20),
             "agc_gain": "agc_gain:0,%d;" % zahl(s.get("agc_threshold"), 65),
             "agc": f"agc_mode:0,{AGC_ZU_TCI.get(s.get('agc_mode'), 'normal')};",

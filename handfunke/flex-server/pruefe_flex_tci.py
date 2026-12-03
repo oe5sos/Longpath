@@ -301,6 +301,26 @@ async def sql_agc(flex, t):
            "dB-Wert von Longpath wird auf 0 begrenzt, nicht durchgereicht")
 
 
+
+async def apf_balance(flex, t):
+    """2026-12-03: APF und L/R wie AetherSDR (apf=0|1, audio_pan 0..100)."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    pruefe("rx_apf_enable:0,false;" in t.texte, "APF im Gruss gemeldet")
+    pruefe("rx_balance:0,0,0;" in t.texte, "L/R im Gruss gemeldet (Mitte)")
+    t.sende("rx_apf_enable:0,true;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 apf=1"), 2), "APF an die Flex")
+    pruefe(await warte(lambda: "rx_apf_enable:0,true;" in t.texte, 2), "APF zurueckgemeldet")
+    t.sende("rx_balance:0,0,-20;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 audio_pan=25"), 2), "L/R -20 = audio_pan 25")
+    pruefe(await warte(lambda: "rx_balance:0,0,-20;" in t.texte, 2), "L/R zurueckgemeldet")
+    t.sende("rx_balance:0,0,99;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 audio_pan=100"), 2), "L/R auf 100 begrenzt")
+    t.sende("rx_balance:0,1,-40;")
+    flex.melde("slice 0 audio_pan=75")
+    pruefe(not flex.hat("slice set 0 audio_pan=0"), "Kanal 1 geht nicht an die Flex")
+    pruefe(await warte(lambda: "rx_balance:0,0,20;" in t.texte, 2), "Flex-Stellung 75 = L/R +20")
+
+
 async def speicher(flex, t):
     """2026-11-30: Speicherplaetze der Flex in der App, Abruf auf UNSERE Scheibe."""
     pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
@@ -712,6 +732,7 @@ async def haupt():
     await fall("Bandspeicher", FalscheFlex(), bandspeicher)
     await fall("Bandspeicher nach Neustart", FalscheFlex(), speicher_ueberlebt)
     await fall("SQL und AGC", FalscheFlex(), sql_agc)
+    await fall("APF und L/R", FalscheFlex(), apf_balance)
     await fall("Speicherkanaele", FalscheFlex(), speicher)
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)
