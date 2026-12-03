@@ -1033,8 +1033,11 @@ function wfLiveSetzen(live) {
 }
 /** LIVE-Knopf rechts in der Frequenzskala, wie waterfallLiveButtonRect. */
 function liveKnopfRechteck(W, y0) {
-  const w = wfLive ? 32 : 40, h = 16;
-  return { x: W - w - 2, y: y0 + 1, w, h };
+  // SpectrumWidget::waterfallLiveButtonRect: 32x16 (+2) live, 40x20 (+4)
+  // angehalten, oben in der Skala; y0 ist die Unterkante der Kurve, darunter
+  // liegt erst der Trennbalken (kDividerH 4).
+  const w = wfLive ? 32 : 40, h = wfLive ? 16 : 20;
+  return { x: W - w - 2, y: y0 + 4 + (wfLive ? 2 : 4), w, h };
 }
 function liveKnopfZeichnen(W, y0) {
   const r = liveKnopfRechteck(W, y0), c = panCtx;
@@ -1081,7 +1084,7 @@ wfAnz.addEventListener('pointermove', (e) => {
 }));
 const imLiveKnopf = (e) => {
   if (!wfRing || !istNb()) { return false; }
-  const r = liveKnopfRechteck(panBreite, panHoehe - 18);
+  const r = liveKnopfRechteck(panBreite, panHoehe - 32);
   return e.offsetX >= r.x && e.offsetX <= r.x + r.w && e.offsetY >= r.y && e.offsetY <= r.y + r.h;
 };
 pan.addEventListener('pointerdown', (e) => {
@@ -1338,21 +1341,27 @@ link.addEventListener('iq', (e) => {
 function frequenzSkala(W, y0, h) {
   const mitte = link.st.dds[state.trx];
   const spanne = bildSpanneHz(0);
-  panCtx.fillStyle = '#0d1014'; panCtx.fillRect(0, y0, W, h);
-  panCtx.fillStyle = 'rgba(138,143,150,.25)'; panCtx.fillRect(0, y0, W, 1);
+  // SpectrumWidget: Trennbalken 4 px #304050, darunter die Skala 28 px in
+  // kBadgeInfoBg #161e27, Zahlen 11 px mittig, ohne Teilstriche.
+  panCtx.fillStyle = '#304050'; panCtx.fillRect(0, y0, W, 4);
+  panCtx.fillStyle = '#161e27'; panCtx.fillRect(0, y0 + 4, W, h - 4);
   if (!mitte || !(spanne > 0)) { return; }
   const schritte = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
   const schritt = schritte.find((st) => spanne / st <= 9) || 100000;
   const von = mitte - spanne / 2;
-  panCtx.font = '10px ui-monospace,Menlo,monospace';
+  panCtx.font = '600 11px -apple-system,system-ui,sans-serif';
   panCtx.textAlign = 'center';
+  panCtx.textBaseline = 'middle';
+  panCtx.fillStyle = '#a6b0ba';
+  const rechtsFrei = W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0);   // nicht unter LIVE
   for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
-    const x = Math.round((f - von) / spanne * W) + .5;
-    panCtx.fillStyle = 'rgba(138,143,150,.45)'; panCtx.fillRect(x, y0 + 1, 1, 4);
+    const x = Math.round((f - von) / spanne * W);
     const dez = schritt < 1000 ? 4 : 3;
-    panCtx.fillStyle = '#c8ccd2';
-    if (x > 20 && x < W - 20) { panCtx.fillText((f / 1e6).toFixed(dez), x, y0 + h - 4); }
+    const t = (f / 1e6).toFixed(dez), hb = panCtx.measureText(t).width / 2;
+    // Nur ganz oder gar nicht (drawFreqScale): keine halben Zahlen am Rand.
+    if (x - hb >= 0 && x + hb <= rechtsFrei) { panCtx.fillText(t, x, y0 + 4 + (h - 4) / 2 + 1); }
   }
+  panCtx.textBaseline = 'alphabetic';
   panCtx.textAlign = 'left';
 }
 
@@ -1668,7 +1677,7 @@ function zeichneBild() {
   // Ueberall Longpaths Default-Rampe mit Rot oben (2026-12-02, Betreiber:
   // „das rot im wasserfall usw. geht auch ab"). Vorher nur am Notebook.
   rampeStops = STOPS_NB;
-  const SKALA = nb ? 18 : 0;
+  const SKALA = nb ? 32 : 0;   // Trennbalken 4 + Skala 28 (kDividerH, kFreqScaleH)
   const H = panHoehe - SKALA;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
 

@@ -288,3 +288,14 @@ rechts CH 0 (Glaschip 36×14, mono 9 fett #c4c4ca) und TX (60×14, #7a2c2e /
   sagen Zustand, ⚙ und ↙ sind nur Bild.
 - „TON EIN" bleibt, solange der Ton aus ist (Betreiberwunsch 03.12.).
 - Kein Überlauf bei 1200 und 1440; Handy/Tablet unverändert.
+
+## Runde 21 (2026-12-03) — Frequenzskala als eigener Streifen
+
+Vorlage: zwischen Spektrum und Wasserfall ein Trennbalken (kDividerH 4 px,
+#304050) und darunter die Skala (kFreqScaleH 28 px, kBadgeInfoBg #161e27),
+Zahlen 11 px mittig, ohne Teilstriche, nur ganz oder gar nicht; LIVE sitzt
+rechts in der Skala (`waterfallLiveButtonRect`: 32×16 +2 live, 40×20 +4
+angehalten). Gemessen in der Vorlage: Grund (20,30,40), Schrift ≈ #a6b0ba.
+
+- App: Skala 18 → 32 px (4 + 28), Farben/Schrift wie oben, LIVE-Knopf und
+  sein Klickbereich auf die neue Lage gezogen.
