@@ -1037,7 +1037,7 @@ body.nb #dtGitter{inset:0 0 34px 0}
 body.nb #dtLinks{padding-bottom:64px}
 body.nb #dtLinks .dtLogPnl{flex:0 0 auto}
 body.nb #dtLinks #ft8Feld:not([hidden]){flex:1 1 0;max-height:none}
-body.nb .txrow{max-width:none;width:460px;left:14px;right:auto}
+body.nb .txrow{max-width:none;width:290px;left:14px;right:auto} /* = linke Spalte (290 px seit Runde 5); mit 460 ragte sie 160 px in den Wasserfall */
 .dtSpots{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
 .dtSpotListe{flex:1;min-height:0;overflow-y:auto}
 .spZ{display:grid;grid-template-columns:1fr 84px 42px 70px 46px;gap:6px;height:26px;align-items:center;
@@ -1568,3 +1568,17 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   padding:4px;display:flex;flex-direction:column;max-height:60vh;overflow:auto}
 #spotGruppe button{all:unset;color:var(--text);font:13px var(--mono);padding:4px 12px;white-space:pre;cursor:pointer}
 #spotGruppe button:hover,#spotGruppe button:active{background:var(--glass-sel-top);color:var(--glass-sel-text)}
+
+/* Zoomleiste S B − + (2026-12-03): Masse und Farben wie SpectrumOverlayPanel
+   am Mac — 24 x 20, Abstand 2, Ecken 6, 11 px fett. Gedrueckt Bernstein statt
+   Blau (keine blaue Auswahl). Der 3D-Knopf rueckt rechts daneben. */
+.zoomLeiste{display:none}
+@media (min-width:900px){
+  body.nb .zoomLeiste{display:flex;gap:2px;position:absolute;left:4px;bottom:4px;z-index:3;padding:2px}
+  body.nb .zoomLeiste button{all:unset;box-sizing:border-box;width:24px;height:20px;border-radius:6px;
+    background:rgba(20,30,45,.78);border:1px solid rgba(255,255,255,.16);color:#c8d8e8;
+    font:700 11px/18px var(--mono);text-align:center;cursor:pointer}
+  body.nb .zoomLeiste button:hover{border-color:#4a7ba8}
+  body.nb .zoomLeiste button:active{border-color:var(--accent);color:var(--accent)}
+  body.nb .raumknopf{left:116px;bottom:4px}
+}

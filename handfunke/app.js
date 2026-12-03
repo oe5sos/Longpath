@@ -2297,6 +2297,52 @@ function spanneStufe(richtung) {
 $('zoomRein').addEventListener('click', () => spanneStufe(-1));
 $('zoomRaus').addEventListener('click', () => spanneStufe(+1));
 
+// ── Zoomleiste S B − + am Notebook (2026-12-03) ─────────────────────────────
+//
+// Wie am Mac (MainWindow.cpp, „Die vier Zoomknoepfe"): − und + eine Stufe,
+// B das ganze Band, S der Bandplan-Abschnitt, in dem die Bildmitte liegt —
+// dieselbe Quelle wie die Bandplan-Leiste (bandplan.js), 10 % Luft.
+// Unterschied zum Mac: die App kann die Bildmitte nicht verschieben, ohne
+// abzustimmen. Sie waehlt deshalb die kleinste Spanne, die den Abschnitt um
+// die jetzige Mitte herum ganz zeigt (hoechstens 192 kHz).
+function zoomAufBandplan(ganzesBand) {
+  const mitteHz = link.st.dds[state.trx] ||
+    (link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0);
+  if (!mitteHz) { return; }
+  const f = mitteHz / 1e6;
+  let lo = 0, hi = 0;
+  for (const [a, b] of BP_ABSCHNITTE) {
+    if (f < a || f > b) { continue; }
+    lo = a; hi = b;
+    if (ganzesBand) {
+      let wuchs = true;
+      while (wuchs) {
+        wuchs = false;
+        for (const [c, d] of BP_ABSCHNITTE) {
+          if (d < lo - 0.001 || c > hi + 0.001) { continue; }
+          if (c < lo) { lo = c; wuchs = true; }
+          if (d > hi) { hi = d; wuchs = true; }
+        }
+      }
+    }
+    break;
+  }
+  if (hi <= lo) { return; }
+  const noetig = 2 * Math.max(f - lo, hi - f) * 1e6 * 1.1;
+  const passt = kSpannen.find(sp => sp >= noetig) || kSpannen[kSpannen.length - 1];
+  if (passt === state.spanneHz) { return; }
+  state.spanneHz = passt;
+  link.send(`spectrum_start:${state.trx},${DATENPUNKTE},12,${passt}`);
+  wasserfallSchnitt();
+  zeichneKopf();
+}
+$('zoomS').addEventListener('click', () => zoomAufBandplan(false));
+$('zoomB').addEventListener('click', () => zoomAufBandplan(true));
+$('zoomM').addEventListener('click', () => spanneStufe(+1));
+$('zoomP').addEventListener('click', () => spanneStufe(-1));
+['pointerdown', 'pointerup', 'pointermove'].forEach(ev =>
+  $('zoomLeiste').addEventListener(ev, (e) => e.stopPropagation()));
+
 // ── Feinschritt +/- 100 Hz, rechts oben im Panadapter (2026-10-02) ─────────
 //
 // Betreiber: "vielleicht sollte ein plus und minus oben rechts im panadapter

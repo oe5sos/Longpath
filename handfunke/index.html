@@ -144,6 +144,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
        Pegelzahlen des Panadapters, die der Knopf dort verdeckt hat.
        Seine Beruehrungen haelt er wie der Feinschritt von der
        Abstimmgeste darunter fern. -->
+  <!-- Zoomleiste S B − + wie am Mac (SpectrumOverlayPanel, unten links im
+       Wasserfall, 2026-12-03). Nur am Notebook; am Handy bleiben − / + in
+       der Frequenzzeile. -->
+  <div class="zoomLeiste" id="zoomLeiste">
+    <button id="zoomS" aria-label="Zoom to segment" title="Segment zoom — fit visible slice passband">S</button>
+    <button id="zoomB" aria-label="Zoom to band" title="Band zoom — fit entire amateur band">B</button>
+    <button id="zoomM" aria-label="Zoom out" title="Zoom out — increase visible bandwidth">−</button>
+    <button id="zoomP" aria-label="Zoom in" title="Zoom in — decrease visible bandwidth">+</button>
+  </div>
   <button class="raumknopf" id="raumknopf" aria-label="Wasserfall oder Raumbild">3D</button>
   <div class="feinschritt" id="feinschritt">
     <button id="feinAb"  aria-label="100 Hz tiefer">−</button>

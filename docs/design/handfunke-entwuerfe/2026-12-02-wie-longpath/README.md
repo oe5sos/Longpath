@@ -141,3 +141,14 @@ Am Handy unverändert (dort oben, klein, mit Kasten). Bild: `23-gebaut-runde9-sp
 | Kopfzeile im Combined: „A“, Schloss (tippt LOCK an), Filterbreite; Abschnitt FILTER entfällt (am Mac nicht vorhanden) | `RxApplet` Scheibenknopf, Vorlage 30.11. | desktop.js, stil.css |
 
 Am Handy unverändert. Passt bei 1200 × 760 (612/612). Bild: `24-gebaut-runde10-notebook-1200x760.jpg`.
+
+## Runde 11 (2026-12-03)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| „+N“ im Panadapter antippbar: Liste der versteckten Spots, Antippen stimmt ab | `SpectrumWidget` Spot-Gruppen | app.js, stil.css |
+| Zoomleiste S · B · − · + unten links im Wasserfall, 24 × 20, Ecken 6; B = ganzes Band, S = Bandplan-Abschnitt, 10 % Luft, Quelle bandplan.js | `SpectrumOverlayPanel` Zoomknöpfe, `MainWindow.cpp` fitSegments | index.html, app.js, stil.css |
+| Sendeleiste am Notebook 290 statt 460 px breit — ragte 160 px in den Wasserfall | Grundregel „nie hinausragen“ | stil.css |
+
+Abweichung: die App kann die Bildmitte nicht verschieben, ohne abzustimmen. B/S wählen deshalb die
+kleinste Spanne (6–192 kHz), die den Abschnitt um die jetzige Mitte ganz zeigt. Am Handy unverändert.
