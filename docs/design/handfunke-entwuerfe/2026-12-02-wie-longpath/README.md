@@ -165,3 +165,18 @@ kleinste Spanne (6–192 kHz), die den Abschnitt um die jetzige Mitte ganz zeigt
 
 Abweichung: am Mac steht „FLEX 20°C"; die App zeigt den Gerätenamen schon daneben und hängt nur „20°C" an.
 Ohne Meldung der Station bleiben PA-Zeile und Grad unsichtbar. Ob die Flex beide Meter liefert, ist live noch offen.
+
+## Runde 13 (2026-12-03, Martin weg: „mach weiter, nutze die zeit")
+
+Handy und Tablet, die bisher „unverändert" geblieben waren.
+
+| Was | Datei |
+| --- | --- |
+| Spots am Handy: was in drei Reihen keinen Platz findet, kommt wie am Mac in „+N" (je 40 px), statt Schrift auf Schrift zu legen; Antippen klappt die Liste auf | spots.js (`uebrig`), app.js |
+| Skalenzahlen am Handy hell (#c4c4ca) wie am Mac und am Notebook; vorher Zifferblattgrau, kaum lesbar | stil.css |
+| Tablet quer: „6m" allein in der letzten Reihe nicht mehr über die volle Breite | stil.css |
+| Tablet hochkant: BETRIEBSART samt „…" in einer Reihe (Formel rechnete mit 4 statt 5 Lücken und 38 statt 44 px) | stil.css |
+| Tablet hochkant: S-Meter 220 statt 160 px | stil.css |
+| Fußzeile am Handy war 474 px breit: Hinweise schrumpfen mit „…", Kopplung und ON AIR bleiben | stil.css |
+
+Bilder: `25-gebaut-runde13-*.jpg` (gegen die Attrappe).
