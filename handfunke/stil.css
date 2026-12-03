@@ -1387,6 +1387,9 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
 .ring .tlV,svg .tlV{display:none}
 body.nb svg .tlV{display:inline}
 body.nb svg .tlK{display:none}
+/* Skalenzahlen am Handy hell wie am Mac und am Notebook (#c4c4ca); das
+   Zifferblatt-Grau #5e5e64 war auf dem dunklen Grund kaum lesbar (2026-12-03). */
+svg .tlK text{fill:#c4c4ca}
 @media (min-width: 900px){
   body.nb #instrumente svg .tlV text{font-size:24px!important}
 }
