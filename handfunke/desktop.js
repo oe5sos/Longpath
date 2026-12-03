@@ -137,6 +137,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       };
       raumZeigen();
       gebaut.push(raum);
+      // „MAG" zwischen 2D und Ton wie am Mac (PanadapterApplet m_btnLupe,
+      // 2026-12-03): Lupe ±10 kHz um den VFO ein/aus, der Knopf zeigt den
+      // Zustand. Getragen von der Klasse body.lupe, gemalt in app.js
+      // (lupeZeichnen); gemerkt im Browser.
+      const lupe = mk('<button type="button" class="dtReiter dtLupe" title="Show or hide the magnifier (±10 kHz around the VFO)">MAG</button>');
+      kopf.append(lupe);
+      const lupeSetzen = (an) => {
+        document.body.classList.toggle('lupe', an);
+        lupe.classList.toggle('an', an);
+        try { localStorage.setItem('handfunke.lupe', an ? '1' : '0'); } catch (e) {}
+      };
+      lupeSetzen((() => { try { return localStorage.getItem('handfunke.lupe') === '1'; } catch (e) { return false; } })());
+      lupe.addEventListener('click', () => lupeSetzen(!document.body.classList.contains('lupe')));
+      gebaut.push(lupe, { remove: () => document.body.classList.remove('lupe') });
       const ton = mk('<button type="button" class="dtReiter dtTon">Ton</button>');
       kopf.append(ton);
       ton.addEventListener('click', () => {

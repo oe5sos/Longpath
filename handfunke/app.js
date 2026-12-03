@@ -1386,6 +1386,125 @@ function peakAnzeige(W, H, werte) {
   c.textBaseline = 'alphabetic';
 }
 
+// ── Lupe am Notebook wie am Mac (2026-12-03) ────────────────────────────
+//
+// Nach SpectrumWidget::fuehreLupeNach / paintDurchlassLupe und
+// Durchlass.cpp: ±10 kHz (kLupeHalbHz) um den VFO aus denselben Werten wie
+// das Hauptbild, je Bild geglaettet (0,85 alt + 0,15 neu); eigener
+// Hoehenmassstab: unten Median - 6 dB, oben Spitze + 4 dB, mindestens 30 dB,
+// nach oben schnell (0,5), nach unten langsam (0,05), Boden 0,1. Kasten auf
+// der vom VFO abgewandten Seite, 28 px unter der Oberkante, hoechstens
+// 420 x 170 (40 % / 42 %), Panelverlauf #17171b -> #0e0e10, Rand kBorder,
+// Ecken 10. Ein/aus mit „MAG" im Kopf (body.lupe).
+const LUPE_HALB_HZ = 10000;
+let lupeGlatt = null, lupeErster = -1, lupeHoehe = null;
+function lupeNachfuehren(quelle) {
+  if (!istNb() || !document.body.classList.contains('lupe')) { lupeGlatt = null; return null; }
+  const mitte = link.st.dds[state.trx], spanne = bildSpanneHz(0), M = quelle.length;
+  const vfo = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
+  if (!mitte || !vfo || !(spanne > 0) || M < 8) { return null; }
+  const binHz = spanne / M, unten = mitte - spanne / 2;
+  const erster = Math.max(0, Math.floor((vfo - LUPE_HALB_HZ - unten) / binHz));
+  const letzter = Math.min(M - 1, Math.ceil((vfo + LUPE_HALB_HZ - unten) / binHz) - 1);
+  const m = letzter - erster + 1;
+  if (m < 3) { return null; }
+  const neu = !lupeGlatt || lupeErster !== erster || lupeGlatt.length !== m;
+  if (neu) { lupeGlatt = new Float32Array(m); lupeErster = erster; }
+  for (let k = 0; k < m; k++) {
+    const roh = quelle[erster + k];
+    lupeGlatt[k] = neu ? roh : 0.85 * lupeGlatt[k] + 0.15 * roh;
+  }
+  const s = Float32Array.from(lupeGlatt).sort();
+  const boden = s[Math.floor(m / 2)], spitzeL = s[m - 1];
+  const zu = boden - 6, zo = Math.max(spitzeL + 4, zu + 30);
+  if (neu || !lupeHoehe) { lupeHoehe = { u: zu, o: zo }; }
+  else {
+    const u = lupeHoehe.u + 0.10 * (zu - lupeHoehe.u);
+    const k = zo > lupeHoehe.o ? 0.5 : 0.05;
+    lupeHoehe = { u, o: Math.max(lupeHoehe.o + k * (zo - lupeHoehe.o), u + 30) };
+  }
+  return { vfo, binHz, unten, erster, m };
+}
+function lupeZeichnen(W, H, l) {
+  if (!l || !lupeGlatt) { return; }
+  const h = Math.min(170, (H - BP_HOEHE) * 0.42), w = Math.min(420, W * 0.40);
+  if (h < 60 || w < 160) { return; }
+  const von = l.vfo - LUPE_HALB_HZ, bis = l.vfo + LUPE_HALB_HZ;
+  const xVfoBild = (l.vfo - l.unten) / bildSpanneHz(0) * W;
+  const links = xVfoBild > W / 2;
+  const rx = links ? 12 : W - 36 - w - 12;   // rechts vor dem dBm-Streifen
+  // Rechts oben liegt der Feinschritt-Kasten (HTML ueber dem Bild); die
+  // Lupe rueckt dort unter ihn, statt verdeckt zu werden. Gelesen, nicht
+  // angenommen -- wie bei den Spots am Handy.
+  let ry = 28;
+  if (!links) {
+    const rPan = pan.getBoundingClientRect(), fs = document.querySelector('.feinschritt');
+    const rr = fs ? fs.getBoundingClientRect() : null;
+    if (rPan.height && rr && rr.height) { ry = Math.max(ry, (rr.bottom - rPan.top) * panHoehe / rPan.height + 6); }
+  }
+  // Nicht in die erste Spot-Reihe (SPOT_START, halbe Hoehe) hinein: rutscht
+  // die Lupe unter den Feinschritt, wird sie eben niedriger.
+  const hh = Math.min(h, H - BP_HOEHE - ry - 4, H * SPOT_START - ry - 4);
+  if (hh < 60) { return; }
+  const c = panCtx;
+  c.save();
+  const g = c.createLinearGradient(0, ry, 0, ry + hh);
+  g.addColorStop(0, '#17171b'); g.addColorStop(1, '#0e0e10');
+  c.fillStyle = g; c.strokeStyle = '#2c2c31'; c.lineWidth = 1;
+  c.beginPath(); c.roundRect(rx + .5, ry + .5, w, hh, 10); c.fill(); c.stroke();
+  c.font = 'bold 9px -apple-system,system-ui,sans-serif';
+  c.fillStyle = '#a6a6ac'; c.textBaseline = 'middle';
+  const rechts = (l.binHz < 10 ? l.binHz.toFixed(1) : Math.round(l.binHz)) + ' Hz/bin';
+  let kopfL = 'MAGNIFIER ±10 kHz · ' + (l.vfo / 1e6).toFixed(3);
+  if (c.measureText(kopfL).width + c.measureText(rechts).width + 12 > w - 20) { kopfL = 'MAGNIFIER ±10 kHz'; }
+  c.textAlign = 'left'; c.fillText(kopfL, rx + 10, ry + 11);
+  c.textAlign = 'right'; c.fillText(rechts, rx + w - 10, ry + 11);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  const fx = rx + 8, fy = ry + 20, fw = w - 16, fh = hh - 26;
+  c.beginPath(); c.rect(fx, fy, fw, fh); c.clip();
+  const xVon = (hz) => fx + (hz - von) / (bis - von) * fw;
+  const u = lupeHoehe.u, sp = Math.max(1, lupeHoehe.o - lupeHoehe.u);
+  const yVon = (db) => fy + fh - Math.max(0, Math.min(1, (db - u) / sp)) * fh;
+  c.strokeStyle = 'rgba(138,143,150,.16)';
+  for (let a = Math.ceil(u / 10) * 10; a < u + sp; a += 10) {
+    const yy = Math.round(yVon(a)) + .5;
+    c.beginPath(); c.moveTo(fx, yy); c.lineTo(fx + fw, yy); c.stroke();
+  }
+  // Durchlass wie im Hauptbild (gleiche Regel fuer die unteren Seitenbaender).
+  const f = link.st.filter[state.trx] || [];
+  let lo = f[0], hi = f[1];
+  if (Number.isFinite(lo) && Number.isFinite(hi) && lo !== hi) {
+    if (lo > hi) { const t = lo; lo = hi; hi = t; }
+    const md = (link.st.mode[state.trx] || '').toLowerCase();
+    if ((md === 'lsb' || md === 'cwl' || md === 'digl') && lo >= 0 && hi >= 0) { const t = -hi; hi = -lo; lo = t; }
+    c.fillStyle = 'rgba(0,180,216,.31)';
+    const xa = xVon(l.vfo + lo), xe = xVon(l.vfo + hi);
+    c.fillRect(xa, fy, xe - xa, fh);
+  }
+  const m = lupeGlatt.length, spalten = Math.floor(fw), pkt = [];
+  if (m > spalten) {
+    for (let s = 0; s < spalten; s++) {
+      const k0 = Math.floor(s * m / spalten), k1 = Math.max(k0 + 1, Math.floor((s + 1) * m / spalten));
+      let v = lupeGlatt[k0];
+      for (let k = k0 + 1; k < k1 && k < m; k++) { v = Math.max(v, lupeGlatt[k]); }
+      pkt.push([fx + s + .5, yVon(v)]);
+    }
+  } else {
+    for (let k = 0; k < m; k++) { pkt.push([xVon(l.unten + (l.erster + k + 0.5) * l.binHz), yVon(lupeGlatt[k])]); }
+  }
+  c.beginPath();
+  pkt.forEach(([x, yy], i) => (i ? c.lineTo(x, yy) : c.moveTo(x, yy)));
+  c.lineTo(pkt[pkt.length - 1][0], fy + fh); c.lineTo(pkt[0][0], fy + fh); c.closePath();
+  c.fillStyle = 'rgba(194,146,79,' + (70 / 255).toFixed(3) + ')'; c.fill();
+  c.beginPath();
+  pkt.forEach(([x, yy], i) => (i ? c.lineTo(x, yy) : c.moveTo(x, yy)));
+  c.strokeStyle = 'rgba(194,146,79,' + (230 / 255).toFixed(3) + ')'; c.stroke();
+  const xv = Math.round(xVon(l.vfo)) + .5;
+  c.strokeStyle = 'rgba(0,180,216,' + (220 / 255).toFixed(3) + ')';
+  c.beginPath(); c.moveTo(xv, fy); c.lineTo(xv, fy + fh); c.stroke();
+  c.restore();
+}
+
 function zeichneBild() {
   const W = panBreite;
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
@@ -1547,6 +1666,7 @@ function zeichneBild() {
     panCtx.textAlign = 'left';
     bandplanLeiste(W, H);
     peakAnzeige(W, H, spitze);
+    lupeZeichnen(W, H, lupeNachfuehren(quelle));
     frequenzSkala(W, H, SKALA);
   } else {
     for (let i = 0; i <= 3; i++) {

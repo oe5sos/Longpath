@@ -180,3 +180,13 @@ Handy und Tablet, die bisher „unverändert" geblieben waren.
 | Fußzeile am Handy war 474 px breit: Hinweise schrumpfen mit „…", Kopplung und ON AIR bleiben | stil.css |
 
 Bilder: `25-gebaut-runde13-*.jpg` (gegen die Attrappe).
+
+## Runde 14 (2026-12-03 abends)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| „MAG" im Panadapter-Kopf zwischen 2D und Ton; Lupe ±10 kHz um den VFO, eigener Höhenmaßstab (Median −6 dB, Spitze +4 dB, mind. 30 dB), Glättung 0,85/0,15, Kasten auf der vom VFO abgewandten Seite | `PanadapterApplet` m_btnLupe, `SpectrumWidget::fuehreLupeNach` / `paintDurchlassLupe`, `Durchlass.cpp` | desktop.js, app.js |
+| Brücke: PATEMP der FLEX-8400 kommt unter src=TX-, nicht RAD | Protokoll der Brücke 03.12. 18:56 | flex_tci.py |
+
+Abweichung: rechts rückt die Lupe unter den Feinschritt-Kasten und wird nie höher als bis zur ersten Spot-Reihe.
+Nur am Notebook, gemerkt im Browser (`handfunke.lupe`).
