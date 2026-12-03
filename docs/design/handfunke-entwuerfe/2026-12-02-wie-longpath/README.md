@@ -113,5 +113,14 @@ Gerätenamen zeigt die Kopfzeile schon, und Ausschalten kann die App nicht.
 | Mode-Klappliste oben im Combined, wählt über die Mode-Pillen | Vorlage 30.11. | desktop.js, stil.css |
 | SWR in der Frequenzzeile: „SWR“, Wert, Balken 120 × 8, grün / ab 2,5 Bernstein mit „!“ | `PanadapterApplet::aktualisiereAnzeigeSwr` | index.html, app.js, stil.css |
 
-Bild: `21-gebaut-runde7-notebook.jpg`. Weiterhin nicht: SNB, APF, BIN, L/R, S-ATT, AGC-T — dafür sendet
-die App keine TCI-Befehle.
+Bild: `21-gebaut-runde7-notebook.jpg`.
+
+## Runde 8 (2026-12-03)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| APF neben NB, BIN in der AF-Zeile; nur sichtbar, wenn die Station den Zustand meldet (Longpath ja, Flex-Brücke nein) | `TciProtocol` rx_apf_enable / rx_bin_enable | tci.js, app.js, desktop.js, stil.css, attrappe.py |
+| SQL-Schieber neben dem SQL-Knopf, AGC-T-Schieber unter der AGC-Zeile; Grenzen wie das Reglerblatt (Flex 0..100) | Vorlage 30.11. | app.js, desktop.js, stil.css |
+| Combined enger, damit die rechte Spalte bei 1200 × 760 nicht hinausragt (vorher +31 px) | Grundregel „alles passt sich der Breite an“ | stil.css |
+
+Bild: `22-gebaut-runde8-notebook-1200x760.jpg`. Weiterhin nicht: SNB und S-ATT (TCI kennt sie nicht), L/R.

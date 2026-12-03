@@ -24,7 +24,7 @@ const NOTEBOOK = '(min-width: 1200px)';
 const HOCH = '(orientation: portrait)';
 const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen }) {
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -262,11 +262,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       hin(afZeile, comb, ersteFb);
       // Rauschminderung, NB und Squelch auch im Panel wie am Mac
       // (2026-12-03, Vorlage 30.11.: RAUSCHMINDERUNG · ANF, NB / SNB / APF,
-      // SQL). Kein zweiter Weg: jeder Knopf tippt die Pille oben an, und
-      // sein Zustand wird von dort abgelesen. SNB, APF, BIN, L/R, S-ATT und
-      // AGC-T fehlen, weil die App dafuer keine TCI-Befehle sendet.
-      const spiegel = (arten) => {
-        const z = mk('<div class="dtDspZeile"></div>');
+      // SQL, dazu BIN in der AF-Zeile und APF neben NB). Kein zweiter Weg:
+      // jeder Knopf tippt die Pille oben an, und sein Zustand wird von dort abgelesen. SNB und S-ATT fehlen, weil TCI
+      // sie nicht kennt.
+      const spiegel = (arten, inZeile = null) => {
+        const z = inZeile || mk('<div class="dtDspZeile"></div>');
         for (const art of arten) {
           const b = document.createElement('button');
           b.type = 'button'; b.className = 'chip'; b.dataset.spiegel = art;
@@ -277,23 +277,64 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
             if (q) { q.click(); }
           };
           z.append(b);
+          if (inZeile) { gebaut.push(b); }   // die AF-Zeile wandert zurueck, der Knopf nicht
         }
+        if (inZeile) { return; }
         comb.insertBefore(z, ersteFb);
         gebaut.push(z);
       };
+      spiegel(['bin'], afZeile);
       abschnitt('Rauschminderung', ersteFb);
       spiegel(['nr', 'anf']);
-      abschnitt('NB', ersteFb);
-      spiegel(['nb']);
+      abschnitt('NB / APF', ersteFb);
+      spiegel(['nb', 'apf']);
       abschnitt('Squelch', ersteFb);
       spiegel(['sql']);
       abschnitt('Filter', ersteFb);
       abschnitt('Regelung', comb.querySelector('.dtAgc'));
+      // Schieber fuer SQL (neben dem Knopf) und AGC-T (unter der AGC-Zeile)
+      // wie am Mac. Waehrend des Ziehens hoechstens alle 100 ms senden, beim
+      // Loslassen den Endwert; angezeigt wird, was die Station meldet.
+      const schieber = (art, ziel, vor, name = '') => {
+        const z = mk('<label class="dtSchieber"><input type="range" step="1"><span class="dtW"></span></label>');
+        if (name) { const c = document.createElement('span'); c.className = 'caps'; c.textContent = name; z.prepend(c); }
+        const inp = z.querySelector('input'), wert = z.querySelector('.dtW');
+        let zuletzt = 0, wartet = null, ziehen = false;
+        const senden = (endgueltig) => {
+          const r = regler(art), v = Math.round(Number(inp.value));
+          clearTimeout(wartet);
+          const jetzt = performance.now();
+          if (endgueltig || jetzt - zuletzt >= 100) { zuletzt = jetzt; r.senden(v); }
+          else { wartet = setTimeout(() => { zuletzt = performance.now(); r.senden(v); }, 100); }
+        };
+        inp.addEventListener('input', () => { ziehen = true; senden(false); });
+        inp.addEventListener('change', () => { ziehen = false; senden(true); });
+        ziel.insertBefore(z, vor);
+        gebaut.push(z);
+        return () => {
+          const r = regler(art), v = r.lesen();
+          z.hidden = v === null || v === undefined;
+          if (z.hidden) { return; }
+          if (inp.min !== String(r.min)) { inp.min = r.min; inp.max = r.max; }
+          if (!ziehen && document.activeElement !== inp) { inp.value = Math.round(v); }
+          const t = String(Math.round(ziehen ? Number(inp.value) : v)).replace('-', '\u2212') + r.einheit;
+          if (wert.textContent !== t) { wert.textContent = t; }
+        };
+      };
+      const sqlZeile = comb.querySelector('[data-spiegel="sql"]').parentNode;
+      const sqlNach = schieber('sql', sqlZeile, null);
+      const agcZeile = comb.querySelector('.dtAgc');
+      const agcNach = schieber('agc', comb, agcZeile.nextSibling, 'AGC-T');
+      const schieberTakt = setInterval(() => { sqlNach(); agcNach(); }, 250);
+      gebaut.push({ remove: () => clearInterval(schieberTakt) });
       const takt = setInterval(() => {
         for (const b of comb.querySelectorAll('[data-spiegel]')) {
           const q = $('dsp').querySelector(`[data-art="${b.dataset.spiegel}"]`);
           if (!q) { continue; }
           b.classList.toggle('on', q.classList.contains('on'));
+          // Was die Station nicht meldet, kann man nicht schalten: kein Knopf.
+          const weg = q.dataset.unbekannt === '1';
+          if (b.hidden !== weg) { b.hidden = weg; }
           const w = q.querySelector('.pWert'), bw = b.querySelector('.pWert');
           if (w && bw.textContent !== w.textContent) { bw.textContent = w.textContent; }
         }

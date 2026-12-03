@@ -83,6 +83,7 @@ export class TciLink extends EventTarget {
       // dem Draht: 0 NR1, 1 NR2, 2 NR3, 3 NR4, 4 DFNR, 5 BNR, 6 MNR, 7 NNR
       // (RadioModel::rxNrIndex). agcMode wie gesendet: fast/normal/slow/long/off/custom.
       nb: [null, null], nr: [null, null], nrIdx: [null, null], anf: [null, null],
+      apf: [null, null], bin: [null, null],
       sql: [null, null], sqlDb: [null, null],
       agcMode: [null, null], agcGain: [null, null],
       drive: null, tuneDrive: null,
@@ -334,6 +335,10 @@ export class TciLink extends EventTarget {
       case 'rit_offset':  { const t = int(0); if (t !== null && t < 2) s.ritHz[t] = int(1); break; }
       case 'xit_offset':  { const t = int(0); if (t !== null && t < 2) s.xitHz[t] = int(1); break; }
       case 'rx_nb_enable':  { const t = int(0); if (t !== null && t < 2) s.nb[t]  = bool(1); break; }
+      // APF und BIN (2026-12-03): Longpath meldet beide (TciServer.cpp), die
+      // Flex-Bruecke nicht -- dann bleibt null und die App zeigt keinen Knopf.
+      case 'rx_apf_enable': { const t = int(0); if (t !== null && t < 2) s.apf[t] = bool(1); break; }
+      case 'rx_bin_enable': { const t = int(0); if (t !== null && t < 2) s.bin[t] = bool(1); break; }
       case 'rx_anf_enable': { const t = int(0); if (t !== null && t < 2) s.anf[t] = bool(1); break; }
       case 'rx_nr_enable':  { const t = int(0); if (t !== null && t < 2) s.nr[t]  = bool(1); break; }
       case 'rx_nr_enable_ex': {

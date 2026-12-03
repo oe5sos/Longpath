@@ -1496,3 +1496,31 @@ body.nb svg .tlK{display:none}
     border:1px solid #2c2c31;border-radius:6px;color:#e6e6ea;font:600 13px/1 -apple-system,system-ui,sans-serif;
     -webkit-appearance:none;appearance:none}
 }
+
+/* APF und BIN nur im Combined, nicht in der Pillenleiste. */
+#dsp [data-art="apf"],#dsp [data-art="bin"]{display:none!important}
+body.nb .dtDspZeile .chip[hidden]{display:none}
+
+/* SQL- und AGC-T-Schieber im Combined wie am Mac. */
+.dtSchieber{display:none}
+@media (min-width: 900px){
+  body.nb .dtSchieber{display:flex;align-items:center;gap:8px;flex:2;min-width:0}
+  body.nb .dtSchieber[hidden]{display:none}
+  /* Wie die AF-Spur (.sl .track): 3 px #1a1a1e, Knopf 12 x 16 mit blauem Rand. */
+  body.nb .dtSchieber input{flex:1;min-width:0;height:18px;margin:0;background:none;-webkit-appearance:none;appearance:none}
+  body.nb .dtSchieber input::-webkit-slider-runnable-track{height:3px;background:#1a1a1e;border-radius:3px}
+  body.nb .dtSchieber input::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:16px;margin-top:-6.5px;
+    border-radius:5px;background:#0c0c0e;border:1.5px solid #4a7ba8}
+  body.nb .dtSchieber input::-moz-range-track{height:3px;background:#1a1a1e;border-radius:3px}
+  body.nb .dtSchieber input::-moz-range-thumb{width:12px;height:16px;border-radius:5px;background:#0c0c0e;border:1.5px solid #4a7ba8}
+  body.nb .dtSchieber .dtW{min-width:44px;text-align:right}
+  body.nb .dtPnl > .dtSchieber{margin:2px 0 6px}
+}
+
+/* Combined enger (2026-12-03): mit Mode, Rauschminderung, NB/APF, Squelch und
+   AGC-T ragte die rechte Spalte bei 1200 x 760 um 31 px hinaus. */
+@media (min-width: 900px){
+  body.nb .dtPnl > .dtAbschnitt{margin:8px 0 4px}
+  body.nb .sl [data-spiegel]{flex:none;height:24px;min-height:0;padding:0 10px;gap:6px}
+  body.nb .sl [data-spiegel][hidden]{display:none}
+}

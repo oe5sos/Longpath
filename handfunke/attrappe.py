@@ -296,6 +296,10 @@ INIT_BURST = [
     'rx_nr_enable:1,false;',
     'rx_anf_enable:0,false;',
     'rx_anf_enable:1,false;',
+    'rx_apf_enable:0,false;',
+    'rx_apf_enable:1,false;',
+    'rx_bin_enable:0,false;',
+    'rx_bin_enable:1,false;',
     'sql_enable:0,false;',
     'sql_enable:1,false;',
     'sql_level:0,-30;',
@@ -794,7 +798,7 @@ class Verbindung(threading.Thread):
                       'rx_filter_band', 'trx', 'tune',
                       'rit_enable', 'xit_enable', 'rit_offset', 'xit_offset',
                       'rx_nb_enable', 'rx_anf_enable', 'sql_enable', 'sql_level',
-                      'agc_gain', 'lock'):
+                      'rx_apf_enable', 'rx_bin_enable', 'agc_gain', 'lock'):
             # Wie der echte Server: setzen und die Gegenmeldung schicken,
             # damit der Client seinen Zustand NUR vom Server bekommt.
             if len(args) >= 2:

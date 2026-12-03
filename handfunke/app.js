@@ -497,7 +497,8 @@ function dspTippen(art) {
     }
     return;
   }
-  const cmd = { nb: 'rx_nb_enable', anf: 'rx_anf_enable', sql: 'sql_enable' }[art];
+  const cmd = { nb: 'rx_nb_enable', anf: 'rx_anf_enable', sql: 'sql_enable',
+               apf: 'rx_apf_enable', bin: 'rx_bin_enable' }[art];
   link.send(`${cmd}:${t},${an ? 'false' : 'true'}`);
 }
 
@@ -614,7 +615,8 @@ function zeichneBedienung() {
   // die Pille jetzt, was Longpath sagt, nicht was zuletzt getippt wurde.
   if (!$('dsp').dataset.fertig) {
     $('dsp').dataset.fertig = '1';
-    for (const art of ['nb', 'nr', 'anf', 'sql']) {
+    // apf/bin stehen nicht in der Leiste (stil.css), nur im Combined.
+    for (const art of ['nb', 'nr', 'anf', 'sql', 'apf', 'bin']) {
       const el = document.createElement('div');
       el.className = 'chip'; el.dataset.art = art;
       el.innerHTML = '<span class="pName"></span><span class="pWert"></span>';
@@ -636,6 +638,8 @@ function zeichneBedienung() {
       const art = el.dataset.art;
       const an = s[art] ? s[art][t] === true : false;
       el.classList.toggle('on', an);
+      const unbekannt = !s[art] || s[art][t] === null;
+      if ((el.dataset.unbekannt === '1') !== unbekannt) { el.dataset.unbekannt = unbekannt ? '1' : ''; }
       let w = '';
       if (art === 'nr' && an && s.nrIdx[t] !== null) { w = NR_NAMEN[s.nrIdx[t]] || ''; }
       if (art === 'sql' && s.sqlDb[t] !== null) { w = String(Math.round(s.sqlDb[t])).replace('-', '\u2212'); }
@@ -4360,7 +4364,10 @@ function langDruecken(el, tun) {
 }
 
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
-  spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); } });
+  spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
+  // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
+  // und Befehle wie das Reglerblatt -- erst beim Aufruf gelesen.
+  regler: (art) => reglerBereich(art) });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────
 // Die Zahlen schreibt weiter die Schleife oben nach #smeter/#sbar/#rotorGrad;
