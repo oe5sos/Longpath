@@ -133,7 +133,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const k = $('tonAn');
         const laeuft = !!k && k.hidden;
         ton.classList.toggle('an', laeuft);
-        ton.textContent = !laeuft && k && k.textContent === 'TON?' ? 'Ton?' : 'Ton';
+        // Aus: „TON EIN" mit Rand in Bernstein, sonst haelt man ihn fuer
+        // eine Beschriftung (Betreiber 03.12.: „gerade kein ton").
+        ton.textContent = laeuft ? 'Ton' : k && k.textContent === 'TON?' ? 'TON?' : 'TON EIN';
+        ton.classList.toggle('aus', !laeuft);
         ton.title = laeuft ? 'Ton läuft' : 'Ton einschalten';
       }, 250);
       gebaut.push({ remove: () => clearInterval(tonTakt) });

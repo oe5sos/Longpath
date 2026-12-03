@@ -1557,3 +1557,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
 @media (min-width:900px){
   body.nb .dtPnl .dtFilterKopf, body.nb .dtPnl > .dtFb{display:none}
 }
+@media (min-width:900px){
+  body.nb .dtTon.aus{border-color:#d8a55f;color:#f0c27a;animation:tonRuf 1.6s ease-in-out infinite}
+  @keyframes tonRuf{50%{box-shadow:0 0 0 2px rgba(216,165,95,.35)}}
+}
