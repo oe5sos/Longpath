@@ -372,3 +372,15 @@ stellt die Flex auf die Fensterbreite (xpixels).
   darunter über die ganze Breite. Die Auswahl tippt die AGC-Pille an und
   liest ihren Zustand — kein zweiter Weg. BIN stand schon neben MUTE.
   SNB und S-ATT fehlen weiter, TCI kennt sie nicht.
+- **Prüfstand `pruefe-notebook.mjs`** (neu): fährt die echte Seite in einem
+  kopflosen Chrome (Wegwerf-Profil, offscreen) gegen die Attrappe (`--still`)
+  über das DevTools-Protokoll, ohne Zusatzpakete. 40 Prüfungen: Aufbau ohne
+  Laufzeitfehler, 1024/373 Punkte beim Umschalten Notebook ↔ Handy und
+  zurück, Trennbalken (Grenzen, gemerkt, Zeichenfläche), ⤢/🔒, die vier
+  Reiter, ⚙ Panadapter/S-Meter, ✕/„+", Kopfregler 25 %/80 %. Gegenprobe:
+  der Abbruch beim Aufbau (`$('agc')` vor dem Einhängen) wird gefangen.
+- **Leistung bei 1024 Punkten** (gemessen im Prüfstand, 5 s): 301 Bilder,
+  Abstand Median 16,7 ms, 95 % 16,8 ms, Hauptfaden 18–19 % belegt — der
+  60-Hz-Takt hält.
+- Kopfregler: Ziehen über eine eigene Marke statt `hasPointerCapture`;
+  scheiterte das Einfangen, warf es und der Druck verpuffte.

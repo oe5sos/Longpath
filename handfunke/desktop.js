@@ -374,8 +374,17 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           af.setzen((ev.clientX - r.left) / r.width * 100);
           zeig();
         };
-        spur.addEventListener('pointerdown', (e) => { spur.setPointerCapture(e.pointerId); nach(e); });
-        spur.addEventListener('pointermove', (e) => { if (spur.hasPointerCapture(e.pointerId)) { nach(e); } });
+        // Ziehen ueber eine eigene Marke statt hasPointerCapture: das
+        // Einfangen kann scheitern (dann warf es und der Druck verpuffte).
+        let zieht = false;
+        spur.addEventListener('pointerdown', (e) => {
+          zieht = true;
+          try { spur.setPointerCapture(e.pointerId); } catch (x) { /* weiter ohne */ }
+          nach(e);
+        });
+        spur.addEventListener('pointermove', (e) => { if (zieht) { nach(e); } });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) =>
+          spur.addEventListener(t, () => { zieht = false; }));
         zeig();
         const mTakt = setInterval(zeig, 250);
         gebaut.push({ remove: () => clearInterval(mTakt) });

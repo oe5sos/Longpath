@@ -1,0 +1,289 @@
+#!/usr/bin/env node
+// Pruefstand fuer die Notebook-Fassung (body.nb) -- Runde 24, 2026-12-03.
+//
+// Faehrt die ECHTE Seite in einem kopflosen Chrome (eigenes Wegwerf-Profil,
+// offscreen, nie das Profil des Betreibers) gegen die Attrappe (attrappe.py,
+// --still: kein Senden moeglich). Gesteuert ueber das DevTools-Protokoll,
+// ohne Zusatzpakete: Node bringt WebSocket und fetch mit.
+//
+// Geprueft wird die Bedienung, nicht nur ob ein Knoten da ist:
+//   - Aufbau ohne einen einzigen Laufzeitfehler (am 03.12. brach der ganze
+//     Aufbau ab, weil eine Zeile $('agc') vor dem Einhaengen las -- die
+//     Seite stand dann ohne Combined, Pillen und Panadapter da);
+//   - 1024 Punkte am Notebook, 373 am Handy, und zurueck (Umschalten);
+//   - Trennbalken ziehen, Grenzen 20/85 %, gemerkt;
+//   - ⤢ auf einem Panel, 🔒 sperrt ⤢;
+//   - Combined-Reiter TX · Rotor / Log · Mem · RX;
+//   - ⚙ Panadapter (Scheme), ⚙ S-Meter (Hold), ✕ und „+";
+//   - Kopfregler (Lautstaerke) folgt dem Zeiger;
+//   - Leistung bei 1024 Punkten: Bildtakt und Rechenzeit je Bild.
+//
+//     node pruefe-notebook.mjs
+//
+// Braucht Google Chrome unter /Applications (oder CHROME=Pfad). Fehlt er,
+// meldet der Pruefstand das und endet mit 2 -- kein falsches Gruen.
+
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { createServer } from 'node:net';
+
+const hier = dirname(fileURLToPath(import.meta.url));
+const CHROME = process.env.CHROME ||
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+let fehler = 0;
+const pruefe = (name, ok, text = '') => {
+  if (ok) { console.log(`  ok    ${name}`); }
+  else { console.log(`  FEHLT ${name}${text ? ': ' + text : ''}`); fehler++; }
+};
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+const freierPort = () => new Promise((ok) => {
+  const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
+});
+
+if (!existsSync(CHROME)) {
+  console.log(`Chrome fehlt (${CHROME}) — Pruefstand nicht gefahren.`);
+  process.exit(2);
+}
+
+const kinder = [];
+const profil = mkdtempSync(join(tmpdir(), 'pruefe-nb-'));
+const aufraeumen = () => {
+  for (const k of kinder) { try { k.kill('SIGKILL'); } catch (e) { /* schon weg */ } }
+  try { rmSync(profil, { recursive: true, force: true }); } catch (e) { /* egal */ }
+};
+process.on('exit', aufraeumen);
+process.on('SIGINT', () => { aufraeumen(); process.exit(130); });
+
+const starte = (cmd, args, bereit) => new Promise((ok, nein) => {
+  const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  kinder.push(p);
+  let aus = '';
+  const sieh = (d) => { aus += d.toString(); const m = bereit(aus); if (m) { ok({ p, m }); } };
+  p.stdout.on('data', sieh); p.stderr.on('data', sieh);
+  p.on('error', nein);
+  setTimeout(() => nein(new Error(`${cmd} kam nicht hoch:\n${aus.slice(-400)}`)), 15000);
+});
+
+// ── Aufbau: Attrappe, Webserver, Chrome ────────────────────────────────────
+const attPort = await freierPort(), webPort = await freierPort();
+await starte('python3', ['-I', '-u', join(hier, 'attrappe.py'), '--port', String(attPort), '--still'],
+  (a) => /lausch|listen|:\d+/i.test(a));
+await starte('python3', ['-I', '-u', '-m', 'http.server', String(webPort), '--bind', '127.0.0.1', '--directory', hier],
+  (a) => /Serving|HTTP/i.test(a));
+const { m: devtools } = await starte(CHROME, ['--headless=new', '--remote-debugging-port=0',
+  `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check',
+  '--window-size=1440,900', '--force-device-scale-factor=2', '--mute-audio', 'about:blank'],
+  (a) => (a.match(/DevTools listening on (ws:\/\/\S+)/) || [])[1]);
+const cdpPort = new URL(devtools).port;
+const ziele = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+const seite = ziele.find((z) => z.type === 'page');
+const ws = new WebSocket(seite.webSocketDebuggerUrl);
+await new Promise((ok) => { ws.onopen = ok; });
+let nr = 0;
+const offen = new Map();
+const laufzeitFehler = [];
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && offen.has(m.id)) { offen.get(m.id)(m); offen.delete(m.id); return; }
+  if (m.method === 'Runtime.exceptionThrown') {
+    const d = m.params.exceptionDetails;
+    laufzeitFehler.push((d.exception && d.exception.description || d.text || '').split('\n').slice(0, 2).join(' | '));
+  }
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+    laufzeitFehler.push('console.error: ' + m.params.args.map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 160));
+  }
+};
+const cdp = (method, params = {}) => new Promise((ok) => {
+  const id = ++nr; offen.set(id, ok); ws.send(JSON.stringify({ id, method, params }));
+});
+const js = async (ausdruck) => {
+  const r = await cdp('Runtime.evaluate', { expression: `(async () => { ${ausdruck} })()`, awaitPromise: true, returnByValue: true });
+  if (r.result && r.result.exceptionDetails) {
+    throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
+  }
+  return r.result && r.result.result ? r.result.result.value : undefined;
+};
+const groesse = (width, height, mobile = false) =>
+  cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile });
+const laden = async () => { await cdp('Page.reload', { ignoreCache: true }); await warte(3500); };
+
+await cdp('Runtime.enable');
+await cdp('Page.enable');
+await groesse(1440, 900);
+await cdp('Page.navigate', { url: `http://127.0.0.1:${webPort}/` });
+await warte(1500);
+// Sauberer Ausgangszustand: nur die Adresse der Attrappe, nichts Gemerktes.
+await js(`Object.keys(localStorage).filter(k => k.startsWith('handfunke.')).forEach(k => localStorage.removeItem(k));
+  localStorage.setItem('handfunke.adresse', '127.0.0.1:${attPort}'); return 1;`);
+await laden();
+
+// ── 1. Aufbau ──────────────────────────────────────────────────────────────
+console.log('Aufbau am Notebook (1440 × 900)\n');
+{
+  const z = await js(`return { nb: document.body.classList.contains('nb'), modes: !!document.getElementById('modes'),
+    comb: !!document.querySelector('#dtRechts .dtPnl'), pan: !!document.getElementById('dtMitte'),
+    bereit: !!(window.__link && window.__link.ready), punkte: window.__link && window.__link.st.spektrumPunkte };`);
+  pruefe('Notebook-Fassung aktiv', z.nb);
+  pruefe('mit der Attrappe verbunden', z.bereit);
+  pruefe('Combined, Panadapter und Pillen stehen', z.comb && z.pan && z.modes);
+  pruefe('1024 Punkte angefordert', z.punkte === 1024, `gemeldet ${z.punkte}`);
+  pruefe('kein Laufzeitfehler beim Aufbau', laufzeitFehler.length === 0, laufzeitFehler.slice(0, 3).join(' // '));
+}
+
+// ── 2. Trennbalken ─────────────────────────────────────────────────────────
+console.log('\nTrennbalken Panadapter / Wasserfall\n');
+{
+  const zieh = (d) => js(`const pan = document.getElementById('pan'); const r = pan.getBoundingClientRect();
+    const x = r.left + 200, y = r.bottom - 32 + 2;
+    const ev = (t, yy) => new PointerEvent(t, { bubbles: true, clientX: x, clientY: yy, pointerId: 7, isPrimary: true, button: 0, buttons: 1 });
+    pan.dispatchEvent(ev('pointerdown', y)); pan.dispatchEvent(ev('pointermove', y + (${d}))); pan.dispatchEvent(ev('pointerup', y + (${d})));
+    await new Promise(r => setTimeout(r, 300));
+    return { h: Math.round(pan.getBoundingClientRect().height), c: pan.height, ls: localStorage.getItem('handfunke.panAnteil') };`);
+  const vorher = await js(`return Math.round(document.getElementById('pan').getBoundingClientRect().height);`);
+  const runter = await zieh(100);
+  pruefe('nach unten ziehen vergroessert den Panadapter', runter.h > vorher + 50, `${vorher} -> ${runter.h}`);
+  pruefe('Zeichenflaeche folgt (Geraetepixel = 2 × CSS)', runter.c === runter.h * 2, `${runter.c} gegen ${runter.h}`);
+  const oben = await zieh(-3000);
+  pruefe('untere Grenze 20 %', oben.ls === '20', oben.ls);
+  const unten = await zieh(3000);
+  pruefe('obere Grenze 85 %', unten.ls === '85', unten.ls);
+  await zieh(-3000); await zieh(0);
+  await js(`localStorage.setItem('handfunke.panAnteil', '40'); return 1;`);
+  await laden();
+  const n = await js(`const pan = document.getElementById('pan'); return { flex: pan.style.flex, h: pan.getBoundingClientRect().height, c: pan.height,
+    s: pan.closest('.scope').getBoundingClientRect().height };`);
+  pruefe('gemerkte Teilung gilt nach dem Neuladen', n.flex.startsWith('0 0 40%'), n.flex);
+  pruefe('und die Zeichenflaeche hat die neue Hoehe', Math.abs(n.c - Math.round(n.h) * 2) <= 2, `${n.c} gegen ${n.h}`);
+  await js(`localStorage.removeItem('handfunke.panAnteil'); return 1;`);
+}
+
+// ── 3. ⤢ und 🔒 ─────────────────────────────────────────────────────────────
+console.log('\n⤢ und 🔒\n');
+{
+  const r = await js(`const p = document.querySelector('#dtLinks .dtSpots'); const z = p.querySelector('.dtFkZoom'), s = p.querySelector('.dtFkSchloss');
+    const o = {};
+    z.click(); o.gross = p.classList.contains('dtGross'); o.zeichen = z.textContent;
+    z.click(); o.zurueck = !p.classList.contains('dtGross');
+    s.click(); o.schloss = s.textContent; z.click(); o.gesperrt = !p.classList.contains('dtGross');
+    s.click(); o.offen = s.textContent; z.click(); o.wieder = p.classList.contains('dtGross'); z.click();
+    o.ls = localStorage.getItem('handfunke.schloss'); return o;`);
+  pruefe('⤢ macht das Panel gross, Zeichen ⤡', r.gross && r.zeichen === '⤡');
+  pruefe('⤡ stellt zurueck', r.zurueck);
+  pruefe('🔒 sperrt ⤢', r.schloss === '🔒' && r.gesperrt);
+  pruefe('🔓 gibt ⤢ wieder frei', r.offen === '🔓' && r.wieder);
+  pruefe('Schloss gemerkt und wieder geloest', r.ls === '[]', r.ls);
+}
+
+// ── 4. Combined-Reiter ─────────────────────────────────────────────────────
+console.log('\nCombined-Reiter\n');
+{
+  const r = await js(`const c = document.querySelector('#dtRechts .dtPnl'); const o = {};
+    const sicht = (sel) => { const e = c.querySelector(sel); return !!e && e.getBoundingClientRect().height > 0; };
+    for (const [k, sel] of [['tx', '#dtTx'], ['rl', '#dtRotorLog'], ['mem', '#dtSpeicher'], ['rx', '.dtModeWahl']]) {
+      c.querySelector('.dtReiter[data-reiter="' + k + '"]').click();
+      await new Promise(r => setTimeout(r, 80));
+      o[k] = sicht(sel) && c.querySelector('.dtReiter[data-reiter="' + k + '"]').classList.contains('an');
+    }
+    o.rxOhneTx = !sicht('#dtTx');
+    const kopf = c.querySelector('.dtKopf'); o.ueber = kopf.scrollWidth - kopf.clientWidth;
+    return o;`);
+  pruefe('TX zeigt PWR/Mikrofon', r.tx);
+  pruefe('Rotor / Log', r.rl);
+  pruefe('Mem', r.mem);
+  pruefe('RX zurueck, TX wieder weg', r.rx && r.rxOhneTx);
+  pruefe('Kopf ohne Ueberlauf', r.ueber <= 0, `${r.ueber} px`);
+}
+
+// ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────
+console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
+{
+  const r = await js(`const o = {};
+    document.querySelector('.dtPanOpt').click();
+    const t = document.getElementById('dtFlyout'); o.zeilen = t ? t.children.length : 0;
+    const sel = t.querySelector('select'); sel.value = 'Clarity Blue'; sel.dispatchEvent(new Event('change'));
+    o.schema = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').schema;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); o.zu = !document.getElementById('dtFlyout');
+    document.querySelector('.meter .dtFkOpt').click();
+    const s = [...document.querySelectorAll('.dtFlyout')].pop();
+    [...s.querySelectorAll('.dtFlKn b')].find(b => b.textContent === '8 s').click();
+    o.halten = JSON.parse(localStorage.getItem('handfunke.smeter') || '{}').halten;
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); o.sZu = !document.querySelector('.dtFlyout');
+    const ft8 = document.getElementById('ft8Feld'); ft8.querySelector('.dtFkZu').click();
+    o.ft8Weg = ft8.getBoundingClientRect().height === 0;
+    document.querySelector('.dtPlus').click();
+    const e = [...document.querySelectorAll('.dtPlusEintrag')]; o.liste = e.map(x => x.textContent);
+    e[0].click(); o.ft8Da = ft8.getBoundingClientRect().height > 0;
+    o.zuLs = localStorage.getItem('handfunke.zu'); return o;`);
+  pruefe('⚙ Panadapter oeffnet die Tafel (7 Zeilen)', r.zeilen === 7, String(r.zeilen));
+  pruefe('Scheme gemerkt', r.schema === 'Clarity Blue', r.schema);
+  pruefe('Esc schliesst', r.zu);
+  pruefe('⚙ S-Meter: Hold 8 s gemerkt', r.halten === 8000, String(r.halten));
+  pruefe('Klick daneben schliesst', r.sZu);
+  pruefe('✕ schliesst FT8', r.ft8Weg);
+  pruefe('„+" listet es', r.liste.length === 1 && /FT8/.test(r.liste[0]), r.liste.join(','));
+  pruefe('und holt es zurueck', r.ft8Da && r.zuLs === '[]', r.zuLs);
+  const nachLaden = await (async () => { await laden(); return js(`return { stops: document.body.classList.contains('nb'),
+    schema: JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').schema };`); })();
+  pruefe('Scheme ueberlebt das Neuladen', nachLaden.schema === 'Clarity Blue');
+  await js(`localStorage.removeItem('handfunke.anzeige'); localStorage.removeItem('handfunke.smeter'); return 1;`);
+}
+
+// ── 6. Kopfregler ──────────────────────────────────────────────────────────
+console.log('\nKopfregler (Lautstaerke)\n');
+{
+  const r = await js(`const sp = document.querySelector('.dtMaster .dtMTrack'); const b = sp.getBoundingClientRect();
+    const ev = (t, f) => new PointerEvent(t, { bubbles: true, clientX: b.left + b.width * f, clientY: b.top + b.height / 2, pointerId: 9, isPrimary: true, button: 0, buttons: 1 });
+    sp.dispatchEvent(ev('pointerdown', 0.25)); sp.dispatchEvent(ev('pointermove', 0.25)); sp.dispatchEvent(ev('pointerup', 0.25));
+    await new Promise(r => setTimeout(r, 700));
+    const a = Number(document.querySelector('.dtMaster .dtMWert').textContent);
+    sp.dispatchEvent(ev('pointerdown', 0.8)); sp.dispatchEvent(ev('pointermove', 0.8)); sp.dispatchEvent(ev('pointerup', 0.8));
+    await new Promise(r => setTimeout(r, 700));
+    const c = Number(document.querySelector('.dtMaster .dtMWert').textContent);
+    return { a, c };`);
+  pruefe('Zeiger bei 25 % -> etwa 25', Math.abs(r.a - 25) <= 3, String(r.a));
+  pruefe('Zeiger bei 80 % -> etwa 80', Math.abs(r.c - 80) <= 3, String(r.c));
+}
+
+// ── 7. Punkte beim Umschalten Notebook ↔ Handy ──────────────────────────────
+console.log('\nUmschalten Notebook ↔ Handy\n');
+{
+  await groesse(390, 844, true);
+  await warte(2500);
+  const h = await js(`return { nb: document.body.classList.contains('nb'), p: window.__link.st.spektrumPunkte };`);
+  pruefe('Handy: keine Notebook-Fassung', !h.nb);
+  pruefe('Handy: 373 Punkte', h.p === 373, String(h.p));
+  await groesse(1440, 900);
+  await warte(2500);
+  const n = await js(`return { nb: document.body.classList.contains('nb'), p: window.__link.st.spektrumPunkte,
+    comb: !!document.querySelector('#dtRechts .dtPnl .dtAgcWahl') };`);
+  pruefe('zurueck: Notebook-Fassung', n.nb);
+  pruefe('zurueck: 1024 Punkte', n.p === 1024, String(n.p));
+  pruefe('zurueck: Combined vollstaendig neu gebaut', n.comb);
+}
+
+// ── 8. Leistung bei 1024 Punkten ───────────────────────────────────────────
+console.log('\nLeistung bei 1024 Punkten (5 s)\n');
+{
+  await cdp('Performance.enable');
+  const m0 = Object.fromEntries((await cdp('Performance.getMetrics')).result.metrics.map((x) => [x.name, x.value]));
+  const r = await js(`const t = []; let last = performance.now(); const ende = last + 5000;
+    await new Promise(fertig => { const f = (now) => { t.push(now - last); last = now; now < ende ? requestAnimationFrame(f) : fertig(); }; requestAnimationFrame(f); });
+    t.sort((a, b) => a - b);
+    return { n: t.length, median: t[Math.floor(t.length / 2)], p95: t[Math.floor(t.length * 0.95)], punkte: window.__link.st.spektrumPunkte };`);
+  const m1 = Object.fromEntries((await cdp('Performance.getMetrics')).result.metrics.map((x) => [x.name, x.value]));
+  const last = (m1.TaskDuration - m0.TaskDuration) / (m1.Timestamp - m0.Timestamp);
+  console.log(`        ${r.n} Bilder, Abstand Median ${r.median.toFixed(1)} ms, 95 % ${r.p95.toFixed(1)} ms, Hauptfaden ${(last * 100).toFixed(0)} % belegt`);
+  pruefe('bei 1024 Punkten gemessen', r.punkte === 1024);
+  pruefe('Bildtakt fluessig (Median unter 20 ms)', r.median < 20, r.median.toFixed(1));
+  pruefe('Hauptfaden nicht ausgelastet (unter 60 %)', last < 0.6, (last * 100).toFixed(0) + ' %');
+}
+
+console.log('');
+pruefe('kein Laufzeitfehler im ganzen Lauf', laufzeitFehler.length === 0, laufzeitFehler.slice(0, 4).join(' // '));
+ws.close();
+aufraeumen();
+console.log(fehler ? `\n${fehler} Fehler.` : '\nAlles gruen.');
+process.exit(fehler ? 1 : 0);
