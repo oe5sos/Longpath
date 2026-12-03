@@ -740,6 +740,20 @@ class Flex(asyncio.DatagramProtocol):
                 log.info("Meter %d: src=%s num=%s nam=%s unit=%s",
                          nr, m.get("src"), m.get("num"), m.get("nam"), m.get("unit"))
 
+    def _pa_quellen_melden(self):
+        """Einmal ins Protokoll (2026-12-03): welche RAD-Meter die Flex fuer
+        die PA-Zeile der App anbietet und ob schon Werte kamen."""
+        if getattr(self, "_pa_gemeldet", False):
+            return
+        self._pa_gemeldet = True
+        gefunden = [(nr, m) for nr, m in sorted(self.meter.items())
+                    if m.get("nam") in ("PATEMP", "+13.8A")]
+        for nr, m in gefunden:
+            log.info("Meter %d: src=%s num=%s nam=%s unit=%s",
+                     nr, m.get("src"), m.get("num"), m.get("nam"), m.get("unit"))
+        log.info("PA-Werte: %s V, %s Grad (%d Meter gefunden)",
+                 self.pa_volt, self.pa_temp, len(gefunden))
+
     async def tunen(self):
         """TUNE wie AetherSDR (TransmitModel::startTune): `transmit tune 1`
         auf der eigenen Scheibe. Kein Sendestrom, kein Mikrofon."""
@@ -1570,6 +1584,11 @@ class Hub:
                     g.text(f"tx_sensors:0,-100.0,{w:.1f},{w:.1f},{f.tx_swr:.2f};")
                 if g.meter_an and f.smeter_dbm is not None:
                     g.text(f"rx_sensors:0,{f.smeter_dbm:.1f};")
+                if f.offen and time.monotonic() - getattr(f, "pa_seit", 0.0) > 10.0:
+                    if not hasattr(f, "pa_seit"):
+                        f.pa_seit = time.monotonic()
+                    else:
+                        f._pa_quellen_melden()
                 # PA-Zeile der App (kein TCI-Befehl, eigener): einmal je Sekunde.
                 if ((f.pa_volt is not None or f.pa_temp is not None)
                         and time.monotonic() - getattr(g, "pa_zeit", 0.0) > 1.0):
