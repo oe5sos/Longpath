@@ -315,3 +315,21 @@ stellt die Flex auf die Fensterbreite (xpixels).
 - Daten: 1 Byte je Punkt, 12 Bilder/s → rund 12 statt 4,5 kB/s.
 - Farben: Rampe ist schon Martins Default-Schema; Grundrauschen gemessen
   (0,42,210) gegen (0,44,221) in der Vorlage — passt.
+
+## Runde 23 (2026-12-03) — Kurve, Kopf-Regler, „+", TX-Reiter, ⤢
+
+- **Spektrumlinie** am Notebook durch alle 1024 Rohpunkte statt durch die
+  auf CSS-Breite verdichteten (Strich 1 wie `m_lineWidth`).
+- **Kopfzeile rechts** wie `MasterOutputWidget`: Lautsprecher, Schieber
+  100×16, Glaschip mit der Zahl. In der App ist das die Lautstärke am Gerät
+  (AF) — derselbe Wert wie im Combined, beide stellen ihn. Die Glühbirne
+  (Fehler-/Wunschformular am Mac) bleibt weg.
+- **Oranger „+"** am Ende der Bandleiste (`AddWidgetButton` 19×19, Radius 6,
+  kPlus*). Nur Bild — die App hat keine Widgets zum Hinzufügen.
+- **Combined-Reiter** wie am Mac: TX · Rotor / Log · Mem · RX. Unter TX
+  liegen PWR und MIKROFON PRÜFEN (vorher unter dem Combined). „Speicher"
+  heißt jetzt „Mem" (Tooltip „Speicherkanäle"), sonst passt der Kopf nicht.
+- **⤢ mit Funktion** (`WindowTitleBar` m_zoomBtn): das Panel füllt die
+  Arbeitsfläche, ⤡ stellt zurück; Zeigerinstrumente und Panadapter wachsen
+  mit. 🔒 ⚙ ↙ ✕ bleiben Bild.
+- Kein Überlauf bei 1200/1440; Handy/Tablet unverändert.

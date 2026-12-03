@@ -1833,9 +1833,20 @@ function zeichneBild() {
   // hellblaue Kurve (Betreiber: „fast 1:1 das gleiche wie bei longpath").
 
   panCtx.beginPath();
-  for (let x = 0; x < W; x++) {
-    const yy = y(spitze[x]);
-    x ? panCtx.lineTo(x, yy) : panCtx.moveTo(x, yy);
+  if (nb && M > W) {
+    // Notebook (2026-12-03): die Kurve durch ALLE Rohpunkte, nicht durch die
+    // auf CSS-Breite verdichteten -- auf dem Retina-Schirm sind das doppelt
+    // so viele Geraetepixel, und die feine Zacke des Rauschens bleibt stehen
+    // wie am Mac. Strichstaerke 1 wie dort (m_lineWidth 1.0).
+    for (let i = 0; i < M; i++) {
+      const xx = (i + 0.5) * W / M, yy = y(quelle[i]);
+      i ? panCtx.lineTo(xx, yy) : panCtx.moveTo(xx, yy);
+    }
+  } else {
+    for (let x = 0; x < W; x++) {
+      const yy = y(spitze[x]);
+      x ? panCtx.lineTo(x, yy) : panCtx.moveTo(x, yy);
+    }
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
   // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
@@ -2503,11 +2514,12 @@ function reglerBinden(trackId, beiWert) {
   track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); setzen(e); });
   track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) setzen(e); });
 }
-reglerBinden('afTrack', (p) => {
-  state.afPct = p;
-  if (state.gain) state.gain.gain.value = afFaktor(p);
+function afSetzen(p) {
+  state.afPct = Math.max(0, Math.min(100, Math.round(p)));
+  if (state.gain) state.gain.gain.value = afFaktor(state.afPct);
   zeichneBedienung();
-});
+}
+reglerBinden('afTrack', afSetzen);
 reglerBinden('pwrTrack', (p) => link.send(`drive:${state.trx},${p}`));
 
 // ── Lautsprecher der Station (2026-11-30) ───────────────────────────────────
@@ -4912,7 +4924,10 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
   // und Befehle wie das Reglerblatt -- erst beim Aufruf gelesen.
-  regler: (art) => reglerBereich(art) });
+  regler: (art) => reglerBereich(art),
+  // Lautstaerke am Geraet (AF) auch in der Kopfzeile, wie der Hauptausgang
+  // am Mac (2026-12-03): EIN Wert, zwei Anzeigen.
+  af: { lesen: () => state.afPct, setzen: afSetzen } });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────
 // Die Zahlen schreibt weiter die Schleife oben nach #smeter/#sbar/#rotorGrad;

@@ -26,7 +26,7 @@ const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler }) {
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler, af }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -201,6 +201,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       bar.append(gruppe('Band', $('bands')), gruppe('Betriebsart', $('modes')),
                  gruppe('Filter', $('filters')), gruppe('Schritt', $('schritte')),
                  gruppe('NR', $('dsp')));
+      // Der orange „+" am Ende wie am Mac (WidgetPicker AddWidgetButton,
+      // 19x19, Radius 6, kPlus*). Dort fuegt er Widgets hinzu; die App hat
+      // keine -- er steht da, damit die Leiste aussieht wie am Mac.
+      bar.append(mk('<span class="dtPlus" title="Widget hinzufügen — am Mac; in der App ohne Funktion"></span>'));
       // Zwei Zeilen je Gruppe, zeilenweise gefuellt wie die Pillenleiste in
       // Longpath (2026-11-30): oben 160 80 60 …, darunter 40 20 …. Die App
       // baut die Pillen laufend neu; der Beobachter setzt die Spaltenzahl
@@ -241,6 +245,34 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<span id="dtNetzAb">▼ 0.00 Mbps</span></span>');
       kopfzeile.insertBefore(netz, kopfzeile.firstChild);
       gebaut.push(netz);
+      // Hauptausgang rechts wie am Mac (MasterOutputWidget, 2026-12-03):
+      // Lautsprecher 20x20, Schieber 100x16, Glaschip mit der Zahl. Hier ist
+      // es die Lautstaerke am Geraet (AF) -- derselbe Wert wie im Combined.
+      if (af) {
+        const master = mk('<span class="dtMaster" title="Lautstärke an diesem Gerät">' +
+          '<svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true"><path d="M10 24H22L36 12V52L22 40H10Z" fill="#a6a6ac"/>' +
+          '<path d="M41.9 23.9A10 12 0 0 1 41.9 40.1M47.6 15.3A18 22 0 0 1 47.6 48.7" fill="none" stroke="#a6a6ac" stroke-width="4" stroke-linecap="round"/></svg>' +
+          '<span class="dtMTrack"><i></i><b></b></span><span class="dtMWert">—</span></span>');
+        kopfzeile.insertBefore(master, kopfzeile.querySelector('.spacer').nextSibling);
+        gebaut.push(master);
+        const spur = master.querySelector('.dtMTrack');
+        const zeig = () => {
+          const v = af.lesen();
+          spur.querySelector('i').style.width = v + '%';
+          spur.querySelector('b').style.left = v + '%';
+          master.querySelector('.dtMWert').textContent = String(v);
+        };
+        const nach = (ev) => {
+          const r = spur.getBoundingClientRect();
+          af.setzen((ev.clientX - r.left) / r.width * 100);
+          zeig();
+        };
+        spur.addEventListener('pointerdown', (e) => { spur.setPointerCapture(e.pointerId); nach(e); });
+        spur.addEventListener('pointermove', (e) => { if (spur.hasPointerCapture(e.pointerId)) { nach(e); } });
+        zeig();
+        const mTakt = setInterval(zeig, 250);
+        gebaut.push({ remove: () => clearInterval(mTakt) });
+      }
       // Fusszeile 1:1 wie in Longpath (2026-12-03, Vorlage 30.11.).
       // Links: ☰, TNF, die vier Sendeschalter (TxSwitch: Punkt + 16 px
       // gesperrter Text, an = Messing bei MOX/TUNE, kAccent bei VOX/PS),
@@ -305,9 +337,15 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const mr = mk('<div id="dtSpeicher"></div>');
       comb.append(mr);
       hin(memFeld, mr);
+      // TX als erster Reiter wie am Mac (2026-12-03): dort steht das
+      // Sende-Applet; hier PWR und MIKROFON PRUEFEN, die vorher unter dem
+      // Combined lagen.
+      const tx = mk('<div id="dtTx"></div>');
+      comb.append(tx);
       titel.innerHTML = '<span>Combined</span>' +
+        '<button class="dtReiter" data-reiter="tx">TX</button>' +
         '<button class="dtReiter" data-reiter="rl">Rotor / Log</button>' +
-        '<button class="dtReiter" data-reiter="mem">Speicher</button>' +
+        '<button class="dtReiter" data-reiter="mem" title="Speicherkanäle">Mem</button>' +
         '<button class="dtReiter an" data-reiter="rx">RX</button>';
       titel.addEventListener('click', (e) => {
         const b = e.target.closest('.dtReiter');
@@ -315,6 +353,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         titel.querySelectorAll('.dtReiter').forEach((k) => k.classList.toggle('an', k === b));
         comb.classList.toggle('zeigtRl', b.dataset.reiter === 'rl');
         comb.classList.toggle('zeigtMem', b.dataset.reiter === 'mem');
+        comb.classList.toggle('zeigtTx', b.dataset.reiter === 'tx');
       });
     } else {
       // Tablet quer: keine Leiste; alle Pillen als Block in der rechten Spalte,
@@ -472,13 +511,13 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       }, 250);
       gebaut.push({ remove: () => clearInterval(takt) });
     }
-    hin(document.querySelector('.sliders'), rechts);
+    hin(document.querySelector('.sliders'), (nb && comb.querySelector('#dtTx')) || rechts);
     // Antenne (2026-11-29): als Zeile in „Combined", die Leiste oben ist voll.
     const ant = mk('<div class="dtZeile dtAnt"><span class="caps">Antenne</span></div>');
     comb.insertBefore(ant, comb.querySelector('#dtVersatz'));
     hin($('antZeile'), ant);
     hin($('rotorFeld'), rechts);
-    hin(document.querySelector('.mikrow'), rechts);
+    hin(document.querySelector('.mikrow'), (nb && comb.querySelector('#dtTx')) || rechts);
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
@@ -496,11 +535,33 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     for (const k of koepfe) {
       if (k.id === 'dtPanKopf' || k.querySelector('.dtFk')) { continue; }
       const mitOpt = !(k.id === 'dtPanFenster' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
-      const fk = mk('<span class="dtFk" title="Fensterknöpfe wie am Mac — in der App ohne Funktion">' +
-        '<i class="dtFkSchloss">🔒</i>' + (mitOpt ? '<i>⚙</i>' : '') +
-        '<i>⤢</i><i>↙</i><i>✕</i></span>');
+      const ohne = ' title="Wie am Mac — in der App ohne Funktion"';
+      const fk = mk('<span class="dtFk">' +
+        '<i class="dtFkSchloss"' + ohne + '>🔒</i>' + (mitOpt ? '<i' + ohne + '>⚙</i>' : '') +
+        '<i class="dtFkZoom" title="Groß — über die ganze Fläche">⤢</i><i' + ohne + '>↙</i><i' + ohne + '>✕</i></span>');
       k.append(fk);
       gebaut.push(fk);
+      // ⤢ wie WindowTitleBar m_zoomBtn (2026-12-03): das Panel fuellt die
+      // Arbeitsflaeche, ⤡ stellt es zurueck. Nur Darstellung, nichts wandert.
+      const zoom = fk.querySelector('.dtFkZoom');
+      const panel = k.closest('#dtMitte') || k.closest('.schicht');
+      if (panel) {
+        zoom.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const an = !panel.classList.contains('dtGross');
+          document.querySelectorAll('.dtGross').forEach((p) => {
+            p.classList.remove('dtGross'); p.style.removeProperty('--gross-top');
+            const z = p.querySelector('.dtFkZoom'); if (z) { z.textContent = '⤢'; }
+          });
+          if (an) {
+            const r = (gitter.querySelector('#dtLinks') || gitter).getBoundingClientRect();
+            panel.style.setProperty('--gross-top', Math.round(r.top) + 'px');
+            panel.classList.add('dtGross');
+            zoom.textContent = '⤡'; zoom.title = 'Zurück';
+          } else { zoom.title = 'Groß — über die ganze Fläche'; }
+        });
+        gebaut.push({ remove: () => { panel.classList.remove('dtGross'); panel.style.removeProperty('--gross-top'); } });
+      }
     }
   }
 
