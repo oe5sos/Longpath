@@ -905,6 +905,45 @@ function wfZeigen() {
   wfAnzCtx.imageSmoothingEnabled = true;
   wfAnzCtx.imageSmoothingQuality = 'high';
   wfAnzCtx.drawImage(wf, 0, 0, wf.width, wf.height, 0, 0, wfAnz.width, wfAnz.height);
+  if (istNb()) { zeitStreifen(); }
+}
+
+// ── Zeitstreifen am Wasserfall wie am Mac (2026-12-03) ─────────────────────
+// SpectrumWidget::drawTimeScale: rechts ein Streifen von kDbmStripW = 36 px,
+// halbdurchsichtig in kPanelBg (Alpha 220), keine Trennlinie; alle 5 s ein
+// 4 px langer Strich in kTextTertiary und „Ns" in kSpectrumGridText, Schrift
+// kFontMicro (7 px). Die Zeit je Zeile misst die App selbst, weil die
+// Bildrate vom Geraet abhaengt (Flex ~12/s, Longpath-TCI anders). Den
+// LIVE-Knopf gibt es nicht: die App kann den Wasserfall nicht anhalten.
+const wfZeilenZeiten = [];
+function wfZeileGezaehlt() {
+  const t = performance.now();
+  wfZeilenZeiten.push(t);
+  while (wfZeilenZeiten.length > 2 && t - wfZeilenZeiten[0] > 3000) { wfZeilenZeiten.shift(); }
+}
+function zeitStreifen() {
+  const n = wfZeilenZeiten.length;
+  if (n < 3) { return; }
+  const msJeZeile = (wfZeilenZeiten[n - 1] - wfZeilenZeiten[0]) / (n - 1);
+  const dpr = anzDpr, h = wfAnzHoehe;
+  const gesamtS = WF_ZEILEN * msJeZeile / 1000;          // so viel Zeit zeigt das Bild
+  if (!(gesamtS > 0)) { return; }
+  const c = wfAnzCtx;
+  c.save();
+  c.scale(dpr, dpr);
+  const x0 = panBreite - 36;
+  c.fillStyle = 'rgba(12,12,14,' + (220 / 255).toFixed(3) + ')';
+  c.fillRect(x0, 0, 36, h);
+  c.font = '7px -apple-system, system-ui, sans-serif';
+  c.textBaseline = 'middle';
+  const oben = 4, hoehe = h - oben;
+  for (let sek = 0; sek <= gesamtS; sek += 5) {
+    const y = oben + Math.round(sek / gesamtS * hoehe);
+    if (y > h - 5) { continue; }
+    c.fillStyle = '#909096'; c.fillRect(x0, y, 4, 1);
+    c.fillStyle = '#9aa0a8'; c.fillText(sek + 's', x0 + 6, y);
+  }
+  c.restore();
 }
 const N = 1024;
 const fft = new Fft(N);
@@ -1473,6 +1512,7 @@ function zeichneBild() {
       d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2]; d[o+3] = 255;
     }
     wfCtx.putImageData(zeile, 0, 0);
+    wfZeileGezaehlt();
     // Die allererste Zeile fuellt den ganzen Puffer: statt einer leeren
     // dunkelblauen Flaeche, die erst nach gut einer Minute von oben her
     // Farbe bekommt, steht von Anfang an der Rauschboden da (die Rampe).
