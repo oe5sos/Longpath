@@ -1580,5 +1580,5 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     font:700 11px/18px var(--mono);text-align:center;cursor:pointer}
   body.nb .zoomLeiste button:hover{border-color:#4a7ba8}
   body.nb .zoomLeiste button:active{border-color:var(--accent);color:var(--accent)}
-  body.nb .raumknopf{left:116px;bottom:4px}
+  body.nb .raumknopf{display:none}  /* sitzt am Notebook als „2D"/„3D" im Panadapter-Kopf */
 }

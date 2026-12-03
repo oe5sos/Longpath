@@ -123,6 +123,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // „Ton" rechts im Kopf wie am Mac (2026-12-03): leuchtet, solange der
       // Ton laeuft. Er tippt TON EIN an -- kein zweiter Weg. Ausschalten kann
       // die App den Ton nicht, darum tut der leuchtende Knopf nichts.
+      // „2D"/„3D" vor „Ton" wie am Mac (PanadapterApplet m_btn3d,
+      // 2026-12-03): nennt den ZUSTAND, nicht das Ziel. Tippt den
+      // Raumbild-Knopf im Bild an -- kein zweiter Weg; der ist am
+      // Notebook ausgeblendet, unten links sitzt die Zoomleiste.
+      const raum = mk('<button type="button" class="dtReiter dtRaum" title="Flat trace or 3D surface — switches the waterfall between 2D and 3D">2D</button>');
+      kopf.append(raum);
+      raum.addEventListener('click', () => { const k = $('raumknopf'); if (k) { k.click(); } });
+      const raumZeigen = () => {
+        const an = !!$('raumknopf') && $('raumknopf').classList.contains('an');
+        raum.textContent = an ? '3D' : '2D';
+      };
+      raumZeigen();
+      gebaut.push(raum);
       const ton = mk('<button type="button" class="dtReiter dtTon">Ton</button>');
       kopf.append(ton);
       ton.addEventListener('click', () => {
@@ -130,6 +143,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         if (k && !k.hidden) { k.click(); }
       });
       const tonTakt = setInterval(() => {
+        raumZeigen();
         const k = $('tonAn');
         const laeuft = !!k && k.hidden;
         ton.classList.toggle('an', laeuft);
