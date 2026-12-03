@@ -274,7 +274,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Der orange „+" am Ende wie am Mac (WidgetPicker AddWidgetButton,
       // 19x19, Radius 6, kPlus*). Dort fuegt er Widgets hinzu; die App hat
       // keine -- er steht da, damit die Leiste aussieht wie am Mac.
-      bar.append(mk('<span class="dtPlus" title="Widget hinzufügen — am Mac; in der App ohne Funktion"></span>'));
+      const plus = mk('<span class="dtPlus" title="Geschlossene Panels zurückholen"></span>');
+      bar.append(plus);
+      plusMenue(plus);
       // Zwei Zeilen je Gruppe, zeilenweise gefuellt wie die Pillenleiste in
       // Longpath (2026-11-30): oben 160 80 60 …, darunter 40 20 …. Die App
       // baut die Pillen laufend neu; der Beobachter setzt die Spaltenzahl
@@ -599,6 +601,59 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   // rechts in jedem Panelkopf Schloss, ⚙ (nur wo es Optionen gibt), ⤢, ↙, ✕
   // -- 16x16, 11 px, kTextPrimary #dcdce1. Die App kennt keine losen
   // Fenster; die Knoepfe sind Bild, keine Bedienung, und sagen das im Titel.
+  // ── Panels schliessen und wiederholen (Runde 24) ─────────────────────────
+  const zuPanels = new Map();   // Schluessel -> { el, titel }
+  const panelSchluessel = (el) => el.id || [...el.classList].find((c) => c !== 'schicht' && c !== 'dtPnl') || 'panel';
+  const panelTitel = (kopf) => {
+    const t = (kopf.querySelector('.caps, .titel, b, span') || kopf).textContent || '';
+    return t.replace(/[🔒⚙⤢⤡↙✕▸]/g, '').trim().split(/\s{2,}|\n/)[0].slice(0, 24) || 'Panel';
+  };
+  const zuGemerkt = () => { try { return JSON.parse(localStorage.getItem('handfunke.zu') || '[]'); } catch (e) { return []; } };
+  function panelZu(name, zu) {
+    const p = zuPanels.get(name);
+    if (!p) { return; }
+    p.el.classList.toggle('dtZu', zu);
+    if (zu) { p.el.classList.remove('dtGross'); }
+    const liste = new Set(zuGemerkt());
+    zu ? liste.add(name) : liste.delete(name);
+    try { localStorage.setItem('handfunke.zu', JSON.stringify([...liste])); } catch (e) {}
+  }
+  // „+" wie AddWidgetButton/WidgetPicker: eine Liste der geschlossenen Panels.
+  function plusMenue(knopf) {
+    let tafel = null;
+    const zu = () => {
+      if (!tafel) { return; }
+      tafel.remove(); tafel = null;
+      document.removeEventListener('pointerdown', daneben, true);
+      document.removeEventListener('keydown', esc, true);
+    };
+    const daneben = (e) => { if (tafel && !tafel.contains(e.target) && e.target !== knopf) { zu(); } };
+    const esc = (e) => { if (e.key === 'Escape') { zu(); } };
+    knopf.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (tafel) { zu(); return; }
+      tafel = mk('<div class="dtFlyout dtPlusMenue"></div>');
+      const offen = [...zuPanels].filter(([, p]) => p.el.classList.contains('dtZu'));
+      if (!offen.length) {
+        tafel.append(mk('<div class="dtFlName">Alle Panels sichtbar</div>'));
+      }
+      offen.forEach(([name, p]) => {
+        const z = mk('<b class="dtPlusEintrag"></b>');
+        z.textContent = '+ ' + p.titel;
+        z.addEventListener('click', () => { panelZu(name, false); zu(); });
+        tafel.append(z);
+      });
+      document.body.append(tafel);
+      const r = knopf.getBoundingClientRect();
+      tafel.style.position = 'fixed';
+      tafel.style.top = Math.round(r.bottom + 4) + 'px';
+      tafel.style.right = Math.max(4, Math.round(window.innerWidth - r.right)) + 'px';
+      document.addEventListener('pointerdown', daneben, true);
+      document.addEventListener('keydown', esc, true);
+    });
+    gebaut.push({ remove: zu });
+  }
+
   function fensterKnoepfe(gitter) {
     const koepfe = gitter.querySelectorAll(
       '.dtKopf, #instrumente .kopf:not(.fuss), #ft8Kopf, .dtLogKopf, #rotorKopf');
@@ -608,9 +663,22 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const ohne = ' title="Wie am Mac — in der App ohne Funktion"';
       const fk = mk('<span class="dtFk">' +
         '<i class="dtFkSchloss"' + ohne + '>🔒</i>' + (mitOpt ? '<i' + ohne + '>⚙</i>' : '') +
-        '<i class="dtFkZoom" title="Groß — über die ganze Fläche">⤢</i><i' + ohne + '>↙</i><i' + ohne + '>✕</i></span>');
+        '<i class="dtFkZoom" title="Groß — über die ganze Fläche">⤢</i><i' + ohne + '>↙</i><i class="dtFkZu"' + ohne + '>✕</i></span>');
       k.append(fk);
       gebaut.push(fk);
+      // ✕ wie WindowTitleBar m_closeBtn (Runde 24): Panels der linken Spalte
+      // verschwinden, „+" am Ende der Bandleiste holt sie zurueck. Panadapter
+      // und Combined bleiben -- ohne sie bleibt eine leere Hauptflaeche.
+      const zuPanel = k.closest('#dtLinks') && (k.closest('.schicht') || k.closest('#ft8Feld') || k.closest('#swrBox'));
+      if (zuPanel) {
+        const name = panelSchluessel(zuPanel);
+        const x = fk.querySelector('.dtFkZu');
+        x.title = 'Schließen — „+" holt es zurück';
+        x.addEventListener('click', (e) => { e.stopPropagation(); panelZu(name, true); });
+        zuPanels.set(name, { el: zuPanel, titel: panelTitel(k) });
+        if (zuGemerkt().includes(name)) { zuPanel.classList.add('dtZu'); }
+        gebaut.push({ remove: () => zuPanel.classList.remove('dtZu') });
+      }
       // ⤢ wie WindowTitleBar m_zoomBtn (2026-12-03): das Panel fuellt die
       // Arbeitsflaeche, ⤡ stellt es zurueck. Nur Darstellung, nichts wandert.
       const zoom = fk.querySelector('.dtFkZoom');
@@ -641,6 +709,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (ph.parentNode) { ph.parentNode.replaceChild(el, ph); }
     }
     platz.clear();
+    zuPanels.clear();
     gebaut.forEach((g) => g.remove());
     gebaut = [];
     logZeilen = fbText = spotKoerper = null;

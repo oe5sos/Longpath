@@ -1881,3 +1881,14 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtFlKn b.an{background:linear-gradient(180deg,#f0b44c,#d18f2a);border-color:#f5c56a;color:#17130a}
   body.nb .dtFlFuss{grid-template-columns:1fr;justify-items:end}
 }
+
+/* Runde 24: ✕ schliesst Panels der linken Spalte, „+" holt sie zurueck. */
+@media (min-width:900px){
+  body.nb .dtZu{display:none!important}
+  body.nb #dtLinks .dtFkZu{cursor:pointer}
+  body.nb .dtPlus{cursor:pointer}
+  body.nb .dtPlusMenue{min-width:150px;z-index:80}
+  body.nb .dtPlusEintrag{display:block;font:600 11px -apple-system,system-ui,sans-serif;color:#c8d8e8;
+    padding:4px 8px;border-radius:3px;cursor:pointer;white-space:nowrap}
+  body.nb .dtPlusEintrag:hover{background:rgba(30,40,55,.86)}
+}

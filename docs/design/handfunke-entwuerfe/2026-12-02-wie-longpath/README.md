@@ -351,3 +351,8 @@ stellt die Flex auf die Fensterbreite (xpixels).
   On/Off, Reset. An-Zustand gelb wie `aktivGelb`. Gemerkt im Browser; Esc
   oder Klick daneben schließt. Custom/Muted/… und Cursor Freq, Clarity,
   2D/3D (gibt es schon als Knopf) fehlen bewusst.
+- **✕ schließt, „+" holt zurück** (`WindowTitleBar` m_closeBtn,
+  `AddWidgetButton`/`WidgetPicker`): S-Meter, Stehwelle, FT8 und Spots
+  (linke Spalte) gehen zu, die übrigen wachsen nach; „+" am Ende der
+  Bandleiste listet die geschlossenen („Alle Panels sichtbar", wenn keins).
+  Gemerkt im Browser. Panadapter und Combined bleiben — ihr ✕ ist weiter Bild.
