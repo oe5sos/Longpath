@@ -229,3 +229,10 @@ Nachtrag Runde 16: Die Laufzeit ist jetzt echt. Die App schickt alle 2 s
 wird das Mittel der letzten fünf, gefärbt wie `rttColor` am Mac (unter
 50 ms grün, unter 150 ms Messing, darüber dunkles Messing). Ohne Antwort seit
 6 s steht wieder „— ms" (Longpath selbst kennt den Befehl nicht).
+
+## Runde 17 — Combined: AF-Zeile und L/R wie am Mac (03.12., spät)
+
+- Lautstärke: „AF — 70  MUTE  BIN" wie in der Vorlage. Die Zahl steht ohne %,
+  der Lautsprecherknopf der Station ist am Notebook ein Wortknopf „MUTE" im
+  Stil von BIN (gedrückt messingfarben). Handy und Tablet behalten Symbol und %.
+- L/R: zwischen „L" und „R" steht keine Zahl mehr, wie am Mac.

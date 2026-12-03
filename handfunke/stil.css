@@ -1564,7 +1564,13 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtPnl > .dtAbschnitt{margin:7px 0 3px}
   body.nb .sl [data-spiegel]{flex:none;height:24px;min-height:0;padding:0 10px;gap:6px}
   body.nb .sl [data-spiegel][hidden]{display:none}
+  /* Lautstaerke-Zeile wie am Mac (Vorlage 30.11.): „AF — 50  MUTE  BIN" --
+     Zahl ohne %, der Lautsprecherknopf als Wortknopf wie BIN. */
+  body.nb .dtPnl .stationLs{width:auto;height:24px;padding:0 10px;font:700 11px/1 -apple-system,system-ui,sans-serif;letter-spacing:.11px}
+  body.nb .dtPnl .stationLs svg{display:none}
+  body.nb .dtPnl .stationLs .lsWort{display:inline}
 }
+.lsWort{display:none}
 
 /* L/R wie am Mac: „L" — Schieber — „R" unter NB / APF. */
 .dtBal{display:none}
@@ -1572,7 +1578,8 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtBal{display:flex;align-items:center;gap:8px;margin:3px 0 0;height:18px}
   body.nb .dtBal[hidden]{display:none}
   body.nb .dtBal > .caps{font:600 10px/1 -apple-system,system-ui,sans-serif;color:#909096}
-  body.nb .dtBal .dtSchieber .dtW{min-width:28px}
+  /* Am Mac steht zwischen L und R keine Zahl (Vorlage 30.11.). */
+  body.nb .dtBal .dtSchieber .dtW{display:none}
 }
 
 /* Runde 10 (2026-12-03): „Ton" im Panadapter-Kopf wie am Mac; TON EIN oben

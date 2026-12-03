@@ -664,7 +664,7 @@ function zeichneBedienung() {
   }
   $('afFill').style.width = state.afPct + '%';
   $('afKnob').style.left  = state.afPct + '%';
-  $('afVal').textContent  = state.afPct + ' %';
+  $('afVal').textContent  = state.afPct + (document.body.classList.contains('nb') ? '' : ' %');
 }
 
 function zeichneKopf() {
