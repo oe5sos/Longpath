@@ -26,7 +26,7 @@ const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler, af }) {
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, regler, af, anzeige }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -39,6 +39,74 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     d.innerHTML = html.trim();
     return d.firstElementChild;
   };
+  // ── ⚙ Anzeige-Optionen (Runde 24, 2026-12-03) ───────────────────────────
+  // Wie das Display-Flyout am Mac (SpectrumOverlayPanel::buildDisplayFlyout):
+  // dunkle Tafel rgba(15,15,26,.86), Rand #304050, Radius 6; Spalten
+  // Beschriftung (#8090a0, 11 px) · Regler · Zahl (#c8d8e8); Schieber-Rille
+  // 4 px #203040, Griff 10 px #4a7ba8. Klick daneben oder Esc schliesst.
+  function anzeigeFlyout(knopf, flaeche) {
+    let tafel = null;
+    const zu = () => {
+      if (!tafel) { return; }
+      tafel.remove(); tafel = null; knopf.classList.remove('an');
+      document.removeEventListener('pointerdown', daneben, true);
+      document.removeEventListener('keydown', esc, true);
+    };
+    const daneben = (e) => { if (tafel && !tafel.contains(e.target) && e.target !== knopf) { zu(); } };
+    const esc = (e) => { if (e.key === 'Escape') { zu(); } };
+    const schieber = (name, key, min, max) => {
+      const w = anzeige.lesen()[key];
+      const z = mk('<div class="dtFlZeile"><span class="dtFlName">' + name + '</span>' +
+        '<input type="range" min="' + min + '" max="' + max + '" value="' + w + '">' +
+        '<span class="dtFlWert">' + w + '</span></div>');
+      const r = z.querySelector('input'), n = z.querySelector('.dtFlWert');
+      r.addEventListener('input', () => { anzeige.setzen(key, Number(r.value)); n.textContent = r.value; });
+      return z;
+    };
+    const knoepfe = (name, key, werte) => {
+      const z = mk('<div class="dtFlZeile"><span class="dtFlName">' + name + '</span><span class="dtFlKn"></span></div>');
+      const reihe = z.querySelector('.dtFlKn');
+      const malen = () => reihe.querySelectorAll('b').forEach((b, i) =>
+        b.classList.toggle('an', anzeige.lesen()[key] === werte[i][1]));
+      werte.forEach(([t, v]) => {
+        const b = mk('<b>' + t + '</b>');
+        b.addEventListener('click', () => { anzeige.setzen(key, v); malen(); });
+        reihe.append(b);
+      });
+      malen();
+      return z;
+    };
+    const auf = () => {
+      tafel = mk('<div id="dtFlyout" class="dtFlyout"></div>');
+      const sch = mk('<div class="dtFlZeile"><span class="dtFlName">Scheme:</span><select></select></div>');
+      const sel = sch.querySelector('select');
+      anzeige.schemen.forEach((n) => { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); });
+      sel.value = anzeige.lesen().schema;
+      sel.addEventListener('change', () => anzeige.setzen('schema', sel.value));
+      const zur = mk('<div class="dtFlZeile dtFlFuss"><b class="dtFlZurueck">Reset</b></div>');
+      zur.querySelector('b').addEventListener('click', () => {
+        Object.entries(anzeige.grund).forEach(([k, v]) => anzeige.setzen(k, v));
+        zu(); auf();
+      });
+      tafel.append(sch,
+        schieber('WF Gain:', 'gain', 0, 100),
+        schieber('Black Lvl:', 'black', 0, 125),
+        knoepfe('WF Rate:', 'rate', [['1/1', 1], ['1/2', 2], ['1/4', 4]]),
+        schieber('Fill Alpha:', 'fill', 0, 100),
+        knoepfe('Grid Lines:', 'grid', [['On', true], ['Off', false]]),
+        zur);
+      flaeche.append(tafel);
+      const k = knopf.getBoundingClientRect(), f = flaeche.getBoundingClientRect();
+      tafel.style.top = Math.round(k.bottom - f.top + 4) + 'px';
+      tafel.style.right = Math.max(4, Math.round(f.right - k.right)) + 'px';
+      knopf.classList.add('an');
+      document.addEventListener('pointerdown', daneben, true);
+      document.addEventListener('keydown', esc, true);
+    };
+    knopf.addEventListener('click', (e) => { e.stopPropagation(); tafel ? zu() : auf(); });
+    gebaut.push({ remove: zu });
+  }
+
   const hin = (el, ziel, vor = null) => {
     if (!el) { return; }
     if (!platz.has(el)) {
@@ -181,8 +249,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const marken = mk('<span class="dtPanMarken"><span class="dtCh">CH 0</span><span class="dtTxPill">TX</span></span>');
       kopf.insertBefore(marken, raum);
       kopf.insertBefore(mk('<span class="dtPanTrenn"></span>'), raum);
-      kopf.append(mk('<span class="dtPanKnopf dtPanOpt" title="Anzeige-Optionen — am Mac; in der App ohne Funktion">⚙</span>'),
+      const opt = mk('<span class="dtPanKnopf dtPanOpt" title="Anzeige-Optionen">⚙</span>');
+      kopf.append(opt,
         mk('<span class="dtPanKnopf" title="Ablösen — am Mac; in der App ohne Funktion">↙</span>'));
+      if (anzeige) { anzeigeFlyout(opt, mitte); }
       hin(document.querySelector('.vfo'), mitte, kopf.nextSibling);
       const titel = comb.querySelector('.caps');
       titel.classList.add('dtKopf');

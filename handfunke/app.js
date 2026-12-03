@@ -1232,6 +1232,45 @@ const STOPS = WASSERFALL_BLAU ? STOPS_BLAU : STOPS_LONGPATH;
 const STOPS_NB = [[0,[0,0,0]],[.15,[0,0,128]],[.30,[0,64,255]],[.45,[0,200,255]],
                   [.60,[0,220,0]],[.80,[255,255,0]],[1,[255,0,0]]];
 let rampeStops = STOPS;
+
+// ── Anzeige-Optionen am Notebook (⚙ im Panadapter-Kopf, 2026-12-03) ─────────
+// Wie das Display-Flyout am Mac (SpectrumOverlayPanel::buildDisplayFlyout):
+// Scheme, WF Gain, Black Lvl, Fill Alpha, Grid Lines; dazu WF Rate.
+// Paletten 1:1 aus SpectrumWidget.cpp (kEnhancedStops usw., hex -> dezimal).
+const SCHEMEN = {
+  Default: STOPS_NB,
+  Enhanced: [[0,[0,0,0]],[.107,[5,6,76]],[.199,[8,18,164]],[.236,[13,56,220]],
+    [.306,[16,110,239]],[.398,[20,162,237]],[.487,[24,198,210]],[.565,[34,214,162]],
+    [.635,[60,222,106]],[.684,[116,227,62]],[.731,[178,230,38]],[.783,[226,220,26]],
+    [.846,[247,182,20]],[.905,[252,138,24]],[.960,[255,92,34]],[1,[255,42,42]]],
+  Spectran: [[0,[0,0,0]],[.10,[32,0,64]],[.25,[0,0,255]],[.40,[0,192,0]],
+    [.55,[255,255,0]],[.70,[255,128,0]],[.85,[255,0,0]],[1,[255,255,255]]],
+  BlackWhite: [[0,[0,0,0]],[1,[255,255,255]]],
+  LinLog: [[0,[0,0,0]],[.10,[0,0,96]],[.25,[0,64,192]],[.50,[0,192,192]],
+    [.65,[0,224,64]],[.80,[255,192,0]],[1,[255,0,0]]],
+  LinRad: [[0,[0,0,0]],[.15,[16,16,120]],[.30,[32,80,200]],[.50,[0,200,255]],
+    [.70,[200,255,120]],[.85,[255,200,0]],[1,[255,32,0]]],
+  'Clarity Blue': [[0,[0,0,0]],[.180,[2,7,28]],[.226,[5,21,64]],[.264,[8,40,108]],
+    [.298,[12,63,153]],[.325,[17,89,190]],[.355,[20,118,214]],[.397,[22,147,223]],
+    [.453,[24,172,212]],[.523,[29,190,178]],[.588,[44,202,138]],[.644,[80,210,96]],
+    [.694,[138,218,60]],[.746,[196,221,36]],[.795,[238,212,24]],[.855,[248,172,20]],
+    [.911,[251,130,24]],[.962,[253,88,34]],[1,[255,42,42]]],
+};
+// Grundwerte = Longpaths eigene (DisplayWfColorGain 45, DisplayWfBlackLevel
+// 104, DisplayPanFill False -> Fill 0, Gitter an). Bei diesen Werten sieht
+// der Wasserfall genau aus wie vorher.
+const ANZEIGE_GRUND = { schema: 'Default', gain: 45, black: 104, fill: 0, grid: true, rate: 1 };
+const anzeigeOpt = (() => {
+  try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
+  catch (e) { return Object.assign({}, ANZEIGE_GRUND); }
+})();
+if (!SCHEMEN[anzeigeOpt.schema]) { anzeigeOpt.schema = 'Default'; }
+function anzeigeSetzen(k, v) {
+  if (!(k in ANZEIGE_GRUND)) { return; }
+  anzeigeOpt[k] = v;
+  if (!SCHEMEN[anzeigeOpt.schema]) { anzeigeOpt.schema = 'Default'; }
+  try { localStorage.setItem('handfunke.anzeige', JSON.stringify(anzeigeOpt)); } catch (e) {}
+}
 const istNb = () => document.body.classList.contains('nb');
 
 // Flaechen aus EINER Quelle: die Panadapter-Flaeche steht im Stilblatt
@@ -1247,9 +1286,19 @@ const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
 // liegt im Blau. Vorher: Boden + 42 dB fest, dort kam fast nichts ins Rot.
 // Mindestens 30 dB, damit ein leeres Band nicht bunt wird.
 function wfSpanne() {
-  const lo = state.wfBoden - 10;
+  let lo = state.wfBoden - 10;
   const ueber = state.hfAbstand === null ? 32 : state.hfAbstand - 2;
-  return [lo, state.wfBoden + Math.max(20, ueber)];
+  let hi = state.wfBoden + Math.max(20, ueber);
+  if (istNb()) {
+    // Mac: Black Lvl hebt die Untergrenze um (125-b)*0,4 dB, WF Gain senkt
+    // die Obergrenze um g*0,3 dB (SpectrumWidget.h wfBlackLevelOffsetDb /
+    // wfColorGainOffsetDb). Hier relativ zu Longpaths Grundwerten, damit
+    // 45/104 genau die bisherige Spanne ergibt. Mindestens 6 dB (kWfMinSpanDb).
+    lo += (ANZEIGE_GRUND.black - anzeigeOpt.black) * 0.4;
+    hi -= (anzeigeOpt.gain - ANZEIGE_GRUND.gain) * 0.3;
+    if (hi - lo < 6) { hi = lo + 6; }
+  }
+  return [lo, hi];
 }
 function rampe(t) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -1270,6 +1319,7 @@ const wfPuffCtx = wfPuff.getContext('2d');
 
 let letzteIq = 0;
 let neueZeilen = 0;      // vom Datenstrom gefuellt, von der Zeichenschleife geleert
+let wfTeilZaehler = 0;   // fuer WF Rate
 
 // ── Den Wasserfall leeren (2026-10-01) ──────────────────────────────────────
 //
@@ -1749,7 +1799,7 @@ function zeichneBild() {
   const nb = istNb();
   // Ueberall Longpaths Default-Rampe mit Rot oben (2026-12-02, Betreiber:
   // „das rot im wasserfall usw. geht auch ab"). Vorher nur am Notebook.
-  rampeStops = STOPS_NB;
+  rampeStops = nb ? SCHEMEN[anzeigeOpt.schema] : STOPS_NB;
   const SKALA = nb ? 32 : 0;   // Trennbalken 4 + Skala 28 (kDividerH, kFreqScaleH)
   const H = panHoehe - SKALA;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
@@ -1814,9 +1864,9 @@ function zeichneBild() {
 
   panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, W, H);
   panCtx.strokeStyle = 'rgba(138,143,150,.16)'; panCtx.lineWidth = 1;
-  for (let i = 1; i < 6; i++) { const yy = Math.round(H*i/6)+.5;
+  if (!nb || anzeigeOpt.grid) for (let i = 1; i < 6; i++) { const yy = Math.round(H*i/6)+.5;
     panCtx.beginPath(); panCtx.moveTo(0, yy); panCtx.lineTo(W, yy); panCtx.stroke(); }
-  for (let i = 1; i < 8; i++) { const xx = Math.round(W*i/8)+.5;
+  if (!nb || anzeigeOpt.grid) for (let i = 1; i < 8; i++) { const xx = Math.round(W*i/8)+.5;
     panCtx.beginPath(); panCtx.moveTo(xx, 0); panCtx.lineTo(xx, H); panCtx.stroke(); }
 
   // Auf die Bildpunkte bringen. Kommt das Spektrum fertig vom Server, ist es
@@ -1899,6 +1949,12 @@ function zeichneBild() {
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
   // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
   panCtx.strokeStyle = '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
+  if (nb && anzeigeOpt.fill > 0) {
+    // Fill Alpha wie am Mac: Flaeche unter der Kurve in der Kurvenfarbe.
+    panCtx.lineTo(W, H); panCtx.lineTo(0, H); panCtx.closePath();
+    panCtx.fillStyle = 'rgba(194,146,79,' + (anzeigeOpt.fill / 100 * 0.5).toFixed(3) + ')';
+    panCtx.fill();
+  }
 
   panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
   if (nb) {
@@ -2098,6 +2154,8 @@ function zeichneBild() {
   // zeichnet, nicht verlaesslich schiebt.
   while (neueZeilen > 0) {
     neueZeilen--;
+    // WF Rate (⚙): am Notebook nur jedes n-te Spektrum als Zeile.
+    if (nb && anzeigeOpt.rate > 1 && (++wfTeilZaehler % anzeigeOpt.rate) !== 0) { continue; }
     wfPuffCtx.clearRect(0, 0, wf.width, wf.height);
     wfPuffCtx.drawImage(wf, 0, 0);
     wfCtx.clearRect(0, 0, wf.width, wf.height);
@@ -4969,6 +5027,7 @@ function langDruecken(el, tun) {
 }
 
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
+  anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN) },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
   // und Befehle wie das Reglerblatt -- erst beim Aufruf gelesen.

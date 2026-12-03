@@ -341,3 +341,13 @@ stellt die Flex auf die Fensterbreite (xpixels).
   20–85 %, gemerkt im Browser. Greifzone Balken ±3 px, Zeiger `row-resize`.
   Treffer jetzt aus clientX/Y statt offsetX/Y (bei skalierter Darstellung
   gemessen 60 statt 329 px daneben) — gilt auch für den LIVE-Knopf.
+- **⚙ im Panadapter-Kopf mit Funktion** — Tafel wie das Display-Flyout am Mac
+  (`SpectrumOverlayPanel::buildDisplayFlyout`, kPanelStyle, Schieber-Stil):
+  Scheme (Default, Enhanced, Spectran, BlackWhite, LinLog, LinRad,
+  Clarity Blue — Stufen 1:1 aus `SpectrumWidget.cpp`), WF Gain 0–100,
+  Black Lvl 0–125 (Mac-Formeln 0,3 bzw. 0,4 dB je Schritt, bezogen auf
+  Longpaths Grundwerte 45/104 → bei Grundwerten unverändert), WF Rate
+  1/1 · 1/2 · 1/4, Fill Alpha (Grund 0 = DisplayPanFill False), Grid Lines
+  On/Off, Reset. An-Zustand gelb wie `aktivGelb`. Gemerkt im Browser; Esc
+  oder Klick daneben schließt. Custom/Muted/… und Cursor Freq, Clarity,
+  2D/3D (gibt es schon als Knopf) fehlen bewusst.

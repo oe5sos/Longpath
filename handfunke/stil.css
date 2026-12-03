@@ -1853,3 +1853,31 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
 @media (min-width:900px){
   body.nb #pan{min-height:0}
 }
+
+/* Runde 24: ⚙ Anzeige-Optionen wie das Display-Flyout am Mac
+   (SpectrumOverlayPanel kPanelStyle, labelStyle, valStyle, sliderStyle). */
+@media (min-width:900px){
+  body.nb #dtMitte{position:relative}
+  body.nb .dtPanOpt{cursor:pointer}
+  body.nb .dtPanOpt.an{color:#c8d8e8}
+  body.nb .dtFlyout{position:absolute;z-index:70;min-width:236px;padding:6px 8px;
+    background:rgba(15,15,26,.86);border:1px solid #304050;border-radius:6px;
+    display:grid;gap:4px;box-shadow:0 6px 18px rgba(0,0,0,.45);
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  body.nb .dtFlZeile{display:grid;grid-template-columns:70px 1fr 28px;align-items:center;gap:6px;min-height:18px}
+  body.nb .dtFlName{color:#8090a0;font-size:11px;white-space:nowrap}
+  body.nb .dtFlWert{color:#c8d8e8;font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
+  body.nb .dtFlZeile select{grid-column:2 / 4;height:18px;font-size:11px;color:#c8d8e8;
+    background:#141a24;border:1px solid #304050;border-radius:3px;padding:0 4px}
+  body.nb .dtFlZeile input[type=range]{-webkit-appearance:none;appearance:none;height:10px;background:transparent;margin:0;width:100%}
+  body.nb .dtFlZeile input[type=range]::-webkit-slider-runnable-track{height:4px;background:#203040;border-radius:2px}
+  body.nb .dtFlZeile input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;margin-top:-3px;border-radius:5px;background:#4a7ba8}
+  body.nb .dtFlZeile input[type=range]::-moz-range-track{height:4px;background:#203040;border-radius:2px}
+  body.nb .dtFlZeile input[type=range]::-moz-range-thumb{width:10px;height:10px;border:0;border-radius:5px;background:#4a7ba8}
+  body.nb .dtFlKn{grid-column:2 / 4;display:flex;gap:4px}
+  body.nb .dtFlKn b,body.nb .dtFlZurueck{font:600 10px -apple-system,system-ui,sans-serif;color:#c8d8e8;
+    background:rgba(30,40,55,.86);border:1px solid #304050;border-radius:3px;padding:1px 8px;cursor:pointer;min-width:36px;text-align:center}
+  /* An = aktivGelb wie am Mac (greenCheckedStyle -> kPlusTop/Bottom, kTxKeyText). */
+  body.nb .dtFlKn b.an{background:linear-gradient(180deg,#f0b44c,#d18f2a);border-color:#f5c56a;color:#17130a}
+  body.nb .dtFlFuss{grid-template-columns:1fr;justify-items:end}
+}
