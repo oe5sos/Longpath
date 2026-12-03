@@ -8,6 +8,9 @@
 // Modification history (Longpath):
 //   2026-09-21 -- Created for Longpath by Martin Fischer (OE5SOS),
 //                 AI-assisted via Anthropic Claude.
+//   2026-12-01 -- hdiutil attach wird wiederholt, wenn der Dienst
+//                 belegt ist (EAGAIN). Martin Fischer (OE5SOS),
+//                 KI-gestuetzt mit Anthropic Claude Code.
 // =================================================================
 
 #include "UpdateInstaller.h"
@@ -19,6 +22,9 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
+
+#include <iterator>
 
 namespace Longpath {
 
@@ -96,6 +102,15 @@ QStringList UpdateInstaller::relaunchScript(qint64 pid, const QString& target, b
     return {QStringLiteral("-c"), script};
 }
 
+QString UpdateInstaller::hdiutilProgram()
+{
+    // LONGPATH_UPDATE_HDIUTIL: nur fuer Pruefstaende -- ein Helfer, der
+    // vor dem echten hdiutil steht und einen belegten Dienst vorspielt
+    // (tst_update_checker), statt den Rechner mit Last zu belegen.
+    const QString override = qEnvironmentVariable("LONGPATH_UPDATE_HDIUTIL");
+    return override.isEmpty() ? QStringLiteral("/usr/bin/hdiutil") : override;
+}
+
 // ── Ablauf ────────────────────────────────────────────────────────────
 
 bool UpdateInstaller::run(const QString& program, const QStringList& args,
@@ -145,17 +160,40 @@ void UpdateInstaller::installDmg(const QString& dmgPath)
     QDir().mkpath(mountPoint);
 
     emit progress(QStringLiteral("Mounting the disk image"));
+    const QString hdiutil = hdiutilProgram();
     QString out;
-    if (!run(QStringLiteral("/usr/bin/hdiutil"),
-             {QStringLiteral("attach"), QStringLiteral("-nobrowse"), QStringLiteral("-readonly"),
-              QStringLiteral("-noautoopen"), QStringLiteral("-mountpoint"), mountPoint, dmgPath},
-             &out)) {
-        emit failed(QStringLiteral("hdiutil attach: %1").arg(out));
-        return;
+    // ── Belegt ist nicht kaputt (2026-12-01) ─────────────────────────
+    //
+    // `hdiutil attach` scheitert dann und wann mit "Resource temporarily
+    // unavailable" (EAGAIN), wenn der Disk-Image-Dienst des Systems
+    // gerade mit einem anderen Abbild beschaeftigt ist: CI-Lauf
+    // 44345665036 (Versuch 2, macOS 1/2) fiel genau daran, der naechste
+    // Versuch desselben Laufs war gruen. Am Mac nachgestellt am
+    // 2026-12-01 mit sechs bis acht gleichzeitigen `attach`: jeder
+    // zweite bis dritte scheitert so, mit Ausgangscode 1 und einer
+    // Meldung in der Sprache des Systems ("Die Ressource ist zeitweilig
+    // nicht verfuegbar") -- am Text oder Code laesst sich der Fall also
+    // nicht sicher erkennen. Darum wird JEDER gescheiterte Anhang ein
+    // paar Mal wiederholt, mit wachsender Pause; ein wirklich kaputtes
+    // Abbild kostet so nur wenige Sekunden, bevor es gemeldet wird.
+    static constexpr int kAttachPausenMs[] = {500, 1000, 2000};
+    for (int versuch = 0;; ++versuch) {
+        if (run(hdiutil,
+                {QStringLiteral("attach"), QStringLiteral("-nobrowse"), QStringLiteral("-readonly"),
+                 QStringLiteral("-noautoopen"), QStringLiteral("-mountpoint"), mountPoint, dmgPath},
+                &out)) {
+            break;
+        }
+        if (versuch >= int(std::size(kAttachPausenMs))) {
+            emit failed(QStringLiteral("hdiutil attach: %1").arg(out));
+            return;
+        }
+        emit progress(QStringLiteral("Disk image busy, trying again"));
+        QThread::msleep(kAttachPausenMs[versuch]);
     }
     const auto detach = [&]() {
         QString o;
-        run(QStringLiteral("/usr/bin/hdiutil"), {QStringLiteral("detach"), mountPoint, QStringLiteral("-force")}, &o, 60000);
+        run(hdiutil, {QStringLiteral("detach"), mountPoint, QStringLiteral("-force")}, &o, 60000);
     };
 
     const QStringList apps = QDir(mountPoint).entryList({QStringLiteral("*.app")}, QDir::Dirs | QDir::NoDotAndDotDot);
