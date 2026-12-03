@@ -1209,6 +1209,77 @@ function frequenzSkala(W, y0, h) {
  * 20 px ist; weisse Merkpunkte (r = 4), nicht unter einer Schrift und nicht
  * naeher als 9 px beieinander. Durchlass::bandplanTextX fuer die Lage.
  */
+// ── Spots am Notebook wie am Mac (2026-12-03) ──────────────────────────
+//
+// Nach `SpectrumWidget::drawSpotMarkers`: Rufzeichen fett in
+// `SpotFontSize` (16), die erste Reihe bei `SpotsStartingHeightPercentage`
+// (50 %) der Kurvenflaeche, hoechstens `SpotsMaxLevel` (3) Reihen; eine
+// Beschriftung, die eine andere beruehrt, rutscht eine Reihe tiefer. Die
+// gepunktete Linie (DotLine, Deckung 120/255) laeuft von der Beschriftung
+// NACH UNTEN bis an den Rand der Kurve. Kein Kasten dahinter -- am Mac
+// steht die Schrift frei. Was in drei Reihen keinen Platz findet, kommt wie
+// am Mac in ein Abzeichen "+N" (je 40 px gesammelt) unter der letzten Reihe.
+const SPOT_SCHRIFT = 16, SPOT_START = 0.5, SPOT_REIHEN = 3;
+function spotsWieAmMac(W, H) {
+  const c = panCtx;
+  c.font = `bold ${SPOT_SCHRIFT}px -apple-system,system-ui,sans-serif`;
+  c.textAlign = 'center';
+  const ober = Math.ceil(c.measureText('DC7LR').actualBoundingBoxAscent || SPOT_SCHRIFT * 0.72);
+  const th = Math.ceil(SPOT_SCHRIFT * 1.2) + 2;
+  const startY = Math.round(H * SPOT_START);
+  const maxUnten = startY + th * SPOT_REIHEN;
+  const unten = H - BP_HOEHE;
+  const schneidet = (r, q) => r.x < q.x + q.b && q.x < r.x + r.b && r.y < q.y + q.h && q.y < r.y + r.h;
+  const gesetzt = [], ueber = new Map();
+  for (const m of spotMarken) {
+    if (ft8MarkiertIst(m.ruf)) { continue; }
+    const b = c.measureText(m.ruf).width + 6;
+    const r = { x: m.x - b / 2, y: startY, b, h: th };
+    for (let q = gesetzt.find((g) => schneidet(r, g)); q; q = gesetzt.find((g) => schneidet(r, g))) {
+      r.y = q.y + q.h;   // Qt: moveTop(r.bottom() + 1), bottom = top + h - 1
+    }
+    if (r.y + r.h > maxUnten) {
+      const fach = Math.floor(m.x / 40);
+      if (!ueber.has(fach)) { ueber.set(fach, []); }
+      ueber.get(fach).push(m);
+      continue;
+    }
+    gesetzt.push(r);
+    m.kasten = r;
+    c.globalAlpha = m.deckung * 120 / 255;
+    c.strokeStyle = '#d8a55f';
+    c.lineWidth = 1;
+    c.setLineDash([1, 2]);
+    c.beginPath();
+    c.moveTo(m.x + .5, unten);
+    c.lineTo(m.x + .5, r.y + r.h);
+    c.stroke();
+    c.setLineDash([]);
+    c.globalAlpha = m.deckung;
+    c.fillStyle = '#d8a55f';
+    c.fillText(m.ruf, m.x, r.y + (th + ober) / 2 - 1);
+  }
+  c.globalAlpha = 1;
+  if (ueber.size) {
+    c.font = `bold ${SPOT_SCHRIFT - 2}px -apple-system,system-ui,sans-serif`;
+    const oberB = Math.ceil(c.measureText('+9').actualBoundingBoxAscent || 10);
+    for (const liste of ueber.values()) {
+      const x = liste.reduce((s, m) => s + m.x, 0) / liste.length;
+      const t = `+${liste.length}`;
+      const r = { x: 0, y: maxUnten + 2, b: c.measureText(t).width + 10, h: th };
+      r.x = x - r.b / 2;
+      for (const q of gesetzt) { if (schneidet(r, q)) { r.x = q.x + q.b + 3; } }
+      gesetzt.push(r);
+      c.fillStyle = 'rgba(48,80,112,0.78)';
+      c.beginPath();
+      c.roundRect(r.x, r.y, r.b, r.h, 3);
+      c.fill();
+      c.fillStyle = '#d8a55f';
+      c.fillText(t, r.x + r.b / 2, r.y + (th + oberB) / 2 - 1);
+    }
+  }
+}
+
 const BP_SCHRIFT = 6, BP_HOEHE = BP_SCHRIFT + 4;
 function bandplanLeiste(W, yUnten) {
   const mitte = link.st.dds[state.trx];
@@ -1509,7 +1580,9 @@ function zeichneBild() {
       const mass = panCtx.measureText('OE5SOS');
       const hoch = Math.ceil(mass.actualBoundingBoxAscent || 7);
       const ersteZeile = hoch + 2;         // zwei Punkte Luft zum Rand
-      for (const m of spotMarken) {
+      if (istNb()) {
+        spotsWieAmMac(W, H);
+      } else for (const m of spotMarken) {
         // Die hervorgehobene Station zeichnet der Block danach, oben auf.
         if (ft8MarkiertIst(m.ruf)) { continue; }
         const unterDemRegler = (m.x + 27) > sperrVonX;

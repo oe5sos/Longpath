@@ -124,3 +124,11 @@ Bild: `21-gebaut-runde7-notebook.jpg`.
 | Combined enger, damit die rechte Spalte bei 1200 × 760 nicht hinausragt (vorher +31 px) | Grundregel „alles passt sich der Breite an“ | stil.css |
 
 Bild: `22-gebaut-runde8-notebook-1200x760.jpg`. Weiterhin nicht: SNB und S-ATT (TCI kennt sie nicht), L/R.
+
+## Runde 9 (2026-12-03)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Spots im Panadapter am Notebook: Rufzeichen fett 16 px, erste Reihe auf halber Höhe, höchstens 3 Reihen, gepunktete Linie nach unten, kein Kasten; Überzählige als „+N“ (je 40 px) | `SpectrumWidget::drawSpotMarkers`, `SpotFontSize` 16, `SpotsStartingHeightPercentage` 50, `SpotsMaxLevel` 3 | app.js |
+
+Am Handy unverändert (dort oben, klein, mit Kasten). Bild: `23-gebaut-runde9-spots-notebook.jpg`.
