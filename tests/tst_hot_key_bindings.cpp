@@ -95,6 +95,9 @@ QList<ExpectedAction> expectedActions()
         {"voice.rec9", "Voice keyer", G::Press, false, {"Ctrl+Shift+F9"}},
         {"voice.rec10", "Voice keyer", G::Press, false, {"Ctrl+Shift+F10"}},
         {"voice.stop", "Voice keyer", G::Press, false, {"Esc"}},
+        // 2026-11-30: F11/F12 fuer die RTTY-Makros (N1MM hat zwoelf).
+        {"rtty.msg11", "RTTY", G::Press, true, {"F11"}},
+        {"rtty.msg12", "RTTY", G::Press, true, {"F12"}},
     };
     return e;
 }
@@ -144,7 +147,7 @@ private slots:
     {
         const QList<ExpectedAction> expected = expectedActions();
         const QList<HotKeyAction>& actual = HotKeyActionList::all();
-        QCOMPARE(actual.size(), 48);
+        QCOMPARE(actual.size(), 50);
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
             const ExpectedAction& e = expected.at(i);
@@ -643,13 +646,14 @@ private slots:
         HotKeyBindings b;
         b.setPin("tune.up", QLatin1Char('D'));
         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(lines.size(), 49);
+        QCOMPARE(lines.size(), 51);   // + rtty.msg11/12 (2026-11-30)
         QCOMPARE(lines.at(0), QStringLiteral("# Longpath shortcuts 1"));
         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));
         QVERIFY(lines.contains(QStringLiteral("voice.msg10\tF10\t")));
         QVERIFY(lines.contains(QStringLiteral("voice.rec1\tCtrl+Shift+F1\t")));
         QVERIFY(lines.contains(QStringLiteral("voice.stop\tEsc\t")));
+        QVERIFY(lines.contains(QStringLiteral("rtty.msg12\tF12\t")));
         QVERIFY(lines.contains(QStringLiteral("tx.hold\tSpace\t")));
     }
 

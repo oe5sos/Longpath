@@ -65,6 +65,10 @@ QVector<int> RttyTxSource::nachBaudot(const QString& text)
     // und druckt Ziffern statt Buchstaben.
     aus.append(kLtrs);
     bool figs = false;
+    // Nach einem Leerzeichen hinter Ziffern ist offen, wo der Empfaenger
+    // steht (mit Unshift-on-Space in LTRS, ohne in FIGS) -- dann bekommt
+    // das naechste Zeichen seine Umschaltung in jedem Fall.
+    bool offen = false;
 
     const QString gross = text.toUpper();
     for (const QChar qc : gross) {
@@ -82,19 +86,28 @@ QVector<int> RttyTxSource::nachBaudot(const QString& text)
 
         if (inBeiden) {
             aus.append(imL);
+            // Unshift-on-Space (2026-12-02): die Empfaenger -- der eigene
+            // wie MMTTY und fldigi ab Werk -- stehen nach einem
+            // Leerzeichen wieder in Buchstaben, andere bleiben in FIGS.
+            // Eine Ziffer nach dem Leerzeichen bekommt ihr FIGS darum neu
+            // (sonst kam „599 001" als „599 PPQ" an), ein Buchstabe sein
+            // LTRS.
+            if (c == ' ' && figs) { offen = true; }
             continue;
         }
-        if (imL >= 0 && !figs) { aus.append(imL); continue; }
-        if (imF >= 0 &&  figs) { aus.append(imF); continue; }
+        if (imL >= 0 && !figs && !offen) { aus.append(imL); continue; }
+        if (imF >= 0 &&  figs && !offen) { aus.append(imF); continue; }
         if (imL >= 0) {                       // in der anderen Tafel
             aus.append(kLtrs);
             figs = false;
+            offen = false;
             aus.append(imL);
             continue;
         }
         if (imF >= 0) {
             aus.append(kFigs);
             figs = true;
+            offen = false;
             aus.append(imF);
             continue;
         }
@@ -112,14 +125,26 @@ RttyTxSource::RttyTxSource(int micRateHz)
 bool RttyTxSource::vorbereiten(const QString& text, int markHz,
                                int shiftHz, float baud)
 {
+    if (shiftHz <= 0) {
+        abbrechen();
+        m_text.clear();
+        m_proben.clear();
+        return false;
+    }
+    return vorbereitenToene(text, markHz, markHz - shiftHz, baud);
+}
+
+bool RttyTxSource::vorbereitenToene(const QString& text, int markHz,
+                                    int spaceHz, float baud)
+{
     abbrechen();
     m_text.clear();
     m_proben.clear();
 
     if (text.trimmed().isEmpty()) { return false; }
-    if (markHz <= 0 || shiftHz <= 0 || baud <= 0.0f) { return false; }
-    const int spaceHz = markHz - shiftHz;
-    if (spaceHz <= 0) { return false; }
+    if (markHz <= 0 || spaceHz <= 0 || markHz == spaceHz || baud <= 0.0f) {
+        return false;
+    }
 
     const QVector<int> zeichen = nachBaudot(text);
     if (zeichen.isEmpty()) { return false; }

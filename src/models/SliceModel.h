@@ -823,6 +823,16 @@ public:
     // needs to observe or bind to it.
     bool suppressAutoStreamBinding() const { return m_suppressAutoStreamBinding; }
     void setSuppressAutoStreamBinding(bool v) { m_suppressAutoStreamBinding = v; }
+    // Eine Scheibe, die nur einen fremden Mithoer-Empfaenger traegt
+    // (KiwiSDR): kein Empfaenger des Betreibers, Ansichten wie der
+    // Bandfilter zeigen sie nicht.
+    bool listenOnly() const { return m_listenOnly; }
+    void setListenOnly(bool v)
+    {
+        if (m_listenOnly == v) { return; }
+        m_listenOnly = v;
+        emit listenOnlyChanged(v);
+    }
     double shiftOffsetHz() const { return m_shiftOffsetHz; }
     void setShiftOffsetHz(double hz);
 
@@ -1180,6 +1190,30 @@ public:
     int    rttyShiftHz()     const { return m_rttyShiftHz; }
     void   setRttyShiftHz(int hz);
 
+    // ---- RTTY: welcher Ton Mark ist, und wo das Filter steht (2026-11-30) ----
+    //
+    // Die beiden Toene stehen fest bei `rttyMarkHz` (2295, Thetis nennt
+    // ihn „MARK") und `rttyMarkHz - rttyShiftHz` (2125). WELCHER davon
+    // Mark ist, haengt am Seitenband: Mark ist nach Amateurbrauch die
+    // HOEHERE Sendefrequenz. Im oberen Seitenband (DIGU) liegt sie beim
+    // hoeheren Ton -- 2295. Im unteren (DIGL) spiegelt sich das: dort
+    // ist der TIEFERE Ton (2125) die hoehere Frequenz, also Mark. So
+    // fahren es MMTTY und fldigi (LSB, Mark 2125, Shift 170).
+    //
+    // Bis heute nahmen Dekoder und Sender in DIGL 2295 als Mark -- beide
+    // gleich falsch, darum dekodierte der Rundlauf sich selbst und kein
+    // fremdes Signal. Thetis rechnet mit den Toenen nichts (nur das
+    // Spitzenfilter), dort ist die Benennung ohne Folgen.
+    struct RttyToene { int markHz; int spaceHz; };
+    static RttyToene rttyToene(DSPMode mode, int markEinstellungHz, int shiftHz);
+
+    /// Der Durchlass um beide Toene, je 100 Hz Rand, mit dem Vorzeichen
+    /// des Seitenbands (DIGL negativ, wie jeder LSB-Durchlass). Nur fuer
+    /// DIGL und DIGU sinnvoll; sonst {0, 0}.
+    static std::pair<int, int> rttyDurchlass(DSPMode mode,
+                                             int markEinstellungHz,
+                                             int shiftHz);
+
     // ---- RIT helper ----
     // Effective receive frequency = base frequency + RIT offset (when enabled).
     // This is the frequency fed to the WDSP shift path for demodulation.
@@ -1352,6 +1386,7 @@ public slots:
 
 signals:
     void frequencyChanged(double freq);
+    void listenOnlyChanged(bool listenOnly);
     // Phase 3P-II Task 64: emitted when frequency crosses a ham-band boundary.
     // Uses Band::bandFromFrequency(freq) to detect crossings; emits once per
     // distinct Band change. Consumed by MainWindow to notify PgxlConnection.
@@ -1562,6 +1597,7 @@ private:
     // parameter); cleared the moment bindUnboundSlices() places a real
     // radio there, so a genuine later takeover resumes normal placement.
     bool   m_suppressAutoStreamBinding{false};
+    bool   m_listenOnly{false};
     double m_shiftOffsetHz{0.0};  // offset from stream centre
     int     m_sampleRateHz{kDefaultSampleRate};  // Phase 3F: per-slice DDC sample rate; default 192 kHz (Longpath::kDefaultSampleRate)
     bool    m_diversityEnabled{false};  // Phase 3F: Slice-A-only diversity mode; gated on BoardCapabilities.hasDiversityReceiver

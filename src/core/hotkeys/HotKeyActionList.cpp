@@ -115,6 +115,16 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("voice.stop"), QStringLiteral("Stop voice message or recording"), voice, G::Press, false,
         S::TransmitSlice, {QStringLiteral("Esc")});
 
+    // RTTY (2026-11-30): N1MM hat zwoelf F-Tasten. F1–F10 sind schon die
+    // Sprachspeicher-Aktionen und gehen in RTTY an das RTTY-Fenster
+    // (MainWindowHotKeyTargets::runVoiceAction); F11 und F12 waren frei
+    // und tun ausserhalb von RTTY nichts.
+    const QString rtty = QStringLiteral("RTTY");
+    for (int n = 11; n <= 12; ++n) {
+        add(QStringLiteral("rtty.msg%1").arg(n), QStringLiteral("Send RTTY message %1").arg(n), rtty,
+            G::Press, true, S::TransmitSlice, {QStringLiteral("F%1").arg(n)});
+    }
+
     return a;
 }
 
