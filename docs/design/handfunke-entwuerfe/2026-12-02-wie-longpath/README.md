@@ -299,3 +299,19 @@ angehalten). Gemessen in der Vorlage: Grund (20,30,40), Schrift ≈ #a6b0ba.
 
 - App: Skala 18 → 32 px (4 + 28), Farben/Schrift wie oben, LIVE-Knopf und
   sein Klickbereich auf die neue Lage gezogen.
+
+## Runde 22 (2026-12-03) — Schärfe: 1024 statt 373 Punkte
+
+Betreiber: „die gestochen scharfe Grafik in Longpath mit den Farben ist ein
+großer Unterschied." Ursache: die App bat um 373 Spektrumpunkte und streckte
+sie weich auf ~1500 Gerätepixel; der Wasserfall-Puffer war fest 373 breit
+und wurde aus der auf CSS-Breite verdichteten Kurve gefüllt. Mac-Longpath
+stellt die Flex auf die Fensterbreite (xpixels).
+
+- Notebook: 1024 Punkte (Grenze der Brücke, `spectrum_start`), Wasserfall-
+  Puffer und LIVE-Ring 1024 breit, Zeilen direkt aus den Rohpunkten.
+  Umschalten Notebook ↔ Handy/Tablet setzt Puffer neu und bittet den Server
+  neu (Handy/Tablet weiter 373).
+- Daten: 1 Byte je Punkt, 12 Bilder/s → rund 12 statt 4,5 kB/s.
+- Farben: Rampe ist schon Martins Default-Schema; Grundrauschen gemessen
+  (0,42,210) gegen (0,44,221) in der Vorlage — passt.

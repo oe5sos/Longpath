@@ -870,6 +870,14 @@ function sEinheit(dbm) {
 // doppelt so vielen Zeilen laeuft das Bild halb so schnell und zeigt die
 // doppelte Zeit. Datenstrom und Zeilenrate bleiben gleich.
 const DATENPUNKTE = 373, WF_ZEILEN = 320;
+// Notebook wie am Mac (2026-12-03, Betreiber: „die gestochen scharfe Grafik
+// in Longpath mit den Farben ist ein großer Unterschied"): Mac-Longpath setzt
+// die Flex auf so viele Punkte, wie das Fenster breit ist (xpixels); die App
+// bat um 373 und streckte sie weich auf ~1500 Geraetepixel. Am Notebook jetzt
+// 1024 -- die Grenze der Bruecke (flex_tci.py spectrum_start). Ein Byte je
+// Punkt, 12 Bilder/s: rund 12 statt 4,5 kB/s. Handy und Tablet bleiben bei 373.
+let punkte = DATENPUNKTE;
+const punkteZiel = () => (document.body.classList.contains('nb') ? 1024 : DATENPUNKTE);
 const pan = $('pan'), panCtx = pan.getContext('2d');
 const wfAnz = $('wf'), wfAnzCtx = wfAnz.getContext('2d');
 const wf = document.createElement('canvas');
@@ -898,7 +906,24 @@ function anzeigeAnpassen() {
   const rW = Math.round(bw * rd), rH = Math.round(wh * rd);
   if (raumFl.width !== rW || raumFl.height !== rH) { raumFl.width = rW; raumFl.height = rH; }
   panBreite = bw; panHoehe = ph; wfAnzHoehe = wh; anzDpr = dpr;
+  punkteSetzen();
   wfZeigen();
+}
+
+/** Punktzahl an die Ansicht anpassen: Puffer neu, Server neu bitten.
+ *  Die alte Historie passt nicht in die neue Breite -- sie wird verworfen. */
+function punkteSetzen() {
+  const ziel = punkteZiel();
+  if (ziel === punkte) { return; }
+  punkte = ziel;
+  wf.width = punkte; wf.height = WF_ZEILEN;
+  wfPuff.width = punkte; wfPuff.height = WF_ZEILEN;
+  zeile = wfCtx.createImageData(punkte, 1);
+  wfRing = null; wfRingCtx = null; ringKopf = 0; ringAnzahl = 0; wfLive = true; wfVersatz = 0;
+  wfLeer = true; wfDreck = true;
+  if (link.st && link.st.spektrumBestaetigt) {
+    link.send(`spectrum_start:${state.trx},${punkte},12,${state.spanneHz}`);
+  }
 }
 
 /** Den Wasserfall-Puffer glatt auf die Anzeige bringen. */
@@ -990,7 +1015,7 @@ const zeitStreifenBreite = () => (wfLive ? 36 : 72);
 function ringBereit() {
   if (wfRing || !istNb()) { return !!wfRing; }
   wfRing = document.createElement('canvas');
-  wfRing.width = DATENPUNKTE; wfRing.height = WF_RING;
+  wfRing.width = punkte; wfRing.height = WF_RING;
   wfRingCtx = wfRing.getContext('2d');
   wfRingCtx.fillStyle = WF_BG; wfRingCtx.fillRect(0, 0, wfRing.width, WF_RING);
   return true;
@@ -1190,7 +1215,7 @@ function rampe(t) {
   return [242, 242, 236];
 }
 
-const zeile = wfCtx.createImageData(wf.width, 1);
+let zeile = wfCtx.createImageData(wf.width, 1);
 const wfPuff = document.createElement('canvas');
 wfPuff.width = wf.width; wfPuff.height = wf.height;
 const wfPuffCtx = wfPuff.getContext('2d');
@@ -2026,8 +2051,11 @@ function zeichneBild() {
     // 55 dB, was in der Praxis vom Grundrauschen bis zum lauten Träger reicht.
     const [wfLo, wfHi] = wfSpanne();
     const d = zeile.data;
+    // Die Zeile aus den Rohpunkten, wenn sie genau passen -- nicht aus der
+    // auf CSS-Breite verdichteten Kurve; sonst bliebe sie bei ~760 Spalten.
+    const src = quelle.length === wf.width ? quelle : spitze, SW = src.length;
     for (let x = 0; x < wf.width; x++) {
-      const db = spitze[Math.min(W - 1, Math.floor((x + 0.5) * W / wf.width))];
+      const db = src[Math.min(SW - 1, Math.floor((x + 0.5) * SW / wf.width))];
       const c = rampe((db - wfLo) / (wfHi - wfLo));
       const o = x * 4;
       d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2]; d[o+3] = 255;
@@ -2610,7 +2638,7 @@ function spanneSetzen(hz) {
     Math.abs(b - hz) < Math.abs(a - hz) ? b : a);
   if (neu === state.spanneHz) { return; }
   state.spanneHz = neu;
-  link.send(`spectrum_start:${state.trx},${DATENPUNKTE},12,${neu}`);
+  link.send(`spectrum_start:${state.trx},${punkte},12,${neu}`);
   // Nach einem Zoom decken dieselben Zeilen eine andere Bandbreite ab.
   // Schieben hilft da nicht — ein Schnitt sagt, ab wo der neue Massstab
   // gilt, und laesst das Alte sichtbar hinauswandern.
@@ -2665,7 +2693,7 @@ function zoomAufBandplan(ganzesBand) {
   const passt = kSpannen.find(sp => sp >= noetig) || kSpannen[kSpannen.length - 1];
   if (passt === state.spanneHz) { return; }
   state.spanneHz = passt;
-  link.send(`spectrum_start:${state.trx},${DATENPUNKTE},12,${passt}`);
+  link.send(`spectrum_start:${state.trx},${punkte},12,${passt}`);
   wasserfallSchnitt();
   zeichneKopf();
 }
@@ -3727,7 +3755,7 @@ link.addEventListener('open', () => {
   // der Schirm nicht zeigen. Gegen rohes I/Q spart das den Faktor sechzig.
   // Ein fremder Server (Thetis, ExpertSDR) kennt den Befehl nicht und
   // verwirft ihn antwortlos — deshalb steht darunter der Rückfall.
-  link.send(`spectrum_start:${state.trx},${DATENPUNKTE},12,${state.spanneHz}`);
+  link.send(`spectrum_start:${state.trx},${punkte},12,${state.spanneHz}`);
 
   // Rückfall auf rohes I/Q — aber nur, wenn der Server den Befehl gar nicht
   // KENNT, nicht schon dann, wenn gerade keine Bilder kommen.
