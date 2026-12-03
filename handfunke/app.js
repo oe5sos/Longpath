@@ -1219,6 +1219,7 @@ function frequenzSkala(W, y0, h) {
 // NACH UNTEN bis an den Rand der Kurve. Kein Kasten dahinter -- am Mac
 // steht die Schrift frei. Was in drei Reihen keinen Platz findet, kommt wie
 // am Mac in ein Abzeichen "+N" (je 40 px gesammelt) unter der letzten Reihe.
+const NB_SPANNE_DB = 95;   // Martins DisplayGridMax - DisplayGridMin
 const SPOT_SCHRIFT = 16, SPOT_START = 0.5, SPOT_REIHEN = 3;
 function spotsWieAmMac(W, H) {
   const c = panCtx;
@@ -1425,8 +1426,16 @@ function zeichneBild() {
   let summe = 0, max = -Infinity;
   for (let i = 0; i < M; i++) { summe += quelle[i]; if (quelle[i] > max) max = quelle[i]; }
   const min = summe / M;
-  state.specMin = state.specMin * 0.9 + (min - 6) * 0.1;
-  state.specMax = state.specMax * 0.9 + (max + 8) * 0.1;
+  // Notebook wie am Mac (2026-12-03, Bild von der Flex: Kurve zappelt ueber
+  // die ganze Hoehe, rechts steht nur „S3"): Martins Raster zeigt fest
+  // 95 dB (DisplayGridMin -116.17 … DisplayGridMax -21.17). Hier dieselbe
+  // Spanne; der Boden folgt dem Rauschen, das wie am Bild vom 30.11. im
+  // unteren Sechstel liegt. Ein Traeger ueber der Decke hebt sie an.
+  const nbSpanne = istNb() ? NB_SPANNE_DB : 0;
+  const zielLo = nbSpanne ? min - nbSpanne / 6 : min - 6;
+  const zielHi = nbSpanne ? Math.max(zielLo + nbSpanne, max + 8) : max + 8;
+  state.specMin = state.specMin * 0.9 + zielLo * 0.1;
+  state.specMax = state.specMax * 0.9 + zielHi * 0.1;
   const lo = state.specMin, hi = Math.max(state.specMax, lo + 20);
   const y = (db) => H - ((db - lo) / (hi - lo)) * H;
 
