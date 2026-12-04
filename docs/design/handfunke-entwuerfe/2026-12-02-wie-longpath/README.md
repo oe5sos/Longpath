@@ -416,3 +416,15 @@ Am Gerät ungeprüft: ob das Rauschen jetzt auf der Höhe des Macs liegt. Ein Re
 | „SIGNAL AVER.“ statt „SIGNAL“ am S-Meter, PK dahinter gerückt | Bild 18:08 | stil.css |
 
 Bewusst nicht: „1.00“ an der Stehwelle in Ruhe. Ohne Senden gibt es keinen Messwert; die App bleibt bei „—“.
+
+### Runde 26c (2026-12-04, Martin: „die armaturen (stehwelle und swr) sind auch noch anders“)
+
+Vorlage: Longpath am Mac, Fenster „S-Meter“ 317 × 205, 18:30 (nur angesehen).
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Stehwelle und S-Meter so breit wie das Panel: viewBox mit den Rändern von `NeedleInstrument::paintEvent` (6 px seitlich, Drehpunkt 22/148 Radius über der Unterkante), Bild 100 % breit. Vorher fest 150 px, der Bogen halb so breit wie am Mac | `NeedleInstrument.cpp` | instrument.js, stil.css |
+| Skalenzahlen bleiben 9 px, wachsen nicht mit (`paintTicks`); die Schriftgröße in viewBox-Einheiten rechnet ein ResizeObserver | `InstrumentPainter.cpp` | instrument.js, stil.css |
+| „SIGNAL AVERAGE“ ausgeschrieben wie am Mac (dort `thetisName()`; „AVER.“ war nur abgeschnitten), PK dahinter | `MeterItem.cpp` | stil.css |
+
+Nur Notebook; Handy und Tablet behalten ihre kleinen Instrumente.

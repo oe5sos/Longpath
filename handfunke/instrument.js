@@ -47,9 +47,36 @@ export const SWR_KLEIN = {
           minor: [1.25, 1.75, 2.25, 2.75] },
 };
 
+// ── Groesse wie am Mac (2026-12-04) ─────────────────────────────────────
+// Betreiber: „die armaturen (stehwelle und swr) sind auch noch anders".
+// Am Mac waechst der Bogen mit dem Panel (NeedleInstrument::paintEvent):
+// Radius = min((Breite - 12) / (2 sin 78° + Rille), (Hoehe - 6) /
+// (1 + Rille/2 + 22/148)), Drehpunkt 22/148 Radius ueber der Unterkante.
+// In einem breiten Panel reicht der Bogen so fast ueber die ganze Breite;
+// die App zeigte ihn fest 150 px breit. Am Notebook jetzt dieselben
+// Raender als viewBox und das Bild so breit wie das Panel; die
+// Skalenzahlen bleiben 9 px wie dort (paintTicks), wachsen also nicht mit.
+const MAC_RILLE = W / R, MAC_DREH = 22 / 148;
+const MAC_BREITE = R * (2 * Math.sin((D0 - D1) / 2 * Math.PI / 180) + MAC_RILLE) + 12;
+const MAC_HOEHE = R * (1 + MAC_RILLE / 2 + MAC_DREH) + 6;
+const MAC_VIEWBOX = [CX - MAC_BREITE / 2, CY + R * MAC_DREH - MAC_HOEHE, MAC_BREITE, MAC_HOEHE]
+  .map((z) => z.toFixed(1)).join(' ');
+const macBeobachter = typeof ResizeObserver === 'function' ? new ResizeObserver((eintraege) => {
+  for (const e of eintraege) {
+    const svg = e.target, nb = document.body.classList.contains('nb');
+    const vb = nb ? MAC_VIEWBOX : ZEIGER_VIEWBOX;
+    if (svg.getAttribute('viewBox') !== vb) { svg.setAttribute('viewBox', vb); }
+    const b = e.contentRect.width;
+    if (nb && b > 0) { svg.style.setProperty('--tl', (9 * MAC_BREITE / b).toFixed(2) + 'px'); }
+    else { svg.style.removeProperty('--tl'); }
+  }
+}) : null;
+function macGroesse(svg) { if (macBeobachter) { macBeobachter.observe(svg); } }
+
 /** Baut ein Zeigerinstrument in das svg; gibt update(wert|null) zurueck. */
 export function zeiger(svg, cfg, kennung) {
   svg.setAttribute('viewBox', ZEIGER_VIEWBOX);
+  macGroesse(svg);
   svg.replaceChildren();
   const pt = (r, d) => { const a = d * Math.PI / 180; return [CX + Math.cos(a) * r, CY - Math.sin(a) * r]; };
   const deg = (v) => D0 + (D1 - D0) * cfg.frac(v);
