@@ -728,6 +728,14 @@ function zeichneKopf() {
       const pB = 50 + ((vfoD + hi1 - mitteD) / spanneD) * 100;
       const links  = Math.max(0, Math.min(100, Math.min(pA, pB)));
       const rechts = Math.max(0, Math.min(100, Math.max(pA, pB)));
+      // drawVfoMarker: die Mittellinie wird 1 px schmal, wenn eine Kante
+      // hoechstens 4 px daneben liegt (bei SSB fast immer, 100 Hz Versatz).
+      const cur = document.querySelector('.cursor'), bsc = $('scope').clientWidth;
+      if (cur && bsc) {
+        const pV = 50 + ((vfoD - mitteD) / spanneD) * 100;
+        const nah = Math.min(Math.abs(pV - pA), Math.abs(pV - pB)) * bsc / 100 <= 4;
+        if (cur.classList.contains('schmal') !== nah) { cur.classList.toggle('schmal', nah); }
+      }
       if (rechts - links >= 0.4) {
         bd.style.left  = links.toFixed(2) + '%';
         bd.style.width = (rechts - links).toFixed(2) + '%';
@@ -915,6 +923,14 @@ function anzeigeAnpassen() {
   const rW = Math.round(bw * rd), rH = Math.round(wh * rd);
   if (raumFl.width !== rW || raumFl.height !== rH) { raumFl.width = rW; raumFl.height = rH; }
   panBreite = bw; panHoehe = ph; wfAnzHoehe = wh; anzDpr = dpr;
+  // Runde 45: wo im Feld das Spektrum endet (ueber Skala 32 und Bandplan
+  // 10 = BP_HOEHE, hier noch nicht definiert) und der Wasserfall beginnt --
+  // der Durchlass ist dort anders gefaerbt (stil.css, drawVfoMarker).
+  if (istNb()) {
+    const rs = $('scope').getBoundingClientRect(), st = $('scope').style;
+    st.setProperty('--spek-u', Math.round(rp.top - rs.top + ph - 32 - 10) + 'px');
+    st.setProperty('--wf-o', Math.round(rw.top - rs.top) + 'px');
+  }
   punkteSetzen();
   wfZeigen();
 }

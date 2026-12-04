@@ -1091,6 +1091,23 @@ body:not(.tab):not(.dt) #ft8Feld{display:none}
 /* Notebook wie Longpath (2026-11-30): Durchlass in kRxFilterOverlayFill
    rgba(0,180,216,80) -- 80/255 = .31. */
 body.nb .durchlass{background:rgba(0,180,216,.31)}
+/* Runde 45, wie SpectrumWidget::drawVfoMarker bei Martins Einstellungen
+   (DisplaySpectrumScheme 0, DisplayRxFilterColor #5000b4d8,
+   DisplayExtendedPassband/FrequencyLine True): im Spektrum die Filterfarbe
+   bis an den Bandplan, Kanten #00d4ff alpha 130; im Wasserfall die helle
+   Tuenche kPassbandWash #dce6f0 alpha 60, Kanten kPassbandEdgeLight alpha
+   165; ueber Bandplan und Skala nichts. */
+body.nb .durchlass{border:none;background:
+  linear-gradient(to bottom,rgba(0,212,255,.51) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) left top/1px 100% no-repeat,
+  linear-gradient(to bottom,rgba(0,212,255,.51) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) right top/1px 100% no-repeat,
+  linear-gradient(to bottom,rgba(0,180,216,.314) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.235) var(--wf-o,60%))}
+/* Mittellinie 2 px #00d4ff alpha 220 durch Spektrum und Wasserfall,
+   Dreieck 12 x 10 in #00d4ff (kTriHalf 6, kTriH 10). */
+body.nb .cursor{width:2px!important;margin-left:-1px;background:rgba(0,212,255,.863)!important}
+body.nb .cursor.schmal{width:1px!important;margin-left:0}
+body.nb .cursor.schmal::before{left:-5.5px!important}
+body.nb .cursor::before{left:-5px!important;border-left:6px solid transparent!important;
+  border-right:6px solid transparent!important;border-top:10px solid #00d4ff!important}
 /* Spektrum groesser als Wasserfall, wie Longpath am Mac (dort etwa 55:45). */
 @media (min-width: 900px){
   body.nb #dtMitte #pan{flex:0 0 55%;height:auto}
