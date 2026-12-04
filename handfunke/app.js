@@ -3157,10 +3157,11 @@ document.addEventListener('keydown', (e) => {
   const k = e.key, num = e.code && e.code.startsWith('Numpad');
   let tat = null;
   if (k === 'ArrowRight' || k === 'ArrowLeft') {
+    if (e.shiftKey && !istNb()) { return; }   // wie vor Runde 41
     const n = (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1);
     tat = () => rastAbstimmen(n);
-  } else if (e.shiftKey) {
-    return;
+  } else if (e.shiftKey || !istNb()) {
+    return;   // die uebrigen Kuerzel nur am Notebook (wie Longpath am Mac)
   } else if (k === 'ArrowUp' || (num && k === '+')) {
     tat = () => afSetzen(state.afPct + 5);           // kVolumeStep
   } else if (k === 'ArrowDown' || (num && k === '-')) {
