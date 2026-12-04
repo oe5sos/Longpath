@@ -321,6 +321,25 @@ async def apf_balance(flex, t):
     pruefe(await warte(lambda: "rx_balance:0,0,20;" in t.texte, 2), "Flex-Stellung 75 = L/R +20")
 
 
+async def nr_wie_longpath(flex, t):
+    """2026-12-04: NR = lms_nr (NRL) wie Longpaths NR1, die spektrale nr aus.
+    Martin: „die NR ist sehr sehr leise" -- das war `nr=1`."""
+    pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
+    t.sende("rx_nr_enable:0,true;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 lms_nr=1"), 2), "NR an = lms_nr=1")
+    pruefe(not flex.hat("slice set 0 nr=1"), "nie nr=1")
+    pruefe(flex.hat("slice set 0 nr=0"), "spektrale nr dabei aus")
+    flex.melde("slice 0 lms_nr=1 nr=0")
+    pruefe(await warte(lambda: "rx_nr_enable:0,true,0;" in t.texte, 2), "an gemeldet, Platz NR1")
+    t.sende("rx_nr_enable_ex:0,true,2;")
+    pruefe(not flex.hat("slice set 0 nr=1"), "auch _ex,2 schaltet nicht nr=1")
+    t.sende("rx_nr_enable:0,false;")
+    pruefe(await warte(lambda: flex.hat("slice set 0 lms_nr=0"), 2), "NR aus = lms_nr=0")
+    flex.melde("slice 0 lms_nr=0 nr=0")
+    zuletzt = lambda: [x for x in t.texte if x.startswith("rx_nr_enable:")][-1:]
+    pruefe(await warte(lambda: zuletzt() == ["rx_nr_enable:0,false;"], 2), "aus gemeldet")
+
+
 async def speicher(flex, t):
     """2026-11-30: Speicherplaetze der Flex in der App, Abruf auf UNSERE Scheibe."""
     pruefe(await warte(lambda: "ready;" in t.texte), "verbunden")
@@ -733,6 +752,7 @@ async def haupt():
     await fall("Bandspeicher nach Neustart", FalscheFlex(), speicher_ueberlebt)
     await fall("SQL und AGC", FalscheFlex(), sql_agc)
     await fall("APF und L/R", FalscheFlex(), apf_balance)
+    await fall("NR wie Longpath (lms_nr)", FalscheFlex(), nr_wie_longpath)
     await fall("Speicherkanaele", FalscheFlex(), speicher)
     await fall("Opus-Ton", FalscheFlex(), opus_ton)
     await fall("Senden: Riegel am Server", FalscheFlex(), senden_gesperrt)

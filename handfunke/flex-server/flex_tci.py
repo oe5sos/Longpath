@@ -1089,7 +1089,13 @@ class Geraet:
         elif name == "rx_nb_enable" and nur_erste and zwei:
             await f.befehl(f"slice set {nr} nb={int(an)}")
         elif name in ("rx_nr_enable", "rx_nr_enable_ex") and nur_erste and zwei:
-            await f.befehl(f"slice set {nr} nr={int(an)}")
+            # NR wie Longpaths NR1 an der Flex: lms_nr (NRL), nicht die
+            # spektrale `nr` (RadioModel::flexNrSchluessel). Martin 04.12.:
+            # „die NR ist sehr sehr leise" -- mit `nr`. NRL hat er am 30.11.
+            # an Longpath als laut genug und klanglich besser beurteilt.
+            # Immer nur eines an: erst die andere aus.
+            await f.befehl(f"slice set {nr} nr=0")
+            await f.befehl(f"slice set {nr} lms_nr={int(an)}")
         elif name == "rx_anf_enable" and nur_erste and zwei:
             await f.befehl(f"slice set {nr} anf={int(an)}")
         elif name == "sql_enable" and nur_erste and zwei:
@@ -1283,7 +1289,9 @@ class Geraet:
             "rit_enable": f"rit_enable:0,{wahr('rit_on')};",
             "rit_offset": "rit_offset:0,%d;" % zahl(s.get("rit_freq")),
             "nb": f"rx_nb_enable:0,{wahr('nb')};",
-            "nr": f"rx_nr_enable:0,{wahr('nr')};",
+            # an, wenn eine der beiden laeuft; Platz 0 = NR1 wie Longpath
+            "nr": ("rx_nr_enable:0,true,0;" if "1" in (s.get("lms_nr"), s.get("nr"))
+                   else "rx_nr_enable:0,false;"),
             "anf": f"rx_anf_enable:0,{wahr('anf')};",
             "sql": f"sql_enable:0,{wahr('squelch')};",
             "apf": f"rx_apf_enable:0,{wahr('apf')};",
