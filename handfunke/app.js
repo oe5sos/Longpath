@@ -3923,6 +3923,7 @@ function spotGruppeZeigen(spots, cx, cy) {
 // Aus der Spot List (SpotHubDialog, Kontextmenue der Tabelle) kommt statt
 // QRZ/Kopieren „Take Spot: RUF" -- Rufzeichen in Rotor / Log, nichts wird
 // eingetragen (takeSpot: ein Spot ist kein Kontakt).
+let spotKlick = null;   // letzter Klick auf ein Rufzeichen (Notebook)
 function rotorLogMit(ruf) {
   const reiter = document.querySelector('.dtReiter[data-reiter="rl"]');
   if (reiter && !reiter.classList.contains('an')) { reiter.click(); }
@@ -4015,6 +4016,17 @@ $('scope').addEventListener('pointerup', (e) => {
     // nicht mehr.
     // Ein "+N"-Abzeichen klappt wie am Mac (showSpotClusterPopup) die
     // Liste der Spots auf, die keinen Platz mehr fanden.
+    // Zweiter Klick kurz nach einem auf ein Rufzeichen und an derselben
+    // Stelle: der Doppelklick. Gemerkt statt neu getroffen -- der erste
+    // Klick hat abgestimmt, das Bild ist schon gewandert (wie
+    // m_spotKlickRufzeichen am Mac: Intervall + 200 ms, 4 px).
+    if (istNb() && spotKlick && performance.now() - spotKlick.wann <= 700
+        && Math.abs(e.clientX - spotKlick.x) + Math.abs(e.clientY - spotKlick.y) <= 4) {
+      const k = spotKlick; spotKlick = null; wischVon = null;
+      vfoSenden(k.hz);
+      rotorLogMit(k.ruf);
+      return;
+    }
     const gruppe = (r.width && rPan2.height)
       ? spotGruppen.find((g) => xCanvas >= g.kasten.x - 4 && xCanvas <= g.kasten.x + g.kasten.b + 4
         && yCanvas >= g.kasten.y - 4 && yCanvas <= g.kasten.y + g.kasten.h + 4) : null;
@@ -4027,10 +4039,13 @@ $('scope').addEventListener('pointerup', (e) => {
       ? trefferAufSchrift(spotMarken, xCanvas, yCanvas) : null;
     if (schrift && istNb()) {
       // Am Mac stimmt ein Klick auf das Rufzeichen ab (frequencyClicked +
-      // spotTriggered); QRZ, Rotor usw. liegen im Rechtsklick-Menue.
+      // spotTriggered); QRZ, Rotor usw. liegen im Rechtsklick-Menue. Ein
+      // Doppelklick stimmt ab UND gibt das Rufzeichen an Rotor / Log
+      // (mouseDoubleClickEvent -> spotLogRequested -> takeSpot).
       wischVon = null;
       vfoSenden(schrift.hz);
       spotsBaldHolen();
+      spotKlick = { ruf: schrift.ruf, hz: schrift.hz, wann: performance.now(), x: e.clientX, y: e.clientY };
       return;
     }
     if (schrift) {
