@@ -3531,6 +3531,12 @@ function logListeZeigen(liste) {
     wo.className = 'wo';
     wo.textContent = [z.band, z.mode].filter(Boolean).join(' ');
     r.append(w, ruf, wo);
+    // Fuer die Tabelle am Notebook (RotorLogbookPanel: UTC, Freq, Call,
+    // Band, Mode). Die Liste kennt keine Frequenz.
+    r.dataset.utc = /^\d{4,6}$/.test(z.zeit || '') ? z.zeit.slice(0, 2) + ':' + z.zeit.slice(2, 4) : '';
+    r.dataset.ruf = z.ruf || '';
+    r.dataset.band = z.band || '';
+    r.dataset.mode = z.mode || '';
     el.appendChild(r);
   }
 }

@@ -691,6 +691,18 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     hin($('rotorFeld'), rechts);
     hin(document.querySelector('.mikrow'), (nb && comb.querySelector('#dtTx')) || rechts);
     if (nb && comb.querySelector('#dtTx')) { txReiter(comb.querySelector('#dtTx')); }
+    // Rose am Notebook mit E wie RotorDialWidget (am Telefon bleibt O).
+    // Erst nach dem Aufbau: die Rose zeichnet app.js spaeter als dieses Geruest.
+    if (nb) setTimeout(() => {
+      if (!document.body.classList.contains('nb')) { return; }
+      for (const t of document.querySelectorAll('#rotorScheibe text, #rotorKlein text')) {
+        if (!['N', 'O', 'S', 'W'].includes(t.textContent)) { continue; }
+        const alt = t.textContent;
+        if (alt === 'O') { t.textContent = 'E'; }
+        t.style.fill = '#dcdce1';   // Himmelsrichtungen kTextPrimary
+        gebaut.push({ remove: () => { t.textContent = alt; t.style.fill = '#909096'; } });
+      }
+    }, 0);
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
@@ -1194,8 +1206,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     // Log spiegeln: die Zeilen der Logliste, ohne eigene Abfrage-Logik.
     const quelle = document.getElementById('logListe');
     if (quelle && logZeilen) {
-      const zeilen = [...quelle.children].slice(0, 8).map((k) => (k.children.length ? [...k.children].map((c) => c.textContent.trim()).filter(Boolean).join('  ') : k.textContent.trim())).filter(Boolean);
-      const neu = zeilen.length ? zeilen.map((t) => '<div class="dtLogZ">' + esc(t) + '</div>').join('') : '<div class="dtKlein">noch keine Einträge</div>';
+      let neu;
+      if (document.body.classList.contains('nb')) {
+        // Wie die Tabelle der letzten Kontakte im RotorLogbookPanel (Runde
+        // 32): Kopf UTC · Freq · Call · Band · Mode, hoechstens 12 Zeilen,
+        // leer nur der Kopf. Die App kennt keine Frequenz: „—".
+        const reihen = [...quelle.children].filter((k) => k.dataset && k.dataset.ruf).slice(0, 12);
+        neu = '<table class="dtLogTab"><thead><tr><th>UTC</th><th>Freq</th><th>Call</th><th>Band</th><th>Mode</th></tr></thead><tbody>' +
+          reihen.map((k) => '<tr><td class="m">' + esc(k.dataset.utc || '—') + '</td><td class="m">—</td><td class="c">' +
+            esc(k.dataset.ruf) + '</td><td>' + esc(k.dataset.band) + '</td><td>' + esc(k.dataset.mode) + '</td></tr>').join('') +
+          '</tbody></table>';
+      } else {
+        const zeilen = [...quelle.children].slice(0, 8).map((k) => (k.children.length ? [...k.children].map((c) => c.textContent.trim()).filter(Boolean).join('  ') : k.textContent.trim())).filter(Boolean);
+        neu = zeilen.length ? zeilen.map((t) => '<div class="dtLogZ">' + esc(t) + '</div>').join('') : '<div class="dtKlein">noch keine Einträge</div>';
+      }
       if (logZeilen.innerHTML !== neu) { logZeilen.innerHTML = neu; }
     }
     if (spotKoerper) {

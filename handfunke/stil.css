@@ -2001,7 +2001,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
    A, Schloss, Antenne (blau 11 px fett wie m_rxAntBtn/m_txAntBtn, ohne
    Rahmen), dann die Filterbreite mittig im Rest. */
 @media (min-width:900px){
-  body.nb .dtSliceZeile{display:flex!important;align-items:center;gap:6px}
+  body.nb .dtPnl:not(.zeigtTx):not(.zeigtRl):not(.zeigtMem) > .dtSliceZeile{display:flex!important;align-items:center;gap:6px}
   body.nb .dtSliceZeile .dtSliceFb{flex:1 1 auto}
   body.nb .dtSliceZeile .antZeile{gap:0}
   body.nb .dtSliceZeile .antZeile:not([hidden]){display:flex}
@@ -2082,4 +2082,22 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     border-top:1px solid rgba(255,255,255,.07)!important;gap:6px!important;padding:0 6px!important}
   body.nb #dtGitter{inset:0 0 46px 0}
   body.nb footer .dtTci b.an,body.nb footer .dtTci .dtKachel b.an{color:#6f6!important}
+}
+@media (min-width:900px){ body.nb .dtPnl > .dtGriff{display:block!important} }
+
+/* Runde 32 (2026-12-04): Rotor / Log wie RotorLogbookPanel. Die letzten
+   Kontakte als Tabelle (Verlauf #000->#08080c, Rahmen #2c2c31, Radius 7,
+   Kopf 8 px Versal #7e7e85 mit Haarlinie, Zellen 11 px #dcdce1, Polster
+   2/3, UTC und Freq mono, Call dehnt sich). Kein eigener Unterkopf „Log". */
+@media (min-width:900px){
+  body.nb #dtRotorLog .dtLogKopf > .caps,body.nb #dtRotorLog .dtLogKopf > .dtFk{display:none!important}
+  body.nb #dtRotorLog .dtLogKopf{background:none!important;border:0!important;box-shadow:none!important;padding:0!important;min-height:0;justify-content:flex-end}
+  body.nb .dtLogTab{width:100%;border-collapse:separate;border-spacing:0;font-size:11px;color:#dcdce1;
+    background:linear-gradient(#000,#08080c);border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);
+    border-bottom-color:rgba(255,255,255,.07);border-radius:7px;overflow:hidden;max-height:130px}
+  body.nb .dtLogTab th{font:600 8px -apple-system,system-ui,sans-serif;letter-spacing:1.44px;text-transform:uppercase;
+    color:#7e7e85;text-align:left;padding:3px;border-bottom:1px solid #2c2c31;background:transparent}
+  body.nb .dtLogTab td{padding:2px 3px;text-align:left;white-space:nowrap;font-family:-apple-system,system-ui,sans-serif}
+  body.nb .dtLogTab td.m{font-family:Menlo,var(--mono)}
+  body.nb .dtLogTab td.c{width:100%}
 }

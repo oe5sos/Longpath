@@ -498,3 +498,16 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   Mono 13 px.
 - Unten: 46 px hoch, Verlauf #17171b→#0e0e10, Lichtkante oben; „On“ bei CAT/TCI in #6f6.
 - Bild: 32-gebaut-runde31-leisten.png
+
+## Runde 32 (2026-12-04) — Rotor / Log, Kopfzeile nur bei RX
+
+- Fehler aus Runde 29 behoben: Die Kopfzeile (A, Schloss, Antenne, Breite) stand auf allen
+  Reitern, und auf TX, Rotor / Log und Mem fehlte der Ziehgriff. In Longpath gehört die
+  Kopfzeile zum RxApplet, also nur zu RX.
+- Letzte Kontakte als Tabelle wie RotorLogbookPanel: UTC · Freq · Call · Band · Mode, Kopf 8 px
+  Versal, höchstens 12 Zeilen. Die App kennt keine Frequenz, darum „—“. Kein Unterkopf „Log“ mehr.
+- Rose am Notebook mit N E S W (statt O) in #dcdce1 wie RotorDialWidget.
+- Offen: Longpaths Rotor / Log hat zusätzlich Rufzeichenfeld, QRZ, Stationskarte,
+  SHORT/LONG/DIST/LOC, Rotorband, Rotate/LP/Stop und SENT/RCVD. Das ist eigene Arbeit.
+  „Mem“ gibt es in Longpath nicht, der Reiter ist eine Eigenheit der App.
+- Bild: 33-gebaut-runde32-rotor-log.png
