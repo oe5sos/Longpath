@@ -217,7 +217,7 @@ console.log('\nRotor / Log\n');
     document.querySelector('.dtRlLogQso').click();
     await new Promise(z => setTimeout(z, 2500));
     o.meld = document.getElementById('qsoMeldung').textContent;
-    o.tabelle = (document.querySelector('.dtLogTab tbody td.c') || {}).textContent;
+    o.tabelle = (document.querySelector('.dtLogTab:not(.dtSpotTab) tbody td.c') || {}).textContent;
     c.querySelector('.dtReiter[data-reiter="rx"]').click();
     await new Promise(z => setTimeout(z, 100));
     o.kopfRx = c.querySelector('.dtSliceZeile').getBoundingClientRect().height > 0;
