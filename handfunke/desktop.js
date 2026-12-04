@@ -33,6 +33,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   let modus = 'handy';
   let gebaut = [];                   // neu angelegte Huellen, beim Aufraeumen weg
   let logZeilen = null, fbText = null, spotKoerper = null;
+  let spotAbrufMs = Date.now();   // Zeitpunkt des letzten Spot-Abrufs (spotsende)
+  link.addEventListener('spotsende', () => { spotAbrufMs = Date.now(); });
 
   const mk = (html) => {
     const d = document.createElement('div');
@@ -1358,8 +1360,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     }
     if (spotKoerper) {
       const liste = [...spots()].sort((a, b) => a.hz - b.hz);
-      const jetzt = Date.now();
-      const uhr = (sek) => { const d = new Date(jetzt - (sek || 0) * 1000);
+      // Das Alter in spotZeilen gilt fuer den Augenblick des Abrufs; von
+      // dort zurueckrechnen, sonst kroeche die Uhrzeit bis zum naechsten
+      // Abruf mit der Uhr nach vorn.
+      const uhr = (sek) => { const d = new Date(spotAbrufMs - (sek || 0) * 1000);
         return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
       // Notebook (Runde 37): wie „Spot List" im SpotHub (SpotTableModel):
       // Time HH:mm · Freq (kHz) mit einer Stelle, rechtsbuendig · DX Call ·
