@@ -2252,3 +2252,32 @@ body.nb tr.spZ{display:table-row;height:auto;border:0}
 body.nb tr.spZ + tr.spZ{border-top:0}
 body.nb .dtSpotTab th{white-space:nowrap}
 body.nb .dtSpotTab td.m{color:#dcdce1}
+
+/* ── Runde 38 (2026-12-04): Mem wie MemoryDialog ──────────────────────
+   Tabelle (MemoryDialog.cpp): Grund kInsetBg, Zebra kButtonBg #1a1a1e,
+   Rand/Gitter kBorderSubtle #1f1f23, 11 px, Kopf auf #1a1a1e in
+   kTextSecondary, Zeile 22 px. Spalten in Longpaths Reihenfolge
+   (MemoryList: Group · RX Freq · Name · DSP Mode); statt Group steht die
+   Speichernummer, mehr meldet TCI nicht. */
+.memZ .memF6,.memSpalten{display:none}
+@media (min-width: 900px){
+  body.nb #memFeld .memSpalten{display:grid;grid-template-columns:34px 92px 1fr 74px;gap:0;margin-top:4px;
+    background:#1a1a1e;border:1px solid #1f1f23;border-bottom:0;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#a6a6ac}
+  body.nb #memFeld .memSpalten span{padding:4px 6px;border-bottom:1px solid #1f1f23}
+  body.nb #memFeld .ft8Liste{margin-top:0;background:#050507;border:1px solid #1f1f23;border-top:0;border-radius:0}
+  body.nb #memFeld .memZ{grid-template-columns:34px 92px 1fr 74px;gap:0;height:22px;padding:0;border-radius:0;
+    font:400 11px/22px -apple-system,system-ui,sans-serif;color:#dcdce1}
+  body.nb #memFeld .memZ > *{padding:0 6px;border-right:1px solid #1f1f23;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  body.nb #memFeld .memZ > :last-child{border-right:0}
+  body.nb #memFeld .memZ + .memZ{border-top:0}
+  body.nb #memFeld .memZ:nth-child(even){background:#1a1a1e}
+  body.nb #memFeld .memZ .memF{display:none}
+  body.nb #memFeld .memZ .memNr{order:1;color:#dcdce1;font-size:11px}
+  body.nb #memFeld .memZ .memF6{display:block;order:2;font-family:Menlo,ui-monospace,monospace}
+  body.nb #memFeld .memZ b{order:3;font-weight:400}
+  body.nb #memFeld .memZ .memM{order:4;color:#dcdce1;font-size:11px}
+  body.nb #memFeld .memZ.an{background:#4a7ba8}
+}
+body.nb #memFeld .memSpalten span{white-space:nowrap}
+body.nb #memFeld .memZ .memM,body.nb #memFeld .memZ .memF6{text-align:left}
+body.nb #memFeld .memZ .memF6{text-overflow:clip}

@@ -3261,7 +3261,9 @@ function zeichneMem() {
   $('memListe').innerHTML = mem.zeilen.map((z) =>
     `<div class="memZ${z.nr === mem.gewaehlt ? ' an' : ''}" role="listitem" data-nr="${z.nr}">` +
     `<span class="memNr">${z.nr}</span><b>${esc(z.name || '—')}</b>` +
-    `<span class="memF">${(z.hz / 1e6).toFixed(4)}</span><span class="memM">${esc(z.mode.toUpperCase())}</span></div>`
+    `<span class="memF">${(z.hz / 1e6).toFixed(4)}</span><span class="memM">${esc(z.mode.toUpperCase())}</span>` +
+    // Notebook (Runde 38): RX Freq mit sechs Stellen wie MemoryList.
+    `<span class="memF6">${(z.hz / 1e6).toFixed(6)}</span></div>`
   ).join('');
 }
 

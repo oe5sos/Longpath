@@ -575,3 +575,13 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   nicht, darum fehlen diese Spalten. Klick auf eine Zeile stimmt ab wie bisher.
 - Telefon und Tablet unverändert.
 - Bild: 38-gebaut-runde37-spots.png
+
+## Runde 38 (2026-12-04) — Mem wie MemoryDialog
+
+- Tabelle wie `MemoryDialog` (kInsetBg-Grund, Zebra #1a1a1e, Gitter #1f1f23, 11 px, Kopf auf
+  #1a1a1e in kTextSecondary, 22 px Zeilen). Spalten in der Reihenfolge von `MemoryList`:
+  # · RX Freq (6 Stellen) · Name · DSP Mode. Statt „Group“ steht die Speichernummer; mehr meldet
+  TCI nicht. Klick ruft den Speicher ab wie bisher.
+- Offen bleibt Martins Frage, ob der Reiter überhaupt bleiben soll (bei ihm hat Kombi nur
+  Tx · RotorLog · Rx).
+- Bild: 39-gebaut-runde38-mem.png
