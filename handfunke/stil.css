@@ -2011,3 +2011,49 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtSliceZeile .antPille small{display:none}
   body.nb #dtCombined .dtSliceZeile #antPille.tot{color:#58585e!important}
 }
+
+/* Runde 30 (2026-12-04): TX-Reiter wie TxApplet. Koerper 6/5 Rand, 5 Abstand;
+   Band 1 Messblock + MOX/TUNE (104x58, 104x24), Band 2 Schalter (20 hoch,
+   Abstand 3), Band 3 Fusszeile 9 px. Werte aus StyleConstants.h. */
+@media (min-width:900px){
+  body.nb .dtPnl.zeigtTx #dtTx{gap:5px!important;padding:5px 6px}
+  body.nb .dtTxBand{display:flex;gap:8px;align-items:flex-start}
+  body.nb .dtTxMess{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
+  body.nb .dtHg{display:flex;align-items:center;height:24px}
+  body.nb .dtHg .caps,body.nb .dtTxBlind .caps,body.nb #dtTx .sliders .sl .caps{flex:0 0 62px;width:62px;
+    font-size:9px;letter-spacing:.18em;color:#7e7e85;text-transform:uppercase}
+  body.nb #dtTx .sliders .sl .caps,body.nb .dtTxBlind .caps{font-size:11px;letter-spacing:0;color:#a6a6ac;text-transform:none}
+  body.nb .dtHgRinne{flex:1 1 0;height:8px;border-radius:4px;background:#000;border:1px solid #2c2c31;
+    box-shadow:inset 0 1px 0 rgba(0,0,0,.63),0 1px 0 rgba(255,255,255,.04);overflow:hidden;position:relative}
+  body.nb .dtHgRinne i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:4px;
+    background:linear-gradient(90deg,#6b5630,#d8a55f)}
+  body.nb .dtHg.rot .dtHgRinne i{background:#a86b6d}
+  body.nb .dtHgWert{flex:0 0 62px;text-align:right;font:13px var(--mono);color:#dcdce1}
+  body.nb .dtHg.leer .dtHgWert{color:#58585e}
+  body.nb .dtHg.rot .dtHgWert{color:#a86b6d}
+  /* Leistung (echter Regler), Tune, Mic: Zeilen wie sliderRow */
+  body.nb #dtTx .sliders{padding:0!important;background:none!important;border:0!important;gap:4px!important}
+  body.nb #dtTx .sliders .sl{display:flex;align-items:center;gap:4px;height:20px;padding:0;margin:0}
+  body.nb #dtTx .sliders .sl .v,body.nb .dtTxWert{flex:0 0 46px;width:46px;box-sizing:border-box;text-align:right;
+    font:11px Menlo,var(--mono);color:#dcdce1;background:#050507;border:1px solid #232329;border-radius:7px;
+    padding:1px 4px;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+  body.nb .dtTxBlind{display:flex;align-items:center;gap:4px;height:20px;cursor:default}
+  body.nb .dtTxRinne{flex:1 1 0;height:4px;border-radius:3px;background:#050507;border:1px solid #2c2c31;position:relative}
+  body.nb .dtTxRinne b{position:absolute;top:50%;width:10px;height:14px;margin:-7px 0 0 -5px;border-radius:5px;
+    background:linear-gradient(#222227,#141417);border:1px solid #4a7ba8;box-sizing:border-box}
+  body.nb .dtTxTasten{flex:0 0 104px;display:flex;flex-direction:column;gap:4px}
+  body.nb .dtTxTasten button,body.nb .dtTxSchalter button{
+    background:linear-gradient(#202025,#1a1a1e 50%,#151518);border:1px solid #2c2c31;
+    border-top-color:#38383e;border-bottom-color:#1f1f23;color:#dcdce1;font:700 11px -apple-system,system-ui,sans-serif;
+    border-radius:7px;padding:1px 3px;cursor:default;min-width:0}
+  body.nb .dtTxMox{height:58px;font-size:16px!important}
+  body.nb .dtTxTune{height:24px}
+  body.nb .dtTxSchalter{display:flex;gap:3px}
+  body.nb .dtTxSchalter button{height:20px;overflow:hidden;text-overflow:clip;white-space:nowrap}
+  body.nb .dtTxSchalter .dtTxZahn{flex:0 0 26px;width:26px;padding:0}
+  body.nb .dtTxFuss{display:flex;gap:6px;align-items:center;font-size:9px;color:#7e7e85}
+  body.nb .dtTxFuss i{font-style:normal;color:#58585e}
+  body.nb .dtTxFuss .dtTxLuecke{flex:1}
+  body.nb .dtTxFuss b{color:#58585e}
+  body.nb #dtTx .mikrow{margin-top:8px!important}
+}

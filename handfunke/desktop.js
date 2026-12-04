@@ -686,6 +686,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     }
     hin($('rotorFeld'), rechts);
     hin(document.querySelector('.mikrow'), (nb && comb.querySelector('#dtTx')) || rechts);
+    if (nb && comb.querySelector('#dtTx')) { txReiter(comb.querySelector('#dtTx')); }
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
@@ -882,6 +883,81 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         delete m.h[key]; hoeheSetzen(0); masseMerken(m); neuZeichnen();
       });
     }
+  }
+
+  // TX-Reiter wie TxApplet am Mac (Runde 30, 2026-12-04): VORLAUF und SWR
+  // als Balken, Leistung (der echte PWR-Regler), Tune und Mic, rechts MOX
+  // und TUNE, darunter die Zustandsschalter und die Fusszeile. Senden ist in
+  // der App gesperrt (SENDEN_FREIGABE) und die Bruecke kennt VOX/MON/LEV/EQ/
+  // CFC/2-Tone/APD nicht: diese Knoepfe sind Bild und sagen das im Titel,
+  // wie die Fensterknoepfe. MIKROFON PRUEFEN bleibt darunter (nur App).
+  function txReiter(tx) {
+    const OHNE = 'Wie am Mac — in der App ohne Funktion';
+    const sl = tx.querySelector('.sliders');
+    const mik = tx.querySelector('.mikrow');
+    const band1 = mk('<div class="dtTxBand"><div class="dtTxMess"></div>' +
+      '<div class="dtTxTasten"><button type="button" class="dtTxMox" title="Wie am Mac — Senden ist in der App gesperrt">MOX</button>' +
+      '<button type="button" class="dtTxTune" title="Wie am Mac — Senden ist in der App gesperrt">TUNE</button></div></div>');
+    const mess = band1.querySelector('.dtTxMess');
+    const balken = (name) => {
+      const z = mk('<div class="dtHg"><span class="caps"></span><span class="dtHgRinne"><i></i></span><span class="dtHgWert">—</span></div>');
+      z.querySelector('.caps').textContent = name;
+      mess.append(z);
+      return z;
+    };
+    const fwd = balken('VORLAUF'), swr = balken('SWR');
+    if (sl) {
+      mess.append(sl);
+      const pwrCaps = sl.querySelector('#pwrTrack') && sl.querySelector('#pwrTrack').parentNode.querySelector('.caps');
+      if (pwrCaps) { pwrCaps.textContent = 'Leistung'; gebaut.push({ remove: () => { pwrCaps.textContent = 'PWR'; } }); }
+    }
+    const blind = (name, wert, links) => {
+      const z = mk('<div class="dtTxBlind" title="' + OHNE + '"><span class="caps"></span>' +
+        '<span class="dtTxRinne"><b></b></span><span class="dtTxWert"></span></div>');
+      z.querySelector('.caps').textContent = name;
+      z.querySelector('.dtTxWert').textContent = wert;
+      z.querySelector('b').style.left = links + '%';
+      mess.append(z);
+    };
+    blind('Tune', '1 W', 10);      // die Bruecke stimmt immer mit 1 W ab
+    blind('Mic', '0 dB', 40);      // nur am Flex, wie am Mac
+    tx.prepend(band1);
+    gebaut.push(band1);
+    const band2 = mk('<div class="dtTxSchalter"></div>');
+    for (const [n, f] of [['VOX', 2], ['MON', 2], ['LEV', 2], ['EQ', 2], ['CFC', 2], ['2-Tone', 3], ['APD', 2]]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = n; b.title = OHNE; b.style.flex = f + ' 1 0';
+      band2.append(b);
+    }
+    const zahn = document.createElement('button');
+    zahn.type = 'button'; zahn.className = 'dtTxZahn'; zahn.textContent = '⚙'; zahn.title = OHNE;
+    band2.append(zahn);
+    band1.after(band2);
+    gebaut.push(band2);
+    const fuss = mk('<div class="dtTxFuss"><span>PC mic</span><i>·</i><span>Default</span>' +
+      '<span class="dtTxLuecke"></span><b title="SWR-Schutz">SWR Prot</b></div>');
+    band2.after(fuss);
+    gebaut.push(fuss);
+    if (mik) { fuss.after(mik); }
+    // Messwerte: nur waehrend des Sendens und frisch, sonst „—" (wie das
+    // SWR-Instrument). Leistung in W auf 100 W (Flex), SWR 1..3.
+    const malen = (z, anteil, text, rot) => {
+      z.querySelector('i').style.width = (anteil === null ? 0 : Math.max(0, Math.min(1, anteil)) * 100) + '%';
+      z.classList.toggle('rot', !!rot);
+      z.classList.toggle('leer', anteil === null);
+      const w = z.querySelector('.dtHgWert');
+      if (w.textContent !== text) { w.textContent = text; }
+    };
+    const takt = setInterval(() => {
+      const L = window.__link, st = L && L.st;
+      const sendet = st && L.ready && (st.mox || st.tune);
+      const frisch = st && performance.now() - (st.txSensorZeit || 0) < 1500;
+      const p = sendet && frisch && st.txPower !== null && st.txPower !== undefined ? st.txPower : null;
+      const v = sendet && frisch && st.txSwr !== null && st.txSwr >= 1 ? st.txSwr : null;
+      malen(fwd, p === null ? null : p / 100, p === null ? '—' : p.toFixed(1) + ' W', false);
+      malen(swr, v === null ? null : (Math.min(v, 3) - 1) / 2, v === null ? '—' : v.toFixed(1), v !== null && v >= 2.5);
+    }, 250);
+    gebaut.push({ remove: () => clearInterval(takt) });
   }
 
   function fensterKnoepfe(gitter) {

@@ -470,3 +470,18 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - Abschnittsnamen bleiben deutsch: Martins Longpath läuft mit UiLanguage=de
   (longpath_de.ts: VOLUME → LAUTSTÄRKE, NOISE REDUCTION → RAUSCHMINDERUNG).
 - Bild: 30-gebaut-runde29-combined-rx.png
+
+## Runde 30 (2026-12-04) — TX-Reiter wie TxApplet
+
+- Band 1: VORLAUF und SWR als Balken (24 hoch, Beschriftung 62, Rinne 8 px, Messing-Verlauf
+  #6b5630→#d8a55f, rot #a86b6d ab SWR 2,5; Wert nur beim Senden, sonst „—“), darunter
+  Leistung (der echte PWR-Regler), Tune (1 W, die Brücke stimmt immer mit 1 W ab) und Mic.
+  Rechts MOX 104×58 und TUNE 104×24.
+- Band 2: VOX MON LEV EQ CFC 2-Tone APD ⚙ (20 hoch, Abstand 3, Streckung 2/3).
+- Band 3: „PC mic · Default“, rechts „SWR Prot“ (9 px).
+- Tune, Mic, MOX, TUNE und die Schalter sind Bild („Wie am Mac — in der App ohne Funktion“):
+  Senden ist in der App gesperrt, und die Brücke kennt die Schalter nicht.
+- MIKROFON PRÜFEN bleibt darunter (gibt es nur in der App).
+- FT8 und Spots bleiben: Longpath hat ein „FT8 DECODER“-Panel mit Dekodierliste und gar kein
+  Spots-Panel, es gibt also kein Vorbild.
+- Bild: 31-gebaut-runde30-tx-reiter.png
