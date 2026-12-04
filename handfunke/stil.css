@@ -1619,7 +1619,11 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
    Blau (keine blaue Auswahl). Der 3D-Knopf rueckt rechts daneben. */
 .zoomLeiste{display:none}
 @media (min-width:900px){
-  body.nb .zoomLeiste{display:flex;gap:2px;position:absolute;left:4px;bottom:4px;z-index:3;padding:2px}
+  /* Runde 44: bottom 36 statt 4 -- repositionZoomButtons rechnet
+     y = Hoehe - kFreqScaleH (32) - Leiste - 4, obwohl die Skala im GPU-Weg
+     in der Mitte steht; am Mac schwebt die Leiste darum 36 px ueber dem
+     Boden des Wasserfalls. */
+  body.nb .zoomLeiste{display:flex;gap:2px;position:absolute;left:4px;bottom:36px;z-index:3;padding:2px}
   body.nb .zoomLeiste button{all:unset;box-sizing:border-box;width:24px;height:20px;border-radius:6px;
     background:rgba(20,30,45,.78);border:1px solid rgba(255,255,255,.16);color:#c8d8e8;
     font:700 11px/18px var(--mono);text-align:center;cursor:pointer}
