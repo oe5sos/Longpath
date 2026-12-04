@@ -3057,13 +3057,87 @@ $('scope').addEventListener('wheel', (e) => {
   if (e.ctrlKey || e.metaKey) { spanneStufe(n > 0 ? -1 : +1); return; }
   rastAbstimmen(n);
 }, { passive: false });
+// ── Tastenkuerzel wie Longpath (Runde 41) ─────────────────────────────
+//
+// Die Grundbelegung aus HotKeyActionList.cpp (Martin hat nichts umbelegt,
+// HotKeys/Binding fehlt in seinen Einstellungen) und die Wirkung aus
+// MainWindowHotKeyTargets.cpp. Ohne Senden: Leertaste, Ctrl+Shift+M,
+// Ctrl+T und die F-Tasten (Sprachspeicher) bleiben bewusst ohne Wirkung.
+// Ohne `\`` (naechste Scheibe): die App kennt nur eine.
+const MODUS_GANG = ['usb', 'lsb', 'cw', 'am', 'sam', 'nfm', 'dsb', 'digu', 'digl', 'drm'];
+function pilleGehen(liste, richtung, umlauf) {
+  // walkFilter/stepTuneStep: vom aktiven Eintrag einen weiter; ohne
+  // aktiven der erste bzw. letzte (steppedIndex).
+  const alle = [...liste].filter((c) => !c.classList.contains('more') && c.id !== 'sperre');
+  if (!alle.length) { return; }
+  const i = alle.findIndex((c) => c.classList.contains('on'));
+  let j = i < 0 ? (richtung > 0 ? 0 : alle.length - 1) : i + richtung;
+  if (umlauf) { j = (j + alle.length) % alle.length; }
+  else if (j < 0 || j >= alle.length) { return; }
+  alle[j].click();
+}
+function modusGehen(richtung) {
+  const s = link.st, jetzt = (s.mode[state.trx] || '').toLowerCase();
+  const gang = MODUS_GANG.filter((m) => !s.modes.length || s.modes.some((x) => x.toLowerCase() === m));
+  if (!gang.length) { return; }
+  const i = gang.indexOf(jetzt);
+  const j = i < 0 ? (richtung > 0 ? 0 : gang.length - 1) : (i + richtung + gang.length) % gang.length;
+  link.send(`modulation:${state.trx},${gang[j]}`);
+}
+function bandGehen(richtung) {
+  // walkBand: das naechste Band, dessen Unterkante ueber (bzw. dessen
+  // Oberkante unter) der Frequenz liegt; am Ende rundum.
+  const f = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
+  let b = richtung > 0 ? BAENDER.find((x) => x.von > f) : [...BAENDER].reverse().find((x) => x.bis < f);
+  if (!b) { b = richtung > 0 ? BAENDER[0] : BAENDER[BAENDER.length - 1]; }
+  bandDruecken(b);
+}
+function dspKuerzel(art) {
+  const el = $('dsp').querySelector(`[data-art="${art}"]`);
+  if (el) { el.click(); }
+}
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') { return; }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && !/^Arrow/.test(e.key)) { return; }
   const t = e.target;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) { return; }
+  if (document.querySelector('.dtFlyout')) { return; }   // offene Tafel hat Vorrang
+  const k = e.key, num = e.code && e.code.startsWith('Numpad');
+  let tat = null;
+  if (k === 'ArrowRight' || k === 'ArrowLeft') {
+    const n = (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+    tat = () => rastAbstimmen(n);
+  } else if (e.shiftKey) {
+    return;
+  } else if (k === 'ArrowUp' || (num && k === '+')) {
+    tat = () => afSetzen(state.afPct + 5);           // kVolumeStep
+  } else if (k === 'ArrowDown' || (num && k === '-')) {
+    tat = () => afSetzen(state.afPct - 5);
+  } else if (num && k === '*') {
+    tat = () => $('stationLs').click();
+  } else {
+    tat = {
+      ']': () => pilleGehen($('schritte').children, 1, false),
+      '[': () => pilleGehen($('schritte').children, -1, false),
+      l: () => $('sperre').click(),
+      b: () => pilleGehen($('filters').children, 1, true),
+      v: () => pilleGehen($('filters').children, -1, true),
+      u: () => $('stationLs').click(),
+      j: () => bandGehen(1),
+      h: () => bandGehen(-1),
+      x: () => modusGehen(1),
+      z: () => modusGehen(-1),
+      '=': () => spanneStufe(-1),
+      '-': () => spanneStufe(1),
+      r: () => dspKuerzel('nr'),
+      e: () => dspKuerzel('nb'),
+      a: () => dspKuerzel('anf'),
+      i: () => $('ritAn').click(),
+      o: () => $('xitAn').click(),
+    }[k.length === 1 ? k.toLowerCase() : k] || null;
+  }
+  if (!tat || !link.ready) { return; }
   e.preventDefault();
-  rastAbstimmen(e.key === 'ArrowRight' ? 1 : -1);
+  tat();
 });
 $('feinAuf').addEventListener('click', () => feinschritt(+kFeinHz));
 // Die Tasten liegen IM Bild. Ohne das hier begaenne jeder Druck zugleich
