@@ -694,3 +694,8 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - **Braucht ein neues Longpath**, damit die Farben ankommen. C++ nur per Syntaxprüfung
   geprüft (Platte zu voll für einen Bau), `tst_tci_spots` erwartet jetzt sieben Felder und Cyan.
 - Bild: `66-gebaut-runde65-spotfarben.png`
+
+## Runde 66 — Spot List: Spaltenfarben
+
+- `SpotTableModel` ForegroundRole: DX Call #00b4d8, Freq #e0d060; in der App fehlten beide.
+  Die gewählte Zeile bleibt hell (#f0f0f4).

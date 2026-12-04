@@ -2289,6 +2289,10 @@ body.nb tr.spZ{display:table-row;height:auto;border:0}
 body.nb tr.spZ + tr.spZ{border-top:0}
 body.nb .dtSpotTab th{white-space:nowrap}
 body.nb .dtSpotTab td.m{color:#dcdce1}
+/* SpotTableModel ForegroundRole: DX Call im Akzent #00b4d8, Freq gelblich #e0d060 (Runde 66). */
+body.nb .dtSpotTab td.c{color:#00b4d8}
+body.nb .dtSpotTab td:nth-child(2){color:#e0d060}
+body.nb .dtSpotTab tbody tr.gewaehlt td.c,body.nb .dtSpotTab tbody tr.gewaehlt td:nth-child(2){color:#f0f0f4}
 
 /* ── Runde 38 (2026-12-04): Mem wie MemoryDialog ──────────────────────
    Tabelle (MemoryDialog.cpp): Grund kInsetBg, Zebra kButtonBg #1a1a1e,
