@@ -449,3 +449,14 @@ Schon gleich und nicht angefasst: CWX/DVK/FDX (#3a4a5a, 11 px fett), Kopfleisten
 Bänder, Frequenzachse, Zeitstreifen, S/B/−/+.
 
 Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeile der App in der Fußzeile bleibt.
+
+## Runde 28 (2026-12-04) — Wasserfall-Farben wie Clarity, alles ziehbar
+
+- Wasserfall (Notebook): Spanne wie Longpath mit Clarity — Boden = 30. Perzentil
+  der Wasserfallzeile, je Zeile 0,05 geglättet; Fenster Boden −5 bis +55 dB,
+  dann Black Level (125−b)·0,4 und WF Gain g·0,3 abgezogen. Grundwerte der
+  Schieber wie Martins Mac: Black 125, Gain 100 (vorher 104/45).
+- Größe ziehen: Anfasser unten rechts an jedem Panel (links + Combined) ändert die
+  Höhe, links auch die Spaltenbreite; die Spaltengrenzen ziehen wie der Splitter.
+  🔒 sperrt, Doppelklick stellt zurück, gemerkt in `handfunke.masse`.
+  Bild: 29-gebaut-runde28-gezogen.png (Attrappe, nach dem Ziehen).

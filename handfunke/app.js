@@ -1302,7 +1302,7 @@ const SCHEMEN = {
 // Grundwerte = Longpaths eigene (DisplayWfColorGain 45, DisplayWfBlackLevel
 // 104, DisplayPanFill False -> Fill 0, Gitter an). Bei diesen Werten sieht
 // der Wasserfall genau aus wie vorher.
-const ANZEIGE_GRUND = { schema: 'Default', gain: 45, black: 104, fill: 0, grid: true, rate: 1 };
+const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1 };
 const anzeigeOpt = (() => {
   try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
   catch (e) { return Object.assign({}, ANZEIGE_GRUND); }
@@ -1328,7 +1328,26 @@ const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
 // Staerksten -- der lauteste Traeger erreicht das Rot der Rampe, das Rauschen
 // liegt im Blau. Vorher: Boden + 42 dB fest, dort kam fast nichts ins Rot.
 // Mindestens 30 dB, damit ein leeres Band nicht bunt wird.
+// Notebook: wie Longpath mit Clarity (ClarityController: Boden -5 / +55 dB,
+// Boden = 30. Perzentil der Wasserfallpunkte, je Zeile mit 0,05 geglaettet,
+// SpectrumWidget.cpp ~7600) und danach die Schnitte der Schieber
+// (waterfallIntensityF: low + (125-Black)*0,4, high - Gain*0,3). Mit
+// Martins 125/100 ist das Boden -5 bis +25 dB: Rauschen dunkelblau, Signale
+// gruen bis rot -- vorher lag fast alles im Blau.
+let wfPixBoden = null;
+function wfPixBodenNachfuehren(zeileDb) {
+  const s = Float32Array.from(zeileDb).sort();
+  const p30 = s[Math.floor(s.length * 0.30)];
+  if (!Number.isFinite(p30)) { return; }
+  wfPixBoden = (wfPixBoden === null) ? p30 : 0.05 * p30 + 0.95 * wfPixBoden;
+}
 function wfSpanne() {
+  if (istNb() && state.hatSpektrumstrom && wfPixBoden !== null) {
+    const lo = wfPixBoden - 5 + (125 - anzeigeOpt.black) * 0.4;
+    let hi = wfPixBoden + 55 - anzeigeOpt.gain * 0.3;
+    if (hi - lo < 6) { hi = lo + 6; }
+    return [lo, hi];
+  }
   let lo = state.wfBoden - 10;
   const ueber = state.hfAbstand === null ? 32 : state.hfAbstand - 2;
   let hi = state.wfBoden + Math.max(20, ueber);
@@ -1863,7 +1882,7 @@ function zeichneBild() {
     // umgekehrt. Eine Messung, die niemand mehr vornimmt, gehoert verworfen
     // und nicht fortgeschrieben; dieselbe Regel wie beim S-Meter.
     state.hfAbstand = null;
-    state.wfBoden = null;
+    state.wfBoden = null; wfPixBoden = null;
   }
   if (still) {
     panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, W, H);
@@ -2234,12 +2253,13 @@ function zeichneBild() {
     // und wäre kaum zu sehen. Am Pult haben Panadapter und Wasserfall aus
     // demselben Grund getrennte Regler; hier nehmen wir den Rauschboden plus
     // 55 dB, was in der Praxis vom Grundrauschen bis zum lauten Träger reicht.
+    const roh = (state.hatSpektrumstrom && specWf.length === quelle.length) ? specWf : quelle;
+    if (nb && state.hatSpektrumstrom) { wfPixBodenNachfuehren(roh); }
     const [wfLo, wfHi] = wfSpanne();
     const d = zeile.data;
     // Die Zeile aus den Rohpunkten, wenn sie genau passen -- nicht aus der
     // auf CSS-Breite verdichteten Kurve; sonst bliebe sie bei ~760 Spalten.
     // Vom Server: die in dB gemittelte Zeile (LogRecursive 1 s wie am Mac).
-    const roh = (state.hatSpektrumstrom && specWf.length === quelle.length) ? specWf : quelle;
     const src = roh.length === wf.width ? roh : spitze, SW = src.length;
     for (let x = 0; x < wf.width; x++) {
       const db = src[Math.min(SW - 1, Math.floor((x + 0.5) * SW / wf.width))];

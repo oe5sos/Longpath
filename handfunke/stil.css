@@ -1443,7 +1443,7 @@ svg .tlK text{fill:#c4c4ca}
    - Fusszeile wie InstrumentFooter: Versal 9 px links, Mitte Monospace
      11 px in kAmberDim („LIM 2.5"), Wert Monospace 22 px halbfett rechts. */
 @media (min-width: 900px){
-  body.nb #dtGitter{grid-template-columns:290px 1fr 340px}
+  body.nb #dtGitter{grid-template-columns:var(--lb,290px) minmax(0,1fr) var(--rb,340px)}
   body.nb #instrumente svg,body.nb #instrumente .ring,body.nb #instrumente #swrBox #swrSvg{
     width:150px!important;max-width:none!important;margin:2px auto 0!important;display:block}
   /* 2026-12-04: Stehwelle und S-Meter so breit wie das Panel, wie am Mac
@@ -1936,8 +1936,8 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
    zu, bekommt der Panadapter die Flaeche (Spalte 0 breit, der Abstand
    davor wird mit einem negativen Rand zurueckgeholt). */
 @media (min-width: 900px){
-  body.nb #dtGitter.ohneRechts{grid-template-columns:290px 1fr 0}
-  body.nb #dtGitter.ohneLinks{grid-template-columns:0 1fr 340px}
+  body.nb #dtGitter.ohneRechts{grid-template-columns:var(--lb,290px) minmax(0,1fr) 0}
+  body.nb #dtGitter.ohneLinks{grid-template-columns:0 minmax(0,1fr) var(--rb,340px)}
   body.nb #dtGitter.ohneLinks.ohneRechts{grid-template-columns:0 1fr 0}
   body.nb #dtGitter.ohneRechts #dtRechts,body.nb #dtGitter.ohneLinks #dtLinks{display:none}
   body.nb #dtGitter.ohneRechts #dtMitte{margin-right:-4px}
@@ -1978,3 +1978,21 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtKopf:not(#dtPanKopf) > .caps,body.nb #instrumente .kopf > .caps:first-child{
     font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:1.62px!important;color:#828288!important}
 }
+
+/* Runde 28 (2026-12-04): Groesse ziehen. Der Anfasser unten rechts ist jetzt
+   ein echtes Element (16x16, WindowChrome ResizeGrip); das Hintergrundbild
+   der linken Panels bleibt als Zeichnung, der Anfasser liegt darueber. */
+@media (min-width:900px){
+  body.nb #dtLinks .schicht:not([hidden]),body.nb #dtRechts > #dtCombined{position:relative}
+  body.nb .dtGriff{position:absolute;right:0;bottom:0;width:16px;height:16px;z-index:5;cursor:nwse-resize;touch-action:none}
+  body.nb #dtCombined > .dtGriff{cursor:ns-resize;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M9.5 13.5L13.5 9.5M5.5 13.5L13.5 5.5' stroke='%23dcdce1' stroke-width='1'/%3E%3C/svg%3E") no-repeat right 1px bottom 1px}
+  body.nb .dtFest > .dtGriff{cursor:default}
+  body.nb .dtFest#dtCombined > .dtGriff{opacity:.3}
+  body.nb .dtGross > .dtGriff{display:none}
+  /* gezogene Hoehe: das Instrument passt sich in beide Richtungen ein */
+  body.nb .dtMass.meter,body.nb .dtMass.instr{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  body.nb.dt #instrumente .dtMass > #gaugeSvg,body.nb.dt #instrumente .dtMass > #swrSvg{flex:1 1 0;height:0!important;min-height:0;width:100%!important}
+  body.nb .dtMass{min-height:0;overflow:hidden}
+}
+@media (min-width:900px){ body.nb #dtCombined.dtMass{overflow:auto} }

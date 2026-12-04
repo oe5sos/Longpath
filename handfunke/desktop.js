@@ -680,7 +680,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
-    if (nb) { fensterKnoepfe(gitter); spaltenAnpassen(); }
+    if (nb) { fensterKnoepfe(gitter); groessenZiehen(gitter); spaltenAnpassen(); }
     // Sendeleiste und Fusszeile bleiben, wo sie sind (fest unten).
   }
 
@@ -756,6 +756,123 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       document.addEventListener('keydown', esc, true);
     });
     gebaut.push({ remove: zu });
+  }
+
+  // Groesse ziehen wie am Mac (Martin 04.12.: „alle fenster soll man
+  // natuerlich groesser und kleiner ziehen koennen"). Der Anfasser unten
+  // rechts (WindowChrome ResizeGrip) war bisher nur Bild; jetzt aendert er die
+  // Hoehe des Panels und -- links -- die Breite der Spalte. Die Grenzen
+  // zwischen den Spalten ziehen wie der QSplitter am Mac. 🔒 sperrt den
+  // Anfasser, Doppelklick stellt zurueck. Gemerkt in handfunke.masse.
+  const masseGemerkt = () => { try { return JSON.parse(localStorage.getItem('handfunke.masse') || '{}') || {}; } catch (e) { return {}; } };
+  const masseMerken = (m) => { try { localStorage.setItem('handfunke.masse', JSON.stringify(m)); } catch (e) {} };
+  const MIN_LINKS = 200, MIN_RECHTS = 260, MIN_MITTE = 360, MIN_PANEL = 60;
+  function groessenZiehen(gitter) {
+    const m = masseGemerkt();
+    m.h = m.h || {};
+    const neuZeichnen = () => window.dispatchEvent(new Event('resize'));
+    const spalteSetzen = (k, px) => {
+      if (px) { gitter.style.setProperty(k === 'lb' ? '--lb' : '--rb', Math.round(px) + 'px'); }
+      else { gitter.style.removeProperty(k === 'lb' ? '--lb' : '--rb'); }
+    };
+    spalteSetzen('lb', m.lb); spalteSetzen('rb', m.rb);
+    gebaut.push({ remove: () => { spalteSetzen('lb', 0); spalteSetzen('rb', 0); gitter.style.removeProperty('cursor'); } });
+    const L = () => gitter.querySelector('#dtLinks'), R = () => gitter.querySelector('#dtRechts');
+    // Breite begrenzen: die Mitte behaelt immer MIN_MITTE.
+    const breiteKlemmen = (k, px) => {
+      const ges = gitter.getBoundingClientRect().width;
+      const andere = k === 'lb' ? (R() ? R().offsetWidth : 0) : (L() ? L().offsetWidth : 0);
+      const max = Math.max(k === 'lb' ? MIN_LINKS : MIN_RECHTS, ges - andere - MIN_MITTE - 12);
+      return Math.min(max, Math.max(k === 'lb' ? MIN_LINKS : MIN_RECHTS, px));
+    };
+
+    // Spaltengrenzen: im 4-px-Spalt zwischen den Spalten, +-4 px Fangbereich.
+    const grenze = (x, y) => {
+      const l = L(), r = R();
+      const in_ = (el) => el && el.offsetWidth && y >= el.getBoundingClientRect().top && y <= el.getBoundingClientRect().bottom;
+      if (in_(l) && Math.abs(x - (l.getBoundingClientRect().right + 2)) <= 4) { return 'lb'; }
+      if (in_(r) && Math.abs(x - (r.getBoundingClientRect().left - 2)) <= 4) { return 'rb'; }
+      return null;
+    };
+    let zug = null;
+    const bewegen = (e) => {
+      if (zug) {
+        const dx = e.clientX - zug.x;
+        const px = breiteKlemmen(zug.k, zug.k === 'lb' ? zug.w + dx : zug.w - dx);
+        m[zug.k] = Math.round(px); spalteSetzen(zug.k, px); neuZeichnen();
+        return;
+      }
+      if (document.querySelector('.dtGross')) { return; }
+      const g = grenze(e.clientX, e.clientY);
+      if (g) { gitter.style.cursor = 'col-resize'; } else if (gitter.style.cursor) { gitter.style.removeProperty('cursor'); }
+    };
+    const runter = (e) => {
+      if (e.button !== 0 || document.querySelector('.dtGross')) { return; }
+      const k = grenze(e.clientX, e.clientY);
+      if (!k) { return; }
+      e.preventDefault(); e.stopPropagation();
+      zug = { k, x: e.clientX, w: (k === 'lb' ? L() : R()).offsetWidth };
+      try { gitter.setPointerCapture(e.pointerId); } catch (x) {}
+    };
+    const los = () => { if (zug) { zug = null; masseMerken(m); } };
+    const doppel = (e) => {
+      const k = grenze(e.clientX, e.clientY);
+      if (!k) { return; }
+      e.preventDefault(); e.stopPropagation();
+      delete m[k]; spalteSetzen(k, 0); masseMerken(m); neuZeichnen();
+    };
+    gitter.addEventListener('pointermove', bewegen);
+    gitter.addEventListener('pointerdown', runter, true);
+    gitter.addEventListener('pointerup', los);
+    gitter.addEventListener('pointercancel', los);
+    gitter.addEventListener('dblclick', doppel, true);
+    gebaut.push({ remove: () => {
+      gitter.removeEventListener('pointermove', bewegen);
+      gitter.removeEventListener('pointerdown', runter, true);
+      gitter.removeEventListener('pointerup', los);
+      gitter.removeEventListener('pointercancel', los);
+      gitter.removeEventListener('dblclick', doppel, true);
+    } });
+
+    // Anfasser je Panel.
+    const panels = [...gitter.querySelectorAll('#dtLinks .schicht, #dtRechts > #dtCombined')];
+    for (const p of panels) {
+      const key = panelSchluessel(p);
+      const links = !!p.closest('#dtLinks');
+      const griff = mk('<b class="dtGriff" title="Ziehen: Größe ändern · Doppelklick: zurück"></b>');
+      p.append(griff);
+      gebaut.push(griff);
+      const hoeheSetzen = (h) => {
+        if (h) { p.style.flex = '0 0 ' + Math.round(h) + 'px'; p.classList.add('dtMass'); }
+        else { p.style.removeProperty('flex'); p.classList.remove('dtMass'); }
+      };
+      hoeheSetzen(m.h[key]);
+      gebaut.push({ remove: () => hoeheSetzen(0) });
+      let start = null;
+      griff.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || p.classList.contains('dtFest') || p.classList.contains('dtGross')) { return; }
+        e.preventDefault(); e.stopPropagation();
+        start = { x: e.clientX, y: e.clientY, h: p.getBoundingClientRect().height, w: L() ? L().offsetWidth : 0 };
+        try { griff.setPointerCapture(e.pointerId); } catch (x) {}
+      });
+      griff.addEventListener('pointermove', (e) => {
+        if (!start) { return; }
+        const h = Math.max(MIN_PANEL, start.h + e.clientY - start.y);
+        m.h[key] = Math.round(h); hoeheSetzen(h);
+        if (links) {
+          const px = breiteKlemmen('lb', start.w + e.clientX - start.x);
+          m.lb = Math.round(px); spalteSetzen('lb', px);
+        }
+        neuZeichnen();
+      });
+      const ende = () => { if (start) { start = null; masseMerken(m); } };
+      griff.addEventListener('pointerup', ende);
+      griff.addEventListener('pointercancel', ende);
+      griff.addEventListener('dblclick', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        delete m.h[key]; hoeheSetzen(0); masseMerken(m); neuZeichnen();
+      });
+    }
   }
 
   function fensterKnoepfe(gitter) {
