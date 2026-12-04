@@ -13,6 +13,19 @@
 //                Claude Code. Lifted from P1RadioConnection::composeCcForBank
 //                which previously held the inline ramdor port; now
 //                delegates here.
+//   2026-12-04 -- PureSignal on two receivers: a HERMES / ANAN-10 / ANAN-100
+//                 model on a Hermes II board byte or firmware codes 13-19
+//                 (TAPR ANAN-10E v1.3-v1.5, Hermes v1.4-v1.9) takes the
+//                 ANAN-10E map in applyPureSignalDdcConfig
+//                 (hermesHasTwoReceivers). From upstream NereusSDR
+//                 v2026.12.0, @9a62720e8 (2026-11-19, Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok) and @0be988032 with the steps
+//                 between (2026-11-22 to 2026-12-02, J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Upstream also gates
+//                 its per-model applyDdcAssignment; Longpath's has no
+//                 per-model branches and does not drive the P1 wire, so it
+//                 stays as it is. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis ChannelMaster/networkproto1.c header (lines 1-45) ===
@@ -369,6 +382,8 @@ void P1CodecStandard::bank12(const CodecContext& ctx, quint8 out[5]) const
 // routes through it (P1RadioConnection.cpp:1626 default branch):
 //   - HPSDR (Atlas)                      -> no PS, return zeros
 //   - HERMES, ANAN_G2E, ANAN10, ANAN100  -> psDdcConfigHermesClass
+//     (HERMES / ANAN10 / ANAN100 on two receivers: psDdcConfigHermesIIClass,
+//     see hermesHasTwoReceivers)
 //   - ANAN10E, ANAN100B                  -> psDdcConfigHermesIIClass
 //   - ANAN100D, ANAN200D, ORIONMKII,
 //     ANAN7000D, ANAN8000D, ANAN_G2,
@@ -412,9 +427,29 @@ PsDdcConfig P1CodecStandard::applyPureSignalDdcConfig(
         //   case HPSDRModel.ANAN100:
         //       P1_rxcount = 4; nddc = 4;  (4-DDC Hermes-class branch)
         case HPSDRModel::HERMES:
-        case HPSDRModel::ANAN_G2E:  // ANAN-G2E (HermesC10) //N1GP G2E added
         case HPSDRModel::ANAN10:
         case HPSDRModel::ANAN100:
+            // Receiver counts from the TAPR Hermes release notes,
+            // TAPR/OpenHPSDR-Firmware [@e7c6584] "Protocol 1/Hermes/previous
+            // Hermes versions/Release notes_v1.3 to v3.1.txt": v1.4 added the
+            // second receiver (lines 5-6), v2.0 has four (lines 48-50). v0.4
+            // was a temporary predistortion build that already "assigned Tx
+            // output to Rx5 input" (line 82). The 4 Jun 2014 build "Moved
+            // PureSignal feedback to receivers 3 & 4 on Tx" (lines 95-97).
+            // Both came after v1.x, so TAPR Hermes v1.x has no PureSignal
+            // feedback. A radio with two receivers (hermesHasTwoReceivers:
+            // codes 13 to 19, or a Hermes II board byte) gets the
+            // two-receiver map (DDC0 and DDC1) so the frame matches the
+            // receivers the radio has; on an ANAN-10E that map also carries
+            // PureSignal.
+            if (hermesHasTwoReceivers(model)) {
+                return psDdcConfigHermesIIClass(psEnabled, diversityEnabled, moxState,
+                                                rx1Rate, rx2Rate, rx2Enabled);
+            }
+            return psDdcConfigHermesClass(psEnabled, diversityEnabled, moxState,
+                                          rx1Rate, rx2Rate, rx2Enabled);
+
+        case HPSDRModel::ANAN_G2E:  // ANAN-G2E (HermesC10) //N1GP G2E added
             return psDdcConfigHermesClass(psEnabled, diversityEnabled, moxState,
                                           rx1Rate, rx2Rate, rx2Enabled);
 
@@ -815,6 +850,110 @@ PsDdcConfig P1CodecStandard::psDdcConfigHermesIIClass(
     }
 
     return cfg;
+}
+
+// =================================================================
+// P1CodecStandard::hermesHasTwoReceivers - Hermes models on two receivers
+// =================================================================
+//
+// Rule taken over from upstream NereusSDR v2026.12.0 (@9a62720e8,
+// @0be988032); Thetis has none. Thetis picks the receiver map
+// from the model the operator chose (clsHardwareSpecific.cs:87-120
+// [v2.10.3.15] sets HardwareSpecific.Hardware from the model), so HERMES,
+// ANAN10 and ANAN100 always ask for four receivers (console.cs:8387-8392
+// [v2.10.3.15]) and only ANAN10E / ANAN100B ask for two (console.cs:8461-8464
+// [v2.10.3.15]). The discovery board byte only drives a mismatch warning
+// (NetworkIO.cs:160-185 [v2.10.3.15], //[2.10.3.9]MW0LGE added board check,
+// issue icon shown in setup), and that warning accepts a Hermes or a Hermes II
+// board for all four ANAN models.
+//
+// Two-receiver firmware with a HERMES / ANAN10 / ANAN100 model set therefore
+// gets a four-receiver request in Thetis, an upstream bug fixed here. The
+// radio runs only two receivers, so PureSignal reads slots that hold no DAC.
+// Two ways it happens:
+//
+// 1. A Hermes II board (discovery board byte 2) set as an ANAN-10 or ANAN-100.
+//    piHPSDR gives that board byte two receivers with the PureSignal pair on
+//    RX1 and RX2:
+//      From piHPSDR src/old_discovery.c:342-343 [@4aa95c5]
+//        case DEVICE_HERMES2: name "Hermes2 (Anan-10E/100B)"
+//      From piHPSDR src/old_protocol.c:825-826, 864-865, 969-970 [@4aa95c5]
+//        case DEVICE_HERMES2: ret = 0;   (rx feedback channel)
+//        case DEVICE_HERMES2: ret = 1;   (tx feedback channel)
+//        case DEVICE_HERMES2:
+//          ret = 2; // TX feedback hard-wired to RX2
+//
+// 2. ANAN-10E firmware from TAPR reports a HERMES board byte (1), not 2, so
+//    Longpath offers it as a HERMES and the operator may keep that, or pick
+//    ANAN-10 / ANAN-100. Each archived 10E build reports its version as the
+//    firmware code, sends 0x01 as the board byte, runs two receivers, and
+//    feeds RX2 from the transmit DAC during PureSignal:
+//      From TAPR OpenHPSDR-Firmware "Protocol 1/ANAN-10E & 100B/
+//      Hermes10E_v1.5.qar" [@e7c6584]
+//        Hermes.v:260   parameter  Hermes_serialno = 8'd15;
+//        Hermes.v:1072  localparam NR = 2; // number of receivers to implement
+//        Hermes.v:1135  assign select_input = (FPGA_PTT & PureSignal_enable) ?  temp_DACD : temp_ADC;
+//        Tx_MAC.v:1058-1059  send 50 x 0x01s *** tidy code, Hermes ID for PC code.
+//      The v1.3 and v1.4 archives in "previous ANAN-10E versions" carry
+//      Hermes_serialno 8'd13 and 8'd14 with the same NR = 2 and the same
+//      board byte. v1.2 ("ANAN-10E release notes.txt":1-2) has no archive,
+//      so its code is not known and it is not covered: an operator with it
+//      picks ANAN-10E, as in Thetis.
+//    piHPSDR knows this case and gives a Hermes board an "Anan-10E/100B"
+//    switch for it:
+//      From piHPSDR src/radio.c:158-165 [@4aa95c5]
+//        // if anan10E is set, we have a limited-capacity HERMES board
+//        // with 2 RX channels max, and the PureSignal TX DAC feedback
+//        // is hard-coded to RX2, while for the PureSignal RX feedback
+//        // one must use RX1. This is the case for Anan-10E and Anan-100B
+//        // radios.
+//      From piHPSDR src/old_protocol.c:828-830 [@4aa95c5]
+//        case DEVICE_HERMES:
+//          // Note Anan-10E and Anan-100B behave like HERMES2
+//          ret = anan10E ? 0 : 2;
+//    deskHPSDR keeps the same switch (src/old_protocol.c:1351-1353 [@f3d857c]).
+//
+// Longpath needs no switch: codes 13 to 19 on a Hermes board byte are all
+// two-receiver firmware or older. TAPR's Hermes notes ("Protocol 1/Hermes/
+// previous Hermes versions/Release notes_v1.3 to v3.1.txt" [@e7c6584]) give
+// v1.3 one receiver (line 3), add the second at v1.4 (lines 5-6), keep two
+// through v1.9 (lines 36-38) and go to four at v2.0 (lines 48-50). No Hermes
+// v1.x has a PureSignal feedback path, so on a real Hermes at those codes the
+// two-receiver map only makes the receive frame match the radio. Code 13 is
+// also Hermes v1.3, which has one receiver; two is no worse for it than the
+// four Thetis asks for. The notes also name two Nov 2012 working builds,
+// v4.5 (four receivers) and v4.6 (two), renamed v2.0 two days later (lines
+// 39-50); no Hermes v4.x archive exists at the pin, so code 46 keeps four. From code 20
+// up a Hermes board runs four or more receivers and keeps Thetis's map:
+// Hermes v2.9 (Hermes_v2.9.qar, Hermes.v:1240 NR = 4, :1319 the DAC into RX4
+// while PureSignal transmits) and the ANAN-10/100 build v3.2b
+// (Hermes10_v3.2b.qar, Hermes.v:358 code 32, :1305 NR = 4).
+//
+// Both kinds of firmware switch the DAC in only while the PureSignal bit is
+// set (bank 11 C2 bit 6, which bank11 sends from p1PuresignalRun):
+//   From TAPR Hermes10E_v1.5.qar Hermes.v:1779 [@e7c6584]
+//     PureSignal_enable <= IF_Rx_ctrl_2[6];		// decode what data to input to Rx2 during Tx; 0 = temp_ADC, 1 = DACD
+// and need the host to tune both receivers to the transmit frequency, which
+// the nddc == 2 branch of banks 2 and 3 does (networkproto1.c:484-511
+// [v2.10.3.15]).
+//
+// An operator who sets ANAN-10E or ANAN-100B gets the two-receiver map on
+// any board, as in Thetis, from those models' own switch cases.
+bool P1CodecStandard::hermesHasTwoReceivers(HPSDRModel model) const
+{
+    switch (model) {
+        case HPSDRModel::HERMES:
+        case HPSDRModel::ANAN10:
+        case HPSDRModel::ANAN100:
+            break;
+        default:
+            return false;
+    }
+    if (m_discoveredBoard == HPSDRHW::HermesII) {
+        return true;
+    }
+    return m_protocol1FirmwareVersion >= kFirstTwoReceiverHermesCode
+        && m_protocol1FirmwareVersion < kFirstFourReceiverHermesCode;
 }
 
 // =================================================================

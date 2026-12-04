@@ -30,7 +30,9 @@
 #include <QtTest/QtTest>
 
 #include "core/P1RadioConnection.h"
+#include "core/HardwareProfile.h"
 #include "core/codec/CodecContext.h"
+#include "core/codec/P1CodecStandard.h"
 
 using namespace Longpath;
 
@@ -358,6 +360,172 @@ private slots:
 
         QVERIFY(conn.forceBank11NextForTest());
         QVERIFY(conn.forceBank0NextForTest());
+    }
+
+    // ── 11. Two-receiver radios set as a HERMES / ANAN-10 / ANAN-100 ────────
+    //
+    // Taken over from upstream NereusSDR v2026.12.0 @0be988032.
+    // P1CodecStandard::hermesHasTwoReceivers (sources there). selectCodec hands
+    // the codec discovery's board byte and firmware code; the codec's
+    // PureSignal config, fed back through applyPsDdcConfig as ReceiverManager
+    // does, must then give the 10E wire: two receivers, both tuned to the TX
+    // frequency while PureSignal transmits (networkproto1.c:484-511
+    // [v2.10.3.15], nddc == 2), the PureSignal bit in bank 11 C2 bit 6
+    // (networkproto1.c:599 [v2.10.3.15]; the 10E firmware's PureSignal_enable,
+    // TAPR Hermes10E_v1.5.qar Hermes.v:1779 [@e7c6584]), and the pair on
+    // frame slots 0 + 1.
+    void twoReceiverRadio_setAsHermesModel_data() {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<int>("code");
+        QTest::addColumn<int>("model");
+        QTest::addColumn<bool>("two");
+        // TAPR ANAN-10E v1.5 firmware reports a Hermes board byte, code 15.
+        QTest::newRow("TAPR 10E v1.5 as HERMES")
+            << int(HPSDRHW::Hermes) << 15 << int(HPSDRModel::HERMES) << true;
+        QTest::newRow("TAPR 10E v1.3 as ANAN-10")
+            << int(HPSDRHW::Hermes) << 13 << int(HPSDRModel::ANAN10) << true;
+        QTest::newRow("TAPR 10E v1.5 as ANAN-10E")
+            << int(HPSDRHW::Hermes) << 15 << int(HPSDRModel::ANAN10E) << true;
+        QTest::newRow("Hermes II board as ANAN-10")
+            << int(HPSDRHW::HermesII) << 103 << int(HPSDRModel::ANAN10) << true;
+        QTest::newRow("Hermes II board as ANAN-100")
+            << int(HPSDRHW::HermesII) << 103 << int(HPSDRModel::ANAN100) << true;
+        QTest::newRow("Hermes II board as ANAN-100B")
+            << int(HPSDRHW::HermesII) << 103 << int(HPSDRModel::ANAN100B) << true;
+        // Four-receiver Hermes firmware keeps Thetis's map.
+        QTest::newRow("Hermes v3.3 as HERMES")
+            << int(HPSDRHW::Hermes) << 33 << int(HPSDRModel::HERMES) << false;
+        QTest::newRow("ANAN-10/100 v3.2b as ANAN-100")
+            << int(HPSDRHW::Hermes) << 32 << int(HPSDRModel::ANAN100) << false;
+        QTest::newRow("Hermes v2.9 as ANAN-10")
+            << int(HPSDRHW::Hermes) << 29 << int(HPSDRModel::ANAN10) << false;
+    }
+
+    void twoReceiverRadio_setAsHermesModel() {
+        QFETCH(int, board);
+        QFETCH(int, code);
+        QFETCH(int, model);
+        QFETCH(bool, two);
+        const auto hm = static_cast<HPSDRModel>(model);
+
+        P1RadioConnection conn;
+        conn.setDiscoveredRadioForTest(static_cast<HPSDRHW>(board), code,
+                                       profileForModel(hm));
+        const auto* codec = dynamic_cast<const P1CodecStandard*>(conn.codecForTest());
+        QVERIFY(codec != nullptr);
+        QCOMPARE(int(codec->discoveredBoard()), board);
+        QCOMPARE(codec->protocol1FirmwareVersion(), code);
+        // The Hermes-model rule itself; ANAN10E / ANAN100B take the map from
+        // their own switch cases.
+        const bool tenE = hm == HPSDRModel::ANAN10E || hm == HPSDRModel::ANAN100B;
+        QCOMPARE(codec->hermesHasTwoReceivers(hm), two && !tenE);
+
+        conn.setReceiverFrequency(0, 14'200'000);
+        conn.setReceiverFrequency(1, 21'300'000);
+        conn.setTxFrequency(7'150'000);
+        conn.setPuresignalRun(true);
+        conn.setMox(true);
+        conn.applyPsDdcConfig(codec->applyPureSignalDdcConfig(
+            hm, /*ps=*/true, /*diversity=*/false, /*mox=*/true,
+            96000, 48000, /*rx2=*/false, 0, 0));
+
+        const int receivers = two ? 2 : 4;
+        QCOMPARE(conn.psNDdcForTest(), receivers);
+        QCOMPARE(conn.activeRxCountForTest(), receivers);
+        // Bank 0 C4 bits 3-5 carry nddc - 1 (networkproto1.c:470 [v2.10.3.15]).
+        const QByteArray bank0 = conn.captureBank0ForTest();
+        QCOMPARE((quint8(bank0[4]) >> 3) & 0x07, receivers - 1);
+        QCOMPARE(readFreqBE(conn.captureBank2ForTest()),
+                 two ? quint64(7'150'000) : quint64(14'200'000));
+        QCOMPARE(readFreqBE(conn.captureBank3ForTest()),
+                 two ? quint64(7'150'000) : quint64(21'300'000));
+        QVERIFY(quint8(conn.captureBank11ForTest()[2]) & 0x40);
+    }
+
+    // ── 12. Which models and reports take the two-receiver map ──────────────
+    //
+    // Longpath has no per-model applyDdcAssignment (upstream's
+    // tst_p1_ddc_layout_per_model), so the same table is checked on the half
+    // that drives the Protocol 1 wire: applyPureSignalDdcConfig.
+    //   ANAN10E / ANAN100B models: always (Thetis console.cs:8461-8464 [v2.10.3.15]).
+    //   HERMES / ANAN10 / ANAN100 models: on a Hermes II board byte (piHPSDR
+    //     DEVICE_HERMES2, old_protocol.c:825-826 [@4aa95c5]), or with firmware
+    //     code 13 to 19 (TAPR 10E v1.3 to v1.5 and Hermes v1.4 to v1.9, which
+    //     report a Hermes board byte; TAPR OpenHPSDR-Firmware [@e7c6584]).
+    //   Everything else keeps four. Code 4 is Hermes v0.4, 12 (10E v1.2) has
+    //   no archive to confirm it, 46 is Hermes v4.6, a two-day working build
+    //   with no archive; 20, 29, 32 and 33 are Hermes v2.0, v2.9, ANAN-10/100
+    //   v3.2b and Hermes v3.3, all four receivers; 103 is the lowest Hermes II
+    //   code Thetis accepts (NetworkIO.cs:136-143 [v2.10.3.15]).
+    // Every PureSignal / MOX state is checked for receiver count and the
+    // feedback / monitor pair.
+    void twoReceiverMap_perModelAndReport_data() {
+        QTest::addColumn<int>("model");
+        QTest::addColumn<int>("board");
+        QTest::addColumn<int>("code");
+        QTest::addColumn<bool>("two");
+        const HPSDRModel models[] = {
+            HPSDRModel::HERMES, HPSDRModel::ANAN10, HPSDRModel::ANAN100,
+            HPSDRModel::ANAN10E, HPSDRModel::ANAN100B, HPSDRModel::ANAN_G2E,
+        };
+        struct Report { HPSDRHW board; int code; const char* name; };
+        const Report reports[] = {
+            {HPSDRHW::Unknown,  0,   "unknown"},
+            {HPSDRHW::Hermes,   4,   "hermes code 4"},
+            {HPSDRHW::Hermes,   11,  "hermes code 11"},
+            {HPSDRHW::Hermes,   12,  "hermes code 12"},
+            {HPSDRHW::Hermes,   13,  "hermes code 13"},
+            {HPSDRHW::Hermes,   15,  "hermes code 15"},
+            {HPSDRHW::Hermes,   19,  "hermes code 19"},
+            {HPSDRHW::Hermes,   20,  "hermes code 20"},
+            {HPSDRHW::Hermes,   29,  "hermes code 29"},
+            {HPSDRHW::Hermes,   32,  "hermes code 32"},
+            {HPSDRHW::Hermes,   33,  "hermes code 33"},
+            {HPSDRHW::Hermes,   46,  "hermes code 46"},
+            {HPSDRHW::HermesII, 103, "hermes2 code 103"},
+            {HPSDRHW::HermesII, 15,  "hermes2 code 15"},
+        };
+        for (const HPSDRModel m : models) {
+            const bool tenE = m == HPSDRModel::ANAN10E || m == HPSDRModel::ANAN100B;
+            const bool ruled = m == HPSDRModel::HERMES || m == HPSDRModel::ANAN10
+                || m == HPSDRModel::ANAN100;
+            for (const Report& r : reports) {
+                const bool two = tenE
+                    || (ruled && (r.board == HPSDRHW::HermesII
+                                  || (r.code >= 13 && r.code <= 19)));
+                QTest::addRow("model %d %s", int(m), r.name)
+                    << int(m) << int(r.board) << r.code << two;
+            }
+        }
+    }
+
+    void twoReceiverMap_perModelAndReport() {
+        QFETCH(int, model);
+        QFETCH(int, board);
+        QFETCH(int, code);
+        QFETCH(bool, two);
+        const auto hm = static_cast<HPSDRModel>(model);
+        P1CodecStandard codec;
+        codec.setDiscoveredBoard(static_cast<HPSDRHW>(board));
+        codec.setProtocol1FirmwareVersion(code);
+        const bool tenE = hm == HPSDRModel::ANAN10E || hm == HPSDRModel::ANAN100B;
+        QCOMPARE(codec.hermesHasTwoReceivers(hm), two && !tenE);
+
+        for (const bool ps : {false, true}) {
+            for (const bool mox : {false, true}) {
+                const PsDdcConfig cfg = codec.applyPureSignalDdcConfig(
+                    hm, ps, /*diversity=*/false, mox, 96000, 48000,
+                    /*rx2=*/false, 0, 0);
+                QCOMPARE(cfg.p1RxCount, two ? 2 : 4);
+                QCOMPARE(cfg.nDdc, two ? 2 : 4);
+                if (ps && mox) {
+                    // ANAN-10E map: feedback on DDC0, TX monitor on DDC1
+                    // (psDdcConfigHermesIIClass); Hermes map: DDC2 + DDC3.
+                    QCOMPARE(cfg.psFbDdc,  two ? 0 : 2);
+                    QCOMPARE(cfg.txMonDdc, two ? 1 : 3);
+                }
+            }
+        }
     }
 };
 
