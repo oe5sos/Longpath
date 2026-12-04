@@ -1193,7 +1193,22 @@ const imBalken = (e) => {
   const y = panPunkt(e)[1];
   return y >= y0 - 3 && y <= y0 + 4 + 3;
 };
+// Runde 58: am dBm-Streifen ziehen schiebt den Bereich wie m_draggingDbm
+// (refLevel = Start + dy * Bereich / specH, -160..+20). Die Pfeilreihe
+// oben (▲▼) ist HTML und faengt ihre Klicks selbst.
+const imDbmStreifen = (e) => {
+  if (!istNb()) { return false; }
+  const [x, y] = panPunkt(e);
+  return x >= achseBreite() && y >= 18 && y < panHoehe - 32;
+};
+let dbmZieh = null;
 pan.addEventListener('pointerdown', (e) => {
+  if (imDbmStreifen(e) && e.button === 0) {
+    e.stopPropagation(); e.preventDefault();
+    try { pan.setPointerCapture(e.pointerId); } catch (x) {}
+    dbmZieh = { y: e.clientY, v: nbVersatzDb };
+    return;
+  }
   if (imLiveKnopf(e)) {
     e.stopPropagation(); e.preventDefault();
     wfLiveSetzen(true);
@@ -1206,6 +1221,15 @@ pan.addEventListener('pointerdown', (e) => {
   }
 });
 pan.addEventListener('pointermove', (e) => {
+  if (dbmZieh) {
+    e.stopPropagation();
+    const rp = pan.getBoundingClientRect();
+    const hSpek = (panHoehe - 32) * (rp.height / panHoehe);
+    const bereich = nbDeckeDb || NB_SPANNE_DB;
+    const ziel = dbmZieh.v + (e.clientY - dbmZieh.y) * bereich / Math.max(1, hSpek);
+    nbVersatz(ziel - nbVersatzDb, false);
+    return;
+  }
   if (balkenZieh) {
     e.stopPropagation();
     const r = $('scope').getBoundingClientRect();
@@ -1220,9 +1244,15 @@ pan.addEventListener('pointermove', (e) => {
     return;
   }
   // Notebook: sonst Fadenkreuz wie SpectrumWidget (Qt::CrossCursor).
-  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize' : istNb() ? 'crosshair' : '';
+  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize'
+    : imDbmStreifen(e) ? 'ns-resize' : istNb() ? 'crosshair' : '';
 });
 ['pointerup', 'pointercancel'].forEach((ev) => pan.addEventListener(ev, (e) => {
+  if (dbmZieh) {
+    e.stopPropagation(); dbmZieh = null;
+    try { localStorage.setItem('handfunke.nbVersatz', String(nbVersatzDb)); } catch (x) {}
+    return;
+  }
   if (!balkenZieh) { return; }
   e.stopPropagation(); balkenZieh = null;
   try { localStorage.setItem('handfunke.panAnteil', String(panAnteil)); } catch (x) {}
@@ -1677,11 +1707,11 @@ function nbDecke(d) {
 // Mac (Decke -160..+20 dBm, der Boden wandert mit). Gemerkt im Browser.
 let nbVersatzDb = (() => { try { return Number(localStorage.getItem('handfunke.nbVersatz')) || 0; }
                            catch (e) { return 0; } })();
-function nbVersatz(d) {
+function nbVersatz(d, merken = true) {
   const decke = NB_GRID_MIN_DBM + nbVersatzDb + (nbDeckeDb || NB_SPANNE_DB);
   const neu = Math.max(-160, Math.min(20, decke + d));
   nbVersatzDb += neu - decke;
-  try { localStorage.setItem('handfunke.nbVersatz', String(nbVersatzDb)); } catch (e) {}
+  if (merken) { try { localStorage.setItem('handfunke.nbVersatz', String(nbVersatzDb)); } catch (e) {} }
   zeichneBild();
 }
 const SPOT_SCHRIFT = 16, SPOT_START = 0.5, SPOT_REIHEN = 3;
@@ -2032,8 +2062,10 @@ function zeichneBild() {
   const zielLo = fest ? NB_GRID_MIN_DBM + nbVersatzDb : nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
   const zielHi = !nbSpanne ? max + 8
     : (fest || nbDeckeDb) ? zielLo + nbSpanne : Math.max(zielLo + nbSpanne, max + 8);
-  state.specMin = state.specMin * 0.9 + zielLo * 0.1;
-  state.specMax = state.specMax * 0.9 + zielHi * 0.1;
+  // Fest (Notebook mit dBm): sofort, wie m_refLevel am Mac -- Ziehen am
+  // Streifen, Rad und ▲▼ sollen nicht nachgleiten (Runde 58).
+  state.specMin = fest ? zielLo : state.specMin * 0.9 + zielLo * 0.1;
+  state.specMax = fest ? zielHi : state.specMax * 0.9 + zielHi * 0.1;
   const lo = state.specMin, hi = Math.max(state.specMax, lo + 20);
   const y = (db) => H - ((db - lo) / (hi - lo)) * H;
 
