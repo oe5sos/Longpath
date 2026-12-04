@@ -406,3 +406,13 @@ Vorlage: zwei Bildschirmfotos von Martin, 18:08, Longpath und App nebeneinander 
 | Feinschritt-Kästchen „− 100 Hz +“ am Notebook aus; Longpath hat es nicht, die Schrittweite steht in den Pillen | — | stil.css |
 
 Am Gerät ungeprüft: ob das Rauschen jetzt auf der Höhe des Macs liegt. Ein Rest kann bleiben, weil die Brücke der Flex 1024 Punkte abverlangt, Longpath 4096.
+
+### Runde 26b (2026-12-04, Martins Bild 18:21: Rauschen jetzt S4–S5 wie am Mac)
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Panadapter-Skala am Notebook fest −116,17 … −21,17 dBm wie am Mac; vorher wanderte der Boden mit dem Rauschen. Nur mit dBm vom Server; ▲▼ stellen die Decke wie bisher | `DisplayGridMin`/`DisplayGridMax` | app.js |
+| „LIM 2.50“ statt „LIM 2.5“ an der Stehwelle | Bild 18:08 | app.js, index.html |
+| „SIGNAL AVER.“ statt „SIGNAL“ am S-Meter, PK dahinter gerückt | Bild 18:08 | stil.css |
+
+Bewusst nicht: „1.00“ an der Stehwelle in Ruhe. Ohne Senden gibt es keinen Messwert; die App bleibt bei „—“.

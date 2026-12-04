@@ -1552,6 +1552,7 @@ function frequenzSkala(W, y0, h) {
 // steht die Schrift frei. Was in drei Reihen keinen Platz findet, kommt wie
 // am Mac in ein Abzeichen "+N" (je 40 px gesammelt) unter der letzten Reihe.
 const NB_SPANNE_DB = 95;   // Martins DisplayGridMax - DisplayGridMin
+const NB_GRID_MIN_DBM = -116.17;   // Martins DisplayGridMin (Decke -21.17)
 // ▲▼ oben rechts im Panadapter (2026-12-03) wie am Mac
 // (SpectrumWidget.cpp, Pfeilreihe des dBm-Streifens): ▲ hebt die Decke um
 // 10 dB, ▼ senkt sie, der Boden bleibt; mindestens 10 dB. Wer einmal
@@ -1898,10 +1899,17 @@ function zeichneBild() {
   // 95 dB (DisplayGridMin -116.17 … DisplayGridMax -21.17). Hier dieselbe
   // Spanne; der Boden folgt dem Rauschen, das wie am Bild vom 30.11. im
   // unteren Sechstel liegt. Ein Traeger ueber der Decke hebt sie an.
+  //
+  // 2026-12-04: seit Runde 26 gemittelt wie am Mac, liegen die Pegel auf
+  // dessen Hoehe (Rauschen S4-S5 an der Flex). Darum jetzt FEST wie dort:
+  // Boden DisplayGridMin, Decke DisplayGridMax, ein Traeger hebt sie nicht.
+  // ▲▼ stellen die Decke wie bisher. Nur mit dBm vom Server -- die eigene
+  // FFT (Rueckfall) ist nicht geeicht und behaelt den wandernden Boden.
   const nbSpanne = istNb() ? (nbDeckeDb || NB_SPANNE_DB) : 0;
-  const zielLo = nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
+  const fest = nbSpanne && state.hatSpektrumstrom;
+  const zielLo = fest ? NB_GRID_MIN_DBM : nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
   const zielHi = !nbSpanne ? max + 8
-    : nbDeckeDb ? zielLo + nbSpanne : Math.max(zielLo + nbSpanne, max + 8);
+    : (fest || nbDeckeDb) ? zielLo + nbSpanne : Math.max(zielLo + nbSpanne, max + 8);
   state.specMin = state.specMin * 0.9 + zielLo * 0.1;
   state.specMax = state.specMax * 0.9 + zielHi * 0.1;
   const lo = state.specMin, hi = Math.max(state.specMax, lo + 20);
@@ -5171,7 +5179,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     // „PK 1.4 · LIM 2.5" wie am Mac; LIM ist eine Eigenschaft der Skala und
     // bleibt auch ohne Messung stehen (NeedleInstrument::refreshFooter).
     const pkW = zeigerW.spitze();
-    const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(2)) + ' · LIM 2.5';
+    const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(2)) + ' · LIM 2.50';
     if ($('swrPkLim').textContent !== pkWt) { $('swrPkLim').textContent = pkWt; }
     // Leistung daneben, nach derselben Regel: nur beim Senden und nur frisch.
     const p = link.st.txPower;

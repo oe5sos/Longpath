@@ -1294,7 +1294,7 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
   body.nb #instrumente .kopf .chipw{position:absolute;right:12px;bottom:9px;
     font:700 22px/1 ui-monospace,"SF Mono",Menlo,monospace;background:none!important;border:0!important;
     box-shadow:none!important;padding:0}
-  body.nb #instrumente .meter::after{content:"SIGNAL";position:absolute;left:12px;bottom:12px;
+  body.nb #instrumente .meter::after{content:"SIGNAL AVER.";position:absolute;left:12px;bottom:12px;
     font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#909096}
   body.nb #swrBox::after{content:"SWR";position:absolute;left:12px;bottom:12px;
     font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#909096}
@@ -1493,7 +1493,7 @@ svg .tlK text{fill:#c4c4ca}
 @media (min-width: 900px){
   body.nb #instrumente .pkLim{display:block;position:absolute;bottom:13px;
     font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630;white-space:nowrap}
-  body.nb #sPkLim{left:74px}
+  body.nb #sPkLim{left:122px}   /* hinter „SIGNAL AVER.“ (2026-12-04) */
   body.nb #swrPkLim{left:52px}
 }
 
