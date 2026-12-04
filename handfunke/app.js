@@ -1673,6 +1673,17 @@ function nbDecke(d) {
   try { localStorage.setItem('handfunke.nbSpanne', String(nbDeckeDb)); } catch (e) {}
   zeichneBild();
 }
+// Runde 56: Shift+Rad schiebt den ganzen Bereich um 5 dB wie m_refLevel am
+// Mac (Decke -160..+20 dBm, der Boden wandert mit). Gemerkt im Browser.
+let nbVersatzDb = (() => { try { return Number(localStorage.getItem('handfunke.nbVersatz')) || 0; }
+                           catch (e) { return 0; } })();
+function nbVersatz(d) {
+  const decke = NB_GRID_MIN_DBM + nbVersatzDb + (nbDeckeDb || NB_SPANNE_DB);
+  const neu = Math.max(-160, Math.min(20, decke + d));
+  nbVersatzDb += neu - decke;
+  try { localStorage.setItem('handfunke.nbVersatz', String(nbVersatzDb)); } catch (e) {}
+  zeichneBild();
+}
 const SPOT_SCHRIFT = 16, SPOT_START = 0.5, SPOT_REIHEN = 3;
 let dbmStreifen = null;   // Runde 40, siehe den S-Streifen
 function spotsWieAmMac(W, H) {
@@ -2018,7 +2029,7 @@ function zeichneBild() {
   // FFT (Rueckfall) ist nicht geeicht und behaelt den wandernden Boden.
   const nbSpanne = istNb() ? (nbDeckeDb || NB_SPANNE_DB) : 0;
   const fest = nbSpanne && state.hatSpektrumstrom;
-  const zielLo = fest ? NB_GRID_MIN_DBM : nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
+  const zielLo = fest ? NB_GRID_MIN_DBM + nbVersatzDb : nbSpanne ? min - NB_SPANNE_DB / 6 : min - 6;
   const zielHi = !nbSpanne ? max + 8
     : (fest || nbDeckeDb) ? zielLo + nbSpanne : Math.max(zielLo + nbSpanne, max + 8);
   state.specMin = state.specMin * 0.9 + zielLo * 0.1;
@@ -3159,21 +3170,38 @@ function rastAbstimmen(n) {
 let radPixel = 0, radZuletzt = 0;
 $('scope').addEventListener('wheel', (e) => {
   e.preventDefault();
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; }
+  // Am Mac macht das System aus Shift+Rad ein waagrechtes Rad (deltaX).
+  const shiftRad = e.shiftKey && !e.deltaY && istNb();
+  const dy = shiftRad ? e.deltaX : e.deltaY;
+  if (!shiftRad && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; }
   let n = 0;
   if (e.deltaMode === 0) {             // Pixel (Trackpad, die meisten Maeuse)
-    radPixel += -e.deltaY;
+    radPixel += -dy;
     n = Math.trunc(radPixel / 15);
     radPixel -= n * 15;
   } else {                             // Zeilen/Seiten: ein Schritt je Ereignis
-    n = e.deltaY < 0 ? 1 : (e.deltaY > 0 ? -1 : 0);
+    n = dy < 0 ? 1 : (dy > 0 ? -1 : 0);
   }
   n = Math.max(-1, Math.min(1, n));
   if (!n) { return; }
   const jetzt = performance.now();
   if (jetzt - radZuletzt < 50) { return; }
   radZuletzt = jetzt;
+  // Runde 56: ueber dem dBm-Streifen stellt das Rad den Bereich wie
+  // SpectrumWidget::wheelEvent (stripX, my < specH): je Raste 5 dB, nach
+  // oben enger, der Boden bleibt, 10..200 dB.
+  if (istNb()) {
+    const rp = pan.getBoundingClientRect();
+    const x = e.clientX - rp.left, y = e.clientY - rp.top;
+    if (rp.width && x >= rp.width * achseAnteil() && y >= 0 && y < (panHoehe - 32) * rp.height / panHoehe) {
+      const alt = nbDeckeDb || NB_SPANNE_DB;
+      const neu = Math.max(10, Math.min(200, alt - n * 5));
+      if (neu !== alt) { nbDecke(neu - alt); }
+      return;
+    }
+  }
   if (e.ctrlKey || e.metaKey) { spanneStufe(n > 0 ? -1 : +1); return; }
+  if (e.shiftKey && istNb()) { nbVersatz(n > 0 ? 5 : -5); return; }
   rastAbstimmen(n);
 }, { passive: false });
 // ── Tastenkuerzel wie Longpath (Runde 41) ─────────────────────────────
