@@ -2272,8 +2272,12 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
   body.nb .dtSpotTab{max-height:none}
   body.nb .dtSpotTab th.r,body.nb .dtSpotTab td.r{text-align:right}
   body.nb .dtSpotTab tbody tr:nth-child(even){background:#0e0e10}
-  body.nb .dtSpotTab tbody tr{cursor:pointer}
-  body.nb .dtSpotTab tbody tr:hover{background:linear-gradient(#131317,#0d0d10)}
+  /* Runde 62: keine Hover-Flaeche (tableStyle kennt keine), dafuer die
+     Auswahl wie ::item:selected -- Mulde kGlassSelTop -> kGlassSelBot,
+     Schrift kGlassSelText. Gewaehlt per Klick, abgestimmt per Doppelklick. */
+  body.nb .dtSpotTab tbody tr{cursor:default}
+  body.nb .dtSpotTab tbody tr.gewaehlt{background:linear-gradient(#131317,#0d0d10)}
+  body.nb .dtSpotTab tbody tr.gewaehlt td{color:#f0f0f4}
   body.nb .dtSpotTab td.c{width:auto}
   body.nb .dtSpotTab td:nth-child(5){width:100%;color:#7e7e85}
   body.nb .dtSpots .dtSpotListe{overflow-y:auto}

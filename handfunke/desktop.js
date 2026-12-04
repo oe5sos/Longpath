@@ -33,6 +33,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   let modus = 'handy';
   let gebaut = [];                   // neu angelegte Huellen, beim Aufraeumen weg
   let logZeilen = null, fbText = null, spotKoerper = null;
+  let spotWahl = '';   // gewaehlte Zeile der Spot List (Runde 62), Ruf@Hz
   let spotAbrufMs = Date.now();   // Zeitpunkt des letzten Spot-Abrufs (spotsende)
   link.addEventListener('spotsende', () => { spotAbrufMs = Date.now(); });
 
@@ -442,9 +443,25 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Bild seine Marken malt. Antippen stimmt ab wie ein Tipp auf die Marke.
       const sp = mk('<div class="schicht dtPnl dtSpots"><div class="dtLogKopf"><span class="caps">Spots</span><span class="capsWert" id="dtSpotZahl"></span></div><div class="dtSpotListe" role="list"></div></div>');
       spotKoerper = sp.querySelector('.dtSpotListe');
+      // Runde 62: am Notebook wie die Spot List (SpotHubDialog, QTableView
+      // SingleSelection): ein Klick waehlt die Zeile, erst der Doppelklick
+      // stimmt ab (doubleClicked -> tuneRequested). Telefon/Tablet: ein Tipp
+      // stimmt ab wie bisher.
       spotKoerper.addEventListener('click', (e) => {
         const z = e.target.closest('.spZ');
-        if (z && z.dataset.hz) { spotWaehlen(Number(z.dataset.hz)); }
+        if (!z || !z.dataset.hz) { return; }
+        if (document.body.classList.contains('nb')) {
+          spotWahl = z.dataset.ruf + '@' + z.dataset.hz;
+          spotKoerper.querySelectorAll('.spZ.gewaehlt').forEach((x) => x.classList.remove('gewaehlt'));
+          z.classList.add('gewaehlt');
+          return;
+        }
+        spotWaehlen(Number(z.dataset.hz));
+      });
+      spotKoerper.addEventListener('dblclick', (e) => {
+        const z = e.target.closest('.spZ');
+        if (!z || !z.dataset.hz || !document.body.classList.contains('nb')) { return; }
+        spotWaehlen(Number(z.dataset.hz));
       });
       // Rechtsklick wie die Spot List am Mac (Runde 43).
       spotKoerper.addEventListener('contextmenu', (e) => {
@@ -1399,7 +1416,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Zeit ist aus dem Alter zurueckgerechnet, mehr liefert spot_zeile nicht.
       const neu = document.body.classList.contains('nb')
         ? (liste.length ? '<table class="dtLogTab dtSpotTab"><thead><tr><th>Time</th><th class="r">Freq (kHz)</th><th>DX Call</th><th>Mode</th><th>Source</th></tr></thead><tbody>' +
-          liste.map((z) => `<tr class="spZ" data-hz="${z.hz}" data-ruf="${esc(z.ruf)}"><td class="m">${uhr(z.alterSek)}</td><td class="m r">${(z.hz / 1000).toFixed(1)}</td>` +
+          liste.map((z) => `<tr class="spZ${spotWahl === z.ruf + '@' + z.hz ? ' gewaehlt' : ''}" data-hz="${z.hz}" data-ruf="${esc(z.ruf)}"><td class="m">${uhr(z.alterSek)}</td><td class="m r">${(z.hz / 1000).toFixed(1)}</td>` +
             `<td class="c">${esc(z.ruf)}</td><td>${esc(z.mode)}</td><td>${esc(z.quelle)}</td></tr>`).join('') + '</tbody></table>'
           : '<div class="dtKlein">keine Spots im Ausschnitt</div>')
         : liste.length ? liste.map((z) => `<div class="spZ" role="listitem" data-hz="${z.hz}"><b>${esc(z.ruf)}</b>` +
