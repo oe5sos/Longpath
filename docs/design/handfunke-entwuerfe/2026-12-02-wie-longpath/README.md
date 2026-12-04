@@ -660,3 +660,20 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   RAUSCHMINDERUNG). Spot-Menü, Tooltip und Hinweise stehen nicht in `longpath_de.ts`, also auch am
   Mac englisch. Rechtsklick ins leere Spektrum (Add slice / Float / Calibrate / KiwiSDR) geht
   über TCI nicht.
+
+## Runden 61–64 (2026-12-04, Nacht) — Kurve, Spot List, Hover, Log
+
+- **61 Kurve wie bei Martin:** DisplayTraceHalo/SoftEdge an, also ein Hof in Kurvenfarbe (0,22 → 0
+  über 3 px je Seite), Kurve mit Deckkraft 0,9 (kTraceAlpha). Dazu Peak Hold (DisplayPeakHoldEnabled,
+  Reset 1000 ms): 0,75 px, Deckkraft 0,55. Neu bei jedem neuen Ausschnitt.
+- **62 Spot List:** Ein Klick wählt die Zeile (Mulde), erst der Doppelklick stimmt ab, wie
+  `SpotHubDialog`. Keine Hover-Fläche mehr.
+- **63 Hover in beide Richtungen:**
+  - Ein Rufzeichen im Bild wählt seine Zeile in der Spot List.
+  - Eine Zeile unter der Maus bekommt im Bild einen gelben Rahmen (2 px, #ffff00/220).
+  - Aus der Prüfung von 54–61: Der Strich beim Wischen steht auf der gerasteten Frequenz.
+- **64 Log-Tabelle** im Rotor/Log wählbar (Mulde), wie `m_recent`.
+- **Gefunden, nicht geändert:** Die Mem-Tabelle am Mac (`MemoryDialog`) wählt mit kAccent #4a7ba8,
+  also blau. Die App macht es gleich; das widerspricht aber der Regel „kein Auswahl-Blau“. Frage an
+  Martin zusammen mit der Mem-Frage. Gradient, TX-Filter und die Overlay-Schlüssel S-Meter/Kompass
+  wirken bei Martin nicht oder nur beim Senden.
