@@ -231,6 +231,46 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
   await js(`localStorage.removeItem('handfunke.anzeige'); localStorage.removeItem('handfunke.smeter'); return 1;`);
 }
 
+// ── 5b. Leere Spalte faellt weg (Runde 25) ─────────────────────────────────
+console.log('\n✕ Combined, Spalten\n');
+{
+  const r = await js(`const o = {};
+    const breit = () => document.getElementById('dtMitte').getBoundingClientRect().width;
+    o.vorher = breit();
+    const c = document.getElementById('dtCombined'); o.hatX = !!(c && c.querySelector('.dtFkZu'));
+    c.querySelector('.dtFkZu').click();
+    await new Promise(r => setTimeout(r, 100));
+    o.ohne = document.getElementById('dtGitter').classList.contains('ohneRechts');
+    o.nachher = breit();
+    o.rechtsKante = Math.round(window.innerWidth - document.getElementById('dtMitte').getBoundingClientRect().right);
+    return o;`);
+  pruefe('Combined hat ein ✕', r.hatX);
+  pruefe('✕ Combined: rechte Spalte faellt weg', r.ohne);
+  pruefe('Panadapter waechst um die Spalte', r.nachher - r.vorher >= 340, `${Math.round(r.vorher)} -> ${Math.round(r.nachher)}`);
+  pruefe('Rand rechts wie links (14 px)', Math.abs(r.rechtsKante - 14) <= 1, `${r.rechtsKante} px`);
+  await laden();
+  const n = await js(`const o = {};
+    o.ohne = document.getElementById('dtGitter').classList.contains('ohneRechts');
+    document.querySelector('.dtPlus').click();
+    const e = [...document.querySelectorAll('.dtPlusEintrag')]; o.liste = e.map(x => x.textContent);
+    e[0].click(); await new Promise(r => setTimeout(r, 100));
+    o.zurueck = !document.getElementById('dtGitter').classList.contains('ohneRechts') &&
+      document.getElementById('dtCombined').getBoundingClientRect().height > 0;
+    o.zuLs = localStorage.getItem('handfunke.zu'); return o;`);
+  pruefe('bleibt nach dem Neuladen zu', n.ohne);
+  pruefe('„+" listet Combined', n.liste.length === 1 && /Combined/.test(n.liste[0]), n.liste.join(','));
+  pruefe('und holt die Spalte zurueck', n.zurueck && n.zuLs === '[]', n.zuLs);
+  // Links alle zu: die linke Spalte faellt ebenso weg.
+  const l = await js(`const o = {};
+    for (const x of [...document.querySelectorAll('#dtLinks .dtFkZu')]) { if (x.offsetParent) { x.click(); } }
+    await new Promise(r => setTimeout(r, 100));
+    o.ohne = document.getElementById('dtGitter').classList.contains('ohneLinks');
+    o.links = Math.round(document.getElementById('dtMitte').getBoundingClientRect().left);
+    localStorage.setItem('handfunke.zu', '[]'); return o;`);
+  pruefe('alles links zu: linke Spalte faellt weg', l.ohne && Math.abs(l.links - 14) <= 1, `${l.links} px`);
+  await laden();
+}
+
 // ── 6. Kopfregler ──────────────────────────────────────────────────────────
 console.log('\nKopfregler (Lautstaerke)\n');
 {

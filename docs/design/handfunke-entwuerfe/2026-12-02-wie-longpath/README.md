@@ -384,3 +384,12 @@ stellt die Flex auf die Fensterbreite (xpixels).
   60-Hz-Takt hält.
 - Kopfregler: Ziehen über eine eigene Marke statt `hasPointerCapture`;
   scheiterte das Einfangen, warf es und der Druck verpuffte.
+
+## Runde 25 (2026-12-04)
+
+- ✕ auch am Combined (rechte Spalte), wie am Mac jedes Applet. Nur der
+  eigene Kopf schließt — Log und Rotor in seinen Reitern nicht.
+- Leere Spalte fällt weg: sind alle Panels einer Seite zu, wächst der
+  Panadapter in die Fläche (Rand bleibt 14 px). „+" holt sie zurück.
+- Prüfstand `pruefe-notebook.mjs`: +8 Prüfungen (Combined zu, Breite,
+  Rand, Neuladen, „+", linke Spalte leer).

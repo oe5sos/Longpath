@@ -208,7 +208,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
 
     // Rechts: Kopf, Combined (Frequenz, Filterbreite, Schritt, AGC, RIT/XIT),
     // Regler, Mikrofon. Der Rotor ist ein Blatt (Tipp auf den Kompass).
-    const comb = mk('<div class="schicht dtPnl"><div class="caps">Combined</div>' +
+    const comb = mk('<div id="dtCombined" class="schicht dtPnl"><div class="caps">Combined</div>' +
       '<div id="dtComb"></div>' +
       '<div class="dtZeile dtFb"><span class="caps">Filterbreite</span><span id="dtFb" class="dtW">—</span></div>' +
       '<div class="dtZeile dtFb"><span class="caps">Schritt</span><span id="dtSchr" class="dtW">100 Hz</span></div>' +
@@ -677,7 +677,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
 
     gitter.append(links, mitte, rechts);
     document.body.prepend(gitter);
-    if (nb) { fensterKnoepfe(gitter); }
+    if (nb) { fensterKnoepfe(gitter); spaltenAnpassen(); }
     // Sendeleiste und Fusszeile bleiben, wo sie sind (fest unten).
   }
 
@@ -702,6 +702,22 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     const liste = new Set(zuGemerkt());
     zu ? liste.add(name) : liste.delete(name);
     try { localStorage.setItem('handfunke.zu', JSON.stringify([...liste])); } catch (e) {}
+    spaltenAnpassen();
+  }
+  // Leere Spalte faellt weg (Runde 25): sind alle Panels einer Seite zu,
+  // waechst der Panadapter in die Flaeche wie am Mac, statt neben einem
+  // leeren Streifen zu stehen. Leer heisst: kein sichtbarer Panelkopf.
+  function spaltenAnpassen() {
+    const g = $('dtGitter');
+    if (!g) { return; }
+    g.classList.remove('ohneLinks', 'ohneRechts');
+    const leer = (sel) => {
+      const sp = g.querySelector(sel);
+      return !!sp && ![...sp.querySelectorAll('.dtFk')].some((f) => f.offsetParent !== null);
+    };
+    const l = leer('#dtLinks'), r = leer('#dtRechts');
+    g.classList.toggle('ohneLinks', l);
+    g.classList.toggle('ohneRechts', r);
   }
   // „+" wie AddWidgetButton/WidgetPicker: eine Liste der geschlossenen Panels.
   function plusMenue(knopf) {
@@ -757,9 +773,12 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         sMeterFlyout(optK);
       }
       // ✕ wie WindowTitleBar m_closeBtn (Runde 24): Panels der linken Spalte
-      // verschwinden, „+" am Ende der Bandleiste holt sie zurueck. Panadapter
-      // und Combined bleiben -- ohne sie bleibt eine leere Hauptflaeche.
-      const zuPanel = k.closest('#dtLinks') && (k.closest('.schicht') || k.closest('#ft8Feld') || k.closest('#swrBox'));
+      // verschwinden, „+" am Ende der Bandleiste holt sie zurueck. Seit
+      // Runde 25 auch das Combined rechts (am Mac schliesst jedes Applet);
+      // nur der Panadapter bleibt -- ohne ihn bleibt keine Hauptflaeche.
+      const zuPanel = (k.closest('#dtLinks') && (k.closest('.schicht') || k.closest('#ft8Feld') || k.closest('#swrBox'))) ||
+        // nur der eigene Kopf des Combined -- nicht Log/Rotor in seinen Reitern
+        (k.parentElement && k.parentElement.id === 'dtCombined' && k.parentElement);
       if (zuPanel) {
         const name = panelSchluessel(zuPanel);
         const x = fk.querySelector('.dtFkZu');

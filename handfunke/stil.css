@@ -1925,3 +1925,15 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtSchieber.dtVoll{display:flex}
   body.nb .dtSchieber.dtVoll input{flex:1 1 auto;width:100%}
 }
+
+/* Runde 25: leere Spalte faellt weg -- sind alle Panels einer Seite mit ✕
+   zu, bekommt der Panadapter die Flaeche (Spalte 0 breit, der Abstand
+   davor wird mit einem negativen Rand zurueckgeholt). */
+@media (min-width: 900px){
+  body.nb #dtGitter.ohneRechts{grid-template-columns:290px 1fr 0}
+  body.nb #dtGitter.ohneLinks{grid-template-columns:0 1fr 340px}
+  body.nb #dtGitter.ohneLinks.ohneRechts{grid-template-columns:0 1fr 0}
+  body.nb #dtGitter.ohneRechts #dtRechts,body.nb #dtGitter.ohneLinks #dtLinks{display:none}
+  body.nb #dtGitter.ohneRechts #dtMitte{margin-right:-10px}
+  body.nb #dtGitter.ohneLinks #dtMitte{margin-left:-10px}
+}
