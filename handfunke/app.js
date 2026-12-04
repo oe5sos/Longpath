@@ -1999,6 +1999,8 @@ function lupeZeichnen(W, H, l) {
   c.restore();
 }
 
+const PEAK_HALT_MS = 1000;
+let peakHalt = null, peakHaltZeit = 0;
 function zeichneBild() {
   // Runde 54: W ist die Frequenzachse (am Notebook 36 px schmaler als das
   // Feld, siehe achseBreite), WV die volle Breite fuer Grund und Streifen.
@@ -2195,7 +2197,40 @@ function zeichneBild() {
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
   // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
-  panCtx.strokeStyle = '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
+  if (nb) {
+    // Runde 61, Martins Einstellungen DisplayTraceHalo / DisplayTraceSoftEdge
+    // = True (KurvenStreifen.h): ein Hof in Kurvenfarbe, an der Linie
+    // Deckkraft 0,22 (kHofDeckkraft), nach aussen auf 0 in 2,5 Geraete-
+    // punkten je dpr (kHofPixel) -- also 3 Punkte je Seite. Drei Striche
+    // 6/4/2 breit mit 0,037/0,076/0,078 ergeben dieselbe Rampe in Stufen
+    // (0,04 / 0,11 / 0,18 von aussen nach innen).
+    panCtx.save();
+    panCtx.lineJoin = 'round';
+    for (const [b, a] of [[6, 0.037], [4, 0.076], [2, 0.078]]) {
+      panCtx.strokeStyle = 'rgba(194,146,79,' + a + ')'; panCtx.lineWidth = b; panCtx.stroke();
+    }
+    panCtx.restore();
+    // Peak Hold (DisplayPeakHoldEnabled True, DisplayPeakHoldResetMs 1000):
+    // laufendes Maximum, jede Sekunde neu ab dem jetzigen Bild; Strich
+    // 0,75 x Linienbreite, Deckkraft 0,55 (kPeakAlpha), ohne Hof.
+    if (state.hatSpektrumstrom) {
+      const jetzt = performance.now();
+      if (!peakHalt || peakHalt.length !== M || jetzt - peakHaltZeit >= PEAK_HALT_MS) {
+        peakHalt = Float32Array.from(quelle); peakHaltZeit = jetzt;
+      } else {
+        for (let i = 0; i < M; i++) { if (quelle[i] > peakHalt[i]) { peakHalt[i] = quelle[i]; } }
+      }
+      // Eigener Pfad: der aktuelle (die Kurve) bleibt fuer Strich und Fuellung stehen.
+      const p2 = new Path2D();
+      for (let i = 0; i < M; i++) {
+        const xx = (i + 0.5) * W / M, yy = y(peakHalt[i]);
+        i ? p2.lineTo(xx, yy) : p2.moveTo(xx, yy);
+      }
+      panCtx.strokeStyle = 'rgba(194,146,79,0.55)'; panCtx.lineWidth = 0.75; panCtx.stroke(p2);
+    } else { peakHalt = null; }
+  }
+  // Kurve mit Deckkraft 0,9 (kTraceAlpha) am Notebook.
+  panCtx.strokeStyle = nb ? 'rgba(194,146,79,0.9)' : '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
   if (nb && anzeigeOpt.fill > 0) {
     // Fill Alpha wie am Mac: Flaeche unter der Kurve in der Kurvenfarbe.
     panCtx.lineTo(W, H); panCtx.lineTo(0, H); panCtx.closePath();
