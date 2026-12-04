@@ -458,6 +458,33 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         }
         spotWaehlen(Number(z.dataset.hz));
       });
+      // Runde 63: Hover in beide Richtungen (siehe app.js spotHoverMelden).
+      const wahlZeigen = () => spotKoerper.querySelectorAll('.spZ').forEach((x) =>
+        x.classList.toggle('gewaehlt', spotWahl !== '' && x.dataset.ruf + '@' + x.dataset.hz === spotWahl));
+      let zeileUnterMaus = '';
+      spotKoerper.addEventListener('mouseover', (e) => {
+        const z = e.target.closest('.spZ');
+        const k = z && z.dataset.ruf ? z.dataset.ruf + '@' + z.dataset.hz : '';
+        if (k === zeileUnterMaus) { return; }
+        zeileUnterMaus = k;
+        document.dispatchEvent(new CustomEvent('lp-spotliste-hover',
+          { detail: k ? { ruf: z.dataset.ruf, hz: Number(z.dataset.hz) } : null }));
+      });
+      spotKoerper.addEventListener('mouseleave', () => {
+        if (!zeileUnterMaus) { return; }
+        zeileUnterMaus = '';
+        document.dispatchEvent(new CustomEvent('lp-spotliste-hover', { detail: null }));
+      });
+      const ausBild = (e) => {
+        if (!document.body.classList.contains('nb') || !spotKoerper) { return; }
+        const d = e.detail;
+        // Wie setHoveredPanadapterSpot: die Zeile waehlen; ohne Spot
+        // clearSelection().
+        spotWahl = d ? d.ruf + '@' + d.hz : '';
+        wahlZeigen();
+      };
+      document.addEventListener('lp-spot-hover', ausBild);
+      gebaut.push({ remove: () => document.removeEventListener('lp-spot-hover', ausBild) });
       spotKoerper.addEventListener('dblclick', (e) => {
         const z = e.target.closest('.spZ');
         if (!z || !z.dataset.hz || !document.body.classList.contains('nb')) { return; }

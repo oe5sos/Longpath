@@ -785,7 +785,12 @@ function zeichneKopf() {
         // das Bild steht aber (bildHalten).
         const kA = achseAnteil(), mH = wischMitteHz, spH = bildSpanneHz(0);
         const start = (mH && spH > 0 && wischHz) ? 50 + (wischHz - mH) / spH * 100 : 50;
-        const anteil = start * kA + (state.wischVersatzPx / b) * 100;
+        // Notebook: an der GERASTETEN Zielfrequenz wie am Mac (die Marke
+        // steht dort, wo abgestimmt wird) -- bei 1 kHz Schritt glitt der
+        // Strich sonst zwischen den Rasten und sprang beim Loslassen.
+        const anteil = (istNb() && mH && spH > 0 && state.wischZielHz)
+          ? (50 + (state.wischZielHz - mH) / spH * 100) * kA
+          : start * kA + (state.wischVersatzPx / b) * 100;
         c.style.left = Math.max(0, Math.min(100 * kA, anteil)).toFixed(2) + '%';
         c.style.opacity = '1';
       } else {
@@ -1764,6 +1769,13 @@ function spotsWieAmMac(W, H) {
     c.stroke();
     c.setLineDash([]);
     c.globalAlpha = m.deckung;
+    if (spotListeHover && spotListeHover === m.ruf + '@' + m.hz) {
+      // Zeile in der Spot List unter der Maus (Runde 63), vor dem Text.
+      c.save(); c.globalAlpha = 1;
+      c.strokeStyle = 'rgba(255,255,0,' + (220 / 255).toFixed(3) + ')'; c.lineWidth = 2;
+      c.beginPath(); c.roundRect(r.x - 2, r.y - 2, r.b + 4, r.h + 4, 4); c.stroke();
+      c.restore();
+    }
     c.fillStyle = '#d8a55f';
     c.fillText(m.ruf, m.x, r.y + (th + ober) / 2 - 1);
   }
@@ -2000,7 +2012,7 @@ function lupeZeichnen(W, H, l) {
 }
 
 const PEAK_HALT_MS = 1000;
-let peakHalt = null, peakHaltZeit = 0;
+let peakHalt = null, peakHaltZeit = 0, peakHaltBild = '';
 function zeichneBild() {
   // Runde 54: W ist die Frequenzachse (am Notebook 36 px schmaler als das
   // Feld, siehe achseBreite), WV die volle Breite fuer Grund und Streifen.
@@ -2215,8 +2227,11 @@ function zeichneBild() {
     // 0,75 x Linienbreite, Deckkraft 0,55 (kPeakAlpha), ohne Hof.
     if (state.hatSpektrumstrom) {
       const jetzt = performance.now();
-      if (!peakHalt || peakHalt.length !== M || jetzt - peakHaltZeit >= PEAK_HALT_MS) {
-        peakHalt = Float32Array.from(quelle); peakHaltZeit = jetzt;
+      // Neuer Ausschnitt (Mitte oder Spanne): das alte Maximum gehoert nicht
+      // mehr hierher -- sofort neu, nicht erst nach der Sekunde.
+      const bildKey = bildMitteHz() + '/' + bildSpanneHz(0);
+      if (!peakHalt || peakHalt.length !== M || jetzt - peakHaltZeit >= PEAK_HALT_MS || bildKey !== peakHaltBild) {
+        peakHalt = Float32Array.from(quelle); peakHaltZeit = jetzt; peakHaltBild = bildKey;
       } else {
         for (let i = 0; i < M; i++) { if (quelle[i] > peakHalt[i]) { peakHalt[i] = quelle[i]; } }
       }
@@ -4172,7 +4187,24 @@ function spotMenueZeigen(m0, cx, cy, ausListe = false) {
 // Spotted (UTC); Spotter und Kommentar liefert spot_zeile nicht. Stil wie
 // QToolTip im AppTheme (kButtonBg, Rand kBorder, Polster 3, Ecken 6).
 let spotTipEl = null;
-function spotTipWeg() { if (spotTipEl) { spotTipEl.remove(); spotTipEl = null; } }
+function spotTipWeg() { if (spotTipEl) { spotTipEl.remove(); spotTipEl = null; } spotHoverMelden(null); }
+// Runde 63: Hover in beide Richtungen wie am Mac -- SpectrumWidget meldet
+// spotHoverIndexChanged, SpotHubDialog waehlt die Zeile
+// (setHoveredPanadapterSpot); umgekehrt meldet die Spot List ihre Zeile
+// (spotListHoverChanged), und das Bild zieht einen gelben Rahmen um das
+// Rufzeichen (m_hoverSpotIndexExternal: 2 px, #ffff00 Deckung 220, Ecken 4,
+// 2 px um den Kasten). Ueber DOM-Ereignisse, desktop.js haengt sich an.
+let spotHoverZuletzt = '', spotListeHover = '';
+function spotHoverMelden(m) {
+  const k = m ? m.ruf + '@' + m.hz : '';
+  if (k === spotHoverZuletzt) { return; }
+  spotHoverZuletzt = k;
+  document.dispatchEvent(new CustomEvent('lp-spot-hover', { detail: m ? { ruf: m.ruf, hz: m.hz } : null }));
+}
+document.addEventListener('lp-spotliste-hover', (e) => {
+  const d = e.detail;
+  spotListeHover = d ? d.ruf + '@' + d.hz : '';
+});
 $('scope').addEventListener('pointermove', (e) => {
   if (!istNb() || e.pointerType !== 'mouse' || e.buttons) { spotTipWeg(); return; }
   const r = $('scope').getBoundingClientRect(), rp = pan.getBoundingClientRect();
@@ -4183,6 +4215,7 @@ $('scope').addEventListener('pointermove', (e) => {
     && y >= q.kasten.y && y <= q.kasten.y + q.kasten.h);
   if (m0 || g) { pan.style.cursor = 'pointer'; }   // ueber einer Marke die Hand
   if (!m0 && !g) { spotTipWeg(); return; }
+  spotHoverMelden(m0 || null);
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   let html;
   if (m0) {
