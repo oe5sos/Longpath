@@ -2101,3 +2101,25 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtLogTab td.m{font-family:Menlo,var(--mono)}
   body.nb .dtLogTab td.c{width:100%}
 }
+
+/* Runde 33: Rotor-Bedienung im Reiter Rotor / Log wie RotorLogbookPanel.
+   Rufzeichenzeile oben (Feld dehnt sich, Abstand 6), DREHEN dehnt sich,
+   STOP schmal; Knopfstil buttonBaseStyle, Feld lineEditStyle. */
+@media (min-width:900px){
+  body.nb #dtRotorLog .rotorRuf{display:flex;gap:6px;margin:0}
+  body.nb #dtRotorLog .rotorRuf[hidden],body.nb #dtRotorLog .dtRotorKnoepfe[hidden]{display:none}
+  body.nb #dtRotorLog #rotorRufFeld{flex:1 1 auto;min-width:0;height:28px;box-sizing:border-box;padding:3px 8px;
+    background:linear-gradient(#000,#08080c);border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);
+    border-bottom-color:rgba(255,255,255,.07);border-radius:7px;color:#dcdce1;font:700 16px -apple-system,system-ui,sans-serif}
+  body.nb #dtRotorLog #rotorRufFeld::placeholder{font-size:11px;font-weight:400;color:#58585e;letter-spacing:0}
+  body.nb #dtRotorLog #rotorRufFeld{letter-spacing:0}
+  body.nb #dtRotorLog #rotorRufFeld:focus{outline:none;border-color:#4a7ba8}
+  body.nb #dtRotorLog .dtRotorKnoepfe{display:flex;gap:6px}
+  body.nb #dtRotorLog .rotorPeilen,body.nb #dtRotorLog .dtRotorKnoepfe button{
+    height:28px;padding:4px 10px;border-radius:7px;font:700 11px -apple-system,system-ui,sans-serif;color:#dcdce1;
+    background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;border-top-color:#37373e;border-bottom-color:#1f1f22;
+    box-shadow:none;letter-spacing:0;margin:0;width:auto}
+  body.nb #dtRotorLog .dtRotorKnoepfe #rotorDreh{flex:1 1 auto}
+  body.nb #dtRotorLog .dtRotorKnoepfe #rotorStop{flex:0 0 auto}
+  body.nb #dtRotorLog .dtRotorKnoepfe button:disabled{color:#58585e}
+}

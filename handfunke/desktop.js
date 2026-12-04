@@ -453,6 +453,25 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const rl = mk('<div id="dtRotorLog"></div>');
       comb.append(rl);
       hin(kompass, rl);
+      // Rotor-Bedienung wie RotorLogbookPanel (Runde 33): oben die
+      // Rufzeichenzeile (Feld + PEILEN), unter der Rose DREHEN und STOP,
+      // darunter die Peilung. Es wandern die vorhandenen Elemente samt
+      // Hoerern; sichtbar nur, solange die Station einen Rotor meldet.
+      const rufZeile = document.querySelector('#rotorFeld .rotorRuf');
+      const dreh = $('rotorDreh'), stop = $('rotorStop'), peil = $('rotorPeil');
+      const knopfZeile = mk('<div class="dtRotorKnoepfe"></div>');
+      if (rufZeile) { hin(rufZeile, rl, rl.firstChild); }
+      rl.append(knopfZeile);
+      gebaut.push(knopfZeile);
+      if (dreh) { hin(dreh, knopfZeile); }
+      if (stop) { hin(stop, knopfZeile); }
+      if (peil) { hin(peil, rl); }
+      const rotorSicht = setInterval(() => {
+        const f = $('rotorFeld'), weg = !f || f.hidden;
+        if (rufZeile && rufZeile.hidden !== weg) { rufZeile.hidden = weg; }
+        if (knopfZeile.hidden !== weg) { knopfZeile.hidden = weg; }
+      }, 250);
+      gebaut.push({ remove: () => { clearInterval(rotorSicht); if (rufZeile) { rufZeile.hidden = false; } } });
       rl.append(log);
       const titel = comb.querySelector('.dtKopf');
       // Speicherkanaele als dritter Reiter (2026-11-30): in der linken

@@ -511,3 +511,11 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   SHORT/LONG/DIST/LOC, Rotorband, Rotate/LP/Stop und SENT/RCVD. Das ist eigene Arbeit.
   „Mem“ gibt es in Longpath nicht, der Reiter ist eine Eigenheit der App.
 - Bild: 33-gebaut-runde32-rotor-log.png
+
+## Runde 33 (2026-12-04) — Rotor-Bedienung im Reiter Rotor / Log
+
+- Wie RotorLogbookPanel: oben die Rufzeichenzeile (Feld 16 px fett + PEILEN), unter der Rose
+  DREHEN (dehnt sich) und STOP (schmal), darunter die Peilung mit KURZ/LANG. Es sind die
+  vorhandenen Elemente samt Hörern. Sichtbar nur, solange die Station einen Rotor meldet.
+- Geprüft gegen die Attrappe: JN78 → KURZ 53°, LANG 233°, Knopf „AUF 233° DREHEN“.
+- Bild: 34-gebaut-runde33-rotor-bedienung.png
