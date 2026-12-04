@@ -102,6 +102,12 @@
 //                                    preserved verbatim from upstream
 //                                    `:146-178`. AI tooling:
 //                                    Anthropic Claude Code.
+//   2026-12-04  Martin Fischer / OE5SOS  Spot List menu: Lookup on QRZ
+//                                    asks the window's QRZ panel
+//                                    (setQrzLookup), without one the
+//                                    call's QRZ page — from NereusSDR
+//                                    v2026.12.0 (Brian Sutton W4KZO).
+//                                    AI tooling: Anthropic Claude Code.
 
 #include "SpotHubDialog.h"
 #include "gui/ScopedChildWidget.h"
@@ -136,6 +142,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -143,6 +150,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QUrl>
 #include <QMetaObject>
 #include <QMoveEvent>
 #include <QPlainTextEdit>
@@ -2928,6 +2936,8 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
         QAction* parkInfo = offerParkInfo
             ? menu.addAction(QStringLiteral("Park Info: %1").arg(reference))
             : nullptr;
+        // 2026-12-04 (NereusSDR v2026.12.0): the QRZ panel, or the page.
+        QAction* qrz = menu.addAction(QStringLiteral("Lookup on QRZ"));
         QAction* chosen =
             menu.exec(m_spotTable->viewport()->mapToGlobal(pos));
             // Das Elternteil kann waehrend exec() gestorben sein — dann ist
@@ -2941,6 +2951,8 @@ void SpotHubDialog::buildSpotListTab(QTabWidget* tabs)
             emit logSpotRequested(call);
         } else if (parkInfo && chosen == parkInfo) {
             requestParkInfo(reference);
+        } else if (chosen == qrz) {
+            requestQrzLookup(call);
         }
     });
 
@@ -4031,6 +4043,18 @@ void SpotHubDialog::refreshRoundtableTab()
         m_roundtable->client()->linkState() == RoundtableClient::LinkState::Live;
     m_rtStatusLabel->setStyleSheet(live ? QString::fromLatin1(kStatusActiveStyle)
                                         : kStatusIdleStyle);
+}
+
+// From NereusSDR SpotHubDialog.cpp [@5948bb241] buildSpotListMenu:
+// Lookup on QRZ asks the window's QRZ panel; without one it opens the
+// call's QRZ page.
+void SpotHubDialog::requestQrzLookup(const QString& call)
+{
+    if (m_qrzLookup) {
+        m_qrzLookup(call);
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/") + call));
 }
 
 } // namespace Longpath

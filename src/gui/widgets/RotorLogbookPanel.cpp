@@ -1679,6 +1679,18 @@ void RotorLogbookPanel::showRotorSetup()
 // came out of that, the turn starts at once; if not (no own locator),
 // the status line already says what is missing, which beats turning to
 // a bearing that does not exist.
+void RotorLogbookPanel::dreheAufPeilung(double bearingDeg)
+{
+    if (!m_dial) { return; }
+    m_dial->setTargetBearing(bearingDeg);
+    beginTurn();   // derselbe Aufruf wie workSpot() und der Knopf
+}
+
+bool RotorLogbookPanel::rotorVerbunden() const
+{
+    return m_rotor && m_rotor->isConnected();
+}
+
 void RotorLogbookPanel::workSpot(const QString& call)
 {
     const QString c = call.trimmed().toUpper();

@@ -16,6 +16,10 @@
 //                 Claude Code.
 //                 Structural pattern follows AetherSDR (ten9876/AetherSDR,
 //                 GPLv3).
+//   2026-12-04 — setQrzLookup / requestQrzLookup: Lookup on QRZ asks the
+//                 window's QRZ panel (from NereusSDR v2026.12.0, Brian
+//                 Sutton W4KZO). Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  enums.cs
@@ -152,6 +156,8 @@ mw0lge@grange-lane.co.uk
 
 #include <QWidget>
 #include <QVector>
+
+#include <functional>
 #include <QImage>
 #include <QPainterPath>
 #include <QPixmap>
@@ -1956,6 +1962,12 @@ public:
     // suite asserts contract by inspecting these vectors after a
     // synthetic render pass.
     const QVector<SpotMarker>&   spotMarkersForTest()   const { return m_spotMarkers; }
+    // Lookup on QRZ (2026-12-04, from NereusSDR v2026.12.0): the window's
+    // QRZ panel. Without one, the spot menu opens the call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
+    // What the spot menu's "Lookup on QRZ" does: the window's lookup, or
+    // the call's QRZ page in the browser.
+    void requestQrzLookup(const QString& call);
     const QVector<SpotHitRect>&  spotClickRectsForTest() const { return m_spotClickRects; }
     const QVector<SpotCluster>&  spotClustersForTest()  const { return m_spotClusters; }
     // Die beiden Stellen, an denen der GPU-Weg die Spots malt.
@@ -3389,6 +3401,7 @@ private:
     // Backing store + per-frame click-rect / cluster vectors. Defaults
     // match AetherSDR src/gui/SpectrumWidget.h:634-651 [@0cd4559].
     QVector<SpotMarker>  m_spotMarkers;
+    std::function<void(const QString&)> m_qrzLookup;   // 2026-12-04
     QVector<SpotHitRect> m_spotClickRects;
     QVector<SpotCluster> m_spotClusters;
     // Der erste Klick eines Doppelklicks auf einen Spot stimmt ab. Wo das

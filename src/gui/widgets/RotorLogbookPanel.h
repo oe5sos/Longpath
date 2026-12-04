@@ -23,6 +23,9 @@
 //   2026-11-26 — Breit gezogen stehen Rufzeichen, Karte, Peilung und Log
 //                 in einer Spalte rechts vom Kompass (Entwurf A). AI-assisted
 //                 via Anthropic Claude Code, operator Martin Fischer.
+//   2026-12-04 — dreheAufPeilung() und rotorVerbunden() fuer „Turn beam"
+//                 im QRZ-Panel. AI-assisted via Anthropic Claude Code,
+//                 operator Martin Fischer.
 // =================================================================
 
 #include "core/CallsignInfo.h"
@@ -175,6 +178,14 @@ public:
     // pipeline (worked-before line, prefix bearing, QRZ auto-lookup),
     // so this is one line of behaviour, not a second code path.
     void workSpot(const QString& call);
+
+    /// Den Mast auf eine Peilung drehen, die woanders gerechnet wurde --
+    /// „Turn beam" im QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0).
+    /// Derselbe Weg wie der Drehknopf im Logbuchfenster: Ziel setzen,
+    /// beginTurn(). Ohne Rotor sagt das Panel es selbst (Nadel simuliert).
+    void dreheAufPeilung(double bearingDeg);
+    /// Ob ein Rotor verbunden ist -- fuer das ausgegraute „Turn beam".
+    bool rotorVerbunden() const;
 
     /// Ein gespottetes Rufzeichen uebernehmen, OHNE den Mast zu drehen.
     ///

@@ -1290,6 +1290,7 @@ set(GUI_SOURCES
     src/core/CredentialStore.cpp
     src/core/GoogleMapTiles.cpp
     src/core/QrzClient.cpp
+    src/core/QrzBeam.cpp
     src/core/QrzLogbookUploader.cpp
     src/core/QrzLogbookFetcher.cpp
     src/core/sat/SatelliteTracker.cpp
@@ -1391,6 +1392,7 @@ set(GUI_SOURCES
     src/gui/applets/PureSignalApplet.cpp
     src/gui/applets/DiversityApplet.cpp
     src/gui/applets/CatRigApplet.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/CwxApplet.cpp
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
