@@ -2303,3 +2303,9 @@ body.nb .dtSpotTab td.m{color:#dcdce1}
 body.nb #memFeld .memSpalten span{white-space:nowrap}
 body.nb #memFeld .memZ .memM,body.nb #memFeld .memZ .memF6{text-align:left}
 body.nb #memFeld .memZ .memF6{text-overflow:clip}
+
+/* Runde 48: Hinweis wie StatusToast (Info) -- kPanelBg, Rand kBorder,
+   links 3 px kAccent #4a7ba8, Ecken 6, Polster 8/12, 11 px kTextPrimary. */
+.lpHinweis{position:fixed;right:20px;width:380px;box-sizing:border-box;z-index:80;
+  background:#0c0c0e;border:1px solid #2c2c31;border-left:3px solid #4a7ba8;border-radius:6px;
+  padding:8px 12px;color:#dcdce1;font:11px -apple-system,system-ui,sans-serif;cursor:default}

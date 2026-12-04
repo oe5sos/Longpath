@@ -3083,6 +3083,41 @@ $('scope').addEventListener('wheel', (e) => {
 // Ctrl+T und die F-Tasten (Sprachspeicher) bleiben bewusst ohne Wirkung.
 // Ohne `\`` (naechste Scheibe): die App kennt nur eine.
 const MODUS_GANG = ['usb', 'lsb', 'cw', 'am', 'sam', 'nfm', 'dsb', 'digu', 'digl', 'drm'];
+// Hinweis wie StatusToast (MainWindow::showToast, Info): 380 breit, rechts
+// 20 und unten 60 vom Fensterrand, gestapelt mit 8 Abstand, 3 s; derselbe
+// Text noch auf dem Schirm startet nur seine Uhr neu. Klick schliesst.
+const hinweise = [];
+function hinweisStapeln() {
+  let unten = 60;
+  for (let i = hinweise.length - 1; i >= 0; i--) {
+    hinweise[i].el.style.bottom = unten + 'px';
+    unten += hinweise[i].el.offsetHeight + 8;
+  }
+}
+function hinweisZeigen(text, ms = 3000) {
+  const weg = (h) => { clearTimeout(h.uhr); h.el.remove(); hinweise.splice(hinweise.indexOf(h), 1); hinweisStapeln(); };
+  const da = hinweise.find((h) => h.text === text);
+  if (da) { clearTimeout(da.uhr); da.uhr = setTimeout(() => weg(da), ms); return; }
+  const el = document.createElement('div');
+  el.className = 'lpHinweis';
+  el.title = 'Click to dismiss';
+  el.textContent = text;
+  const h = { text, el };
+  el.addEventListener('click', () => weg(h));
+  document.body.appendChild(el);
+  hinweise.push(h);
+  h.uhr = setTimeout(() => weg(h), ms);
+  hinweisStapeln();
+}
+function schrittGehen(richtung) {
+  // stepTuneStep: eine Stufe weiter, an den Enden stehen bleiben, und in
+  // jedem Fall der Hinweis mit dem Schritt.
+  const i = SCHRITTE.findIndex(([hz]) => hz === kFeinHz);
+  const j = i < 0 ? (richtung > 0 ? SCHRITTE.length - 1 : 0) : Math.max(0, Math.min(SCHRITTE.length - 1, i + richtung));
+  schrittSetzen(SCHRITTE[j][0]);
+  const hz = SCHRITTE[j][0];
+  hinweisZeigen(hz >= 1000 ? `Tune step ${hz / 1000} kHz` : `Tune step ${hz} Hz`);
+}
 function pilleGehen(liste, richtung, umlauf) {
   // walkFilter/stepTuneStep: vom aktiven Eintrag einen weiter; ohne
   // aktiven der erste bzw. letzte (steppedIndex).
@@ -3134,9 +3169,9 @@ document.addEventListener('keydown', (e) => {
     tat = () => $('stationLs').click();
   } else {
     tat = {
-      ']': () => pilleGehen($('schritte').children, 1, false),
-      '[': () => pilleGehen($('schritte').children, -1, false),
-      l: () => $('sperre').click(),
+      ']': () => schrittGehen(1),
+      '[': () => schrittGehen(-1),
+      l: () => { const zu = !vfoGesperrt(); $('sperre').click(); hinweisZeigen(zu ? 'Slice A locked.' : 'Slice A unlocked.'); },
       b: () => pilleGehen($('filters').children, 1, true),
       v: () => pilleGehen($('filters').children, -1, true),
       u: () => $('stationLs').click(),
