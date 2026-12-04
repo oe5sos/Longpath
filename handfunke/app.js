@@ -1117,7 +1117,7 @@ wfAnz.addEventListener('pointerdown', (e) => {
   wfAnz.setPointerCapture(e.pointerId);
 });
 wfAnz.addEventListener('pointermove', (e) => {
-  if (!wfZieh) { wfAnz.style.cursor = imStreifen(e) ? 'ns-resize' : ''; return; }
+  if (!wfZieh) { wfAnz.style.cursor = imStreifen(e) ? 'ns-resize' : istNb() ? 'crosshair' : ''; return; }
   e.stopPropagation();
   const max = maxVersatz();
   const dy = wfZieh.y - e.clientY;                 // nach oben = zurueck
@@ -1177,7 +1177,8 @@ pan.addEventListener('pointermove', (e) => {
     }
     return;
   }
-  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize' : '';
+  // Notebook: sonst Fadenkreuz wie SpectrumWidget (Qt::CrossCursor).
+  pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize' : istNb() ? 'crosshair' : '';
 });
 ['pointerup', 'pointercancel'].forEach((ev) => pan.addEventListener(ev, (e) => {
   if (!balkenZieh) { return; }
@@ -4023,7 +4024,7 @@ $('scope').addEventListener('pointermove', (e) => {
   const m0 = trefferAufSchrift(spotMarken, x, y, 0);
   const g = m0 ? null : spotGruppen.find((q) => x >= q.kasten.x && x <= q.kasten.x + q.kasten.b
     && y >= q.kasten.y && y <= q.kasten.y + q.kasten.h);
-  $('scope').style.cursor = (m0 || g) ? 'pointer' : '';
+  if (m0 || g) { pan.style.cursor = 'pointer'; }   // ueber einer Marke die Hand
   if (!m0 && !g) { spotTipWeg(); return; }
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   let html;
