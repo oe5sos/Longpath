@@ -1548,6 +1548,25 @@ link.addEventListener('iq', (e) => {
 });
 
 /** Frequenzskala unter dem Spektrum (Notebook, wie Longpath). */
+// Runde 52: Teilung wie SpectrumWidget::frequenzSchritt -- Treppe 5/10/25/
+// 50 kHz nach der Spanne, dann die Leiter hinauf, bis die Marken mindestens
+// 55 Punkte auseinander stehen -- und freqScaleLabel: so viele Stellen, wie
+// der Schritt braucht (5 kHz -> 14.055, 10 kHz -> 14.06).
+function lpFreqSchritt(spanneHz, breitePx) {
+  let st = spanneHz > 500000 ? 50000 : spanneHz < 50000 ? 5000 : spanneHz < 100000 ? 10000 : 25000;
+  if (!(spanneHz > 0) || !(breitePx > 0)) { return st; }
+  for (const s of [5e3, 10e3, 25e3, 50e3, 100e3, 250e3, 500e3, 1e6, 2.5e6, 5e6, 10e6]) {
+    if (s < st) { continue; }
+    st = s;
+    if (breitePx * s / spanneHz >= 55) { break; }
+  }
+  return st;
+}
+function lpFreqDez(schrittHz) {
+  let d = 1;
+  while (d < 6) { const v = schrittHz / 1e6 * 10 ** d; if (Math.abs(v - Math.round(v)) < 1e-6) { break; } d++; }
+  return d;
+}
 function frequenzSkala(W, y0, h) {
   const mitte = link.st.dds[state.trx];
   const spanne = bildSpanneHz(0);
@@ -1557,16 +1576,19 @@ function frequenzSkala(W, y0, h) {
   panCtx.fillStyle = '#161e27'; panCtx.fillRect(0, y0 + 4, W, h - 4);
   if (!mitte || !(spanne > 0)) { return; }
   const schritte = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
-  const schritt = schritte.find((st) => spanne / st <= 9) || 100000;
+  const nbS = istNb();
+  // Am Notebook wie am Mac: Teilung nach frequenzSchritt ueber die Breite
+  // links vom S-Streifen (freqRect endet dort), Stellen nach freqScaleLabel.
+  const schritt = nbS ? lpFreqSchritt(spanne, W - 36) : (schritte.find((st) => spanne / st <= 9) || 100000);
   const von = mitte - spanne / 2;
   panCtx.font = '600 11px -apple-system,system-ui,sans-serif';
   panCtx.textAlign = 'center';
   panCtx.textBaseline = 'middle';
   panCtx.fillStyle = '#a6b0ba';
-  const rechtsFrei = W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0);   // nicht unter LIVE
+  const rechtsFrei = Math.min(nbS ? W - 36 : W, W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0));   // nicht unter LIVE
   for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
     const x = Math.round((f - von) / spanne * W);
-    const dez = schritt < 1000 ? 4 : 3;
+    const dez = nbS ? lpFreqDez(schritt) : (schritt < 1000 ? 4 : 3);
     const t = (f / 1e6).toFixed(dez), hb = panCtx.measureText(t).width / 2;
     // Nur ganz oder gar nicht (drawFreqScale): keine halben Zahlen am Rand.
     if (x - hb >= 0 && x + hb <= rechtsFrei) { panCtx.fillText(t, x, y0 + 4 + (h - 4) / 2 + 1); }
@@ -1960,10 +1982,39 @@ function zeichneBild() {
 
   panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, W, H);
   panCtx.strokeStyle = 'rgba(138,143,150,.16)'; panCtx.lineWidth = 1;
-  if (!nb || anzeigeOpt.grid) for (let i = 1; i < 6; i++) { const yy = Math.round(H*i/6)+.5;
+  if (!nb) for (let i = 1; i < 6; i++) { const yy = Math.round(H*i/6)+.5;
     panCtx.beginPath(); panCtx.moveTo(0, yy); panCtx.lineTo(W, yy); panCtx.stroke(); }
-  if (!nb || anzeigeOpt.grid) for (let i = 1; i < 8; i++) { const xx = Math.round(W*i/8)+.5;
+  if (!nb) for (let i = 1; i < 8; i++) { const xx = Math.round(W*i/8)+.5;
     panCtx.beginPath(); panCtx.moveTo(xx, 0); panCtx.lineTo(xx, H); panCtx.stroke(); }
+  if (nb && anzeigeOpt.grid) {
+    // Runde 52, wie SpectrumWidget::drawGrid bei Martins Einstellungen
+    // (DisplayGridHairline True, DisplayGridStepDb 0, Farben #8a8f96 mit
+    // Deckung 40/40/20): waagrecht alle 10 dB ab dem Boden (5 dB bei
+    // hoechstens 50 dB Spanne), senkrecht auf den Marken der Skala und
+    // gepunktet auf jedem Fuenftel -- Haarlinien auf Geraetepixel.
+    const sw = W - 36, haar = 1 / anzDpr;
+    const aufPx = (v) => (Math.floor(v * anzDpr) + 0.5) / anzDpr;
+    const stDb = (hi - lo) <= 50 ? 5 : 10;
+    panCtx.lineWidth = haar;
+    panCtx.strokeStyle = 'rgba(138,143,150,' + (40 / 255).toFixed(3) + ')';
+    for (let d = lo + stDb; d < hi; d += stDb) {
+      const yy = aufPx(y(d));
+      panCtx.beginPath(); panCtx.moveTo(0, yy); panCtx.lineTo(sw + 1, yy); panCtx.stroke();
+    }
+    const mitteG = link.st.dds[state.trx], spG = bildSpanneHz(0);
+    if (mitteG && spG > 0) {
+      const fs = lpFreqSchritt(spG, sw), vonG = mitteG - spG / 2;   // Schritt wie die Skala
+      const senk = (f) => { const xx = aufPx((f - vonG) / spG * W);   // Achse der App: volle Breite
+        panCtx.beginPath(); panCtx.moveTo(xx, 0); panCtx.lineTo(xx, H + 1); panCtx.stroke(); };
+      for (let f = Math.ceil(vonG / fs) * fs; f < vonG + spG; f += fs) { senk(f); }
+      panCtx.strokeStyle = 'rgba(138,143,150,' + (20 / 255).toFixed(3) + ')';
+      panCtx.setLineDash([1, 2]);
+      const ff = fs / 5;
+      for (let f = Math.ceil(vonG / ff) * ff; f < vonG + spG; f += ff) { senk(f); }
+      panCtx.setLineDash([]);
+    }
+    panCtx.lineWidth = 1;
+  }
 
   // Auf die Bildpunkte bringen. Kommt das Spektrum fertig vom Server, ist es
   // schon auf unsere Breite verdichtet und das hier streckt nur noch; rechnen
