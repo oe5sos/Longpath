@@ -537,3 +537,17 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - Kein Kommentarfeld: log_qso: kennt keinen Kommentar.
 - Prüfstand pruefe-notebook: 7 neue Prüfungen (Kopfzeile, Gitter, Enter, Log QSO, Tabelle).
 - Bild: 35-gebaut-runde34-rotor-log-voll.png
+
+## Runde 35 (2026-12-04) — Ränder: niedrige Fenster, Combined bis unten
+
+- Die Knopfleiste links im Panadapter (+RX, +TNF, BAND …, `SpectrumOverlayPanel`) hat
+  Martin abgeschaltet (`ChromeSpectrumButtons` = false in allen Profilen), darum fehlt sie in
+  der App mit Absicht. Ebenso gibt es kein S-Meter im Pan-Kopf (`panReadouts smeter:false`).
+- Combined füllt die rechte Spalte bis zur Unterkante des Panadapters, so wie Kombi bei Martin
+  (333 × 669 neben dem 653 hohen Pan). Eine von Hand gezogene Höhe gilt weiter.
+- Die gesperrte Zeile „SENDEN · NUR IN DER APP“ vom Telefon lag am Notebook halb unter der
+  Fußleiste. Am Notebook ist sie weg; gesendet wird dort über MOX.
+- 1200 × 750: Stehwelle und S-Meter drückten FT8 und Spots auf 0 px. Die Bögen werden jetzt mit
+  der Fensterhöhe kleiner, bei 900 px Höhe bleibt alles gleich (153 px).
+- Die Kopfzeile des Panadapters bricht nicht mehr zweizeilig um, sondern kürzt mit „…“.
+- Bild: 36-gebaut-runde35-1200x750.png

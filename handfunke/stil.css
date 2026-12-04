@@ -2181,3 +2181,27 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   /* Rose ohne eigenen Kasten, wie RotorDialWidget direkt im Panel */
   body.nb #dtRotorLog #kompassBox{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
 }
+
+/* ── Runde 35 (2026-12-04): Telefon-Reste am Notebook ──────────────────
+   Die gesperrte Sendezeile („SENDEN · NUR IN DER APP“) stammt vom
+   Telefon. Am Notebook lag sie unter der linken Spalte halb unter der
+   Fußleiste; Longpath hat dort nichts. Gesendet wird am Notebook über
+   MOX in der Fußleiste bzw. im TX-Reiter. Nur die GESPERRTE Zeile
+   verschwindet, eine freigegebene Taste bliebe sichtbar. */
+body.nb .txrow:has(.tx.locked){display:none!important}
+/* Combined füllt die rechte Spalte wie Kombi bei Martin (333 × 669 neben
+   einem 653 hohen Panadapter): Unterkante bündig mit dem Panadapter,
+   statt einer leeren Fläche darunter. Von Hand gezogene Höhe (.dtMass)
+   gilt weiter. */
+body.nb #dtRechts > #dtCombined:not(.dtMass){flex:1 1 auto;min-height:0}
+/* Niedrige Fenster (1200 × 750): Stehwelle und S-Meter behielten ihre
+   volle Höhe und drückten FT8 und Spots auf 0. Die Bögen werden jetzt mit
+   der Fensterhöhe kleiner (viewBox bleibt, das Bild zentriert sich), damit
+   unten gut 240 px für die beiden Listen bleiben. Bei 900 px Höhe (153 px Bogen) ändert
+   sich nichts. */
+@media (min-width: 900px){
+  body.nb #instrumente #gaugeSvg,body.nb #instrumente #swrBox #swrSvg{
+    max-height:max(70px, calc((100vh - 594px) / 2))!important}
+}
+/* Kopfzeile des Panadapters bricht nicht um, sie kürzt mit „…“. */
+body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
