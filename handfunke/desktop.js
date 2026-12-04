@@ -453,25 +453,140 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const rl = mk('<div id="dtRotorLog"></div>');
       comb.append(rl);
       hin(kompass, rl);
-      // Rotor-Bedienung wie RotorLogbookPanel (Runde 33): oben die
-      // Rufzeichenzeile (Feld + PEILEN), unter der Rose DREHEN und STOP,
-      // darunter die Peilung. Es wandern die vorhandenen Elemente samt
-      // Hoerern; sichtbar nur, solange die Station einen Rotor meldet.
-      const rufZeile = document.querySelector('#rotorFeld .rotorRuf');
-      const dreh = $('rotorDreh'), stop = $('rotorStop'), peil = $('rotorPeil');
-      const knopfZeile = mk('<div class="dtRotorKnoepfe"></div>');
-      if (rufZeile) { hin(rufZeile, rl, rl.firstChild); }
-      rl.append(knopfZeile);
-      gebaut.push(knopfZeile);
-      if (dreh) { hin(dreh, knopfZeile); }
-      if (stop) { hin(stop, knopfZeile); }
-      if (peil) { hin(peil, rl); }
-      const rotorSicht = setInterval(() => {
-        const f = $('rotorFeld'), weg = !f || f.hidden;
-        if (rufZeile && rufZeile.hidden !== weg) { rufZeile.hidden = weg; }
-        if (knopfZeile.hidden !== weg) { knopfZeile.hidden = weg; }
-      }, 250);
-      gebaut.push({ remove: () => { clearInterval(rotorSicht); if (rufZeile) { rufZeile.hidden = false; } } });
+      // Rotor / Log wie RotorLogbookPanel, Form „Schmal" (Runde 34):
+      // Rufzeichenzeile (Feld, QRZ, LOG, ⚙), Stationskarte, SHORT/LONG/DIST/
+      // LOC, Rose, Rotorband, Rotate/LP/Stop, SENT/RCVD, „Log QSO", Status,
+      // Tabelle. Es wandern die vorhandenen Elemente samt Hoerern (Rufzeichen,
+      // RST, Meldung, Dupe-Zeile aus dem QSO-Blatt); gepeilt wird wie im
+      // Rotorfeld (rotor_peilung:), eingetragen wie im QSO-Blatt (log_qso:).
+      // Rotorband und Drehknoepfe nur, solange die Station einen Rotor meldet.
+      {
+        const OHNE = 'Wie am Mac — in der App ohne Funktion';
+        const rufFeld = $('qsoRuf'), rstS = $('qsoRstS'), rstE = $('qsoRstE');
+        const meld = $('qsoMeldung'), dupe = $('qsoDupe'), ok = $('qsoOk');
+        const kopf = mk('<div class="dtRlRuf"><button type="button" class="dtRlQrz" title="Bei QRZ.com nachschlagen (neuer Reiter)">QRZ</button>' +
+          '<button type="button" class="dtRlLog" title="Diesen Kontakt jetzt eintragen">LOG</button>' +
+          '<button type="button" class="dtRlZahn" title="' + OHNE + '">⚙</button></div>');
+        rl.prepend(kopf);
+        gebaut.push(kopf);
+        if (rufFeld) {
+          hin(rufFeld, kopf, kopf.firstChild);
+          const altPh = rufFeld.placeholder;
+          rufFeld.placeholder = 'callsign';
+          gebaut.push({ remove: () => { rufFeld.placeholder = altPh; } });
+        }
+        const karte = mk('<div class="dtRlKarte"><div class="dtRlStation"></div></div>');
+        kopf.after(karte);
+        gebaut.push(karte);
+        if (dupe) { hin(dupe, karte); }
+        const g4 = mk('<div class="dtRlGitter">' + ['SHORT', 'LONG', 'DIST', 'LOC'].map((n) =>
+          '<div><span class="caps">' + n + '</span><b data-f="' + n + '">—</b></div>').join('') + '</div>');
+        karte.after(g4);
+        gebaut.push(g4);
+        // Rotorband 300 x 34 wie RotorBandWidget: Striche alle 10°, gross
+        // alle 30°, Beschriftung 0/90/180/270/360, Nadel #d8a55f, Ziel #4a7ba8.
+        const NS = 'http://www.w3.org/2000/svg';
+        let band = '<svg class="dtRlBand" viewBox="0 0 300 34" width="300" height="34">' +
+          '<rect x="0.5" y="0.5" width="299" height="33" rx="3" fill="#0c0c0e" stroke="#2c2c31"/>';
+        const X = (d) => 8 + d * 284 / 360;
+        for (let d = 0; d <= 360; d += 10) {
+          const gross = d % 30 === 0;
+          band += '<line x1="' + X(d).toFixed(1) + '" x2="' + X(d).toFixed(1) + '" y1="22" y2="' + (gross ? 14 : 18) +
+            '" stroke="' + (gross ? '#7e7e85' : '#2c2c31') + '"/>';
+          if (d % 90 === 0) {
+            band += '<text x="' + X(d).toFixed(1) + '" y="11" text-anchor="middle" fill="#dcdce1" font-size="8" font-family="Menlo,monospace">' + d + '</text>';
+          }
+        }
+        band += '<path class="dtRlBandZiel" d="M0 0" fill="#4a7ba8"/><line class="dtRlBandNadel" y1="5" y2="31" stroke="#d8a55f" stroke-width="2" visibility="hidden"/></svg>';
+        const bandEl = mk('<div class="dtRlBandBox">' + band + '</div>');
+        // nach der Rose einsetzen
+        const roseBox = rl.querySelector('#kompassBox') || kompass;
+        (roseBox && roseBox.parentNode === rl ? roseBox : g4).after(bandEl);
+        gebaut.push(bandEl);
+        const kn = mk('<div class="dtRotorKnoepfe"><button type="button" class="dtRlRotate">Rotate</button>' +
+          '<button type="button" class="dtRlLp">LP</button></div>');
+        bandEl.after(kn);
+        gebaut.push(kn);
+        const stop = $('rotorStop');
+        if (stop) {
+          hin(stop, kn);
+          const altS = stop.textContent; stop.textContent = 'Stop';
+          gebaut.push({ remove: () => { stop.textContent = altS; } });
+        }
+        const rap = mk('<div class="dtRlRapport"><span class="caps">SENT</span></div>');
+        kn.after(rap);
+        gebaut.push(rap);
+        if (rstS) { hin(rstS, rap); }
+        rap.insertAdjacentHTML('beforeend', '<span class="caps">RCVD</span>');
+        if (rstE) { hin(rstE, rap); }
+        const logQso = mk('<button type="button" class="dtRlLogQso">Log QSO</button>');
+        rap.after(logQso);
+        gebaut.push(logQso);
+        if (meld) { hin(meld, rl, logQso.nextSibling); }
+        const eintragen = () => { if (ok && !ok.disabled) { ok.click(); } };
+        kopf.querySelector('.dtRlLog').addEventListener('click', eintragen);
+        logQso.addEventListener('click', eintragen);
+        kopf.querySelector('.dtRlQrz').addEventListener('click', () => {
+          const r = (rufFeld && rufFeld.value || '').trim().toUpperCase();
+          if (r && window.__qrz) { window.__qrz(r); }
+        });
+        // Peilen wie Longpaths Nachschlagen: nach einer Tipp-Pause und mit
+        // Enter. Enter traegt hier NICHT ein (am Telefon schon) -- dafuer gibt
+        // es LOG und „Log QSO".
+        let peilUhr = null;
+        const peilen = () => {
+          const r = (rufFeld.value || '').trim();
+          if (window.__peilen && r.length >= 3) { window.__peilen(r); }
+        };
+        const tipp = () => { clearTimeout(peilUhr); peilUhr = setTimeout(peilen, 700); };
+        const enter = (e) => {
+          if (e.key !== 'Enter' || !document.body.classList.contains('nb')) { return; }
+          e.preventDefault(); e.stopImmediatePropagation();
+          clearTimeout(peilUhr); peilen();
+        };
+        if (rufFeld) {
+          rufFeld.addEventListener('input', tipp);
+          rufFeld.addEventListener('keydown', enter, true);
+          gebaut.push({ remove: () => { clearTimeout(peilUhr); rufFeld.removeEventListener('input', tipp); rufFeld.removeEventListener('keydown', enter, true); } });
+        }
+        const weg = (welcher) => [...document.querySelectorAll('#rotorPeil .ft8Dreh')][welcher];
+        kn.querySelector('.dtRlRotate').addEventListener('click', () => {
+          const k = weg(0);
+          if (k && !k.disabled) { k.click(); } else if (!$('rotorDreh').disabled) { $('rotorDreh').click(); }
+        });
+        kn.querySelector('.dtRlLp').addEventListener('click', () => { const k = weg(1); if (k && !k.disabled) { k.click(); } });
+        const setz = (el, t) => { if (el.textContent !== t) { el.textContent = t; } };
+        const rlTakt = setInterval(() => {
+          const p = window.__peilung ? window.__peilung() : null;
+          const gut = p && p.grad !== undefined && !p.fehler;
+          const km = gut && p.km !== null ? String(p.km).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km' : '';
+          const st = karte.querySelector('.dtRlStation');
+          setz(st, !p ? '' : p.fehler ? p.ruf + ' · keine Peilung — ' + p.fehler
+            : !gut ? p.ruf + ' · …' : [p.quelle === 'locator' ? 'Locator ' + p.ruf : p.ruf, p.quelle === 'locator' ? '' : p.land, km].filter(Boolean).join(' · '));
+          setz(g4.querySelector('[data-f="SHORT"]'), gut ? p.grad + '°' : '—');
+          setz(g4.querySelector('[data-f="LONG"]'), gut ? p.lang + '°' : '—');
+          setz(g4.querySelector('[data-f="DIST"]'), km || '—');
+          setz(g4.querySelector('[data-f="LOC"]'), gut && p.quelle === 'locator' ? p.ruf : '—');
+          const lage = window.__rotorLage ? window.__rotorLage() : null;
+          const an = !!(lage && lage.an);
+          if (bandEl.hidden === an) { bandEl.hidden = !an; }
+          if (kn.hidden === an) { kn.hidden = !an; }
+          if (an) {
+            const nadel = bandEl.querySelector('.dtRlBandNadel');
+            if (lage.stand) {
+              const x = X(lage.stand.grad).toFixed(1);
+              nadel.setAttribute('x1', x); nadel.setAttribute('x2', x); nadel.setAttribute('visibility', 'visible');
+            }
+            const z = bandEl.querySelector('.dtRlBandZiel');
+            const zx = lage.ziel === null ? null : X(lage.ziel);
+            z.setAttribute('d', zx === null ? 'M0 0' : 'M' + (zx - 4).toFixed(1) + ' 33L' + (zx + 4).toFixed(1) + ' 33L' + zx.toFixed(1) + ' 26Z');
+            const k0 = weg(0), k1 = weg(1);
+            kn.querySelector('.dtRlRotate').disabled = !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
+            kn.querySelector('.dtRlLp').disabled = !(k1 && !k1.disabled);
+          }
+        }, 250);
+        gebaut.push({ remove: () => clearInterval(rlTakt) });
+      }
       rl.append(log);
       const titel = comb.querySelector('.dtKopf');
       // Speicherkanaele als dritter Reiter (2026-11-30): in der linken

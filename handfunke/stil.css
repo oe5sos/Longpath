@@ -2123,3 +2123,61 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb #dtRotorLog .dtRotorKnoepfe #rotorStop{flex:0 0 auto}
   body.nb #dtRotorLog .dtRotorKnoepfe button:disabled{color:#58585e}
 }
+
+/* Runde 34 (2026-12-04): Rotor / Log wie RotorLogbookPanel, Form „Schmal".
+   Raender 10/8, Zeilenabstand 7; Knoepfe buttonBaseStyle, LOG aktivGelb,
+   Felder lineEditStyle, Gitter 4 Zellen (Versal 8 px #7e7e85 ueber Wertchip),
+   Rotorband 300x34, Rapport SENT/RCVD 9 px Laufweite 1,1, Felder 46 px,
+   „Log QSO" volle Breite 30 hoch #d8a55f/#6b5426, Status 11 px #a6a6ac. */
+@media (min-width:900px){
+  body.nb .dtPnl.zeigtRl #dtRotorLog{gap:7px!important;padding:8px 10px}
+  body.nb .dtRlRuf{display:flex;gap:6px;align-items:center}
+  body.nb .dtRlRuf #qsoRuf{flex:1 1 auto;min-width:96px;width:auto;height:30px;box-sizing:border-box;margin:0;
+    padding:3px 8px;font:700 16px -apple-system,system-ui,sans-serif;letter-spacing:0;color:#dcdce1;text-align:left;
+    background:linear-gradient(#000,#08080c);border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);
+    border-bottom-color:rgba(255,255,255,.07);border-radius:7px}
+  body.nb .dtRlRuf #qsoRuf::placeholder{font-weight:400;font-size:13px;color:#58585e;letter-spacing:0;text-transform:none}
+  body.nb .dtRlRuf #qsoRuf:focus{outline:none;border-color:#4a7ba8}
+  body.nb .dtRlRuf button,body.nb .dtRotorKnoepfe button,body.nb .dtRlLogQso{
+    height:28px;padding:4px 10px;border-radius:7px;font:700 11px -apple-system,system-ui,sans-serif;color:#dcdce1;
+    background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;border-top-color:#37373e;
+    border-bottom-color:#1f1f22;box-shadow:none;letter-spacing:0;margin:0;width:auto;cursor:pointer}
+  body.nb .dtRlRuf button:hover,body.nb .dtRotorKnoepfe button:hover:not(:disabled),body.nb .dtRlLogQso:hover{
+    background:linear-gradient(#41444e,#2f3138,#26272d)}
+  body.nb .dtRlRuf .dtRlLog{background:linear-gradient(#f0b44c,#d18f2a)!important;color:#17130a;border-color:#f5c56a}
+  body.nb .dtRlRuf .dtRlZahn{flex:0 0 30px;width:30px;padding:0;cursor:default}
+  body.nb .dtRlKarte{text-align:center;font-size:11px;color:#dcdce1;min-height:0}
+  body.nb .dtRlKarte .dtRlStation:empty{display:none}
+  body.nb .dtRlKarte #qsoDupe{margin:2px 0 0;font-size:11px;text-align:center}
+  body.nb .dtRlKarte #qsoDupe:empty{display:none}
+  body.nb .dtRlGitter{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  body.nb .dtRlGitter > div{display:flex;flex-direction:column;gap:1px;min-width:0}
+  body.nb .dtRlGitter .caps{font:600 8px -apple-system,system-ui,sans-serif;letter-spacing:1.44px;color:#7e7e85}
+  body.nb .dtRlGitter b{min-height:22px;box-sizing:border-box;display:flex;align-items:center;padding:1px 4px;
+    font:400 11px Menlo,var(--mono);color:#dcdce1;background:linear-gradient(#000,#08080c);border:1px solid #232329;
+    border-radius:7px;white-space:nowrap;overflow:hidden}
+  body.nb .dtRlBandBox{display:flex;justify-content:center;margin-bottom:6px}
+  body.nb .dtRlBandBox[hidden],body.nb .dtRotorKnoepfe[hidden]{display:none!important}
+  body.nb .dtRlBand{display:block;max-width:100%;height:auto}
+  body.nb .dtRotorKnoepfe .dtRlRotate,body.nb .dtRotorKnoepfe .dtRlLp{flex:1 1 auto}
+  body.nb .dtRotorKnoepfe #rotorStop{flex:0 0 auto}
+  body.nb .dtRotorKnoepfe button:disabled{color:#58585e;cursor:default}
+  body.nb .dtRlRapport{display:flex;align-items:center;gap:6px}
+  body.nb .dtRlRapport .caps{font:600 9px -apple-system,system-ui,sans-serif;letter-spacing:1.1px;color:#7e7e85}
+  body.nb .dtRlRapport input{flex:0 0 46px;width:46px;height:24px;box-sizing:border-box;margin:0;padding:2px 4px;text-align:center;
+    font:400 11px -apple-system,system-ui,sans-serif;color:#dcdce1;background:linear-gradient(#000,#08080c);
+    border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07);border-radius:7px}
+  body.nb .dtRlRapport input:focus{outline:none;border-color:#4a7ba8}
+  body.nb .dtRlLogQso{width:100%;min-height:30px;color:#d8a55f;border-color:#6b5426}
+  body.nb #dtRotorLog #qsoMeldung{font-size:11px;color:#a6a6ac;margin:0;text-align:left}
+  body.nb #dtRotorLog #qsoMeldung:empty{display:none}
+  body.nb #dtRotorLog #qsoMeldung.warn{color:#d8a55f}
+  body.nb #dtRotorLog #qsoMeldung.ok{color:#6fa384}
+  /* LOG im Tabellenkopf entfaellt: LOG steht oben in der Rufzeichenzeile */
+  body.nb #dtRotorLog .dtLogKopf{display:none!important}
+  body.nb #dtRotorLog .dtLogPnl{padding:0!important;background:none!important;border:0!important;box-shadow:none!important}
+}
+@media (min-width:900px){
+  /* Rose ohne eigenen Kasten, wie RotorDialWidget direkt im Panel */
+  body.nb #dtRotorLog #kompassBox{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+}

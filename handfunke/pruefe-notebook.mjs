@@ -197,6 +197,40 @@ console.log('\nCombined-Reiter\n');
   pruefe('Kopf ohne Ueberlauf', r.ueber <= 0, `${r.ueber} px`);
 }
 
+// ── 4b. Rotor / Log wie RotorLogbookPanel (Runde 34) ────────────────────────
+// Peilen nach dem Tippen, Enter traegt NICHT ein, „Log QSO" traegt ein (gegen
+// die Attrappe), die Kopfzeile A/Schloss/Antenne nur bei RX.
+console.log('\nRotor / Log\n');
+{
+  const r = await js(`const c = document.querySelector('#dtRechts .dtPnl'); const o = {};
+    c.querySelector('.dtReiter[data-reiter="rl"]').click();
+    await new Promise(z => setTimeout(z, 100));
+    o.kopfWeg = c.querySelector('.dtSliceZeile').getBoundingClientRect().height === 0;
+    const f = document.getElementById('qsoRuf'); o.feldDa = !!f.closest('#dtRotorLog');
+    f.value = 'JN78'; f.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(z => setTimeout(z, 1600));
+    o.gitter = [...document.querySelectorAll('.dtRlGitter b')].map(b => b.textContent).join('|');
+    f.value = 'OE9PRF'; f.dispatchEvent(new Event('input', { bubbles: true }));
+    f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise(z => setTimeout(z, 900));
+    o.enterOhneLog = document.getElementById('qsoMeldung').textContent === '';
+    document.querySelector('.dtRlLogQso').click();
+    await new Promise(z => setTimeout(z, 2500));
+    o.meld = document.getElementById('qsoMeldung').textContent;
+    o.tabelle = (document.querySelector('.dtLogTab tbody td.c') || {}).textContent;
+    c.querySelector('.dtReiter[data-reiter="rx"]').click();
+    await new Promise(z => setTimeout(z, 100));
+    o.kopfRx = c.querySelector('.dtSliceZeile').getBoundingClientRect().height > 0;
+    return o;`);
+  pruefe('Kopfzeile nicht auf Rotor / Log', r.kopfWeg);
+  pruefe('Rufzeichenfeld im Panel', r.feldDa);
+  pruefe('SHORT/LONG/DIST/LOC nach dem Tippen', r.gitter === '53°|233°|111 km|JN78', r.gitter);
+  pruefe('Enter traegt nicht ein', r.enterOhneLog);
+  pruefe('„Log QSO" traegt ein', /OE9PRF eingetragen/.test(r.meld || ''), r.meld);
+  pruefe('neuer Kontakt oben in der Tabelle', r.tabelle === 'OE9PRF', r.tabelle);
+  pruefe('Kopfzeile bei RX wieder da', r.kopfRx);
+}
+
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────
 console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
 {

@@ -4098,6 +4098,13 @@ function rotorZeichnen() {
 
 function rotorHolen() { if (link.ready) { link.send(`rotor:${state.trx}`); } }
 
+// Fuer das Notebook-Panel Rotor / Log (desktop.js, Runde 34): nur lesen.
+window.__rotorLage = () => ({ stand: rotorStand, an: rotorFeldAn,
+  ziel: rotorSicherung.gilt(performance.now()) ? rotorSicherung.ziel : null });
+window.__peilung = () => (rotorRufGefragt
+  ? Object.assign({ ruf: rotorRufGefragt }, ft8Peilungen.get(rotorRufGefragt) || {}) : null);
+window.__peilen = (text) => rotorPeilen(text);
+window.__qrz = (ruf) => qrzOeffnen(ruf);
 link.addEventListener('rotor', (e) => {
   const st = standLesen((e.detail || {}).args || []);
   if (!st) { return; }

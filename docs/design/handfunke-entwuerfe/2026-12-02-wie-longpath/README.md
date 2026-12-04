@@ -519,3 +519,21 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   vorhandenen Elemente samt Hörern. Sichtbar nur, solange die Station einen Rotor meldet.
 - Geprüft gegen die Attrappe: JN78 → KURZ 53°, LANG 233°, Knopf „AUF 233° DREHEN“.
 - Bild: 34-gebaut-runde33-rotor-bedienung.png
+
+## Runde 34 (2026-12-04) — Rotor / Log vollständig wie RotorLogbookPanel
+
+- Form „Schmal“ wie bei Martin (Combined 333 × 653): Rufzeichenzeile (Feld 16 px fett, QRZ,
+  LOG in Gelb, ⚙), Stationskarte (Land/Locator · km, darunter „schon gearbeitet“),
+  SHORT/LONG/DIST/LOC, Rose ohne Kasten, Rotorband 300×34 (Nadel #d8a55f, Ziel #4a7ba8),
+  Rotate/LP/Stop, SENT/RCVD (46 px), „Log QSO“ (volle Breite, #d8a55f/#6b5426),
+  Statuszeile, Tabelle der letzten Kontakte.
+- Es wandern die vorhandenen Elemente: Rufzeichen, RST, Meldung und Dupe-Zeile aus dem
+  QSO-Blatt. Gepeilt wird wie im Rotorfeld (rotor_peilung:), eingetragen wie im QSO-Blatt (log_qso:).
+- Peilen nach 0,7 s Tipp-Pause oder mit Enter. Enter trägt am Notebook NICHT ein, dafür gibt es
+  LOG und „Log QSO“. Am Telefon bleibt Enter = Eintragen.
+- QRZ öffnet qrz.com im neuen Reiter, wie überall in der App. Den Abruf ins Panel (Foto, Name)
+  macht nur Longpath selbst.
+- Rotorband und Rotate/LP/Stop erscheinen nur, wenn die Station einen Rotor meldet.
+- Kein Kommentarfeld: log_qso: kennt keinen Kommentar.
+- Prüfstand pruefe-notebook: 7 neue Prüfungen (Kopfzeile, Gitter, Enter, Log QSO, Tabelle).
+- Bild: 35-gebaut-runde34-rotor-log-voll.png
