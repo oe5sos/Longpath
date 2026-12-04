@@ -1366,7 +1366,13 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (logZeilen.innerHTML !== neu) { logZeilen.innerHTML = neu; }
     }
     if (spotKoerper) {
-      const liste = [...spots()].sort((a, b) => a.hz - b.hz);
+      // Notebook: neueste oben wie die Spot List (setSortingEnabled ohne
+      // sortByColumn -> Spalte 0 = Time, Qt-Vorgabe absteigend). Telefon
+      // und Tablet bleiben nach Frequenz.
+      const nbTab = document.body.classList.contains('nb');
+      const liste = [...spots()].sort(nbTab
+        ? (a, b) => (a.alterSek || 0) - (b.alterSek || 0) || a.hz - b.hz
+        : (a, b) => a.hz - b.hz);
       // Das Alter in spotZeilen gilt fuer den Augenblick des Abrufs; von
       // dort zurueckrechnen, sonst kroeche die Uhrzeit bis zum naechsten
       // Abruf mit der Uhr nach vorn.
