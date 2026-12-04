@@ -1674,6 +1674,8 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtZustaende b{font-family:-apple-system,system-ui,sans-serif!important;letter-spacing:0}
   /* ☰ #c4c4ca fett 16 px; TNF aus: #26262b 11 px fett durchgestrichen */
   body.nb footer .dtMenue{color:#c4c4ca;font-size:16px!important;font-weight:700!important;margin-right:4px}
+  body.nb footer .dtMenue{cursor:pointer}
+  body.nb footer .dtMenue.aus{color:#26262b}
   /* TNF wie am Mac im Grundzustand (alle Kerben an): kAccent, nicht durchgestrichen */
   body.nb footer .dtTnf{color:#4a7ba8;font-size:11px!important;font-weight:700!important;margin-right:2px}
   /* TxSwitch: Punkt 11 px breit (aus 8 px kTextInactive, an 11 px in der

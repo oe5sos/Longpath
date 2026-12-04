@@ -414,6 +414,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const fl = mk('<span class="dtZustaende"><b class="dtMenue">☰</b><b class="dtTnf">TNF</b>' +
         sw('dtMox', 'MOX', true) + sw('dtVox', 'VOX', false) + sw('dtTune', 'TUNE', true) + sw('dtPs', 'PS', false) +
         '<b class="dtNyi">CWX</b><b class="dtNyi">DVK</b><b class="dtNyi">FDX</b><i class="dtTrenn"></i></span>');
+      const menue = fl.querySelector('.dtMenue');
+      menue.title = 'Toggle container panel';
+      menue.addEventListener('click', () => rechtsUmschalten(menue));
+      gebaut.push({ remove: () => { if (rechtsVersteckt) { rechtsVersteckt = false; spaltenAnpassen(); } } });
       const station = mk('<span class="dtStation" id="dtStation"><i class="dtNetzKnopf">' +
         '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle class="halo" cx="14" cy="14" r="12"/>' +
         '<circle class="ring" cx="14" cy="14" r="11"/><path class="zeichen" d="M10.75 8.87A6.5 6.5 0 1 0 17.25 8.87M14 7V14.5"/></svg></i>' +
@@ -879,6 +883,17 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   // Leere Spalte faellt weg (Runde 25): sind alle Panels einer Seite zu,
   // waechst der Panadapter in die Flaeche wie am Mac, statt neben einem
   // leeren Streifen zu stehen. Leer heisst: kein sichtbarer Panelkopf.
+  // ☰ unten links wie am Mac („Toggle container panel", MainWindow
+  // eventFilter isPanelToggle): blendet die rechte Spalte aus und wieder
+  // ein, der Panadapter nimmt die Flaeche. Aus: ☰ in #26262b (#3a4a5a
+  // nach dem ThemeFilter), an: #c4c4ca.
+  let rechtsVersteckt = false;
+  function rechtsUmschalten(knopf) {
+    rechtsVersteckt = !rechtsVersteckt;
+    if (knopf) { knopf.classList.toggle('aus', rechtsVersteckt); }
+    spaltenAnpassen();
+    window.dispatchEvent(new Event('resize'));
+  }
   function spaltenAnpassen() {
     const g = $('dtGitter');
     if (!g) { return; }
@@ -887,7 +902,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const sp = g.querySelector(sel);
       return !!sp && ![...sp.querySelectorAll('.dtFk')].some((f) => f.offsetParent !== null);
     };
-    const l = leer('#dtLinks'), r = leer('#dtRechts');
+    const l = leer('#dtLinks'), r = rechtsVersteckt || leer('#dtRechts');
     g.classList.toggle('ohneLinks', l);
     g.classList.toggle('ohneRechts', r);
   }
