@@ -428,3 +428,24 @@ Vorlage: Longpath am Mac, Fenster „S-Meter“ 317 × 205, 18:30 (nur angesehen
 | „SIGNAL AVERAGE“ ausgeschrieben wie am Mac (dort `thetisName()`; „AVER.“ war nur abgeschnitten), PK dahinter | `MeterItem.cpp` | stil.css |
 
 Nur Notebook; Handy und Tablet behalten ihre kleinen Instrumente.
+
+## Runde 27 (2026-12-04, Martin: „bitte schaue nochmals ganz genau, bei allen ecken und enden“)
+
+Longpath am Mac (1448 × 840, 17:35, nur angesehen) Bereich für Bereich gegen die App in derselben Größe;
+die Werte aus dem Quelltext, nicht nach Augenmaß.
+
+| Stelle | Longpath (Quelle) | App vorher | Datei |
+| --- | --- | --- | --- |
+| Pillen | 9 px halbfett #a6a6ac, Verlauf #222227→#141417, Rand #2c2c31 (oben #38383e, unten #1f1f23), Ecken 6, Höhe 19, Abstand 5 (`CommandBar::pillStyle`, `kPill*`) | 10,5 px fett fast weiß, #2e2e33→#222226, Rand #3c3c42, Ecken 5, Höhe 20, Abstand 6 | stil.css |
+| Trennstrich der Pillengruppen | 1 px #ffb800 mitten in 14 px (`CommandBar::paintEvent`) | 2 px Bernstein 75 % | stil.css |
+| Panelabstand | 2 px zum Fensterrand, 4 px zwischen den Feldern (`kPanelGapPx`, Splitter) | 14 px Rand, 10 px Abstand | stil.css |
+| Kopfleiste | 22 px (`kTitleBarHeight`) | 24 px | stil.css |
+| Panel-Titel | capsFont 9 px, Laufweite 1,62 px, #828288 (`WindowTitleBar`, `kLabelMid`) | 10 px, 1,2 px, #a6a6ac | stil.css |
+| dB-Skala | eigener Streifen 36 px, Grund kPanelBg 220/255, Strich 4 px #909096, Schrift 7 px, S9 Bernstein, bis +60, erst unter der Pfeilreihe (`drawDbmScale`) | Zahlen 9 px rechtsbündig im Bild, „+40“ fehlte (Platz für das alte Feinschritt-Kästchen) | app.js |
+| Ton-Knopf | immer „Ton“: an Bernstein, aus graue Pille | aus „TON EIN“ mit pulsierendem Bernsteinrand | desktop.js, stil.css |
+| ✕ an einer Spalte | — | schob den Panadapter um die alten 10 px | stil.css, pruefe-notebook.mjs |
+
+Schon gleich und nicht angefasst: CWX/DVK/FDX (#3a4a5a, 11 px fett), Kopfleistenverlauf (kTitleGrad*),
+Bänder, Frequenzachse, Zeitstreifen, S/B/−/+.
+
+Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeile der App in der Fußzeile bleibt.

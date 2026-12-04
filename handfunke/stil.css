@@ -1940,6 +1940,41 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb #dtGitter.ohneLinks{grid-template-columns:0 1fr 340px}
   body.nb #dtGitter.ohneLinks.ohneRechts{grid-template-columns:0 1fr 0}
   body.nb #dtGitter.ohneRechts #dtRechts,body.nb #dtGitter.ohneLinks #dtLinks{display:none}
-  body.nb #dtGitter.ohneRechts #dtMitte{margin-right:-10px}
-  body.nb #dtGitter.ohneLinks #dtMitte{margin-left:-10px}
+  body.nb #dtGitter.ohneRechts #dtMitte{margin-right:-4px}
+  body.nb #dtGitter.ohneLinks #dtMitte{margin-left:-4px}
+}
+
+/* ═══ Runde 27 (2026-12-04): „bitte schaue nochmals ganz genau, bei allen ecken
+   und enden" — Werte aus dem Quelltext statt nach Augenmass. ═══ */
+@media (min-width:900px){
+  /* Pillen: CommandBar::pillStyle -- 9 px halbfett kTextSecondary, Verlauf
+     kGlassBtnTop/Bot, Rand kBorder, oben shiftL(+12), unten shiftL(-14),
+     Ecken kPillRadius 6, Hoehe kPillHeight 17 + Rand = 19, Abstand kAbstand 5. */
+  body.nb #dtBar .chip:not(.on){background:linear-gradient(180deg,#222227 0%,#141417 100%);
+    border:1px solid #2c2c31;border-top-color:#38383e;border-bottom-color:#1f1f23;color:#a6a6ac;box-shadow:none}
+  body.nb #dtBar .chip:not(.on):hover{background:#26262b}
+  body.nb #dtBar .chip{height:19px;font:600 9px/17px -apple-system,system-ui,sans-serif;letter-spacing:0;border-radius:6px}
+  body.nb #dtBar .chip.on{border-top-color:#f7d189}
+  body.nb #dtBar .chips{grid-template-rows:repeat(2,19px);gap:5px}
+  /* Trennstrich: 1 px kEqBand2 #ffb800 mitten in kAbstandZwischenBereichen 14. */
+  body.nb .dtGruppe + .dtGruppe{border-left:1px solid #ffb800;padding-left:7px}
+  body.nb .dtGruppe{padding-right:7px}
+  body.nb .dtGruppe:last-child{padding-right:0}
+  /* Panels: Rand und Abstand kPanelGapPx 2 (MainWindow centreCol), dazu der
+     Splitter -- gemessen 4 px zwischen den Feldern, 2 px zum Fensterrand. */
+  body.nb #dtGitter{padding:2px 2px 0;gap:4px}
+  body.nb #dtLinks,body.nb #dtRechts,body.nb #instrumente{gap:4px}
+  /* Kopfleiste kTitleBarHeight 22. */
+  body.nb .dtKopf{height:22px}
+  body.nb #instrumente .kopf{min-height:22px}
+}
+@media (min-width:900px){
+  /* Ton aus: graue Pille wie „2D" am Mac, kein Bernsteinrand, kein Pulsieren. */
+  body.nb .dtTon.aus{animation:none;border-color:#2c2c31;color:#a6a6ac;box-shadow:none}
+}
+@media (min-width:900px){
+  /* Panel-Titel: WindowTitleBar -- capsFont(kFontCaption 9), Laufweite
+     9 × kCapsTracking 0,18 = 1,62 px, Farbe kLabelMid #828288. */
+  body.nb .dtKopf:not(#dtPanKopf) > .caps,body.nb #instrumente .kopf > .caps:first-child{
+    font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:1.62px!important;color:#828288!important}
 }

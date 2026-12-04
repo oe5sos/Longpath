@@ -268,7 +268,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         ton.classList.toggle('an', laeuft);
         // Aus: „TON EIN" mit Rand in Bernstein, sonst haelt man ihn fuer
         // eine Beschriftung (Betreiber 03.12.: „gerade kein ton").
-        ton.textContent = laeuft ? 'Ton' : k && k.textContent === 'TON?' ? 'TON?' : 'TON EIN';
+        // Runde 27 (2026-12-04, „ganz genau"): wie am Mac immer „Ton" --
+        // an Bernstein gefuellt, aus eine graue Pille. Den Hinweis, dass der
+        // Ton aus ist, gibt die Zustandszeile unten („Ton aus — auf „Ton" tippen").
+        ton.textContent = laeuft ? 'Ton' : k && k.textContent === 'TON?' ? 'TON?' : 'Ton';
         ton.classList.toggle('aus', !laeuft);
         ton.title = laeuft ? 'Ton läuft' : 'Ton einschalten';
       }, 250);

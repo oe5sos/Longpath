@@ -2013,13 +2013,28 @@ function zeichneBild() {
   if (nb) {
     // S-Skala rechts wie in Longpath: S9 = -73 dBm, 6 dB je S-Stufe.
     panCtx.textAlign = 'right';
+    // Runde 27 (2026-12-04): als Streifen wie SpectrumWidget::drawDbmScale --
+    // kDbmStripW 36 px rechts, Grund kPanelBg mit Deckung 220, je Stufe ein
+    // 4-px-Strich am linken Rand (kTextTertiary) und die Beschriftung 6 px
+    // daneben in kFontMicro 7 px, S9 in kAmberText, die anderen in
+    // kSpectrumGridText. Erst unter der Pfeilreihe (kDbmArrowH 14 + 4), bis
+    // 5 px ueber dem Boden; Stufen aus sStufenStriche() bis +60.
+    const STREIFEN = 36, sx = W - STREIFEN;
+    panCtx.fillStyle = 'rgba(12,12,14,' + (220 / 255).toFixed(3) + ')';
+    panCtx.fillRect(sx, 0, STREIFEN, H);
+    panCtx.font = '7px -apple-system,system-ui,sans-serif';
+    panCtx.textAlign = 'left'; panCtx.textBaseline = 'middle';
     const marken = [['S1', -121], ['S3', -109], ['S5', -97], ['S7', -85], ['S9', -73],
-                    ['+10', -63], ['+20', -53], ['+40', -33]];
+                    ['+10', -63], ['+20', -53], ['+40', -33], ['+60', -13]];
     for (const [t, db] of marken) {
-      const yy = y(db);
-      // Oben rechts liegt der Schrittkasten (gut 40 px): dort keine Marke.
-      if (yy > 46 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
+      const yy = Math.round(y(db)) + 0.5;
+      if (yy < 14 + 4 || yy > H - 5) { continue; }
+      panCtx.strokeStyle = '#909096'; panCtx.lineWidth = 1;
+      panCtx.beginPath(); panCtx.moveTo(sx, yy); panCtx.lineTo(sx + 4, yy); panCtx.stroke();
+      panCtx.fillStyle = t === 'S9' ? '#d8a55f' : '#9aa0a8';
+      panCtx.fillText(t, sx + 6, yy);
     }
+    panCtx.textBaseline = 'alphabetic';
     panCtx.textAlign = 'left';
     bandplanLeiste(W, H);
     peakAnzeige(W, H, spitze);

@@ -247,7 +247,7 @@ console.log('\n✕ Combined, Spalten\n');
   pruefe('Combined hat ein ✕', r.hatX);
   pruefe('✕ Combined: rechte Spalte faellt weg', r.ohne);
   pruefe('Panadapter waechst um die Spalte', r.nachher - r.vorher >= 340, `${Math.round(r.vorher)} -> ${Math.round(r.nachher)}`);
-  pruefe('Rand rechts wie links (14 px)', Math.abs(r.rechtsKante - 14) <= 1, `${r.rechtsKante} px`);
+  pruefe('Rand rechts wie links (2 px, kPanelGapPx)', Math.abs(r.rechtsKante - 2) <= 1, `${r.rechtsKante} px`);
   await laden();
   const n = await js(`const o = {};
     o.ohne = document.getElementById('dtGitter').classList.contains('ohneRechts');
@@ -267,7 +267,7 @@ console.log('\n✕ Combined, Spalten\n');
     o.ohne = document.getElementById('dtGitter').classList.contains('ohneLinks');
     o.links = Math.round(document.getElementById('dtMitte').getBoundingClientRect().left);
     localStorage.setItem('handfunke.zu', '[]'); return o;`);
-  pruefe('alles links zu: linke Spalte faellt weg', l.ohne && Math.abs(l.links - 14) <= 1, `${l.links} px`);
+  pruefe('alles links zu: linke Spalte faellt weg', l.ohne && Math.abs(l.links - 2) <= 1, `${l.links} px`);
   await laden();
 }
 
