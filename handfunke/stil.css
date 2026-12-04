@@ -2236,3 +2236,19 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
     background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;border-top-color:#38383e;border-bottom-color:#1f1f23;color:#dcdce1}
   body.nb #ft8Feld .ft8Peil button:disabled{background:#101013;border-color:#232327;color:#58585e}
 }
+
+/* ── Runde 37 (2026-12-04): Spots wie „Spot List" im SpotHub ─────────── */
+@media (min-width: 900px){
+  body.nb .dtSpotTab{max-height:none}
+  body.nb .dtSpotTab th.r,body.nb .dtSpotTab td.r{text-align:right}
+  body.nb .dtSpotTab tbody tr:nth-child(even){background:#0e0e10}
+  body.nb .dtSpotTab tbody tr{cursor:pointer}
+  body.nb .dtSpotTab tbody tr:hover{background:linear-gradient(#131317,#0d0d10)}
+  body.nb .dtSpotTab td.c{width:auto}
+  body.nb .dtSpotTab td:nth-child(5){width:100%;color:#7e7e85}
+  body.nb .dtSpots .dtSpotListe{overflow-y:auto}
+}
+body.nb tr.spZ{display:table-row;height:auto;border:0}
+body.nb tr.spZ + tr.spZ{border-top:0}
+body.nb .dtSpotTab th{white-space:nowrap}
+body.nb .dtSpotTab td.m{color:#dcdce1}

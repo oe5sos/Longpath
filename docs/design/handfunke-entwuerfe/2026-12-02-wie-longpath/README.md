@@ -565,3 +565,13 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - Gewählte Zeile in Gelb (aktivGelb), Peilzeile mit kleinen Knöpfen im buttonBaseStyle.
   Telefon und Tablet bleiben wie bisher.
 - Bild: 37-gebaut-runde36-ft8.png
+
+## Runde 37 (2026-12-04) — Spots wie „Spot List“ im SpotHub
+
+- Vorbild `SpotHubDialog` Reiter „Spot List“ (`SpotTableModel`): Time HH:mm · Freq (kHz) mit einer
+  Stelle, rechtsbündig · DX Call · Mode · Source, Tabellenstil `Style::tableStyle()` (Mulde,
+  Kopf 8 px Versal kTextScale, Zebra kGlassPanelBot #0e0e10, Zeile 20 px).
+- Die Zeit ist aus dem Alter zurückgerechnet; Comment, Spotter, Entity usw. liefert `spot_zeile`
+  nicht, darum fehlen diese Spalten. Klick auf eine Zeile stimmt ab wie bisher.
+- Telefon und Tablet unverändert.
+- Bild: 38-gebaut-runde37-spots.png

@@ -1358,7 +1358,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     }
     if (spotKoerper) {
       const liste = [...spots()].sort((a, b) => a.hz - b.hz);
-      const neu = liste.length ? liste.map((z) => `<div class="spZ" role="listitem" data-hz="${z.hz}"><b>${esc(z.ruf)}</b>` +
+      const jetzt = Date.now();
+      const uhr = (sek) => { const d = new Date(jetzt - (sek || 0) * 1000);
+        return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
+      // Notebook (Runde 37): wie „Spot List" im SpotHub (SpotTableModel):
+      // Time HH:mm · Freq (kHz) mit einer Stelle, rechtsbuendig · DX Call ·
+      // Mode · Source, Tabellenstil wie die Log-Tabelle (tableStyle). Die
+      // Zeit ist aus dem Alter zurueckgerechnet, mehr liefert spot_zeile nicht.
+      const neu = document.body.classList.contains('nb')
+        ? (liste.length ? '<table class="dtLogTab dtSpotTab"><thead><tr><th>Time</th><th class="r">Freq (kHz)</th><th>DX Call</th><th>Mode</th><th>Source</th></tr></thead><tbody>' +
+          liste.map((z) => `<tr class="spZ" data-hz="${z.hz}"><td class="m">${uhr(z.alterSek)}</td><td class="m r">${(z.hz / 1000).toFixed(1)}</td>` +
+            `<td class="c">${esc(z.ruf)}</td><td>${esc(z.mode)}</td><td>${esc(z.quelle)}</td></tr>`).join('') + '</tbody></table>'
+          : '<div class="dtKlein">keine Spots im Ausschnitt</div>')
+        : liste.length ? liste.map((z) => `<div class="spZ" role="listitem" data-hz="${z.hz}"><b>${esc(z.ruf)}</b>` +
         `<span class="f">${(z.hz / 1e6).toFixed(4)}</span><span class="m">${esc(z.mode)}</span>` +
         `<span class="q">${esc(z.quelle)}</span><span class="a">${alter(z.alterSek || 0)}</span></div>`).join('')
         : '<div class="dtKlein">keine Spots im Ausschnitt</div>';
