@@ -23,6 +23,11 @@
 //                 cty.dat prefix-fallback fields are omitted: Longpath
 //                 reads cty.dat through CtyDatParser instead, and there
 //                 is no lookup cache here yet.
+//   2026-12-04 — attn, street (addr1), zip, previousCall (p_call) and
+//                 qslMgr for the QRZ panel's card, after NereusSDR's
+//                 QrzRecord (src/gui/qrz/QrzClient.h [@5948bb241], Brian
+//                 Sutton W4KZO / J.J. Boyd KG4VCF). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QDateTime>
@@ -40,12 +45,17 @@ struct CallsignInfo {
     QString firstName;     // QRZ <fname>
     QString lastName;      // QRZ <name> (last name)
     QString nameFmt;       // QRZ <name_fmt> — provider-formatted name
+    QString attn;          // QRZ <attn> — "care of" line
+    QString street;        // QRZ <addr1>
     QString city;          // QRZ <addr2>
+    QString zip;           // QRZ <zip>
     QString state;         // QRZ <state>
     QString country;       // QRZ <country>
     QString county;        // QRZ <county>
     QString grid;          // Maidenhead locator, QRZ <grid>
     QString licenseClass;  // QRZ <class>
+    QString previousCall;  // QRZ <p_call>
+    QString qslMgr;        // QRZ <qslmgr>
     QString email;         // QRZ <email>
     QString url;           // QRZ <url>
     QString imageUrl;      // QRZ <image>

@@ -24,6 +24,12 @@
 //                 layout (contestPanels, contestLogbook) of a layout profile
 //                 instead of dropping it on capture. Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 -- QRZ panel (from NereusSDR v2026.12.0, PR #824, Brian
+//                 Sutton W4KZO / J.J. Boyd KG4VCF): the applet, Lookup on
+//                 QRZ from the pan, Spot Hub and FreeDV Reporter menus
+//                 (showQrzLookup / showQrzPanelLookup), Turn beam to the
+//                 Rotor/Log panel. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -423,6 +429,7 @@ warren@wpratt.com
 #include "KiwiWaterfallPanel.h"
 #include "applets/AsrApplet.h"
 #include "applets/CatRigApplet.h"
+#include "applets/QrzApplet.h"
 #include "asr/AsrService.h"
 #include "asr/RemoteAsrBackend.h"
 #include "core/audio/AudioTapRing.h"
@@ -4677,6 +4684,8 @@ void MainWindow::wireSpectrumForPan(SpectrumWidget* sw, const QString& panId)
             panel->workSpot(dxCall);
         }
     });
+    // Lookup on QRZ: das QRZ-Panel, sonst die QRZ-Seite (2026-12-04).
+    sw->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
 
     // 2026-08-19: Doppelklick auf ein Spot-Etikett — Log auf, Rotor-Lage
     // sichtbar, Zeiger auf die Zielposition des Rufzeichens. takeSpot
@@ -5938,6 +5947,8 @@ void MainWindow::buildUI()
                 panel->workSpot(dxCall);
             }
         });
+        activeSpectrumWidget()->setQrzLookup(
+            [this](const QString& call) { showQrzLookup(call); });
 
         // Derselbe Weg fuer den Doppelklick, siehe Begruendung bei der
         // per-pan-Verdrahtung.
@@ -9244,6 +9255,27 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_asrApplet);
     m_catRigApplet = new CatRigApplet(m_radioModel, nullptr);
     panel->addApplet(m_catRigApplet);
+    // ── QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0) ────────────
+    //
+    // Derselbe QrzClient wie Rotor/Log und Logbuch: eine Sitzung, ein
+    // Cache, ein Zugang. Vorgabe unsichtbar; Lookup on QRZ aus einem
+    // Spot-Menue oder das Plus holt es.
+    ensureQrzClient();
+    m_qrzApplet = new QrzApplet(m_radioModel, m_qrzClient, nullptr);
+    panel->addApplet(m_qrzApplet);
+    m_qrzApplet->setRotorAvailability([this]() -> QString {
+        if (m_rotorPanel && m_rotorPanel->rotorVerbunden()) { return {}; }
+        return QrzApplet::noRotorReason();
+    });
+    connect(m_qrzApplet, &QrzApplet::turnBeamRequested, this,
+            [this](double bearingDeg, const QString&) {
+        if (RotorLogbookPanel* rotor = ensureRotorPanel()) {
+            raiseRotorPanel();
+            rotor->dreheAufPeilung(bearingDeg);
+        }
+    });
+    connect(m_qrzApplet, &QrzApplet::accountDialogRequested,
+            this, &MainWindow::openQrzCredentialsDialog);
     connect(m_asrApplet, &AsrApplet::enableRequested,
             this, &MainWindow::setAsrEnabled);
     connect(m_asrApplet, &AsrApplet::languageChanged,
@@ -9831,6 +9863,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("KiwiWaterfalls")] = m_kiwiWaterfallPanel;
     m_appletsById[QStringLiteral("Asr")]     = m_asrApplet;
     m_appletsById[QStringLiteral("CatRig")]  = m_catRigApplet;
+    m_appletsById[QStringLiteral("Qrz")]     = m_qrzApplet;
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
         m_appletsById[QStringLiteral("Tci")]        = m_tciApplet;
@@ -10021,6 +10054,10 @@ void MainWindow::populateDefaultMeter()
                                 tr("Transcript"),               true);
     m_appletVis->registerApplet(QStringLiteral("CatRig"),
                                 tr("CAT RIG"),                  false);
+    // Vorgabe aus: Lookup on QRZ oder das Plus holt es (NereusSDR
+    // registriert es ebenso unsichtbar).
+    m_appletVis->registerApplet(QStringLiteral("Qrz"),
+                                QStringLiteral("QRZ"),          false);
 
     // ── Kategorie und Schlagwoerter ──────────────────────────────────
     //
@@ -10191,6 +10228,13 @@ void MainWindow::populateDefaultMeter()
         {QStringLiteral("aufnahme"), QStringLiteral("recorder"),
          QStringLiteral("qso"), QStringLiteral("mitschnitt"),
          QStringLiteral("wav"), QStringLiteral("stereo")});
+    m_appletVis->describeApplet(QStringLiteral("Qrz"),
+        tr("Logbook"),
+        {QStringLiteral("qrz"), QStringLiteral("rufzeichen"),
+         QStringLiteral("callsign"), QStringLiteral("lookup"),
+         QStringLiteral("abfrage"), QStringLiteral("name"),
+         QStringLiteral("foto"), QStringLiteral("photo"),
+         QStringLiteral("peilung"), QStringLiteral("beam")});
     m_appletVis->describeApplet(QStringLiteral("BwFilter"),
         QStringLiteral("Filter"),
         {QStringLiteral("filter"), QStringLiteral("bandbreite"),
@@ -19700,6 +19744,7 @@ void MainWindow::openQrzCredentialsDialog()
 
         AppSettings::instance().setValue(
             QStringLiteral("QrzAutoLookupWhileTyping"), autoLookup->isChecked());
+        if (m_qrzApplet) { m_qrzApplet->refreshAccount(); }
         dlg.accept();
     });
 
@@ -19717,6 +19762,29 @@ void MainWindow::openQrzCredentialsDialog()
 // panel's logbook window without also forcing the dock into view — a
 // menu item called Logbook should open a logbook, not rearrange the
 // operator's screen.
+// ── QRZ-Panel (2026-12-04) ──────────────────────────────────────────
+//
+// From NereusSDR MainWindow.cpp [@5948bb241] showQrzLookup /
+// showQrzPanelLookup (Brian Sutton W4KZO, J.J. Boyd KG4VCF). Lookup on
+// QRZ aus einem Spot: mit QRZ-Zugang das Panel, sonst die QRZ-Seite des
+// Rufzeichens im Browser, wie vor dem Panel.
+void MainWindow::showQrzLookup(const QString& call)
+{
+    const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
+    routeQrzLookup(qrz, call,
+                   [this](const QString& c) { showQrzPanelLookup(c); },
+                   [](const QUrl& url) { QDesktopServices::openUrl(url); });
+}
+
+void MainWindow::showQrzPanelLookup(const QString& call)
+{
+    if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
+    const QString id = QStringLiteral("Qrz");
+    m_appletVis->setVisible(id, true);
+    m_qrzApplet->lookup(call);
+    bringAppletToFront(id);
+}
+
 RotorLogbookPanel* MainWindow::ensureRotorPanel()
 {
     if (!m_rotorDock) {
@@ -21282,6 +21350,8 @@ void MainWindow::openSpotHub()
         // owns the bearing maths and the rotator link; bring the dock
         // into view so the operator sees the needle they just
         // commanded rather than trusting that something happened.
+        m_spotHubDialog->setQrzLookup(
+            [this](const QString& call) { showQrzLookup(call); });
         connect(m_spotHubDialog.data(), &SpotHubDialog::rotorRequested,
                 this, [this](const QString& dxCall) {
                     if (RotorLogbookPanel* panel = ensureRotorPanel()) {
@@ -21513,6 +21583,8 @@ void MainWindow::openFreeDVReporter()
             m_radioModel->freeDvStationModel(),
             m_radioModel->freeDvReporter(),
             this);
+        m_freeDVReporterDialog->setQrzLookup(
+            [this](const QString& call) { showQrzLookup(call); });
         // QSY: dialog -> reporter client -> network broadcast.
         connect(m_freeDVReporterDialog.data(),
                 &FreeDVReporterDialog::qsyRequested,

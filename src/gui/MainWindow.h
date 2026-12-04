@@ -18,6 +18,9 @@
 //                 src/gui/TitleBar.{h,cpp}. AetherSDR has no per-file
 //                 headers; project-level citation per docs/attribution/
 //                 HOW-TO-PORT.md rule 6.
+//   2026-12-04 -- m_qrzApplet, showQrzLookup(), showQrzPanelLookup() (QRZ
+//                 panel from NereusSDR v2026.12.0). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2588,6 +2591,12 @@ private:
     class AsrService*     m_asrService{nullptr};
     class AsrApplet*      m_asrApplet{nullptr};
     class CatRigApplet*   m_catRigApplet{nullptr};
+    // QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0, PR #824): Lookup
+    // on QRZ aus den Spot-Menues und dem Panadapter zeigt die Karte hier,
+    // wenn ein QRZ-Zugang da ist, sonst die QRZ-Seite im Browser.
+    class QrzApplet*      m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
+    void showQrzPanelLookup(const QString& call);
     int                   m_asrTapSlice{-1};
     class BandwidthFilterApplet* m_bwFilterApplet{nullptr};
     class CatApplet*        m_catApplet{nullptr};

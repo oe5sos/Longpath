@@ -9,6 +9,9 @@
 // Modification history (Longpath):
 //   2026-08-10 — Created in C++20/Qt6 for NereusSDR by Martin Fischer,
 //                 AI-assisted via Anthropic Claude (Cowork).
+//   2026-12-04 — attn, street, zip, p_call and qslmgr round-trip (the QRZ
+//                 panel's card). Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "core/CallsignCache.h"
@@ -51,13 +54,18 @@ QJsonObject CallsignCache::toJson(const CallsignInfo& i)
     str("fname",     i.firstName);
     str("name",      i.lastName);
     str("name_fmt",  i.nameFmt);
+    str("attn",      i.attn);
+    str("addr1",     i.street);
     str("city",      i.city);
+    str("zip",       i.zip);
     str("state",     i.state);
     str("country",   i.country);
     str("county",    i.county);
     str("grid",      i.grid);
     str("geoloc",    i.geoloc);
     str("class",     i.licenseClass);
+    str("p_call",    i.previousCall);
+    str("qslmgr",    i.qslMgr);
     str("email",     i.email);
     str("url",       i.url);
     str("image",     i.imageUrl);
@@ -79,13 +87,18 @@ CallsignInfo CallsignCache::fromJson(const QJsonObject& o)
     i.firstName    = o.value(QStringLiteral("fname")).toString();
     i.lastName     = o.value(QStringLiteral("name")).toString();
     i.nameFmt      = o.value(QStringLiteral("name_fmt")).toString();
+    i.attn         = o.value(QStringLiteral("attn")).toString();
+    i.street       = o.value(QStringLiteral("addr1")).toString();
     i.city         = o.value(QStringLiteral("city")).toString();
+    i.zip          = o.value(QStringLiteral("zip")).toString();
     i.state        = o.value(QStringLiteral("state")).toString();
     i.country      = o.value(QStringLiteral("country")).toString();
     i.county       = o.value(QStringLiteral("county")).toString();
     i.grid         = o.value(QStringLiteral("grid")).toString();
     i.geoloc       = o.value(QStringLiteral("geoloc")).toString();
     i.licenseClass = o.value(QStringLiteral("class")).toString();
+    i.previousCall = o.value(QStringLiteral("p_call")).toString();
+    i.qslMgr       = o.value(QStringLiteral("qslmgr")).toString();
     i.email        = o.value(QStringLiteral("email")).toString();
     i.url          = o.value(QStringLiteral("url")).toString();
     i.imageUrl     = o.value(QStringLiteral("image")).toString();

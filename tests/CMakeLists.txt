@@ -6282,6 +6282,12 @@ longpath_add_test(tst_cty_latlon)
 longpath_add_test(tst_qrz_client)
 target_link_libraries(tst_qrz_client PRIVATE Qt6::Network)
 
+# -- QRZ lookup panel (from NereusSDR v2026.12.0): session, encoded
+#    password, shared cache, keychain, card, beam. Fake transport and a
+#    local QTcpServer only; never xmldata.qrz.com --
+longpath_add_test(tst_qrz_lookup)
+target_link_libraries(tst_qrz_lookup PRIVATE Qt6::Network)
+
 # -- LogEntry ADIF output + QRZ logbook upload response parsing --
 longpath_add_test(tst_log_entry)
 target_link_libraries(tst_log_entry PRIVATE Qt6::Network)

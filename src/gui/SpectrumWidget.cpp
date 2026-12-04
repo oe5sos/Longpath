@@ -13,6 +13,10 @@
 //                 Claude Code.
 //                 Structural pattern follows AetherSDR (ten9876/AetherSDR,
 //                 GPLv3).
+//   2026-12-04 — setQrzLookup / requestQrzLookup: Lookup on QRZ asks the
+//                 window's QRZ panel (from NereusSDR v2026.12.0, Brian
+//                 Sutton W4KZO). Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -12079,7 +12083,8 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
         // Menu actions (non-Memory source):
         //   - Tune to <call>         -> frequencyClicked(hz)
         //   - Copy Callsign          -> clipboard
-        //   - Lookup on QRZ          -> https://www.qrz.com/db/<call>
+        //   - Lookup on QRZ          -> the window's QRZ panel, else
+        //                               https://www.qrz.com/db/<call>
         //   - Remove Spot            -> spotRemoveRequested(index)
         // Memory source replaces the menu with a single action that
         // applies the memory (different verb: "Apply <call>"), matching
@@ -12147,11 +12152,7 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
                             QApplication::clipboard()->setText(call);
                         });
                     menu->addAction(QStringLiteral("Lookup on QRZ"), this,
-                        [call]() {
-                            QDesktopServices::openUrl(
-                                QUrl(QStringLiteral("https://www.qrz.com/db/")
-                                     + call));
-                        });
+                        [this, call]() { requestQrzLookup(call); });
                     menu->addSeparator();
                     menu->addAction(QStringLiteral("Remove Spot"), this,
                         [this, spotIndex]() {
@@ -15728,6 +15729,18 @@ void SpectrumWidget::setConnectionState(ConnectionState s)
         }
     }
     update();
+}
+
+// Lookup on QRZ from a spot label (2026-12-04, from NereusSDR
+// v2026.12.0 SpectrumWidget.cpp [@5948bb241]): the window's QRZ panel
+// when it set one, otherwise the call's QRZ page as before.
+void SpectrumWidget::requestQrzLookup(const QString& call)
+{
+    if (m_qrzLookup) {
+        m_qrzLookup(call);
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/") + call));
 }
 
 } // namespace Longpath
