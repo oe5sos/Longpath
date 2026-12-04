@@ -585,3 +585,42 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - Offen bleibt Martins Frage, ob der Reiter überhaupt bleiben soll (bei ihm hat Kombi nur
   Tx · RotorLog · Rx).
 - Bild: 39-gebaut-runde38-mem.png
+
+## Runden 39–49 (2026-12-04, Abend) — Pan, Spots, FT8, Tasten
+
+- **39 Wasserfall-Schemata:** Muted, Slate blue, Night, FT8 amber, Teal green mit den Stufen 1:1
+  aus `SpectrumWidget.cpp`, Reihenfolge wie das Display-Flyout. Custom fehlt, weil es an
+  Einstellungen hängt. WF Rate bleibt als Eigenheit der App.
+- **40 S-Streifen nach den Spots:** `drawDbmScale` läuft nach `drawSpotMarkers`. Ein Rufzeichen am
+  rechten Rand verschwindet unter dem Streifen, statt hineinzuragen. Bandplan, Peak, Skala und
+  LIVE folgen danach.
+- **41 Tastenkürzel** aus `HotKeyActionList.cpp` und `MainWindowHotKeyTargets.cpp`:
+  - Shift+←/→ geht zehn Schritte, [ ] ändert den Schritt, L sperrt (Lock).
+  - B/V wechseln den Filter, ↑/↓ und Num+/− ändern AF um 5, U und Num* schalten Mute.
+  - J/H wechseln das Band, X/Z den Mode, =/− zoomen.
+  - R schaltet NR, E NB, A ANF, I RIT, O XIT.
+  - Senden-Kürzel bleiben ohne Wirkung.
+- **42 Spot-Klicks im Panadapter:**
+  - Ein Linksklick auf ein Rufzeichen stimmt ab (bisher QRZ; am Telefon bleibt QRZ).
+  - Der Rechtsklick bietet Tune to / Turn rotor to… / Copy Callsign / Lookup on QRZ.
+  - Remove Spot fehlt, weil `spot_delete` nur ein Platzhalter ist.
+  - Die rechte Maustaste stimmt nicht mehr ab.
+- **43 Rechtsklick in der Spot List** wie `SpotHubDialog`: Tune to / Turn rotor to… /
+  Take Spot. „Turn rotor“ wählt das Ziel nur vor; gedreht wird mit dem Drehknopf der App.
+- **44 Zoomleiste** S·B·−·+ 36 px über dem Boden des Wasserfalls wie
+  `repositionZoomButtons`.
+- **45 Durchlass und VFO-Marke** wie `drawVfoMarker` bei Martins Einstellungen:
+  - Im Spektrum die Filterfarbe bis an den Bandplan.
+  - Im Wasserfall eine helle Tünche (#dce6f0 α60).
+  - Kanten in Türkis bzw. Hell, Mittellinie 2 px (1 px, wenn eine Kante näher als 4 px liegt).
+  - Dreieck 12 × 10. Bild 40.
+- **46 Spot List** am Notebook: neueste oben (Sortierung Spalte 0, absteigend).
+- **47 FT8-Liste** am Notebook: neueste unten, die Liste bleibt am Ende stehen wie
+  `zeichneListe`.
+- **48 Hinweise wie StatusToast** bei [ ] („Tune step …“) und L („Slice A locked.“). Bild 42.
+- **49 Doppelklick auf ein Rufzeichen:** stimmt ab und übernimmt das Rufzeichen in Rotor / Log
+  (`takeSpot`). Bild 41 zeigt das Menü aus Runde 42.
+- **Absichtlich nicht übernommen:**
+  - Cursor Freq: Martin hat es aus.
+  - FT8-Doppelklick: der ruft an, das ist Senden.
+  - Hover-Feinheiten an Combined-Knöpfen.
