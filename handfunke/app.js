@@ -2943,7 +2943,9 @@ $('scope').addEventListener('pointermove', (e) => {
   // Das Raster folgt der Spanne: wer eng zoomt, will auch fein abstimmen.
   // 10 Hz bei schmaler Sicht, 100 Hz bei breiter — sonst zappelt die
   // Anzeige, ohne dass man das Signal trifft.
-  const raster = spanne <= 24000 ? 10 : (spanne <= 96000 ? 50 : 100);
+  // Runde 57: am Notebook auf den Abstimmschritt wie am Mac (m_stepHz in
+  // mouseReleaseEvent/mouseMoveEvent), am Telefon nach der Spanne.
+  const raster = istNb() ? (kFeinHz || 100) : spanne <= 24000 ? 10 : (spanne <= 96000 ? 50 : 100);
   // PLUS, nicht minus: der Finger zieht den ZEIGER, nicht das Band.
   //
   // Solange das Bild mitwanderte, galt die Karten-Konvention — Finger nach
@@ -4157,7 +4159,9 @@ function frequenzAnStelle(clientX) {
   const wA = r.width * achseAnteil();
   if (clientX - r.left > wA) { return null; }
   const versatz = (clientX - r.left) / wA - 0.5;
-  const raster = spanne <= 24000 ? 10 : (spanne <= 96000 ? 50 : 100);
+  // Runde 57: am Notebook auf den Abstimmschritt wie am Mac (m_stepHz in
+  // mouseReleaseEvent/mouseMoveEvent), am Telefon nach der Spanne.
+  const raster = istNb() ? (kFeinHz || 100) : spanne <= 24000 ? 10 : (spanne <= 96000 ? 50 : 100);
   return Math.round((mitte + versatz * spanne) / raster) * raster;
 }
 
