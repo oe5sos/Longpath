@@ -1159,7 +1159,7 @@ wfAnz.addEventListener('pointerdown', (e) => {
   wfAnz.setPointerCapture(e.pointerId);
 });
 wfAnz.addEventListener('pointermove', (e) => {
-  if (!wfZieh) { wfAnz.style.cursor = imStreifen(e) ? 'ns-resize' : istNb() ? 'crosshair' : ''; return; }
+  if (!wfZieh) { wfAnz.style.cursor = imStreifen(e) ? 'ns-resize' : imDurchlass(e) ? 'ew-resize' : istNb() ? 'crosshair' : ''; return; }
   e.stopPropagation();
   const max = maxVersatz();
   const dy = wfZieh.y - e.clientY;                 // nach oben = zurueck
@@ -1202,6 +1202,16 @@ const imDbmStreifen = (e) => {
   return x >= achseBreite() && y >= 18 && y < panHoehe - 32;
 };
 let dbmZieh = null;
+// Runde 59: ueber dem Durchlass (samt kFilterGrab 5 px daneben) der
+// Zeiger ↔ wie SpectrumWidget::mouseMoveEvent -- dort zieht man den VFO.
+// Die Kanten selbst ziehen in der App nicht (30.11.); ein Zug dort stimmt
+// ab wie im Durchlass, also derselbe Zeiger.
+const imDurchlass = (e) => {
+  const d = $('durchlass');
+  if (!istNb() || !d || d.style.display !== 'block') { return false; }
+  const b = d.getBoundingClientRect();
+  return e.clientX >= b.left - 5 && e.clientX <= b.right + 5;
+};
 pan.addEventListener('pointerdown', (e) => {
   if (imDbmStreifen(e) && e.button === 0) {
     e.stopPropagation(); e.preventDefault();
@@ -1245,7 +1255,8 @@ pan.addEventListener('pointermove', (e) => {
   }
   // Notebook: sonst Fadenkreuz wie SpectrumWidget (Qt::CrossCursor).
   pan.style.cursor = imLiveKnopf(e) ? 'pointer' : imBalken(e) ? 'row-resize'
-    : imDbmStreifen(e) ? 'ns-resize' : istNb() ? 'crosshair' : '';
+    : imDbmStreifen(e) ? 'ns-resize'
+    : (imDurchlass(e) && panPunkt(e)[1] < panHoehe - 32) ? 'ew-resize' : istNb() ? 'crosshair' : '';
 });
 ['pointerup', 'pointercancel'].forEach((ev) => pan.addEventListener(ev, (e) => {
   if (dbmZieh) {
