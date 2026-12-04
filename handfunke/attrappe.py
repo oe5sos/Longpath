@@ -82,6 +82,7 @@ EINGETRAGEN = []
 ROTOR_FREI = '--rotorfrei' in sys.argv
 # --alte-peilung: rotor_peilung ohne <quelle>, wie Longpath vor 2026-11-27.
 ALTE_PEILUNG = '--alte-peilung' in sys.argv
+ALTE_SPOTS = '--alte-spots' in sys.argv   # spot_zeile ohne Farbe (vor 2026-12-04)
 # Zustand als NAME, wie `rotor_ist:` ihn seit dem 2026-10-07 sendet.
 ROTOR = {'ist': 143.0, 'ziel': 143.0, 'zustand': 'bereit', 'frisch': True}
 # --rotorstand N: Anfangsstellung des Rotors (fuer Entwurfsblaetter; 143 liegt
@@ -627,9 +628,16 @@ class Verbindung(threading.Thread):
             drin = [e for e in SPOT_VORRAT if abs(e[0]) <= halb]
             drin.sort(key=lambda e: e[0])
             for i, (versatz, ruf, mode, quelle, alter) in enumerate(drin):
+                # Siebtes Feld seit 2026-12-04: die Farbe im Panadapter
+                # (TciServer, wie drawSpotMarkers). POTA in seiner
+                # Vorgabefarbe, S57CCC als „neues Land" (kBusyAmber), der
+                # Rest Cyan -- Cluster/RBN haben keine eigene Farbe.
+                farbe = ('#c2924f' if quelle == 'POTA'
+                         else '#d4a23c' if ruf == 'S57CCC' else '#00b4d8')
                 self.sende_text(
                     f'spot_zeile:{i},{mitte + versatz},{ruf},{mode},'
-                    f'{quelle},{alter};')
+                    f'{quelle},{alter}'
+                    + ('' if ALTE_SPOTS else f',{farbe}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')

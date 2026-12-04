@@ -677,3 +677,20 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   also blau. Die App macht es gleich; das widerspricht aber der Regel „kein Auswahl-Blau“. Frage an
   Martin zusammen mit der Mem-Frage. Gradient, TX-Filter und die Overlay-Schlüssel S-Meter/Kompass
   wirken bei Martin nicht oder nur beim Senden.
+
+## Runde 65 (2026-12-04, Nacht) — Spot-Farben wie am Mac
+
+- Am Mac färbt `drawSpotMarkers` jeden Spot einzeln: Override (bei Martin aus) → DXCC
+  (`DxccSpotColours.h`: neues Land kBusyAmber #d4a23c, neues Band/Betriebsart kAmberWarn #a8853f,
+  schon gearbeitet = Farbe der Quelle) → Farbe der Quelle (POTA/SOTA/FreeDV) → Cyan #00b4d8.
+  Cluster und RBN haben keine eigene Farbe, sind am Mac also meist **Cyan**. Die App malte alles in
+  Messing.
+- Die App kennt weder Log noch cty.dat, darum rechnet jetzt **Longpath** die Farbe:
+  `spot_zeile` hat ein siebtes Feld `#rrggbb` (TciServer.cpp, gleiche Reihenfolge wie
+  drawSpotMarkers). Die App nimmt es; ohne Feld (älteres Longpath) bleibt Messing.
+- Dahinter die Pille wie am Mac: `IsSpotsOverrideBackgroundColorsEnabled` (Vorgabe True),
+  #0a0a14 mit 48 %. Runde 9 hatte „kein Kasten“ notiert, das stimmte nicht.
+- Am Notebook verblasst ein Spot nicht mehr nach Alter (am Mac gibt es das nicht); am Handy bleibt es.
+- **Braucht ein neues Longpath**, damit die Farben ankommen. C++ nur per Syntaxprüfung
+  geprüft (Platte zu voll für einen Bau), `tst_tci_spots` erwartet jetzt sieben Felder und Cyan.
+- Bild: `66-gebaut-runde65-spotfarben.png`

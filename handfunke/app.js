@@ -1759,8 +1759,11 @@ function spotsWieAmMac(W, H) {
     }
     gesetzt.push(r);
     m.kasten = r;
-    c.globalAlpha = m.deckung * 120 / 255;
-    c.strokeStyle = '#d8a55f';
+    // Farbe wie drawSpotMarkers (kommt mit spot_zeile; ohne sie Messing),
+    // volle Deckung -- am Mac verblasst ein Spot nicht nach Alter.
+    const farbe = m.farbe || '#d8a55f';
+    c.globalAlpha = 120 / 255;
+    c.strokeStyle = farbe;
     c.lineWidth = 1;
     c.setLineDash([1, 2]);
     c.beginPath();
@@ -1768,7 +1771,11 @@ function spotsWieAmMac(W, H) {
     c.lineTo(m.x + .5, r.y + r.h);
     c.stroke();
     c.setLineDash([]);
-    c.globalAlpha = m.deckung;
+    c.globalAlpha = 1;
+    // Pille: IsSpotsOverrideBackgroundColorsEnabled (Vorgabe True),
+    // SpotsOverrideBgColor #0a0a14, SpotsBackgroundOpacity 48 %.
+    c.fillStyle = `rgba(10,10,20,${(Math.floor(48 * 255 / 100) / 255).toFixed(3)})`;
+    c.beginPath(); c.roundRect(r.x, r.y, r.b, r.h, 3); c.fill();
     if (spotListeHover && spotListeHover === m.ruf + '@' + m.hz) {
       // Zeile in der Spot List unter der Maus (Runde 63), vor dem Text.
       c.save(); c.globalAlpha = 1;
@@ -1776,7 +1783,7 @@ function spotsWieAmMac(W, H) {
       c.beginPath(); c.roundRect(r.x - 2, r.y - 2, r.b + 4, r.h + 4, 4); c.stroke();
       c.restore();
     }
-    c.fillStyle = '#d8a55f';
+    c.fillStyle = farbe;
     c.fillText(m.ruf, m.x, r.y + (th + ober) / 2 - 1);
   }
   c.globalAlpha = 1;

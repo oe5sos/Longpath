@@ -27,7 +27,12 @@ export function spotLesen(args) {
   const ruf = (args[2] || '').trim().toUpperCase();
   if (isNaN(nr) || isNaN(hz) || hz <= 0 || !ruf) return null;
   const alter = parseInt(args[5], 10);
+  // Siebtes Feld (2026-12-04): die Farbe, in der Longpath den Spot im
+  // Panadapter zeichnet (Override -> DXCC -> Quelle -> Cyan). Aeltere
+  // Longpath-Fassungen schicken es nicht; dann bleibt `farbe` null.
+  const f = (args[6] || '').trim();
   return {
+    farbe: /^#[0-9a-f]{6}$/i.test(f) ? f.toLowerCase() : null,
     nr, hz, ruf,
     mode:   (args[3] || '').trim().toUpperCase(),
     quelle: (args[4] || '').trim().toUpperCase(),
@@ -80,6 +85,7 @@ export function marken(zeilen, mitteHz, spanneHz, breitePx,
     aus.push({
       x: anteil * breitePx,
       hz: z.hz, ruf: z.ruf, mode: z.mode, quelle: z.quelle,
+      farbe: z.farbe || null,
       alterSek: z.alterSek || 0,
       deckung: deckung(z.alterSek),
       reihe: 0,
