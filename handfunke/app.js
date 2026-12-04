@@ -726,14 +726,17 @@ function zeichneKopf() {
       if (unten && lo1 >= 0 && hi1 >= 0) { const a = -hi1; hi1 = -lo1; lo1 = a; }
       const pA = 50 + ((vfoD + lo1 - mitteD) / spanneD) * 100;
       const pB = 50 + ((vfoD + hi1 - mitteD) / spanneD) * 100;
-      const links  = Math.max(0, Math.min(100, Math.min(pA, pB)));
-      const rechts = Math.max(0, Math.min(100, Math.max(pA, pB)));
+      // Runde 54: Prozent der ACHSE, auf das Feld umgerechnet (am Notebook
+      // endet die Achse 36 px vor dem rechten Rand).
+      const kA = achseAnteil();
+      const links  = Math.max(0, Math.min(100, Math.min(pA, pB))) * kA;
+      const rechts = Math.max(0, Math.min(100, Math.max(pA, pB))) * kA;
       // drawVfoMarker: die Mittellinie wird 1 px schmal, wenn eine Kante
       // hoechstens 4 px daneben liegt (bei SSB fast immer, 100 Hz Versatz).
       const cur = document.querySelector('.cursor'), bsc = $('scope').clientWidth;
       if (cur && bsc) {
         const pV = 50 + ((vfoD - mitteD) / spanneD) * 100;
-        const nah = Math.min(Math.abs(pV - pA), Math.abs(pV - pB)) * bsc / 100 <= 4;
+        const nah = Math.min(Math.abs(pV - pA), Math.abs(pV - pB)) * kA * bsc / 100 <= 4;
         if (cur.classList.contains('schmal') !== nah) { cur.classList.toggle('schmal', nah); }
       }
       if (rechts - links >= 0.4) {
@@ -762,8 +765,9 @@ function zeichneKopf() {
       if (state.bildHalten) {
         const b = $('scope').getBoundingClientRect().width || 1;
         // Dieselbe Richtung wie die Frequenz oben: der Zeiger folgt dem Finger.
-        const anteil = 50 + (state.wischVersatzPx / b) * 100;
-        c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
+        const kA = achseAnteil();
+        const anteil = 50 * kA + (state.wischVersatzPx / b) * 100;
+        c.style.left = Math.max(0, Math.min(100 * kA, anteil)).toFixed(2) + '%';
         c.style.opacity = '1';
       } else {
         const mitte = link.st.dds[state.trx];
@@ -775,10 +779,11 @@ function zeichneKopf() {
           // Am Rand stehenbleiben statt aus dem Bild zu laufen: ausserhalb
           // waere er unsichtbar, und dann waere nicht zu sehen, dass die
           // Frequenz den Ausschnitt verlassen hat.
-          c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
+          const kA = achseAnteil();
+          c.style.left = (Math.max(0, Math.min(100, anteil)) * kA).toFixed(2) + '%';
           c.style.opacity = (anteil < 0 || anteil > 100) ? '0.35' : '1';
         } else {
-          c.style.left = '50%';
+          c.style.left = (50 * achseAnteil()).toFixed(2) + '%';
           c.style.opacity = '1';
         }
       }
@@ -904,6 +909,17 @@ function panAnteilAnwenden() {
   } else { pan.style.removeProperty('flex'); }
 }
 let panBreite = DATENPUNKTE, panHoehe = 96, wfAnzHoehe = 104, anzDpr = 1;
+// Runde 54 (2026-12-04): die Frequenzachse endet am Notebook wie am Mac
+// links vom 36-px-Streifen -- SpectrumWidget: specRect und wfRect sind
+// w - effectiveStripW() breit, und effectiveStripW() ist immer kDbmStripW
+// (auch angehalten; der breitere Zeitstreifen liegt dann UEBER dem Bild).
+// Bis hierher lief die Achse der App ueber die volle Breite, und alles
+// rechts stand 36 px weiter aussen als am Mac. Am Telefon gibt es keinen
+// Streifen; dort bleibt es die volle Breite.
+const STREIFEN_B = 36;
+const achseBreite = () => (istNb() ? Math.max(1, panBreite - STREIFEN_B) : panBreite);
+/** Anteil der Achse an der Breite des Feldes (fuer die %-Lagen im HTML). */
+const achseAnteil = () => achseBreite() / Math.max(1, panBreite);
 
 /** Groesse der Zeichenflaechen an die Anzeige anpassen -- nur bei Aenderung. */
 function anzeigeAnpassen() {
@@ -952,6 +968,8 @@ function punkteSetzen() {
 }
 
 /** Den Wasserfall-Puffer glatt auf die Anzeige bringen. */
+/** Achsenbreite des Wasserfalls in Geraetepixeln der Anzeige. */
+const wfAchseGeraet = () => Math.round(wfAnz.width * achseAnteil());
 function wfZeigen() {
   if (raumZeigen && raumbild) {
     wfAnzCtx.drawImage(raumFl, 0, 0, raumFl.width, raumFl.height, 0, 0, wfAnz.width, wfAnz.height);
@@ -959,8 +977,12 @@ function wfZeigen() {
   }
   wfAnzCtx.imageSmoothingEnabled = true;
   wfAnzCtx.imageSmoothingQuality = 'high';
+  // Runde 54: das Bild endet wie wfRect links vom Streifen; dahinter der
+  // Grund kAppBg (#08080a, die Loeschfarbe des GPU-Wegs am Mac).
+  const zb = wfAchseGeraet();
+  if (zb < wfAnz.width) { wfAnzCtx.fillStyle = '#08080a'; wfAnzCtx.fillRect(zb, 0, wfAnz.width - zb, wfAnz.height); }
   if (!wfLive && wfRing && istNb()) { ringZeigen(); }
-  else { wfAnzCtx.drawImage(wf, 0, 0, wf.width, wf.height, 0, 0, wfAnz.width, wfAnz.height); }
+  else { wfAnzCtx.drawImage(wf, 0, 0, wf.width, wf.height, 0, 0, zb, wfAnz.height); }
   if (istNb()) { zeitStreifen(); }
 }
 
@@ -1068,11 +1090,12 @@ function ringLeeren() {
  *  Stuecke, weil der Ring am Ende umbricht. */
 function ringZeigen() {
   const k = wfAnz.height / WF_ZEILEN;
-  wfAnzCtx.fillStyle = WF_BG; wfAnzCtx.fillRect(0, 0, wfAnz.width, wfAnz.height);
+  const zb = wfAchseGeraet();
+  wfAnzCtx.fillStyle = WF_BG; wfAnzCtx.fillRect(0, 0, zb, wfAnz.height);
   let start = (ringKopf + wfVersatz) % WF_RING, rest = WF_ZEILEN, dy = 0;
   while (rest > 0) {
     const n = Math.min(rest, WF_RING - start);
-    wfAnzCtx.drawImage(wfRing, 0, start, wfRing.width, n, 0, dy * k, wfAnz.width, n * k);
+    wfAnzCtx.drawImage(wfRing, 0, start, wfRing.width, n, 0, dy * k, zb, n * k);
     rest -= n; dy += n; start = 0;
   }
 }
@@ -1580,15 +1603,16 @@ function frequenzSkala(W, y0, h) {
   const nbS = istNb();
   // Am Notebook wie am Mac: Teilung nach frequenzSchritt ueber die Breite
   // links vom S-Streifen (freqRect endet dort), Stellen nach freqScaleLabel.
-  const schritt = nbS ? lpFreqSchritt(spanne, W - 36) : (schritte.find((st) => spanne / st <= 9) || 100000);
+  const A = nbS ? W - STREIFEN_B : W;   // Runde 54: Achse wie freqRect
+  const schritt = nbS ? lpFreqSchritt(spanne, A) : (schritte.find((st) => spanne / st <= 9) || 100000);
   const von = mitte - spanne / 2;
   panCtx.font = '600 11px -apple-system,system-ui,sans-serif';
   panCtx.textAlign = 'center';
   panCtx.textBaseline = 'middle';
   panCtx.fillStyle = '#a6b0ba';
-  const rechtsFrei = Math.min(nbS ? W - 36 : W, W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0));   // nicht unter LIVE
+  const rechtsFrei = Math.min(A, W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0));   // nicht unter LIVE
   for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
-    const x = Math.round((f - von) / spanne * W);
+    const x = Math.round((f - von) / spanne * A);
     const dez = nbS ? lpFreqDez(schritt) : (schritt < 1000 ? 4 : 3);
     const t = (f / 1e6).toFixed(dez), hb = panCtx.measureText(t).width / 2;
     // Nur ganz oder gar nicht (drawFreqScale): keine halben Zahlen am Rand.
@@ -1776,7 +1800,7 @@ function peakAnzeige(W, H, werte) {
   const pad = 6, rand = 6, tw = c.measureText(peakText).width + pad * 2, th = 13 + pad;
   // Rechts endet das Feld vor dem dBm-Streifen (36 px, kDbmStripW) wie am
   // Mac; bis 03.12. lag es ueber der Marke „S1" (Bild von der Flex).
-  const x = W - 36 - tw, yy = H - th - rand;
+  const x = W - tw, yy = H - th - rand;   // W = Achse (Runde 54)
   c.fillStyle = 'rgba(16,21,32,' + (180 / 255).toFixed(3) + ')';
   c.fillRect(x, yy, tw, th);
   c.fillStyle = '#1e90ff';
@@ -1831,7 +1855,7 @@ function lupeZeichnen(W, H, l) {
   const von = l.vfo - LUPE_HALB_HZ, bis = l.vfo + LUPE_HALB_HZ;
   const xVfoBild = (l.vfo - l.unten) / bildSpanneHz(0) * W;
   const links = xVfoBild > W / 2;
-  const rx = links ? 12 : W - 36 - w - 12;   // rechts vor dem dBm-Streifen
+  const rx = links ? 12 : W - w - 12;   // W = Achse, endet vor dem dBm-Streifen
   // Rechts oben liegt der Feinschritt-Kasten (HTML ueber dem Bild); die
   // Lupe rueckt dort unter ihn, statt verdeckt zu werden. Gelesen, nicht
   // angenommen -- wie bei den Spots am Handy.
@@ -1905,7 +1929,9 @@ function lupeZeichnen(W, H, l) {
 }
 
 function zeichneBild() {
-  const W = panBreite;
+  // Runde 54: W ist die Frequenzachse (am Notebook 36 px schmaler als das
+  // Feld, siehe achseBreite), WV die volle Breite fuer Grund und Streifen.
+  const WV = panBreite, W = achseBreite();
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
   // Kurve endet darueber.
   const nb = istNb();
@@ -1932,13 +1958,13 @@ function zeichneBild() {
     state.wfBoden = null; wfPixBoden = null;
   }
   if (still) {
-    panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, W, H);
+    panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, WV, H);
     wfCtx.fillStyle = WF_BG;  wfCtx.fillRect(0, 0, wf.width, wf.height);
     panCtx.fillStyle = '#7e7e85';
     panCtx.font = '11px -apple-system,system-ui,sans-serif';
     panCtx.textAlign = 'center';
     panCtx.fillText(link.ready ? 'kein Funkgerät verbunden' : 'warte auf Longpath…',
-                    W / 2, H / 2 + 4);
+                    WV / 2, H / 2 + 4);
     panCtx.textAlign = 'left';
     hatSpektrum = false;
     wfZeigen();
@@ -1981,7 +2007,7 @@ function zeichneBild() {
   const lo = state.specMin, hi = Math.max(state.specMax, lo + 20);
   const y = (db) => H - ((db - lo) / (hi - lo)) * H;
 
-  panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, W, H);
+  panCtx.fillStyle = PAN_BG; panCtx.fillRect(0, 0, WV, H);
   panCtx.strokeStyle = 'rgba(138,143,150,.16)'; panCtx.lineWidth = 1;
   if (!nb) for (let i = 1; i < 6; i++) { const yy = Math.round(H*i/6)+.5;
     panCtx.beginPath(); panCtx.moveTo(0, yy); panCtx.lineTo(W, yy); panCtx.stroke(); }
@@ -1993,7 +2019,7 @@ function zeichneBild() {
     // Deckung 40/40/20): waagrecht alle 10 dB ab dem Boden (5 dB bei
     // hoechstens 50 dB Spanne), senkrecht auf den Marken der Skala und
     // gepunktet auf jedem Fuenftel -- Haarlinien auf Geraetepixel.
-    const sw = W - 36, haar = 1 / anzDpr;
+    const sw = W, haar = 1 / anzDpr;   // Runde 54: W ist schon die Achse
     const aufPx = (v) => (Math.floor(v * anzDpr) + 0.5) / anzDpr;
     const stDb = (hi - lo) <= 50 ? 5 : 10;
     panCtx.lineWidth = haar;
@@ -2005,7 +2031,7 @@ function zeichneBild() {
     const mitteG = link.st.dds[state.trx], spG = bildSpanneHz(0);
     if (mitteG && spG > 0) {
       const fs = lpFreqSchritt(spG, sw), vonG = mitteG - spG / 2;   // Schritt wie die Skala
-      const senk = (f) => { const xx = aufPx((f - vonG) / spG * W);   // Achse der App: volle Breite
+      const senk = (f) => { const xx = aufPx((f - vonG) / spG * W);
         panCtx.beginPath(); panCtx.moveTo(xx, 0); panCtx.lineTo(xx, H + 1); panCtx.stroke(); };
       for (let f = Math.ceil(vonG / fs) * fs; f < vonG + spG; f += fs) { senk(f); }
       panCtx.strokeStyle = 'rgba(138,143,150,' + (20 / 255).toFixed(3) + ')';
@@ -2118,7 +2144,7 @@ function zeichneBild() {
     // drawDbmScale laeuft dort nach drawSpotMarkers, der Grund deckt also
     // ein Rufzeichen am rechten Rand ab, statt dass es in die Skala ragt.
     dbmStreifen = () => {
-      const STREIFEN = 36, sx = W - STREIFEN;
+      const STREIFEN = STREIFEN_B, sx = WV - STREIFEN;
       panCtx.fillStyle = 'rgba(12,12,14,' + (220 / 255).toFixed(3) + ')';
       panCtx.fillRect(sx, 0, STREIFEN, H);
       panCtx.font = '7px -apple-system,system-ui,sans-serif';
@@ -2139,8 +2165,8 @@ function zeichneBild() {
       bandplanLeiste(W, H);
       peakAnzeige(W, H, spitze);
       lupeZeichnen(W, H, lupeNachfuehren(quelle));
-      frequenzSkala(W, H, SKALA);
-      if (wfRing) { liveKnopfZeichnen(W, H); }
+      frequenzSkala(WV, H, SKALA);
+      if (wfRing) { liveKnopfZeichnen(WV, H); }
     };
     panCtx.textBaseline = 'alphabetic';
     panCtx.textAlign = 'left';
@@ -2846,6 +2872,9 @@ const kWischAbstandMs = 60;
 $('scope').addEventListener('pointerdown', (e) => {
   // Rechte/mittlere Maustaste stimmt nicht ab (am Mac: Kontextmenue).
   if (e.pointerType === 'mouse' && e.button !== 0) { wischVon = null; return; }
+  // Runde 54: der Streifen rechts gehoert nicht zur Achse -- dort kein Abstimmen.
+  const rS = $('scope').getBoundingClientRect();
+  if (istNb() && e.clientX - rS.left > rS.width * achseAnteil()) { wischVon = null; return; }
   wischVon = e.clientX; wischHz = link.st.vfo[state.trx][0];
   wischAktiv = false; wischLetzt = 0; wischZiel = null;
   $('scope').setPointerCapture(e.pointerId);
@@ -2879,7 +2908,7 @@ $('scope').addEventListener('pointermove', (e) => {
   // Halbkilohertz-Schritten. Betreiber am 2026-10-01: "frequenz kann man
   // zwar ändern, aber sehr schlecht".
   const spanne = bildSpanneHz(192000);
-  const proPixel = spanne / $('scope').getBoundingClientRect().width;
+  const proPixel = spanne / ($('scope').getBoundingClientRect().width * achseAnteil());
   // Das Raster folgt der Spanne: wer eng zoomt, will auch fein abstimmen.
   // 10 Hz bei schmaler Sicht, 100 Hz bei breiter — sonst zappelt die
   // Anzeige, ohne dass man das Signal trifft.
@@ -4076,7 +4105,10 @@ function frequenzAnStelle(clientX) {
   const mitte  = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
   if (!mitte) { return null; }
   // Die Bildmitte ist die abgestimmte Frequenz (Longpath fuehrt sie nach).
-  const versatz = (clientX - r.left) / r.width - 0.5;
+  // Runde 54: auf die Achse bezogen; im Streifen rechts wird nicht abgestimmt.
+  const wA = r.width * achseAnteil();
+  if (clientX - r.left > wA) { return null; }
+  const versatz = (clientX - r.left) / wA - 0.5;
   const raster = spanne <= 24000 ? 10 : (spanne <= 96000 ? 50 : 100);
   return Math.round((mitte + versatz * spanne) / raster) * raster;
 }
