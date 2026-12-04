@@ -109,6 +109,20 @@ const state = {
  *  Seit `spectrum_span` sagt er es. Reihenfolge: gemeldete Spanne, sonst
  *  volle Breite (I/Q-Rate), sonst unser Wunsch, sonst der Rueckfall.
  */
+/** Mitte des gezeigten Bildes: dds: vom Server, sonst die Abstimmfrequenz.
+ *  Runde 55 (2026-12-04): eine Stelle fuer alle, die Frequenz und Lage
+ *  ineinander umrechnen. Skala, Durchlass und Strich rechneten schon mit
+ *  dds:, Spots, FT8-Marke, Klick-Abstimmen und der Strich beim Wischen mit
+ *  der Abstimmfrequenz -- bei Longpath gleich, an der Flex nicht (ihre Mitte
+ *  steht, siehe mitteVerfolgen): dort standen die Rufzeichen neben ihrer
+ *  Frequenz auf der Skala, und ein Klick landete daneben. */
+function bildMitteHz() {
+  const d = link.st.dds ? link.st.dds[state.trx] : null;
+  if (d) { return d; }
+  const v = link.st.vfo[state.trx];
+  return v ? v[0] : null;
+}
+
 function bildSpanneHz(rueckfall) {
   const gemeldet = link.st.spektrumSpanneHz;
   if (gemeldet > 0) { return gemeldet; }
@@ -765,8 +779,13 @@ function zeichneKopf() {
       if (state.bildHalten) {
         const b = $('scope').getBoundingClientRect().width || 1;
         // Dieselbe Richtung wie die Frequenz oben: der Zeiger folgt dem Finger.
-        const kA = achseAnteil();
-        const anteil = 50 * kA + (state.wischVersatzPx / b) * 100;
+        // Runde 55: vom Ausgangspunkt des Strichs aus, nicht von der Mitte --
+        // an der Flex steht der Strich selten in der Mitte (dds: != vfo).
+        // Die Mitte vom AUFSETZEN: Longpath fuehrt dds: beim Wischen nach,
+        // das Bild steht aber (bildHalten).
+        const kA = achseAnteil(), mH = wischMitteHz, spH = bildSpanneHz(0);
+        const start = (mH && spH > 0 && wischHz) ? 50 + (wischHz - mH) / spH * 100 : 50;
+        const anteil = start * kA + (state.wischVersatzPx / b) * 100;
         c.style.left = Math.max(0, Math.min(100 * kA, anteil)).toFixed(2) + '%';
         c.style.opacity = '1';
       } else {
@@ -2189,7 +2208,7 @@ function zeichneBild() {
   // Rechnungen, die auseinanderlaufen koennen, und dann trifft der Finger
   // etwas anderes, als das Auge sieht.
   {
-    const mitteSpot = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
+    const mitteSpot = bildMitteHz() || 0;
     spotGruppen = [];
     spotMarken = mitteSpot
       ? marken(spotZeilen, mitteSpot, bildSpanneHz(192000), W)
@@ -2857,6 +2876,7 @@ link.addEventListener('ready', () => link.send('mute'));
 // ── Abstimmen durch Wischen im Spektrum ─────────────────────────────────────
 // Eine Wischbewegung verschiebt die Frequenz um so viele Hertz, wie sie
 // Bildpunkte zuruecklegt — bezogen auf die tatsaechliche Abtastrate.
+let wischMitteHz = 0;   // Bildmitte beim Aufsetzen (Runde 55)
 let wischVon = null, wischHz = 0, wischAktiv = false, wischLetzt = 0, wischZiel = null;
 
 // Ab wie vielen Bildpunkten ein Wisch als Wisch gilt. Darunter war es ein
@@ -2875,7 +2895,7 @@ $('scope').addEventListener('pointerdown', (e) => {
   // Runde 54: der Streifen rechts gehoert nicht zur Achse -- dort kein Abstimmen.
   const rS = $('scope').getBoundingClientRect();
   if (istNb() && e.clientX - rS.left > rS.width * achseAnteil()) { wischVon = null; return; }
-  wischVon = e.clientX; wischHz = link.st.vfo[state.trx][0];
+  wischVon = e.clientX; wischHz = link.st.vfo[state.trx][0]; wischMitteHz = bildMitteHz() || 0;
   wischAktiv = false; wischLetzt = 0; wischZiel = null;
   $('scope').setPointerCapture(e.pointerId);
 });
@@ -4102,9 +4122,9 @@ function frequenzAnStelle(clientX) {
   const r = $('scope').getBoundingClientRect();
   if (!r.width) { return null; }
   const spanne = bildSpanneHz(192000);
-  const mitte  = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
+  const mitte  = bildMitteHz();
   if (!mitte) { return null; }
-  // Die Bildmitte ist die abgestimmte Frequenz (Longpath fuehrt sie nach).
+  // Die Bildmitte: dds:, sonst die Abstimmfrequenz (Runde 55).
   // Runde 54: auf die Achse bezogen; im Streifen rechts wird nicht abgestimmt.
   const wA = r.width * achseAnteil();
   if (clientX - r.left > wA) { return null; }
