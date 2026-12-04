@@ -2776,6 +2776,8 @@ const kWischTotzone = 10;
 const kWischAbstandMs = 60;
 
 $('scope').addEventListener('pointerdown', (e) => {
+  // Rechte/mittlere Maustaste stimmt nicht ab (am Mac: Kontextmenue).
+  if (e.pointerType === 'mouse' && e.button !== 0) { wischVon = null; return; }
   wischVon = e.clientX; wischHz = link.st.vfo[state.trx][0];
   wischAktiv = false; wischLetzt = 0; wischZiel = null;
   $('scope').setPointerCapture(e.pointerId);
@@ -3852,6 +3854,49 @@ function spotGruppeZeigen(spots, cx, cy) {
   m.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 4)) + 'px';
   setTimeout(() => document.addEventListener('pointerdown', spotGruppeAussen, true), 0);
 }
+// Rechtsklick auf ein Rufzeichen (Notebook), nach dem Spot-Menue in
+// SpectrumWidget::mousePressEvent: Tune to, Turn rotor to, Copy Callsign,
+// Lookup on QRZ. „Remove Spot" fehlt: spot_delete ist in TciProtocol nur
+// ein Platzhalter. „Turn rotor" waehlt das Ziel vor und zeigt Rotor / Log;
+// gedreht wird wie sonst in der App erst mit dem Drehknopf.
+function spotMenueZeigen(m0, cx, cy) {
+  spotGruppeSchliessen();
+  const m = document.createElement('div');
+  m.id = 'spotGruppe';
+  m.className = 'spotMenue';   // Systemschrift wie QMenu, nicht Mono
+  const punkt = (text, tun) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('click', () => { spotGruppeSchliessen(); tun(); });
+    m.appendChild(b);
+  };
+  punkt(`Tune to ${m0.ruf}`, () => { vfoSenden(m0.hz); spotsBaldHolen(); });
+  if (rotorFeldAn) {
+    punkt(`Turn rotor to ${m0.ruf}\u2026`, () => {
+      const reiter = document.querySelector('.dtReiter[data-reiter="rl"]');
+      if (reiter && !reiter.classList.contains('an')) { reiter.click(); }
+      rotorPeilen(m0.ruf);
+    });
+  }
+  punkt('Copy Callsign', () => { try { navigator.clipboard.writeText(m0.ruf); } catch (e) {} });
+  punkt('Lookup on QRZ', () => qrzOeffnen(m0.ruf));
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(cx, innerWidth - r.width - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 4)) + 'px';
+  setTimeout(() => document.addEventListener('pointerdown', spotGruppeAussen, true), 0);
+}
+$('scope').addEventListener('contextmenu', (e) => {
+  if (!istNb()) { return; }
+  const r = $('scope').getBoundingClientRect(), rp = pan.getBoundingClientRect();
+  if (!r.width || !rp.height) { return; }
+  const m0 = trefferAufSchrift(spotMarken,
+    (e.clientX - r.left) / r.width * panBreite, (e.clientY - rp.top) / rp.height * panHoehe);
+  if (!m0) { return; }
+  e.preventDefault();
+  spotMenueZeigen(m0, e.clientX, e.clientY);
+});
 function spotGruppeAussen(e) {
   const m = $('spotGruppe');
   if (m && !m.contains(e.target)) { spotGruppeSchliessen(); }
@@ -3911,6 +3956,14 @@ $('scope').addEventListener('pointerup', (e) => {
     }
     const schrift = (r.width && rPan2.height)
       ? trefferAufSchrift(spotMarken, xCanvas, yCanvas) : null;
+    if (schrift && istNb()) {
+      // Am Mac stimmt ein Klick auf das Rufzeichen ab (frequencyClicked +
+      // spotTriggered); QRZ, Rotor usw. liegen im Rechtsklick-Menue.
+      wischVon = null;
+      vfoSenden(schrift.hz);
+      spotsBaldHolen();
+      return;
+    }
     if (schrift) {
       wischVon = null;
       const jetzt = performance.now();
