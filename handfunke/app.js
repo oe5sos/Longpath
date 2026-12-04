@@ -3546,7 +3546,11 @@ function zeichneFt8() {
   // Nur neu schreiben, wenn sich die Zeilen selbst aendern. Das Alter allein
   // wird an Ort und Stelle nachgezogen: ein Neuschreiben jede Sekunde ersetzte
   // auch den Knopf, den der Finger gerade drueckt, und der Tipp ging verloren.
-  const html = liste.map((x) =>
+  // Notebook (Runde 47): wie Ft8Applet::zeichneListe -- die Zeilen werden
+  // unten angehaengt, die Liste steht am Ende; die neueste ist also unten.
+  const nbFt8 = istNb();
+  const zeilen = nbFt8 ? [...liste].reverse() : liste;
+  const html = zeilen.map((x) =>
     `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
     `<span class="ft8Df">${dfText(x.df)}</span>` +
@@ -3556,11 +3560,17 @@ function zeichneFt8() {
     `<span class="ft8U"></span><span class="ft8F">${x.df === null ? '' : x.df}</span></div>` +
     (ft8MarkiertIst(x.ruf) ? peilungZeile(x.ruf) : '')).join('');
   const el = $('ft8Liste');
-  if (el.dataset.bau !== html) { el.dataset.bau = html; el.innerHTML = html; }
+  if (el.dataset.bau !== html) {
+    // Stand die Liste am Ende (oder ist sie neu), bleibt sie dort --
+    // moveCursor(End) + ensureCursorVisible. Wer hochgescrollt hat, bleibt.
+    const amEnde = !el.dataset.bau || el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    el.dataset.bau = html; el.innerHTML = html;
+    if (nbFt8 && amEnde) { el.scrollTop = el.scrollHeight; }
+  }
   const alter = el.querySelectorAll('.ft8A');
   const utc = el.querySelectorAll('.ft8U');
   const jetzt = Date.now();
-  liste.forEach((x, i) => {
+  zeilen.forEach((x, i) => {
     const t = alterText(x.alterSek + nachlauf);
     if (alter[i] && alter[i].textContent !== t) { alter[i].textContent = t; }
     // Funduhrzeit wie im Ft8Applet: aus dem Alter zurueckgerechnet und auf
