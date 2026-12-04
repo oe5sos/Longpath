@@ -563,7 +563,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       };
       spiegel(['bin'], afZeile);
       abschnitt('Rauschminderung', ersteFb);
-      spiegel(['nr', 'anf']);
+      // Am Mac nur ANF (RxApplet: „Die sieben NR-Knoepfe sind ausgezogen",
+      // NR steht oben in der Leiste). Runde 29.
+      spiegel(['anf']);
       abschnitt('NB / APF', ersteFb);
       spiegel(['nb', 'apf']);
       const balZiel = mk('<div class="dtBal"><span class="caps">L</span></div>');
@@ -672,9 +674,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     }
     hin(document.querySelector('.sliders'), (nb && comb.querySelector('#dtTx')) || rechts);
     // Antenne (2026-11-29): als Zeile in „Combined", die Leiste oben ist voll.
-    const ant = mk('<div class="dtZeile dtAnt"><span class="caps">Antenne</span></div>');
-    comb.insertBefore(ant, comb.querySelector('#dtVersatz'));
-    hin($('antZeile'), ant);
+    // Am Notebook wie am Mac (RxApplet-Kopfzeile, Runde 29): die Antenne als
+    // blauer Knopf gleich hinter dem Schloss, keine eigene Zeile.
+    const szKopf = nb && comb.querySelector('.dtSliceZeile');
+    if (szKopf) {
+      hin($('antZeile'), szKopf, szKopf.querySelector('.dtSliceFb'));
+    } else {
+      const ant = mk('<div class="dtZeile dtAnt"><span class="caps">Antenne</span></div>');
+      comb.insertBefore(ant, comb.querySelector('#dtVersatz'));
+      hin($('antZeile'), ant);
+    }
     hin($('rotorFeld'), rechts);
     hin(document.querySelector('.mikrow'), (nb && comb.querySelector('#dtTx')) || rechts);
 

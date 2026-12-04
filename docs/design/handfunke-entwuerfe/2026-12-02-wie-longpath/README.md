@@ -460,3 +460,13 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   Höhe, links auch die Spaltenbreite; die Spaltengrenzen ziehen wie der Splitter.
   🔒 sperrt, Doppelklick stellt zurück, gemerkt in `handfunke.masse`.
   Bild: 29-gebaut-runde28-gezogen.png (Attrappe, nach dem Ziehen).
+
+## Runde 29 (2026-12-04) — Combined RX wie RxApplet
+
+- RAUSCHMINDERUNG nur noch ANF über die ganze Breite: Am Mac sind die NR-Knöpfe
+  in die Leiste oben ausgezogen (RxApplet.cpp, 2026-08-21).
+- Antenne als blauer Knopf (#4a7ba8, 11 px fett, ohne Rahmen) in der Kopfzeile
+  hinter dem Schloss, wie m_rxAntBtn. Die eigene Zeile „Antenne“ entfällt am Notebook.
+- Abschnittsnamen bleiben deutsch: Martins Longpath läuft mit UiLanguage=de
+  (longpath_de.ts: VOLUME → LAUTSTÄRKE, NOISE REDUCTION → RAUSCHMINDERUNG).
+- Bild: 30-gebaut-runde29-combined-rx.png

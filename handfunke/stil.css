@@ -1996,3 +1996,18 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtMass{min-height:0;overflow:hidden}
 }
 @media (min-width:900px){ body.nb #dtCombined.dtMass{overflow:auto} }
+
+/* Runde 29 (2026-12-04): Combined RX wie RxApplet. Kopfzeile als Reihe:
+   A, Schloss, Antenne (blau 11 px fett wie m_rxAntBtn/m_txAntBtn, ohne
+   Rahmen), dann die Filterbreite mittig im Rest. */
+@media (min-width:900px){
+  body.nb .dtSliceZeile{display:flex!important;align-items:center;gap:6px}
+  body.nb .dtSliceZeile .dtSliceFb{flex:1 1 auto}
+  body.nb .dtSliceZeile .antZeile{gap:0}
+  body.nb .dtSliceZeile .antZeile:not([hidden]){display:flex}
+  body.nb .dtSliceZeile .antHinweis{display:none}
+  body.nb .dtSliceZeile .antPille,body.nb #dtCombined .dtSliceZeile #antPille.chip{height:20px;min-height:0;padding:0 2px;gap:8px;background:none!important;
+    border:0!important;box-shadow:none!important;color:#4a7ba8!important;font:700 11px var(--mono)}
+  body.nb .dtSliceZeile .antPille small{display:none}
+  body.nb #dtCombined .dtSliceZeile #antPille.tot{color:#58585e!important}
+}
