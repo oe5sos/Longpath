@@ -485,3 +485,16 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - FT8 und Spots bleiben: Longpath hat ein „FT8 DECODER“-Panel mit Dekodierliste und gar kein
   Spots-Panel, es gibt also kein Vorbild.
 - Bild: 31-gebaut-runde30-tx-reiter.png
+
+## Runde 31 (2026-12-04) — Leisten wie TitleBar und buildStatusBar
+
+- Wichtigster Fund: Longpaths ThemeFilter färbt beim Start fünf alte Farben in jedem Stylesheet um:
+  #3a4a5a → #26262b, #607080 → #7e7e85, #8aa8c0 → #c4c4ca, #203040 → #1f1f23,
+  #405060 → #58585e. Die App hatte die alten Werte aus dem Quelltext. Jetzt stehen
+  überall die umgefärbten Werte (☰, CWX/DVK/FDX, CAT/TCI, PA-Zeile, Fußtexte, Flyout-Rinnen).
+  #00b4d8 bleibt an der Abstimmmarke: Die ist gemalt, nicht per Stylesheet gesetzt.
+- Oben: „Longpath“ 16 px fett #4a7ba8; Gerät als Temperatur-Label 11 px #7e7e85, Wert Mono
+  11 px #d8a55f; UTC Mono 11 px #a6a6ac rechts, 24 px vor der Lautstärke; Verbindungsanzeige
+  Mono 13 px.
+- Unten: 46 px hoch, Verlauf #17171b→#0e0e10, Lichtkante oben; „On“ bei CAT/TCI in #6f6.
+- Bild: 32-gebaut-runde31-leisten.png

@@ -1153,17 +1153,17 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
   body.nb footer .dtTci{margin-left:auto;margin-right:14px;font-size:10px;color:#6b6b71;letter-spacing:.1em}
   body.nb footer .dtTci b{color:#6b6b71}
   body.nb footer .dtTci b.an{color:#4caf7a}
-  /* Kacheln wie makeIndicator am Mac: Beschriftung oben #607080 11px, Wert darunter
-     (aus #3a4a5a, an gruen); Trennstrich 1px kBorder wie makeSep */
+  /* Kacheln wie makeIndicator am Mac: Beschriftung oben #7e7e85 11px, Wert darunter
+     (aus #26262b, an gruen); Trennstrich 1px kBorder wie makeSep */
   body.nb footer .dtTci{display:flex;align-items:center;letter-spacing:0}
-  body.nb footer .dtTci .dtKachel{display:flex;flex-direction:column;min-width:60px;font-size:11px;line-height:1.25;color:#607080}
-  body.nb footer .dtTci .dtKachel b{font-weight:400;font-size:11px;color:#3a4a5a}
+  body.nb footer .dtTci .dtKachel{display:flex;flex-direction:column;min-width:60px;font-size:11px;line-height:1.25;color:#7e7e85}
+  body.nb footer .dtTci .dtKachel b{font-weight:400;font-size:11px;color:#26262b}
   body.nb footer .dtTci .dtKachel b.an{color:#4caf7a}
   body.nb footer .dtTci .dtPa:not([hidden]){display:flex;align-items:center}
   body.nb footer .dtTci .dtTrenn{width:1px;height:24px;margin:0 7px;background:#2c2c31}
-  /* PA-Zeile wie SystemTile/MetricLabel: „PA" 9px #607080, Wert 11px #8aa8c0 */
-  body.nb footer .dtTci .dtPaZeile{font-size:9px;color:#607080;letter-spacing:.05em;font-family:var(--mono)}
-  body.nb footer .dtTci .dtPaZeile b{color:#8aa8c0;font-size:11px;font-weight:600;letter-spacing:0}
+  /* PA-Zeile wie SystemTile/MetricLabel: „PA" 9px #7e7e85, Wert 11px #c4c4ca */
+  body.nb footer .dtTci .dtPaZeile{font-size:9px;color:#7e7e85;letter-spacing:.05em;font-family:var(--mono)}
+  body.nb footer .dtTci .dtPaZeile b{color:#c4c4ca;font-size:11px;font-weight:600;letter-spacing:0}
   /* „FLEX 20°C" im Kopf wie DeviceTemperatureStrip: Kuerzel kTextScale, Zahl kAmberText */
   body.nb .dtTemp{margin-left:-10px}
   body.nb .dtTemp b{font:400 12px var(--mono);color:#d8a55f}
@@ -1650,8 +1650,8 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer{height:38px;gap:12px;padding:0 10px}
   body.nb footer .dtZustaende{display:flex;align-items:center;gap:6px;margin-right:4px}
   body.nb footer .dtZustaende b{font-family:-apple-system,system-ui,sans-serif!important;letter-spacing:0}
-  /* ☰ #8aa8c0 fett 16 px; TNF aus: #3a4a5a 11 px fett durchgestrichen */
-  body.nb footer .dtMenue{color:#8aa8c0;font-size:16px!important;font-weight:700!important;margin-right:4px}
+  /* ☰ #c4c4ca fett 16 px; TNF aus: #26262b 11 px fett durchgestrichen */
+  body.nb footer .dtMenue{color:#c4c4ca;font-size:16px!important;font-weight:700!important;margin-right:4px}
   /* TNF wie am Mac im Grundzustand (alle Kerben an): kAccent, nicht durchgestrichen */
   body.nb footer .dtTnf{color:#4a7ba8;font-size:11px!important;font-weight:700!important;margin-right:2px}
   /* TxSwitch: Punkt 11 px breit (aus 8 px kTextInactive, an 11 px in der
@@ -1664,7 +1664,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtSw.an i{font-size:11px;color:#4a7ba8}
   body.nb footer .dtSw.dtRf.an{color:#c2924f!important}
   body.nb footer .dtSw.dtRf.an i{color:#c2924f}
-  body.nb footer .dtNyi{color:#3a4a5a;font-size:11px!important;font-weight:700!important}
+  body.nb footer .dtNyi{color:#26262b;font-size:11px!important;font-weight:700!important}
   body.nb footer .dtTrenn{display:block;width:1px;height:24px;background:#2c2c31;flex:none}
   body.nb footer .dtZustaende .dtTrenn{margin-left:4px}
   /* StationBlock: Rand 1 px, Grund kNetzFlaeche, Ecke 7, Polster 8/2/12/2,
@@ -1686,10 +1686,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtStText{display:flex;flex-direction:column;justify-content:center;line-height:1.2}
   body.nb footer .dtStText b{font:700 13px/1.2 ui-monospace,Menlo,monospace;color:#8090a0;letter-spacing:0}
   body.nb footer .dtStation[data-z="an"] .dtStText b,body.nb footer .dtStation[data-z="verbindet"] .dtStText b{color:#c8d8e8}
-  body.nb footer .dtStText small{font:400 11px/1.2 -apple-system,system-ui,sans-serif;color:#607080;letter-spacing:0}
+  body.nb footer .dtStText small{font:400 11px/1.2 -apple-system,system-ui,sans-serif;color:#7e7e85;letter-spacing:0}
   body.nb footer .dtStation[data-z="verbindet"] .dtStText small{color:#8a6a30}
   /* Zustandszeile der App: leise, damit sie nicht wie ein Mac-Element liest */
-  body.nb footer #fussStatus,body.nb footer #fussBild,body.nb footer #fussTon{font-size:10px;color:#607080}
+  body.nb footer #fussStatus,body.nb footer #fussBild,body.nb footer #fussTon{font-size:10px;color:#7e7e85}
   body.nb footer .dtTci{margin-left:auto;gap:0}
   body.nb footer .dtTci > .dtTrenn,body.nb footer .dtTci .dtPa .dtTrenn{margin:0 10px}
   body.nb footer .dtTci .dtKachel{min-width:0;padding:0 4px;font-family:-apple-system,system-ui,sans-serif}
@@ -1876,9 +1876,9 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtFlZeile select{grid-column:2 / 4;height:18px;font-size:11px;color:#c8d8e8;
     background:#141a24;border:1px solid #304050;border-radius:3px;padding:0 4px}
   body.nb .dtFlZeile input[type=range]{-webkit-appearance:none;appearance:none;height:10px;background:transparent;margin:0;width:100%}
-  body.nb .dtFlZeile input[type=range]::-webkit-slider-runnable-track{height:4px;background:#203040;border-radius:2px}
+  body.nb .dtFlZeile input[type=range]::-webkit-slider-runnable-track{height:4px;background:#1f1f23;border-radius:2px}
   body.nb .dtFlZeile input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;margin-top:-3px;border-radius:5px;background:#4a7ba8}
-  body.nb .dtFlZeile input[type=range]::-moz-range-track{height:4px;background:#203040;border-radius:2px}
+  body.nb .dtFlZeile input[type=range]::-moz-range-track{height:4px;background:#1f1f23;border-radius:2px}
   body.nb .dtFlZeile input[type=range]::-moz-range-thumb{width:10px;height:10px;border:0;border-radius:5px;background:#4a7ba8}
   body.nb .dtFlKn{grid-column:2 / 4;display:flex;gap:4px}
   body.nb .dtFlKn b,body.nb .dtFlZurueck{font:600 10px -apple-system,system-ui,sans-serif;color:#c8d8e8;
@@ -2056,4 +2056,30 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtTxFuss .dtTxLuecke{flex:1}
   body.nb .dtTxFuss b{color:#58585e}
   body.nb #dtTx .mikrow{margin-top:8px!important}
+}
+
+/* Runde 31 (2026-12-04): Kopfleiste wie TitleBar.cpp. „Longpath" 16 px fett
+   #4a7ba8; das Geraet als Temperatur-Label (11 px #7e7e85), der Wert Mono
+   11 px #d8a55f; UTC Mono 11 px #a6a6ac rechts, 24 px vor der Lautstaerke;
+   ConnectionSegment Mono 10 pt halbfett (13 px). */
+@media (min-width:900px){
+  body.nb .dtKopfMitte{gap:6px!important}
+  body.nb .dtMarke{font:700 16px/1 -apple-system,system-ui,sans-serif!important;color:#4a7ba8!important;margin-right:4px}
+  body.nb .dtGeraet{font:400 11px/1 -apple-system,system-ui,sans-serif!important;color:#7e7e85!important;letter-spacing:0;margin-left:6px}
+  body.nb .dtTemp{margin-left:0!important}
+  body.nb .dtTemp b{font:400 11px var(--mono)!important;color:#d8a55f}
+  body.nb .dtUhr{font:400 11px/1 Menlo,ui-monospace,monospace!important;color:#a6a6ac!important;margin-right:24px}
+  body.nb .dtNetz{font-size:13px!important;height:26px!important}
+}
+
+/* Runde 31: Statusleiste wie buildStatusBar. 46 hoch, Verlauf #17171b ->
+   #0e0e10, oben 1 px rgba(255,255,255,.07). Longpaths ThemeFilter faerbt
+   beim Start #3a4a5a/#607080/#8aa8c0/#203040/#405060 in jedes Stylesheet
+   um (-> #26262b/#7e7e85/#c4c4ca/#1f1f23/#58585e); die App nimmt jetzt die
+   umgefaerbten Werte. TCI/CAT „On" #6f6 wie am Mac. */
+@media (min-width:900px){
+  body.nb footer{height:46px!important;background:linear-gradient(#17171b,#0e0e10)!important;
+    border-top:1px solid rgba(255,255,255,.07)!important;gap:6px!important;padding:0 6px!important}
+  body.nb #dtGitter{inset:0 0 46px 0}
+  body.nb footer .dtTci b.an,body.nb footer .dtTci .dtKachel b.an{color:#6f6!important}
 }

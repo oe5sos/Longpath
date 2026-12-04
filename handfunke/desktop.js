@@ -345,6 +345,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<span class="dtUhr" id="dtUhr"></span></span>');
       kopfzeile.insertBefore(zusatz, kopfzeile.querySelector('.spacer'));
       gebaut.push(zusatz);
+      // UTC rechts vor der Lautstaerke wie TitleBar am Mac (Runde 31).
+      const uhrEl = zusatz.querySelector('#dtUhr');
+      kopfzeile.insertBefore(uhrEl, kopfzeile.querySelector('.spacer').nextSibling);
+      gebaut.push(uhrEl);
       // Verbindungsanzeige links wie ConnectionSegment am Mac: Zustandspunkt,
       // ▲ was hinausgeht, Laufzeit, ▼ was hereinkommt (Mbps, eine Stelle).
       // Die Laufzeit kann die App nicht messen -- TCI kennt kein Ping, und
@@ -363,7 +367,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           '<svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true"><path d="M10 24H22L36 12V52L22 40H10Z" fill="#a6a6ac"/>' +
           '<path d="M41.9 23.9A10 12 0 0 1 41.9 40.1M47.6 15.3A18 22 0 0 1 47.6 48.7" fill="none" stroke="#a6a6ac" stroke-width="4" stroke-linecap="round"/></svg>' +
           '<span class="dtMTrack"><i></i><b></b></span><span class="dtMWert">—</span></span>');
-        kopfzeile.insertBefore(master, kopfzeile.querySelector('.spacer').nextSibling);
+        kopfzeile.insertBefore(master, uhrEl.nextSibling);
         gebaut.push(master);
         const spur = master.querySelector('.dtMTrack');
         const zeig = () => {
