@@ -637,5 +637,26 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 - **Geht nicht über TCI:** Ziehen an der Frequenzskala verschiebt am Mac die Ansicht
   (`m_draggingPan`). TCI meldet die Bildmitte (`dds:`), kann sie aber nicht setzen. Dafür bräuchte
   Longpath einen neuen Befehl.
-- **Offen:** Am Mac endet die Frequenzachse links vom S-Streifen (W−36), in der App reicht sie über
-  die volle Breite. Das sind rund 20 Stellen, zu viel für einen Abend.
+
+## Runden 54–60 (2026-12-04, Nacht) — Achse, Bildmitte, Rad, Zeiger, Frequenzzeile
+
+- **54 Frequenzachse W−36** wie `specRect`/`wfRect` (`w - effectiveStripW()`, immer 36): Kurve,
+  Gitter, Skala, Bandplan, Spots, Lupe, Peak, Wasserfall (auch angehalten), Durchlass, Strich,
+  Wischen und Klick rechnen über `achseBreite()`. Im Streifen wird nicht abgestimmt. Telefon
+  unverändert.
+- **55 Bildmitte `dds:`** für Spots, FT8-Marke, Klick und den Strich beim Wischen (bisher die
+  VFO). Bei Longpath dasselbe, an der Flex nicht: dort standen die Rufzeichen neben ihrer Frequenz
+  auf der Skala, und ein Klick landete daneben.
+- **56 Rad** über dem dBm-Streifen: 5 dB Bereich je Raste (10–200). Shift+Rad verschiebt den
+  Bereich um 5 dB (`m_refLevel`); am Mac kommt das als deltaX.
+- **57 Raster** beim Klick und beim Ziehen = Abstimmschritt (`m_stepHz`), am Telefon weiter nach
+  der Spanne.
+- **58 dBm-Streifen ziehen** verschiebt den Bereich (`m_draggingDbm`), Zeiger ↕. Boden und Decke
+  folgen sofort statt nachzugleiten.
+- **59 Zeiger ↔** über dem Durchlass in Pan und Wasserfall (`SizeHorCursor`).
+- **60 Frequenzzeile** wie `panReadoutRow`: 34 px, 22 px in kAmberText, MHZ 9 px in kAmberDim,
+  unten kBorder (bisher 41,5 px und 28 px).
+- **Geprüft, passt schon:** deutsche Titel (Martin hat UiLanguage=de: STEHWELLE, LAUTSTÄRKE,
+  RAUSCHMINDERUNG). Spot-Menü, Tooltip und Hinweise stehen nicht in `longpath_de.ts`, also auch am
+  Mac englisch. Rechtsklick ins leere Spektrum (Add slice / Float / Calibrate / KiwiSDR) geht
+  über TCI nicht.
