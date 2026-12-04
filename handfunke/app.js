@@ -3859,7 +3859,17 @@ function spotGruppeZeigen(spots, cx, cy) {
 // Lookup on QRZ. „Remove Spot" fehlt: spot_delete ist in TciProtocol nur
 // ein Platzhalter. „Turn rotor" waehlt das Ziel vor und zeigt Rotor / Log;
 // gedreht wird wie sonst in der App erst mit dem Drehknopf.
-function spotMenueZeigen(m0, cx, cy) {
+// Aus der Spot List (SpotHubDialog, Kontextmenue der Tabelle) kommt statt
+// QRZ/Kopieren „Take Spot: RUF" -- Rufzeichen in Rotor / Log, nichts wird
+// eingetragen (takeSpot: ein Spot ist kein Kontakt).
+function rotorLogMit(ruf) {
+  const reiter = document.querySelector('.dtReiter[data-reiter="rl"]');
+  if (reiter && !reiter.classList.contains('an')) { reiter.click(); }
+  const feld = $('qsoRuf');
+  if (istNb() && feld) { feld.value = ruf; feld.dispatchEvent(new Event('input', { bubbles: true })); }
+  if (rotorFeldAn) { rotorPeilen(ruf); }
+}
+function spotMenueZeigen(m0, cx, cy, ausListe = false) {
   spotGruppeSchliessen();
   const m = document.createElement('div');
   m.id = 'spotGruppe';
@@ -3872,15 +3882,13 @@ function spotMenueZeigen(m0, cx, cy) {
     m.appendChild(b);
   };
   punkt(`Tune to ${m0.ruf}`, () => { vfoSenden(m0.hz); spotsBaldHolen(); });
-  if (rotorFeldAn) {
-    punkt(`Turn rotor to ${m0.ruf}\u2026`, () => {
-      const reiter = document.querySelector('.dtReiter[data-reiter="rl"]');
-      if (reiter && !reiter.classList.contains('an')) { reiter.click(); }
-      rotorPeilen(m0.ruf);
-    });
+  if (rotorFeldAn) { punkt(`Turn rotor to ${m0.ruf}\u2026`, () => rotorLogMit(m0.ruf)); }
+  if (ausListe) {
+    punkt(`Take Spot: ${m0.ruf}`, () => rotorLogMit(m0.ruf));
+  } else {
+    punkt('Copy Callsign', () => { try { navigator.clipboard.writeText(m0.ruf); } catch (e) {} });
+    punkt('Lookup on QRZ', () => qrzOeffnen(m0.ruf));
   }
-  punkt('Copy Callsign', () => { try { navigator.clipboard.writeText(m0.ruf); } catch (e) {} });
-  punkt('Lookup on QRZ', () => qrzOeffnen(m0.ruf));
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(4, Math.min(cx, innerWidth - r.width - 4)) + 'px';
@@ -5301,6 +5309,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN) },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
+  spotMenue: (z, x, y) => spotMenueZeigen(z, x, y, true),
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
   // und Befehle wie das Reglerblatt -- erst beim Aufruf gelesen.
   regler: (art) => reglerBereich(art),
