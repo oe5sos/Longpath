@@ -3958,6 +3958,45 @@ function spotMenueZeigen(m0, cx, cy, ausListe = false) {
   m.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 4)) + 'px';
   setTimeout(() => document.addEventListener('pointerdown', spotGruppeAussen, true), 0);
 }
+// Tooltip ueber einem Rufzeichen bzw. einem „+N" (Notebook), wie
+// SpectrumWidget::mouseMoveEvent: „RUF  14.0740 MHz", Mode, Source,
+// Spotted (UTC); Spotter und Kommentar liefert spot_zeile nicht. Stil wie
+// QToolTip im AppTheme (kButtonBg, Rand kBorder, Polster 3, Ecken 6).
+let spotTipEl = null;
+function spotTipWeg() { if (spotTipEl) { spotTipEl.remove(); spotTipEl = null; } }
+$('scope').addEventListener('pointermove', (e) => {
+  if (!istNb() || e.pointerType !== 'mouse' || e.buttons) { spotTipWeg(); return; }
+  const r = $('scope').getBoundingClientRect(), rp = pan.getBoundingClientRect();
+  if (!r.width || !rp.height) { spotTipWeg(); return; }
+  const x = (e.clientX - r.left) / r.width * panBreite, y = (e.clientY - rp.top) / rp.height * panHoehe;
+  const m0 = trefferAufSchrift(spotMarken, x, y, 0);
+  const g = m0 ? null : spotGruppen.find((q) => x >= q.kasten.x && x <= q.kasten.x + q.kasten.b
+    && y >= q.kasten.y && y <= q.kasten.y + q.kasten.h);
+  $('scope').style.cursor = (m0 || g) ? 'pointer' : '';
+  if (!m0 && !g) { spotTipWeg(); return; }
+  const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html;
+  if (m0) {
+    html = `<b>${esc(m0.ruf)}</b>&nbsp;&nbsp;${(m0.hz / 1e6).toFixed(4)} MHz`;
+    if (m0.mode) { html += `<br>Mode: ${esc(m0.mode)}`; }
+    if (m0.quelle) { html += `<br>Source: ${esc(m0.quelle)}`; }
+    const nach = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
+    const d = new Date(Date.now() - ((m0.alterSek || 0) + nach) * 1000);
+    html += `<br>Spotted: ${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  } else {
+    const n = g.spots.length;
+    html = `<b>${n} spot${n === 1 ? '' : 's'} at this freq</b>`;
+    g.spots.slice(0, 8).forEach((sp) => { html += `<br>${esc(sp.ruf)} ${(sp.hz / 1e6).toFixed(4)} ${esc(sp.mode || '')}`; });
+    if (n > 8) { html += `<br>... ${n - 8} more`; }
+  }
+  if (!spotTipEl) { spotTipEl = document.createElement('div'); spotTipEl.className = 'lpTip'; document.body.appendChild(spotTipEl); }
+  if (spotTipEl.innerHTML !== html) { spotTipEl.innerHTML = html; }
+  const b = spotTipEl.getBoundingClientRect();
+  spotTipEl.style.left = Math.min(e.clientX + 12, innerWidth - b.width - 4) + 'px';
+  spotTipEl.style.top = Math.min(e.clientY + 18, innerHeight - b.height - 4) + 'px';
+}, { passive: true });
+$('scope').addEventListener('pointerleave', spotTipWeg);
+$('scope').addEventListener('pointerdown', spotTipWeg);
 $('scope').addEventListener('contextmenu', (e) => {
   if (!istNb()) { return; }
   const r = $('scope').getBoundingClientRect(), rp = pan.getBoundingClientRect();
