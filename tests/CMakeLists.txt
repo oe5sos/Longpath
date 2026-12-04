@@ -4680,6 +4680,15 @@ target_compile_definitions(tst_audio_engine_tx_monitor_block PRIVATE LONGPATH_BU
 longpath_add_test(tst_audio_engine_rx_leak_during_mox)
 target_compile_definitions(tst_audio_engine_rx_leak_during_mox PRIVATE LONGPATH_BUILD_TESTS)
 
+# ── 2026-12-04 Receive leveler (RXL), uebernommen aus NereusSDR @9f67ed048 ──
+# tst_rx_leveler: der Leveler, die Sendercheck-Stufe und die Durchlass-
+# Stimme allein (synthetische Signale, Matrix per LONGPATH_RXL_MATRIX).
+# tst_audio_engine_rx_leveler: sein Platz in AudioEngine::rxBlockReady
+# und RadioModels Haelfte (Veroeffentlichen, Ruecksetzzaehler, MOX).
+longpath_add_test(tst_rx_leveler)
+longpath_add_test(tst_audio_engine_rx_leveler)
+target_compile_definitions(tst_audio_engine_rx_leveler PRIVATE LONGPATH_BUILD_TESTS)
+
 # ── 2026-07-28 ANAN-G2E bench regression: the MOX gate never released ────────
 # Drives the real MoxController -> AudioEngine::setMoxState wire that
 # RadioModel's constructor makes, across the walk-interruption and

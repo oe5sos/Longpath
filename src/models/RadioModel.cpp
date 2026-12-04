@@ -50,6 +50,18 @@
 //                 Anthropic Claude Code.
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-04 -- Receive leveler (RXL): publishRxLevelers,
+//                 updateRxLevelers, resetRxStationGate, feedRxLevelerSpectrum,
+//                 uebernommen aus dem Upstream NereusSDR @ 9f67ed048 (PR #786;
+//                 NereusSDR-original, J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code; RXL settings pushed to the leveler
+//                 and saved on change by Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok). Longpath: eigener 100-ms-Takt (refreshRxLevelerTick)
+//                 statt SliceMeterPump; S-Meter-Mittel und ADC-Spitze direkt vom
+//                 WDSP-Kanal des Slices; Rauschboden vom NoiseFloorTracker des
+//                 Stroms; RXL gespeichert fuer den Slice, an dem es geaendert
+//                 wurde. Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -6331,6 +6343,14 @@ int RadioModel::addSlice(const QString& initialPanId, bool suppressAutoStreamBin
     // a slice whose controls are already live.
     wireSliceSignals(slice);
 
+    // Receive leveler: a receiver made on this id, new or reused, starts
+    // with nothing the last one on it learned. From NereusSDR
+    // RadioModel::addSliceImpl [@9f67ed048].
+    resetRxStationGate(index);
+    wireRxLeveler(slice);
+    publishRxLevelers();
+    refreshRxLevelerTick();
+
     emit sliceAdded(index);
     return index;
 }
@@ -6427,6 +6447,10 @@ void RadioModel::removeSlice(int sliceId)
     // Phase 3F Sub-Epic C Task 7: deleteLater() rather than delete to keep
     // any in-flight queued signals targeting this slice safe.
     slice->deleteLater();
+    // Receive leveler: the id is off from here on (publishRxLevelers walks
+    // the slices that are left).
+    publishRxLevelers();
+    refreshRxLevelerTick();
     emit sliceRemoved(sliceId);
 }
 
@@ -21561,6 +21585,269 @@ void RadioModel::setNoiseFloorTracker(NoiseFloorTracker* tracker)
 {
     m_noiseFloorTracker = tracker;
     if (tracker) { tracker->setAcquisitionEpoch(m_autoAgcAcquisitionEpoch.load()); }
+}
+
+// ── Receive leveler (RXL) ────────────────────────────────────────────
+//
+// From NereusSDR RadioModel.cpp publishRxLevelers / resetRxStationGate /
+// feedRxLevelerSpectrum / updateRxLevelers [@9f67ed048] (NereusSDR-original).
+// Longpath: no roles (this computer always runs the DSP), no rewound
+// recordings, its own tick, and the readings come from the slice's WDSP
+// channel and its stream's NoiseFloorTracker. See RadioModel.h.
+
+void RadioModel::publishRxLevelers()
+{
+    if (m_audioEngine == nullptr) {
+        return;
+    }
+    std::array<RxLevelerParams, AudioEngine::kMaxRxLevelerSlices> params{};
+    for (const SliceModel* s : std::as_const(m_slices)) {
+        const int id = s != nullptr ? s->sliceIndex() : -1;
+        if (id < 0 || id >= AudioEngine::kMaxRxLevelerSlices) {
+            continue;
+        }
+        RxLevelerParams& p = params[static_cast<size_t>(id)];
+        const RxLevelerMode mode = s->rxLevelerMode();
+        p.on = mode != RxLevelerMode::Off && RxLeveler::modeAllows(s->dspMode());
+        if (mode == RxLevelerMode::Custom) {
+            p.targetDb = s->rxLevelerTargetDb();
+            p.maxBoostDb = s->rxLevelerMaxBoostDb();
+            p.maxCutDb = s->rxLevelerMaxCutDb();
+            p.attackMs = s->rxLevelerAttackMs();
+            p.releaseMs = s->rxLevelerReleaseMs();
+        } else {
+            p.targetDb = RxLeveler::kAutoTargetDb;
+            p.maxBoostDb = RxLeveler::kAutoMaxBoostDb;
+            p.maxCutDb = RxLeveler::kAutoMaxCutDb;
+            p.attackMs = RxLeveler::kAutoAttackMs;
+            p.releaseMs = RxLeveler::kAutoReleaseMs;
+        }
+        p.resetCount = m_rxLevelerResetCounts.value(id, 0);
+        const auto track = m_rxLevelerTracks.constFind(id);
+        if (track != m_rxLevelerTracks.constEnd()) {
+            p.stationPresent = track->gate.stationPresent();
+            p.nearOverload = track->gate.nearOverload();
+            // With the panadapter deciding, the loudness is read
+            // without the filter's outer edge, so a neighbor
+            // overlapping it does not move the level. Without it the
+            // S-meter (the whole passband) decides, and the leveler
+            // reads the whole block too (RxStationGate::panadapterRunning).
+            if (track->gate.panadapterRunning()) {
+                RxLeveler::measureBand(s->dspMode(), s->filterLow(), s->filterHigh(),
+                                       p.measureLowHz, p.measureHighHz);
+            }
+        }
+    }
+    for (int id = 0; id < AudioEngine::kMaxRxLevelerSlices; ++id) {
+        m_audioEngine->setSliceRxLeveler(id, params[static_cast<size_t>(id)]);
+    }
+}
+
+void RadioModel::resetRxStationGate(int sliceId)
+{
+    const auto track = m_rxLevelerTracks.find(sliceId);
+    if (track != m_rxLevelerTracks.end()) {
+        track->gate.reset();
+        track->voice.reset();
+    }
+    // And the leveler itself, on the audio thread, from the next publish:
+    // the noise it learned and the gain it had belong to the old frequency,
+    // passband or receiver.
+    int& count = m_rxLevelerResetCounts[sliceId];
+    count = (count + 1) & RxLevelerParams::kResetCountMask;
+}
+
+void RadioModel::wireRxLeveler(SliceModel* slice)
+{
+    if (slice == nullptr) {
+        return;
+    }
+    // Any setting change republishes the whole set as one word, so the
+    // audio thread never sees a torn combination, and saves the six keys
+    // of THIS slice once the current call stack is done (a restore sets
+    // them one after the other; saving in between would write the knobs
+    // not yet restored over the stored ones).
+    const QPointer<SliceModel> guard(slice);
+    const auto pushRxLeveler = [this, guard] {
+        publishRxLevelers();
+        QTimer::singleShot(0, this, [guard] {
+            if (guard) {
+                guard->saveRxLevelerSettings();
+            }
+        });
+    };
+    connect(slice, &SliceModel::rxLevelerModeChanged, this,
+            [this, guard, pushRxLeveler](RxLevelerMode mode) {
+        if (guard && mode == RxLevelerMode::Off) {
+            guard->setRxLevelerGainDb(0.0);
+        }
+        pushRxLeveler();
+        refreshRxLevelerTick();
+    });
+    connect(slice, &SliceModel::rxLevelerTargetDbChanged, this,
+            [pushRxLeveler](int) { pushRxLeveler(); });
+    connect(slice, &SliceModel::rxLevelerMaxBoostDbChanged, this,
+            [pushRxLeveler](int) { pushRxLeveler(); });
+    connect(slice, &SliceModel::rxLevelerAttackMsChanged, this,
+            [pushRxLeveler](int) { pushRxLeveler(); });
+    connect(slice, &SliceModel::rxLevelerReleaseMsChanged, this,
+            [pushRxLeveler](int) { pushRxLeveler(); });
+    connect(slice, &SliceModel::rxLevelerMaxCutDbChanged, this,
+            [pushRxLeveler](int) { pushRxLeveler(); });
+    // A new mode or filter is a new passband, so the station check learns
+    // its quiet level again; the mode also decides whether the leveler
+    // runs at all.
+    connect(slice, &SliceModel::dspModeChanged, this, [this, guard](DSPMode) {
+        if (!guard) { return; }
+        resetRxStationGate(guard->sliceIndex());
+        publishRxLevelers();
+    });
+    connect(slice, &SliceModel::filterChanged, this, [this, guard](int, int) {
+        if (!guard) { return; }
+        resetRxStationGate(guard->sliceIndex());
+        // The station check starts over, so the leveler reads the whole
+        // block until the bins come back with the new filter's edges.
+        publishRxLevelers();
+    });
+}
+
+void RadioModel::refreshRxLevelerTick()
+{
+    bool any = false;
+    for (const SliceModel* s : std::as_const(m_slices)) {
+        if (s != nullptr && s->rxLevelerMode() != RxLevelerMode::Off) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) {
+        if (m_rxLevelerTick != nullptr) {
+            m_rxLevelerTick->stop();
+        }
+        m_rxLevelerTracks.clear();
+        m_rxLevelerClock.invalidate();
+        return;
+    }
+    if (m_rxLevelerTick == nullptr) {
+        m_rxLevelerTick = new QTimer(this);
+        m_rxLevelerTick->setInterval(kRxLevelerTickMs);
+        connect(m_rxLevelerTick, &QTimer::timeout, this, &RadioModel::updateRxLevelers);
+    }
+    if (!m_rxLevelerTick->isActive()) {
+        m_rxLevelerTick->start();
+    }
+}
+
+void RadioModel::feedRxLevelerSpectrum(int streamIndex, const QVector<float>& binsDbm)
+{
+    if (binsDbm.isEmpty() || streamIndex < 0) {
+        return;
+    }
+    const double rateHz = static_cast<double>(streamSampleRateHz(streamIndex));
+    if (rateHz <= 0.0) {
+        return;
+    }
+    const int bins = static_cast<int>(binsDbm.size());
+    const double binHz = rateHz / static_cast<double>(bins);
+    const double centreHz = streamCentreHz(streamIndex);
+    for (const SliceModel* s : std::as_const(m_slices)) {
+        if (s == nullptr || s->streamIndex() != streamIndex
+            || s->rxLevelerMode() == RxLevelerMode::Off
+            || !RxLeveler::modeAllows(s->dspMode())) {
+            continue;
+        }
+        const auto track = m_rxLevelerTracks.find(s->sliceIndex());
+        if (track == m_rxLevelerTracks.end()) {
+            continue;   // updateRxLevelers makes it on its next tick
+        }
+        // The receiver's passband: the filter's edges about where it
+        // listens (the dial plus RIT), as bins of this frame.
+        const double rxHz = s->frequency() + (s->ritEnabled() ? s->ritHz() : 0);
+        const double lowHz = rxHz + s->filterLow() - centreHz;
+        const double highHz = rxHz + s->filterHigh() - centreHz;
+        const int loBin = bins / 2 + static_cast<int>(std::ceil(lowHz / binHz));
+        const int hiBin = bins / 2 + static_cast<int>(std::floor(highHz / binHz)) + 1;
+        double dtSec = 0.033;
+        if (track->frameClock.isValid()) {
+            dtSec = std::min(static_cast<double>(track->frameClock.restart()) / 1000.0, 0.2);
+        } else {
+            track->frameClock.start();
+        }
+        bool trimLow = false;
+        bool trimHigh = false;
+        RxPassbandVoice::outerEdges(s->dspMode(), s->filterLow(), s->filterHigh(), trimLow,
+                                    trimHigh);
+        track->voice.addFrame(binsDbm.constData(), bins, loBin, hiBin, dtSec, trimLow, trimHigh);
+    }
+}
+
+void RadioModel::updateRxLevelers()
+{
+    if (m_audioEngine == nullptr) {
+        return;
+    }
+    // The tick is a QTimer, so the station check is told the real time
+    // between readings.
+    double dtSec = kRxLevelerTickMs / 1000.0;
+    if (m_rxLevelerClock.isValid()) {
+        dtSec = std::clamp(static_cast<double>(m_rxLevelerClock.restart()) / 1000.0,
+                           0.0, 1.0);
+    } else {
+        m_rxLevelerClock.start();
+    }
+    QSet<int> live;
+    for (SliceModel* s : std::as_const(m_slices)) {
+        if (s == nullptr) {
+            continue;
+        }
+        const int id = s->sliceIndex();
+        live.insert(id);
+        RxLevelerTrack& track = m_rxLevelerTracks[id];
+        if (std::abs(s->frequency() - track.frequencyHz) > kRxLevelerRetuneHz) {
+            resetRxStationGate(id);     // a retune or a band change
+        }
+        track.frequencyHz = s->frequency();
+        if (s->rxLevelerMode() == RxLevelerMode::Off) {
+            // Not learning while off: turned on later, it starts afresh.
+            track.gate.reset();
+            track.voice.reset();
+            s->setRxLevelerGainDb(0.0);
+            continue;
+        }
+        RxStationReading reading;
+        // Longpath: the slice's own WDSP channel (channel id == slice id),
+        // read here as MeterPoller reads it. No reading (-400) while the
+        // channel is not running: no station.
+        if (RxChannel* rx = rxChannelForSlice(id); rx != nullptr && rx->isActive()) {
+            reading.signalDbm = rx->getMeter(RxMeterType::SignalAvg);
+            reading.adcPeakDbfs = rx->getMeter(RxMeterType::AdcPeak);
+        }
+        if (NoiseFloorTracker* nf = noiseFloorTrackerForSlice(s)) {
+            reading.panFloorDbm = nf->noiseFloor();
+            reading.panFloorValid = nf->isGood();
+        }
+        // The panadapter bins in the passband since the last tick (-1, no
+        // reading, without frames: no FFT on this stream, or transmitting).
+        reading.passbandVoice = track.voice.take();
+        if (m_stepAttController != nullptr) {
+            const int stream = s->streamIndex();
+            if (stream >= 0 && stream < static_cast<int>(m_streamAdc.size())) {
+                const int adc = m_streamAdc[static_cast<size_t>(stream)];
+                reading.adcOverload =
+                    m_stepAttController->overloadLevel(adc) != OverloadLevel::None;
+            }
+        }
+        track.gate.update(reading, dtSec);
+        s->setRxLevelerGainDb(m_audioEngine->sliceRxLevelerGainDb(id));
+    }
+    for (auto it = m_rxLevelerTracks.begin(); it != m_rxLevelerTracks.end();) {
+        if (live.contains(it.key())) {
+            ++it;
+        } else {
+            it = m_rxLevelerTracks.erase(it);
+        }
+    }
+    publishRxLevelers();
 }
 
 void RadioModel::setStreamNoiseFloorTracker(int streamIndex, NoiseFloorTracker* tracker)

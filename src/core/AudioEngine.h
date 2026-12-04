@@ -104,6 +104,17 @@
 //                 returns to its pre-D.1 form: drain m_txInputBus and
 //                 convert to float32 mono, no accumulator side effects.
 //                 Plan: docs/architecture/phase3m-1c-tx-pump-architecture-plan.md
+//   2026-12-04 — Receive leveler (RXL) per slice (setSliceRxLeveler,
+//                 sliceRxLevelerGainDb, sliceRxLeveler, m_rxLevelers),
+//                 uebernommen aus dem Upstream NereusSDR @ 9f67ed048 (PR #786;
+//                 dort 2026-11-14 bis 2026-11-22, RX Leveler feature by Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok; engine, placement,
+//                 measuring band and reset count by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Longpath-Abweichung:
+//                 der AF-Regler liegt hier schon im Block (WDSP PanelGain1),
+//                 darum misst der Leveler auf dem durch AF geteilten Block und
+//                 AF kommt danach wieder drauf. Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "AudioDeviceConfig.h"
@@ -115,6 +126,7 @@
 #include "strip/MicSpectrum.h"
 // NrSlot und der Rauschzweig fuer fremden Ton (2026-10-28).
 #include "WdspTypes.h"
+#include "dsp/RxLeveler.h"
 
 #if defined(Q_OS_LINUX)
 #  include "core/audio/LinuxAudioBackend.h"
@@ -470,6 +482,19 @@ public:
     /// Plan: 3M-1b E.4.
     void setMoxStateForTest(bool active) { setMoxState(active); }
 
+    /// Test seam (2026-12-04, receive leveler) — the AF level the leveler
+    /// assumes is already in a slice's block. In the program it is read
+    /// from the slice's WDSP RxChannel (PanelGain1); a test has no WDSP
+    /// channel, so it says which level the block it feeds carries.
+    /// <= 0 = no override.
+    void setRxLevelerAfGainForTest(int sliceId, double af)
+    {
+        if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+            m_rxLevelerAfForTest[static_cast<size_t>(sliceId)].store(
+                static_cast<float>(af), std::memory_order_release);
+        }
+    }
+
 #endif
 
     // Called by RxDspWorker when a slice produces an RX audio block.
@@ -596,6 +621,29 @@ public:
     // MasterMixer::accumulate.
     void submitRxBlock(int sliceId, const QByteArray& interleavedStereo,
                        bool opportunisticOnly);
+    // ── Receive leveler (RXL, dsp/RxLeveler.h) ──────────────────────
+    //
+    // From NereusSDR AudioEngine.h [@9f67ed048]. RadioModel publishes the
+    // whole set per slice id, the station check's verdict included, on each
+    // leveler tick and on every RXL change; rxBlockReady reads it in one
+    // load. With params.on false the block reaches the mix untouched. The
+    // leveler runs on a copy for the speakers mix and anti-VOX; VAX and the
+    // receiver taps (QSO, ASR, WAV, RTTY, CW, FT8) always get the plain
+    // block.
+    //
+    // Longpath: the AF level is already in the block (WDSP PanelGain1 on
+    // the slice's channel), not applied in the mix as upstream. The copy is
+    // divided by it before the leveler reads it and multiplied by it after,
+    // so the leveler sees the audio before the AF slider as upstream does,
+    // and the slider stays the volume.
+    static constexpr int kMaxRxLevelerSlices = 16;
+    static constexpr double kRxLevelerSampleRateHz = 48000.0;
+    // Main thread only. Ids outside the range are ignored.
+    void setSliceRxLeveler(int sliceId, const RxLevelerParams& params) noexcept;
+    // Any thread: the gain the slice's leveler applies now, dB (0 when off).
+    double sliceRxLevelerGainDb(int sliceId) const noexcept;
+    // Any thread: what was last published for the slice (both words).
+    RxLevelerParams sliceRxLeveler(int sliceId) const noexcept;
 
     // ── KiwiSDR-Ton (Stufe 5, 2026-08-23) ───────────────────────────
     //
@@ -1363,6 +1411,19 @@ private:
     // on key-down, so key-up re-admits that exact slice. Main thread only.
     // -1 when nothing is withdrawn.
     std::atomic<int> m_moxWithdrawnSlice{-1};
+
+    // Receive leveler: the packed RxLevelerParams per slice id (main thread
+    // writes, audio thread reads), the measuring band in a second word
+    // written before the first, and the leveler itself, audio thread only
+    // (its gain reading is atomic). The reset count each leveler last ran
+    // with is audio thread only: a new count starts that leveler over.
+    std::array<std::atomic<std::uint64_t>, kMaxRxLevelerSlices> m_sliceRxLeveler{};
+    std::array<std::atomic<std::uint64_t>, kMaxRxLevelerSlices> m_sliceRxLevelerBand{};
+    std::array<RxLeveler, kMaxRxLevelerSlices> m_rxLevelers;
+    std::array<int, kMaxRxLevelerSlices> m_rxLevelerResetSeen{};
+    // setRxLevelerAfGainForTest: outside the test block so the layout does
+    // not differ between builds; stays 0 (no override) in the program.
+    std::array<std::atomic<float>, kMaxRxLevelerSlices> m_rxLevelerAfForTest{};
 
     // Phase 3M-1c TX pump v3 — PC mic override gate.
     // Written by onMicSourceChanged() on the main thread (slot wired

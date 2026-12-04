@@ -24,6 +24,13 @@
 //                 layout (contestPanels, contestLogbook) of a layout profile
 //                 instead of dropping it on capture. Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 -- Receive leveler (RXL): each stream's Auto AGC-T frame also
+//                 goes to its station check (feedRxLevelerSpectrum), as
+//                 upstream NereusSDR @ 9f67ed048 (2026-11-15, J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code); RXL's
+//                 right-click in the RX applet opens Setup > AGC/ALC.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 /*  MeterManager.cs
@@ -4132,9 +4139,15 @@ FFTEngine* MainWindow::createFftEngineForStream(int streamIndex)
     // Nur Bilder, deren ganzes Fenster aus einem Empfangsabschnitt stammt
     // (FFTEngine::autoAgcFrameReady) -- nie eines mit Sendesignal darin.
     connect(engine, &FFTEngine::autoAgcFrameReady, this,
-            [nf](int, const QVector<float>& binsDbm, quint64 epoch) {
+            [this, nf, streamIndex](int, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nf->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
+        // Receive leveler (RXL): the same frames, read in each receiver's
+        // passband for its station check. From NereusSDR MainWindow
+        // [@9f67ed048], which feeds the Auto AGC-T frames too.
+        if (m_radioModel) {
+            m_radioModel->feedRxLevelerSpectrum(streamIndex, binsDbm);
+        }
     });
 
     // TCI-Spektrumstrom: Strom 0 und 1 sind die TCI-Empfaenger 0 und 1.
@@ -17222,6 +17235,15 @@ void MainWindow::wireSliceToSpectrum()
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             wireSetupDialog(dialog);
             dialog->selectPage(QStringLiteral("NB/SNB"));
+            dialog->show();
+        });
+        // Rechtsklick auf RXL: der Abschnitt RX Leveler steht auf der
+        // AGC/ALC-Seite, wie upstream (NereusSDR @9f67ed048).
+        connect(m_rxApplet, &RxApplet::openRxLevelerSetupRequested, this, [this]() {
+            auto* dialog = new SetupDialog(m_radioModel, this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            wireSetupDialog(dialog);
+            dialog->selectPage(QStringLiteral("AGC/ALC"));
             dialog->show();
         });
         connect(m_rxApplet, &RxApplet::openNrSetupRequested,
