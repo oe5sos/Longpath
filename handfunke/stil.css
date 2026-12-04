@@ -1631,7 +1631,9 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     color:#c8ccd2;border:1px solid #3a3a40;border-radius:3px;background:rgba(20,20,24,.8);cursor:pointer}
   body.nb .dbmPfeile button:hover{color:#c8ccd2}
   body.nb .dbmPfeile button:active{color:var(--accent)}
-  body.nb .feinschritt{top:20px;right:40px}  /* unter die Pfeilreihe, links vom dBm-Streifen */
+  /* 2026-12-04: am Notebook aus -- Longpath hat im Panadapter kein
+     Feinschritt-Kaestchen, die Schrittweite steht in den Pillen. */
+  body.nb .feinschritt{display:none}
 }
 
 /* Verbindungsanzeige nur am Notebook (siehe body.nb .dtNetz). */

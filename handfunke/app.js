@@ -1172,8 +1172,51 @@ const N = 1024;
 const fft = new Fft(N);
 const spec = new Float32Array(N);
 const glatt = new Float32Array(N);        // eigene FFT (Rückfall)
-let specServer = new Float32Array(0);     // fertig vom Server (Regelfall)
+let specServer = new Float32Array(0);     // fertig vom Server (Regelfall), Kurve
 let hatSpektrum = false;
+// ── Mittelung wie Longpath am Mac (2026-12-04) ─────────────────────────────
+// Betreiber, zwei Bilder nebeneinander: „schön wäre es, wenn man keinen
+// unterschied zwischen longpath und app kennt". Am Mac lag das Rauschen bei
+// S4, in der App bei S8, die Kurve zappelte und der Wasserfall blieb blau.
+// Grund: Longpath mittelt, die App kaum (0,6/0,4 in dB, ~0,15 s). Martins
+// Einstellungen: DisplaySpectrumAveraging=1 (Recursive, in Leistung),
+// DisplaySpectrumAverageTimeMs=2500, DisplaySpectrumTraceSmoothing=1
+// (Light: Dreieck in Leistung, 50 Hz je Seite, mindestens 1 Punkt);
+// DisplayWaterfallAveraging=3 (LogRecursive, in dB), 1000 ms.
+// Faktor je Rahmen exp(-dt/tau) aus der gemessenen Zeit wie
+// SpectrumWidget.cpp (nicht aus einer angenommenen Bildrate).
+const KURVE_TAU_S = 2.5, WF_TAU_S = 1.0, GLAETTUNG_HZ = 50;
+let specLeistung = new Float64Array(0);   // Kurve: gemittelte Leistung (mW)
+let specWf = new Float32Array(0);         // Wasserfall: gemittelt in dB
+let specZeit = 0;
+var mittelNeu = true;   // var: wasserfallLeeren() kann vor dieser Zeile laufen
+function mitteln(v) {
+  const n = v.length, jetzt = performance.now();
+  if (mittelNeu || specLeistung.length !== n) {
+    specLeistung = new Float64Array(n); specWf = new Float32Array(n);
+    specServer = new Float32Array(n);
+    for (let i = 0; i < n; i++) { specLeistung[i] = Math.pow(10, v[i] / 10); specWf[i] = v[i]; }
+    mittelNeu = false;
+  } else {
+    const dt = Math.min(1, Math.max(0.001, (jetzt - specZeit) / 1000));
+    const ak = Math.exp(-dt / KURVE_TAU_S), aw = Math.exp(-dt / WF_TAU_S);
+    for (let i = 0; i < n; i++) {
+      specLeistung[i] = ak * specLeistung[i] + (1 - ak) * Math.pow(10, v[i] / 10);
+      specWf[i] = aw * specWf[i] + (1 - aw) * v[i];
+    }
+  }
+  specZeit = jetzt;
+  // Light-Glaettung nur fuers Bild (SpectrumWidget::glaetteFuerBild).
+  const spanne = bildSpanneHz(0);
+  const halb = Math.min(Math.floor(n / 2), Math.max(1,
+    spanne > 0 ? Math.round(GLAETTUNG_HZ * (n - 1) / spanne) : 1));
+  for (let i = 0; i < n; i++) {
+    let summe = 0, gew = 0;
+    const von = Math.max(0, i - halb), bis = Math.min(n - 1, i + halb);
+    for (let j = von; j <= bis; j++) { const g = halb + 1 - Math.abs(j - i); summe += g * specLeistung[j]; gew += g; }
+    specServer[i] = summe > 0 ? 10 * Math.log10(summe / gew) : v[i];
+  }
+}
 
 // ── Die Wasserfallrampe „Gedaempft" ────────────────────────────────────────
 //
@@ -1343,6 +1386,7 @@ let wfTeilZaehler = 0;   // fuer WF Rate
 // wandert in ein paar Sekunden von selbst hinaus.
 
 function wasserfallLeeren() {
+  mittelNeu = true;   // die Mittelung gehoert zur alten Frequenz
   try {
     wfCtx.fillStyle = WF_BG;
     wfCtx.fillRect(0, 0, wf.width, wf.height);
@@ -1368,6 +1412,7 @@ function hzProPunkt() {
  *  Weiter als die Bildbreite hat das Schieben keinen Sinn, dann ueberlappt
  *  nichts mehr; in dem Fall ein Schnitt. */
 function wasserfallSchieben(dHz) {
+  mittelNeu = true;   // die Mittelung gehoert zur alten Frequenz
   if (!dHz) { return; }
   const dx = Math.round(-dHz / hzProPunkt());
   if (dx === 0) { return; }
@@ -2170,7 +2215,9 @@ function zeichneBild() {
     const d = zeile.data;
     // Die Zeile aus den Rohpunkten, wenn sie genau passen -- nicht aus der
     // auf CSS-Breite verdichteten Kurve; sonst bliebe sie bei ~760 Spalten.
-    const src = quelle.length === wf.width ? quelle : spitze, SW = src.length;
+    // Vom Server: die in dB gemittelte Zeile (LogRecursive 1 s wie am Mac).
+    const roh = (state.hatSpektrumstrom && specWf.length === quelle.length) ? specWf : quelle;
+    const src = roh.length === wf.width ? roh : spitze, SW = src.length;
     for (let x = 0; x < wf.width; x++) {
       const db = src[Math.min(SW - 1, Math.floor((x + 0.5) * SW / wf.width))];
       const c = rampe((db - wfLo) / (wfHi - wfLo));
@@ -3904,17 +3951,14 @@ link.addEventListener('spectrum', (e) => {
   // Waehrend des Abstimmens kein neues Bild annehmen — siehe
   // state.bildHalten. Der Zaehler laeuft weiter, damit die Datenrate
   // stimmt; nur das Bild friert ein.
-  if (state.bildHalten) { state.hatSpektrumstrom = true; return; }
+  if (state.bildHalten) { state.hatSpektrumstrom = true; mittelNeu = true; return; }
   state.hatSpektrumstrom = true;
   letzteIq = performance.now();
   if (neueZeilen < 3) neueZeilen++;
 
   // Die Punktzahl bestimmt der Server (er klemmt unsere Bitte). Also nicht
   // auf N festnageln, sondern nehmen, was kommt.
-  if (specServer.length !== v.length) { specServer = new Float32Array(v.length); }
-  for (let i = 0; i < v.length; i++) {
-    specServer[i] = hatSpektrum ? specServer[i] * 0.6 + v[i] * 0.4 : v[i];
-  }
+  mitteln(v);
   hatSpektrum = true;
 });
 link.addEventListener('ready', () => zeichneBedienung());

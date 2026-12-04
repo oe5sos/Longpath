@@ -393,3 +393,16 @@ stellt die Flex auf die Fensterbreite (xpixels).
   Panadapter in die Fläche (Rand bleibt 14 px). „+" holt sie zurück.
 - Prüfstand `pruefe-notebook.mjs`: +8 Prüfungen (Combined zu, Breite,
   Rand, Neuladen, „+", linke Spalte leer).
+
+## Runde 26 (2026-12-04, Martin: „schön wäre es, wenn man keinen unterschied zwischen longpath und app kennt“)
+
+Vorlage: zwei Bildschirmfotos von Martin, 18:08, Longpath und App nebeneinander an der Flex.
+
+| Was | Nach | Datei |
+| --- | --- | --- |
+| Kurve gemittelt wie am Mac: Recursive in Leistung, 2,5 s, dazu Light-Glättung (Dreieck in Leistung, 50 Hz je Seite). Vorher 0,6/0,4 in dB (~0,15 s): Rauschen bei S8 statt S4, Kurve zappelte | Martins `DisplaySpectrumAveraging=1`, `…AverageTimeMs=2500`, `…TraceSmoothing=1`; `SpectrumWidget::glaetteFuerBild`, `exp(-dt/tau)` | app.js |
+| Wasserfall aus einer eigenen, in dB gemittelten Zeile (LogRecursive, 1 s) | `DisplayWaterfallAveraging=3`, `…AverageTimeMs=1000` | app.js |
+| Frequenzsprung, Schieben, Abstimmen: die Mittelung beginnt neu | — | app.js |
+| Feinschritt-Kästchen „− 100 Hz +“ am Notebook aus; Longpath hat es nicht, die Schrittweite steht in den Pillen | — | stil.css |
+
+Am Gerät ungeprüft: ob das Rauschen jetzt auf der Höhe des Macs liegt. Ein Rest kann bleiben, weil die Brücke der Flex 1024 Punkte abverlangt, Longpath 4096.
