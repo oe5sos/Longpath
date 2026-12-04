@@ -2130,6 +2130,9 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtLogTab td{padding:2px 3px;text-align:left;white-space:nowrap;font-family:-apple-system,system-ui,sans-serif}
   body.nb .dtLogTab td.m{font-family:Menlo,var(--mono)}
   body.nb .dtLogTab td.c{width:100%}
+  /* Runde 64: Auswahl wie tableStyle ::item:selected (Mulde). */
+  body.nb .dtLogTab tbody tr.gewaehlt{background:linear-gradient(#131317,#0d0d10)}
+  body.nb .dtLogTab tbody tr.gewaehlt td{color:#f0f0f4}
 }
 
 /* Runde 33: Rotor-Bedienung im Reiter Rotor / Log wie RotorLogbookPanel.

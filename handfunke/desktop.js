@@ -33,6 +33,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   let modus = 'handy';
   let gebaut = [];                   // neu angelegte Huellen, beim Aufraeumen weg
   let logZeilen = null, fbText = null, spotKoerper = null;
+  let logWahl = '';    // gewaehlte Zeile der Log-Tabelle (Runde 64)
   let spotWahl = '';   // gewaehlte Zeile der Spot List (Runde 62), Ruf@Hz
   let spotAbrufMs = Date.now();   // Zeitpunkt des letzten Spot-Abrufs (spotsende)
   link.addEventListener('spotsende', () => { spotAbrufMs = Date.now(); });
@@ -204,6 +205,14 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     // Links (Notebook) bzw. unter dem Bild (Tablet): Instrumente, Log, FT8.
     const log = mk('<div class="schicht dtPnl dtLogPnl"><div class="dtLogKopf"><span class="caps">Log</span></div><div id="dtLogZeilen"></div></div>');
     logZeilen = log.querySelector('#dtLogZeilen');
+    // Runde 64: Zeile waehlbar wie m_recent (SelectRows, keine Aktion).
+    logZeilen.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-k]');
+      if (!tr || !document.body.classList.contains('nb')) { return; }
+      logWahl = tr.dataset.k;
+      logZeilen.querySelectorAll('tr.gewaehlt').forEach((x) => x.classList.remove('gewaehlt'));
+      tr.classList.add('gewaehlt');
+    });
     hin($('instrumente'), links);
     links.append(log);
     hin($('ft8Feld'), links);
@@ -1415,7 +1424,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         // leer nur der Kopf. Die App kennt keine Frequenz: „—".
         const reihen = [...quelle.children].filter((k) => k.dataset && k.dataset.ruf).slice(0, 12);
         neu = '<table class="dtLogTab"><thead><tr><th>UTC</th><th>Freq</th><th>Call</th><th>Band</th><th>Mode</th></tr></thead><tbody>' +
-          reihen.map((k) => '<tr><td class="m">' + esc(k.dataset.utc || '—') + '</td><td class="m">—</td><td class="c">' +
+          reihen.map((k) => '<tr data-k="' + esc((k.dataset.utc || '') + '|' + k.dataset.ruf) + '"' +
+            (logWahl === (k.dataset.utc || '') + '|' + k.dataset.ruf ? ' class="gewaehlt"' : '') + '><td class="m">' + esc(k.dataset.utc || '—') + '</td><td class="m">—</td><td class="c">' +
             esc(k.dataset.ruf) + '</td><td>' + esc(k.dataset.band) + '</td><td>' + esc(k.dataset.mode) + '</td></tr>').join('') +
           '</tbody></table>';
       } else {
