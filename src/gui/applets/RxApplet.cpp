@@ -18,6 +18,15 @@
 //                 filter is a preset (Thetis console.cs:7721 [@852bf0e]),
 //                 width otherwise; Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude.
+//   2026-12-04 -- Gruppe RX LEVELER: RXL an/aus und die Anzeige, wie weit er
+//                 gerade hebt oder senkt. Bedienung und Texte aus dem
+//                 Upstream NereusSDR @ 9f67ed048 (PR #786; RXL toggle by
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok; the RXL
+//                 tag by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code), in Longpath ins RX-Applet statt auf die Flagge, die
+//                 es hier nicht gibt; Rechtsklick fuehrt zur Einrichtung.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -124,6 +133,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/widgets/RxProfilePopup.h"
 #include "core/RxProfileManager.h"
+#include "core/dsp/RxLeveler.h"
 #include "gui/styles/ThemeQss.h"
 
 #include <QGuiApplication>
@@ -152,6 +162,7 @@
 #include "gui/widgets/FilterPresetEditDialog.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QAction>
 #include <QButtonGroup>
@@ -1546,6 +1557,13 @@ void RxApplet::connectSlice(SliceModel* s)
     connect(s, &SliceModel::afGainChanged,          this, refresh);
     connect(s, &SliceModel::mutedChanged,           this, refresh);
     connect(s, &SliceModel::binauralEnabledChanged, this, refresh);
+    connect(s, &SliceModel::rxLevelerModeChanged,   this, refresh);
+    // Die laufende Verstaerkung kommt zehnmal je Sekunde: nur die Anzeige,
+    // nicht das ganze Erbe.
+    connect(s, &SliceModel::rxLevelerGainDbChanged, this,
+            [this](double) { refreshRxlReadout(); });
+    connect(s, &SliceModel::dspModeChanged, this,
+            [this](Longpath::DSPMode) { refreshRxlReadout(); });
 
     // Mode change → update combo + filter grid + passband widget
     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
@@ -2081,6 +2099,35 @@ void RxApplet::buildInheritedRows(QVBoxLayout* col)
         col->addLayout(r2);
     }
 
+    // ── Receive leveler (RXL) ────────────────────────────────────────
+    //
+    // Aus NereusSDR @9f67ed048, dort auf der Flagge (Knopf im DSP-Reiter,
+    // Anzeige „RXL +6 dB" in der Kopfzeile). Longpath hat keine Flagge;
+    // er steht hier bei der Rauschminderung, in einer eigenen Gruppe, weil
+    // er keine ist. Die Zahl ist ein Messwert (Bernstein, Monospace) und
+    // ein Strich, solange nichts gemessen wird -- aus, oder eine Betriebsart,
+    // die RXL in Ruhe laesst.
+    {
+        auto* cap = new QLabel(tr("RX LEVELER"), this);
+        cap->setFont(Style::capsFont(cap->font(), Style::kFontCaption));
+        cap->setStyleSheet(Style::themed(QStringLiteral(
+            "QLabel { color: %1; }").arg(Style::kTextScale)));
+        col->addWidget(cap);
+
+        auto* row = new QHBoxLayout; row->setSpacing(4);
+        m_rxlBtn = greenToggle(QStringLiteral("RXL"), 46, 20);
+        m_rxlBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+        row->addWidget(m_rxlBtn);
+
+        m_rxlGain = new QLabel(QStringLiteral("\u2014\u2014"), this);
+        m_rxlGain->setObjectName(QStringLiteral("RxlGain"));
+        m_rxlGain->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_rxlGain->setMinimumWidth(52);
+        row->addWidget(m_rxlGain);
+        row->addStretch(1);
+        col->addLayout(row);
+    }
+
     // ── NB · SNB · APF ───────────────────────────────────────────────
     {
         auto* cap = new QLabel(QStringLiteral("NB / SNB / APF"), this);
@@ -2190,6 +2237,18 @@ void RxApplet::wireInheritedRows()
         if (m_updatingFromModel || !m_slice) { return; }
         m_slice->setApfEnabled(on);
     });
+
+    // RXL. Links: aus, oder die zuletzt gewaehlte Art -- Auto, bis die
+    // Einrichtung auf Custom gestellt wurde (NereusSDR VfoWidget
+    // [@9f67ed048]). Rechts: die Einrichtung mit allen Reglern.
+    connect(m_rxlBtn, &QPushButton::toggled, this, [this](bool on) {
+        if (m_updatingFromModel || !m_slice) { return; }
+        const RxLevelerMode restored = m_rxlLatched == RxLevelerMode::Off
+            ? RxLevelerMode::Auto : m_rxlLatched;
+        m_slice->setRxLevelerMode(on ? restored : RxLevelerMode::Off);
+    });
+    connect(m_rxlBtn, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint&) { emit openRxLevelerSetupRequested(); });
     connect(m_apfSlider, &QSlider::valueChanged, this, [this](int hz) {
         if (m_apfLabel) {
             m_apfLabel->setText(QStringLiteral("%1 Hz").arg(hz));
@@ -2226,6 +2285,67 @@ void RxApplet::syncInheritedFromSlice()
     if (m_snbBtn)    { m_snbBtn->setChecked(m_slice->snbEnabled()); }
     if (m_apfBtn)    { m_apfBtn->setChecked(m_slice->apfEnabled()); }
     if (m_apfSlider) { m_apfSlider->setValue(m_slice->apfTuneHz()); }
+
+    if (m_slice->rxLevelerMode() != RxLevelerMode::Off) {
+        m_rxlLatched = m_slice->rxLevelerMode();
+    }
+    if (m_rxlBtn) {
+        m_rxlBtn->setChecked(m_slice->rxLevelerMode() != RxLevelerMode::Off);
+    }
+    refreshRxlReadout();
+}
+
+// Was RXL gerade tut, in ganzen dB wie upstream der Anhaenger auf der
+// Flagge (VfoWidget::rxlTagText [@9f67ed048]): + hebt, − (ein echtes
+// Minus) senkt. Ein Strich, solange nichts gemessen wird.
+void RxApplet::refreshRxlReadout()
+{
+    if (!m_rxlGain || !m_rxlBtn) { return; }
+    const bool on = m_slice && m_slice->rxLevelerMode() != RxLevelerMode::Off;
+    const bool levels = on && RxLeveler::modeAllows(m_slice->dspMode());
+
+    QString tip = QStringLiteral(
+        "RX Leveler: evens out how loud each voice is on a net. Left-click turns it on or off. "
+        "Right-click opens mode, listening target and maximum boost. "
+        "Separate from the TX Leveler.");
+    if (m_slice && !RxLeveler::modeAllows(m_slice->dspMode())) {
+        tip += QStringLiteral(
+            " Bypassed in this mode, so CW, FM, and digital audio stay unaltered.");
+    }
+    m_rxlBtn->setToolTip(tip);
+
+    QString text = QStringLiteral("\u2014\u2014");
+    QString ink = QString::fromLatin1(Style::kTextInactive);
+    QString readTip = on
+        ? QStringLiteral("RXL levels voice modes (LSB, USB, DSB, AM, SAM). In this mode the audio "
+                         "is left as it is.")
+        : QStringLiteral("RXL is off.");
+    if (levels) {
+        const double dB = m_slice->rxLevelerGainDb();
+        const long whole = std::isfinite(dB) ? std::lround(dB) : 0;
+        QString number = QString::number(std::labs(whole));
+        if (whole > 0) {
+            number.prepend(QLatin1Char('+'));
+        } else if (whole < 0) {
+            number.prepend(QChar(0x2212));  // a real minus sign
+        }
+        text = QStringLiteral("%1 dB").arg(number);
+        ink = QString::fromLatin1(whole == 0 ? Style::kTextSecondary : Style::kAmberText);
+        readTip = whole > 0
+            ? tr("RXL is turning this signal up %1 dB.").arg(whole)
+            : whole < 0 ? tr("RXL is turning this signal down %1 dB.").arg(-whole)
+                        : tr("RXL is leaving this signal's level as it is.");
+    }
+    const QString sheet = Style::themed(QStringLiteral(
+        "QLabel { color: %1; font-family: " LP_MONO_QSS "; font-size: 11px; }").arg(ink));
+    if (m_rxlGain->styleSheet() != sheet) {
+        m_rxlGain->setStyleSheet(sheet);
+    }
+    if (m_rxlGain->text() != text) {
+        m_rxlGain->setText(text);
+    }
+    m_rxlGain->setToolTip(readTip);
+    m_rxlGain->setAccessibleName(readTip);
 }
 
 

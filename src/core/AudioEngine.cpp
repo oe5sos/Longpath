@@ -111,6 +111,18 @@
 //                 the headphones ring like the speakers ring (#201).
 //                 By Martin Fischer, AI-assisted via Anthropic Claude
 //                 (Cowork).
+//   2026-12-04 — Receive leveler (RXL): rxBlockReady levels a copy of each
+//                 slice's block for the speakers mix and anti-VOX; VAX and
+//                 the receiver taps keep the plain block. The transmitting
+//                 slice's leveler goes to unity keeping its hiss
+//                 (resetForTransmit); a new reset count starts it over.
+//                 Uebernommen aus dem Upstream NereusSDR @ 9f67ed048 (PR #786;
+//                 RX Leveler feature by Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok; engine and placement by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Longpath: der Block
+//                 traegt den AF-Pegel schon und wird fuer den Leveler durch
+//                 ihn geteilt. Martin Fischer (OE5SOS), KI-gestuetzt ueber
+//                 Anthropic Claude.
 // =================================================================
 
 #include "AudioEngine.h"
@@ -1533,6 +1545,14 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // it.
     if (m_moxActive.load(std::memory_order_acquire)
         && sliceId == m_moxWithdrawnSlice.load(std::memory_order_acquire)) {
+        // Receive leveler: the gain it had at key-down would lift the hiss
+        // for about a second after the over, so it goes to unity while this
+        // slice transmits, keeping the hiss it learned (cheap: a few
+        // stores, no lock). From NereusSDR AudioEngine::rxBlockReady
+        // [@9f67ed048].
+        if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+            m_rxLevelers[static_cast<size_t>(sliceId)].resetForTransmit();
+        }
         return;  // silenced — TX-bound slice's RX audio gated during MOX
     }
 
@@ -1547,7 +1567,66 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // Muted at the accumulate rather than at the push, so the monitor —
     // which is a different slot in the same mix — still reaches the
     // speakers. See setRxMutedForMonitor().
-    m_masterMix.accumulate(sliceId, samples, frames,
+    //
+    // Receive leveler (dsp/RxLeveler.h, from NereusSDR [@9f67ed048]): the
+    // speakers and anti-VOX hear the leveled copy; VAX and the receiver
+    // taps below read `samples`, the plain block, in every mode. Off passes
+    // `samples` itself, untouched (bit-identical to a build without it).
+    const float* toMix = samples;
+    if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+        const auto idx = static_cast<size_t>(sliceId);
+        RxLevelerParams leveler = RxLevelerParams::unpack(
+            m_sliceRxLeveler[idx].load(std::memory_order_acquire));
+        RxLevelerParams::unpackBand(
+            m_sliceRxLevelerBand[idx].load(std::memory_order_acquire), leveler);
+        RxLeveler& rxLeveler = m_rxLevelers[idx];
+        // A retune, a band, mode or filter change, or a new receiver on
+        // this id (RadioModel bumps the count): nothing learned before
+        // carries on.
+        int& resetSeen = m_rxLevelerResetSeen[idx];
+        if (leveler.resetCount != resetSeen) {
+            rxLeveler.startOver();      // the gain lets go at its rates, no step
+            resetSeen = leveler.resetCount;
+        }
+        // Longpath: the slice's AF level is already in the block (WDSP
+        // PanelGain1, RxChannel::setAfGain; WDSP channel id == slice id).
+        // The leveler reads and works on the block before it, as upstream,
+        // where AF is applied in the mix after the leveler: the target means
+        // the same and the slider stays the volume. Near zero AF the block
+        // is passed on as it is (nothing to hear, nothing to learn).
+        double af = 1.0;
+        if (WdspEngine* wdsp = m_radio->wdspEngine()) {
+            if (RxChannel* rx = wdsp->rxChannel(sliceId)) {
+                af = rx->afGain();
+            }
+        }
+        if (const float forTest = m_rxLevelerAfForTest[idx].load(std::memory_order_acquire);
+            forTest > 0.0f) {
+            af = forTest;
+        }
+        if (!leveler.on) {
+            rxLeveler.process(nullptr, 0, kRxLevelerSampleRateHz,
+                              RxLevelerParams{});  // resets once
+        } else if (af > 0.001) {
+            static thread_local std::vector<float> leveled;
+            const size_t floats = static_cast<size_t>(frames) * 2;
+            if (leveled.size() < floats) {
+                leveled.resize(floats);
+            }
+            const float toPlain = static_cast<float>(1.0 / af);
+            for (size_t i = 0; i < floats; ++i) {
+                leveled[i] = samples[i] * toPlain;
+            }
+            rxLeveler.process(leveled.data(), frames, kRxLevelerSampleRateHz,
+                              leveler);
+            const float back = static_cast<float>(af);
+            for (size_t i = 0; i < floats; ++i) {
+                leveled[i] *= back;
+            }
+            toMix = leveled.data();
+        }
+    }
+    m_masterMix.accumulate(sliceId, toMix, frames,
                            slice->muted()
                                || m_rxMutedForMonitor.load(
                                       std::memory_order_acquire));
@@ -1569,7 +1648,8 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // in the room for the microphone to pick up, and counting it would have
     // DEXP subtract audio that was never there. Following the stated intent
     // rather than the mask.
-    m_antiVoxMix.accumulate(sliceId, samples, frames, slice->muted());
+    // Receive leveler: anti-VOX hears the leveled copy, as the speakers do.
+    m_antiVoxMix.accumulate(sliceId, toMix, frames, slice->muted());
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
     // pre-master-volume — matching Thetis VAC behavior and the spec §3.4
@@ -2077,6 +2157,39 @@ void AudioEngine::setMasterMuted(bool muted)
     }
 
     emit masterMutedChanged(muted);
+}
+
+// ── Receive leveler (RXL) ────────────────────────────────────────────
+// From NereusSDR AudioEngine.cpp [@9f67ed048] (NereusSDR-original).
+void AudioEngine::setSliceRxLeveler(int sliceId, const RxLevelerParams& params) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return;
+    }
+    m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].store(params.packBand(),
+                                                             std::memory_order_release);
+    m_sliceRxLeveler[static_cast<size_t>(sliceId)].store(params.pack(),
+                                                         std::memory_order_release);
+}
+
+double AudioEngine::sliceRxLevelerGainDb(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return 0.0;
+    }
+    return m_rxLevelers[static_cast<size_t>(sliceId)].gainDb();
+}
+
+RxLevelerParams AudioEngine::sliceRxLeveler(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return RxLevelerParams{};
+    }
+    RxLevelerParams p = RxLevelerParams::unpack(
+        m_sliceRxLeveler[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+    RxLevelerParams::unpackBand(
+        m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].load(std::memory_order_acquire), p);
+    return p;
 }
 
 // Plan: 3M-1b E.4. Pre-code review §10.3 + §10.4.

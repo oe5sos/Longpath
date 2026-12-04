@@ -648,6 +648,14 @@ set(CORE_SOURCES
     # MNR (Apple) schon.
     src/core/ExternalAudioNr.cpp
     src/core/dsp/FftwPlannerLock.cpp
+    # Receive leveler (RXL), uebernommen aus NereusSDR @ 9f67ed048 (PR #786):
+    # der Leveler selbst, seine Senderpruefung und das Lesen der Bins.
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxLeveler.h
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxPassbandVoice.h
+    src/core/dsp/RxStationGate.cpp
+    src/core/dsp/RxStationGate.h
     src/core/TxChannel.cpp
     src/core/RadeChannel.cpp
     src/core/RadeText.cpp

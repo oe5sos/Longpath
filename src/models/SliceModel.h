@@ -29,6 +29,16 @@
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-04 -- Receive leveler (RXL): sechs Einstellungen je Empfaenger
+//                 und die laufende Verstaerkung rxLevelerGainDb, uebernommen
+//                 aus dem Upstream NereusSDR @ 9f67ed048 (PR #786; dort
+//                 2026-11-14, RX Leveler settings per receiver by Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok; maximum cut,
+//                 Auto preset defaults and the live gain reading by J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code). Ohne
+//                 Spiegel-/Fernzugriff (holdsListenerWrite gibt es in
+//                 Longpath nicht). Martin Fischer (OE5SOS), KI-gestuetzt
+//                 ueber Anthropic Claude.
 // =================================================================
 
 //=================================================================
@@ -133,6 +143,7 @@
 #include "core/NbFamily.h"
 #include "core/SampleRateCatalog.h"
 #include "core/WdspTypes.h"
+#include "core/dsp/RxLeveler.h"
 
 #include <QHash>
 #include <QList>
@@ -456,6 +467,25 @@ class SliceModel : public QObject {
     // SNR row label.
     Q_PROPERTY(QString lastRadeRxCallsign READ lastRadeRxCallsign
                WRITE setLastRadeRxCallsign NOTIFY lastRadeRxCallsignChanged)
+    // Receive loudness rider. Per receiver, off until the operator turns
+    // it on. Separate from the transmit leveler.
+    // From NereusSDR src/models/SliceModel.h [@9f67ed048].
+    Q_PROPERTY(Longpath::RxLevelerMode rxLevelerMode READ rxLevelerMode
+               WRITE setRxLevelerMode NOTIFY rxLevelerModeChanged)
+    Q_PROPERTY(int rxLevelerTargetDb READ rxLevelerTargetDb
+               WRITE setRxLevelerTargetDb NOTIFY rxLevelerTargetDbChanged)
+    Q_PROPERTY(int rxLevelerMaxBoostDb READ rxLevelerMaxBoostDb
+               WRITE setRxLevelerMaxBoostDb NOTIFY rxLevelerMaxBoostDbChanged)
+    Q_PROPERTY(int rxLevelerAttackMs READ rxLevelerAttackMs
+               WRITE setRxLevelerAttackMs NOTIFY rxLevelerAttackMsChanged)
+    Q_PROPERTY(int rxLevelerReleaseMs READ rxLevelerReleaseMs
+               WRITE setRxLevelerReleaseMs NOTIFY rxLevelerReleaseMsChanged)
+    Q_PROPERTY(int rxLevelerMaxCutDb READ rxLevelerMaxCutDb
+               WRITE setRxLevelerMaxCutDb NOTIFY rxLevelerMaxCutDbChanged)
+    // Receive leveler: the gain it applies now (dB, + lift, - cut; 0 when
+    // off). RadioModel writes it from AudioEngine on each leveler tick; the
+    // RX applet and the setup page read it. No WRITE.
+    Q_PROPERTY(double rxLevelerGainDb READ rxLevelerGainDb NOTIFY rxLevelerGainDbChanged)
 
 public:
     /// Type alias so RxChannelState/TxChannelState can reference SliceModel::Mode
@@ -712,6 +742,27 @@ public:
 
     AGCMode agcMode() const { return m_agcMode; }
     void setAgcMode(AGCMode mode);
+
+    // ---- Receive leveler (RXL, core/dsp/RxLeveler.h) ----
+
+    RxLevelerMode rxLevelerMode() const { return m_rxLevelerMode; }
+    void setRxLevelerMode(RxLevelerMode mode);
+    int rxLevelerTargetDb() const { return m_rxLevelerTargetDb; }
+    void setRxLevelerTargetDb(int dB);
+    int rxLevelerMaxBoostDb() const { return m_rxLevelerMaxBoostDb; }
+    void setRxLevelerMaxBoostDb(int dB);
+    int rxLevelerAttackMs() const { return m_rxLevelerAttackMs; }
+    void setRxLevelerAttackMs(int ms);
+    int rxLevelerReleaseMs() const { return m_rxLevelerReleaseMs; }
+    void setRxLevelerReleaseMs(int ms);
+    int rxLevelerMaxCutDb() const { return m_rxLevelerMaxCutDb; }
+    void setRxLevelerMaxCutDb(int dB);
+    /// The gain the receive leveler applies now (dB, + lift, - cut; 0 when
+    /// off). RadioModel writes it from AudioEngine on each leveler tick.
+    double rxLevelerGainDb() const { return m_rxLevelerGainDb; }
+    void setRxLevelerGainDb(double dB);
+    /// Writes the six RXL settings under this slice's key (Slice<N>/...).
+    void saveRxLevelerSettings() const;
 
     // ---- Tuning step ----
 
@@ -1359,6 +1410,13 @@ signals:
     void dspModeChanged(Longpath::DSPMode mode);
     void filterChanged(int low, int high);
     void agcModeChanged(Longpath::AGCMode mode);
+    void rxLevelerModeChanged(Longpath::RxLevelerMode mode);
+    void rxLevelerTargetDbChanged(int dB);
+    void rxLevelerMaxBoostDbChanged(int dB);
+    void rxLevelerAttackMsChanged(int ms);
+    void rxLevelerReleaseMsChanged(int ms);
+    void rxLevelerMaxCutDbChanged(int dB);
+    void rxLevelerGainDbChanged(double dB);
     void stepHzChanged(int hz);
     void afGainChanged(int gain);
     void rfGainChanged(int gain);
@@ -1531,6 +1589,15 @@ private:
     int     m_filterLow{100};            // USB default from Thetis F5
     int     m_filterHigh{3000};
     AGCMode m_agcMode{AGCMode::Med};
+    // Receive leveler. Off, so an existing receiver sounds as it did.
+    // The custom numbers start at the Auto preset (RxLeveler.h).
+    RxLevelerMode m_rxLevelerMode{RxLevelerMode::Off};
+    int m_rxLevelerTargetDb{RxLeveler::kAutoTargetDb};
+    int m_rxLevelerMaxBoostDb{RxLeveler::kAutoMaxBoostDb};
+    int m_rxLevelerAttackMs{RxLeveler::kAutoAttackMs};
+    int m_rxLevelerReleaseMs{RxLeveler::kAutoReleaseMs};
+    int m_rxLevelerMaxCutDb{RxLeveler::kAutoMaxCutDb};
+    double m_rxLevelerGainDb{0.0};
     int     m_stepHz{100};               // From Thetis tune_step_list[5] = 100 Hz
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume
     int     m_rfGain{80};                // -20..120, WDSP AGC top (Thetis AGC-T / ptbRF, console.designer.cs:3708-3709 [v2.10.3.15])

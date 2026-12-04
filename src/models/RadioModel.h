@@ -22,6 +22,19 @@
 //                 dazu folgt der MOX-Riegel des TransmitModel jetzt dem
 //                 MoxController. Martin Fischer (OE5SOS), KI-gestuetzt mit
 //                 Anthropic Claude Code.
+//   2026-12-04 -- Receive leveler (RXL): eine Senderpruefung je Slice
+//                 (RxStationGate, RxPassbandVoice) auf einem 100-ms-Takt,
+//                 die Einstellungen an AudioEngine (publishRxLevelers), die
+//                 Panadapter-Bins im Durchlass (feedRxLevelerSpectrum), ein
+//                 Ruecksetzzaehler je Slice. Uebernommen aus dem Upstream
+//                 NereusSDR @ 9f67ed048 (PR #786; dort 2026-11-14 bis
+//                 2026-11-22, NereusSDR-original, J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code; the settings pushed
+//                 to the leveler and saved on change by Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok). Longpath: eigener Takt statt
+//                 SliceMeterPump, keine Rollen, keine Rueckspul-Aufnahmen.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -126,7 +139,11 @@
 #include "core/safety/TxInhibitMonitor.h"
 #include "core/safety/BandPlanGuard.h"
 
+#include "core/dsp/RxPassbandVoice.h"
+#include "core/dsp/RxStationGate.h"
+
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QPointer>
 
 // Vollstaendig noetig: QPointer<T> kann T nicht vorwaerts deklariert
@@ -156,6 +173,9 @@
 #include <memory>  // std::unique_ptr
 #include <atomic>
 #include <optional>
+
+// Receive leveler tests, friends below (global scope, as QtTest declares them).
+class TstAudioEngineRxLeveler;
 
 namespace Longpath {
 
@@ -1137,6 +1157,16 @@ public:
     /// to measure the band it is on. With one shared tracker (stream 0's), a
     /// 20m slice would take its threshold from 40m's noise floor.
     void setStreamNoiseFloorTracker(int streamIndex, NoiseFloorTracker* t);
+
+    /// One spectrum frame of a DDC stream (FFTEngine's dBm bins, in
+    /// frequency order across the stream's rate), for the receive
+    /// leveler: each receiver on that stream with RXL on reads the bins
+    /// in its filter passband (RxPassbandVoice), so its station check
+    /// sees a weak voice the S-meter average hardly shows. Fed with the
+    /// Auto AGC-T frames (FFTEngine::autoAgcFrameReady, never one with
+    /// transmit in it) by MainWindow. Main thread.
+    /// From NereusSDR RadioModel.h [@9f67ed048].
+    void feedRxLevelerSpectrum(int streamIndex, const QVector<float>& binsDbm);
 
     /// The tracker for this slice's stream, falling back to the global one
     /// when the slice is unbound or its stream has no tracker yet.
@@ -4780,6 +4810,45 @@ private:
     QMap<int, NoiseFloorTracker*> m_streamNoiseFloors;
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
+
+    // ── Receive leveler (core/dsp/RxLeveler.h, RxStationGate.h) ──────
+    // From NereusSDR RadioModel.h [@9f67ed048]. publishRxLevelers hands
+    // AudioEngine every slice's leveler settings, Auto resolved to its
+    // preset, with the slice's station check verdict, and turns the
+    // leveler off for every other id. Called on each RXL setting, mode or
+    // filter change and when the slice set changes. updateRxLevelers runs
+    // on m_rxLevelerTick (Longpath: its own 100 ms timer, upstream rides
+    // SliceMeterPump): it feeds every slice's station check from its
+    // S-meter, panadapter noise floor and ADC readings, publishes, and
+    // writes the leveler's gain back to the slice (rxLevelerGainDb).
+    void publishRxLevelers();
+    void updateRxLevelers();
+    // Runs the tick while any slice has RXL on, stops it otherwise.
+    void refreshRxLevelerTick();
+    // A retune (more than kRxLevelerRetuneHz), a mode or a filter change,
+    // or a receiver made on the id: the station check starts learning the
+    // quiet level again, and the leveler starts over (its reset count).
+    void resetRxStationGate(int sliceId);
+    // RXL wiring for one slice (settings, mode, filter), from addSlice:
+    // wireSliceSignals needs a connection, RXL does not.
+    void wireRxLeveler(SliceModel* slice);
+    static constexpr double kRxLevelerRetuneHz = 1000.0;
+    static constexpr int kRxLevelerTickMs = 100;
+    struct RxLevelerTrack {
+        RxStationGate gate;
+        RxPassbandVoice voice;
+        QElapsedTimer frameClock;
+        double frequencyHz{0.0};
+    };
+    friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
+    QHash<int, RxLevelerTrack> m_rxLevelerTracks;
+    // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
+    // and published, so the audio thread starts that leveler over. Kept
+    // apart from the tracks, which go with their slice: a reused id still
+    // moves on.
+    QHash<int, int> m_rxLevelerResetCounts;
+    QElapsedTimer m_rxLevelerClock;
+    class QTimer* m_rxLevelerTick{nullptr};
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 
