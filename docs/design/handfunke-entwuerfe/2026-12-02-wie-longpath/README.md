@@ -624,3 +624,18 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   - Cursor Freq: Martin hat es aus.
   - FT8-Doppelklick: der ruft an, das ist Senden.
   - Hover-Feinheiten an Combined-Knöpfen.
+
+## Runden 50–53 (2026-12-04, später Abend) — Tooltip, Spalte, Teilung, Zeiger
+
+- **50 Tooltip über Spots** wie `spotTooltip`: Rufzeichen, Mode, Source, Spotted (UTC); bei „+N“
+  die Liste. Das Spot-Menü hat jetzt den Grund #1a1a1e.
+- **51 ☰ unten links** blendet die rechte Spalte ein und aus (wie die Menüleiste am Mac).
+- **52 Skala und Gitter** nach `frequenzSchritt` / `freqScaleLabel`: Teilung über die Breite links
+  vom S-Streifen, Stellen je nach Schritt. Gitter alle 10 dB, senkrecht auf den Skalenmarken,
+  dazwischen gepunktete Fünftel, Haarlinien wie bei Martin (DisplayGridHairline).
+- **53 Zeiger:** Fadenkreuz in Pan und Wasserfall, Hand über einer Spotmarke.
+- **Geht nicht über TCI:** Ziehen an der Frequenzskala verschiebt am Mac die Ansicht
+  (`m_draggingPan`). TCI meldet die Bildmitte (`dds:`), kann sie aber nicht setzen. Dafür bräuchte
+  Longpath einen neuen Befehl.
+- **Offen:** Am Mac endet die Frequenzachse links vom S-Streifen (W−36), in der App reicht sie über
+  die volle Breite. Das sind rund 20 Stellen, zu viel für einen Abend.
