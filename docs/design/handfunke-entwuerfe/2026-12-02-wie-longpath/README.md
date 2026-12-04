@@ -551,3 +551,17 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   der Fensterhöhe kleiner, bei 900 px Höhe bleibt alles gleich (153 px).
 - Die Kopfzeile des Panadapters bricht nicht mehr zweizeilig um, sondern kürzt mit „…“.
 - Bild: 36-gebaut-runde35-1200x750.png
+
+## Runde 36 (2026-12-04) — FT8-Liste wie Ft8Applet
+
+- Longpath zeigt die Funde als dicktengleiche Liste in einer schwarzen Mulde (`m_list`:
+  kInsetBg #050507, Rand kInsetBorder #232329, Mono 11 px kTextPrimary), darüber den
+  Spaltenkopf in kTextInactive (`Ft8Applet::spaltenkopf`: UTC dB DT Freq Message).
+- Die App zeigt am Notebook jetzt dieselbe Form: UTC · Freq · Call · Mode. TCI liefert je Fund
+  nur Ruf, Hz, Mode und Alter (`spot_zeile`, TciServer.cpp), darum fehlen dB und DT, und statt
+  der Nachricht steht das Rufzeichen („Call“, nicht „Message“). Erfundene Spalten gibt es nicht.
+- UTC ist der Anfang der 15-s-Runde, aus dem Alter zurückgerechnet; Freq ist der Tonabstand
+  in Hz wie in WSJT-X.
+- Gewählte Zeile in Gelb (aktivGelb), Peilzeile mit kleinen Knöpfen im buttonBaseStyle.
+  Telefon und Tablet bleiben wie bisher.
+- Bild: 37-gebaut-runde36-ft8.png

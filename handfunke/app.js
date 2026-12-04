@@ -3438,14 +3438,24 @@ function zeichneFt8() {
     `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
     `<span class="ft8Df">${dfText(x.df)}</span>` +
-    `<span class="ft8A"></span></div>` +
+    `<span class="ft8A"></span>` +
+    // Notebook (Runde 36): Spalten wie Ft8Applet — UTC und Freq (Tonabstand
+    // in Hz, ohne Einheit). Am Telefon unsichtbar.
+    `<span class="ft8U"></span><span class="ft8F">${x.df === null ? '' : x.df}</span></div>` +
     (ft8MarkiertIst(x.ruf) ? peilungZeile(x.ruf) : '')).join('');
   const el = $('ft8Liste');
   if (el.dataset.bau !== html) { el.dataset.bau = html; el.innerHTML = html; }
   const alter = el.querySelectorAll('.ft8A');
+  const utc = el.querySelectorAll('.ft8U');
+  const jetzt = Date.now();
   liste.forEach((x, i) => {
     const t = alterText(x.alterSek + nachlauf);
     if (alter[i] && alter[i].textContent !== t) { alter[i].textContent = t; }
+    // Funduhrzeit wie im Ft8Applet: aus dem Alter zurueckgerechnet und auf
+    // den Anfang der 15-s-Runde gelegt, damit sie nicht mitlaeuft.
+    const d = new Date(Math.floor((jetzt - (x.alterSek + nachlauf) * 1000) / 15000) * 15000);
+    const u = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map((n) => String(n).padStart(2, '0')).join('');
+    if (utc[i] && utc[i].textContent !== u) { utc[i].textContent = u; }
   });
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });

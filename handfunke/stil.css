@@ -2205,3 +2205,34 @@ body.nb #dtRechts > #dtCombined:not(.dtMass){flex:1 1 auto;min-height:0}
 }
 /* Kopfzeile des Panadapters bricht nicht um, sie kürzt mit „…“. */
 body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* ── Runde 36 (2026-12-04): FT8 wie Ft8Applet ─────────────────────────
+   Longpath zeigt die Funde als dicktengleiche Liste in einer schwarzen
+   Mulde (kInsetBg #050507, Rand kInsetBorder #232329, Mono 11 px
+   kTextPrimary), darüber den Spaltenkopf in kTextInactive. TCI liefert
+   der App je Fund nur Ruf, Hz, Mode und Alter (spot_zeile) — dB und DT
+   fehlen, darum gibt es diese Spalten hier nicht. UTC ist der Anfang der
+   15-s-Runde, aus dem Alter zurückgerechnet; Freq der Tonabstand in Hz. */
+.ft8Z .ft8U,.ft8Z .ft8F,.ft8Spalten{display:none}
+@media (min-width: 900px){
+  body.nb #ft8Feld .ft8Spalten{display:grid;grid-template-columns:7ch 5ch 1fr 3ch;gap:1ch;
+    padding:0 7px 2px;margin-top:4px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace;color:#58585e}
+  body.nb #ft8Feld .ft8Liste{margin-top:0;background:#050507;border:1px solid #232329;border-radius:0;padding:2px 0}
+  body.nb #ft8Feld .ft8Z{display:grid;grid-template-columns:7ch 5ch 1fr 3ch;gap:1ch;height:auto;
+    padding:0 6px;border-radius:0;font:400 11px/1.4 ui-monospace,"SF Mono",Menlo,monospace;color:#dcdce1}
+  body.nb #ft8Feld .ft8Z + .ft8Z{border-top:0}
+  body.nb #ft8Feld .ft8Z .ft8Df,body.nb #ft8Feld .ft8Z .ft8A{display:none}
+  body.nb #ft8Feld .ft8Z .ft8U{display:block;order:1}
+  body.nb #ft8Feld .ft8Z .ft8F{display:block;order:2;text-align:right}
+  body.nb #ft8Feld .ft8Z b{order:3;font-weight:400;color:#dcdce1;letter-spacing:0}
+  body.nb #ft8Feld .ft8Z .ft8M{order:4;font-size:9px;color:#58585e}
+  body.nb #ft8Feld .ft8Z:hover{background:#1a1a1e}
+  body.nb #ft8Feld .ft8Z.an{background:#f0b44c}
+  body.nb #ft8Feld .ft8Z.an *{color:#17130a!important}
+}
+@media (min-width: 900px){
+  body.nb #ft8Feld .ft8Peil{padding:3px 6px;gap:6px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace}
+  body.nb #ft8Feld .ft8Peil button{height:22px;min-height:0;padding:0 10px;border-radius:7px;font:700 11px/1 -apple-system,system-ui,sans-serif;
+    background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;border-top-color:#38383e;border-bottom-color:#1f1f23;color:#dcdce1}
+  body.nb #ft8Feld .ft8Peil button:disabled{background:#101013;border-color:#232327;color:#58585e}
+}
