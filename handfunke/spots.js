@@ -39,6 +39,7 @@ export function spotLesen(args) {
     snr: isNaN(db) ? null : db,
     kommentar: (args[8] || '').trim(),
     spotter: (args[9] || '').trim(),        // Feld 10, seit 2026-12-05
+    anMich: (args[10] || '').trim() === '1', // Feld 11: Longpath entscheidet
     nr, hz, ruf,
     mode:   (args[3] || '').trim().toUpperCase(),
     quelle: (args[4] || '').trim().toUpperCase(),
@@ -190,7 +191,7 @@ export function ft8Liste(zeilen, dialHz) {
     const k = (z.kommentar || '').replace(/\s+/g, ' ').trim();
     const nachricht = k.toUpperCase().startsWith(z.mode + ' ') ? k.slice(z.mode.length + 1) : k;
     je.set(z.ruf, {
-      snr: z.snr ?? null, nachricht, farbe: z.farbe || null,
+      snr: z.snr ?? null, nachricht, farbe: z.farbe || null, anMich: !!z.anMich,
       ruf: z.ruf, hz: z.hz, mode: z.mode, alterSek: z.alterSek || 0,
       df: dialHz > 0 ? z.hz - dialHz : null,
     });

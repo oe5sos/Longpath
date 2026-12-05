@@ -656,7 +656,8 @@ class Verbindung(threading.Thread):
                     f'{quelle},{alter}'
                     + ('' if ALTE_SPOTS else
                        f',{farbe},{db},{kom},'
-                       f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"}') + ';')
+                       f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"},'
+                       f'{1 if "OE5SOS" in kom.split() else 0}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')

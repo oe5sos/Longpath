@@ -727,3 +727,12 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 
 - `spotTooltip` am Mac: Rufzeichen, Mode, Source, Spotter, Kommentar, Spotted. `spot_zeile`
   Feld 10 = Spotter (Dock `d87525176`); die App zeigt Spotter und Kommentar, wenn sie kommen.
+
+## Runde 70 — FT8 „an mich“ grün und fett
+
+- `spot_zeile` Feld 11 = an mich (0|1). Longpath entscheidet mit dem eigenen Rufzeichen
+  (`AppSettings::stationCallsign`), dieselbe Regel wie Ft8Applet (Wort, auch in `<…>`, kein
+  Teilwort); die App muss das Rufzeichen nicht kennen. Dock `a18b43c5b`, Gegenprobe ohne
+  Klammer-Regel rot. Die App färbt in der Reihenfolge von `zeilenart`: an mich (kGreenText
+  #6fa384, fett) vor neuem Land vor CQ.
+- Bild: `70-gebaut-runde70-ft8-an-mich.png`

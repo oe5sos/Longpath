@@ -3,7 +3,7 @@
 //
 // Longpath-eigener TCI-Befehl (2026-10-05):
 //
-//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>,<db>,<kommentar>,<spotter>;
+//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>,<db>,<kommentar>,<spotter>,<an mich>;
 //                     spots_ok:<anzahl>;
 //                  oder spots_err:<grund>;
 //
@@ -30,6 +30,7 @@
 #include <QSignalSpy>
 #include <QWebSocket>
 
+#include "core/AppSettings.h"
 #include "core/TciServer.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -146,7 +147,7 @@ private slots:
         // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 10);
+        QCOMPARE(f.size(), 11);
         QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
         // dB und Kommentar (2026-12-05): ein Cluster-Spot ohne Messung hat
         // ein LEERES dB-Feld, keine erfundene Null.
@@ -182,11 +183,59 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 10);
+        QCOMPARE(f.size(), 11);
         QCOMPARE(f.at(2), QStringLiteral("JA1QRS"));
         QCOMPARE(f.at(7), QStringLiteral("-12"));
         QCOMPARE(f.at(8), QStringLiteral("FT8 CQ JA1QRS PM95 test"));
         QCOMPARE(f.at(9), QStringLiteral("Longpath"));
+        QCOMPARE(f.at(10), QStringLiteral("0"));   // CQ, nicht an mich
+    }
+
+    /// Steht das eigene Rufzeichen in der Nachricht -- auch in <...> --,
+    /// markiert Longpath die Zeile "an mich"; ein Teilwort zaehlt nicht.
+    void anMichEntscheidetLongpath()
+    {
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"),
+                                         QStringLiteral("OE5SOS"));
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotModel* sm = model.spotModel();
+        QVERIFY(sm);
+        auto fund = [&](int nr, const QString& ruf, const QString& mhz,
+                        const QString& text) {
+            QMap<QString, QString> kvs;
+            kvs.insert(QStringLiteral("callsign"), ruf);
+            kvs.insert(QStringLiteral("rx_freq"), mhz);
+            kvs.insert(QStringLiteral("mode"), QStringLiteral("FT8"));
+            kvs.insert(QStringLiteral("source"), QStringLiteral("Longpath"));
+            kvs.insert(QStringLiteral("comment"), text);
+            kvs.insert(QStringLiteral("lifetime_seconds"), QStringLiteral("120"));
+            sm->applySpotStatus(nr, kvs);
+        };
+        fund(1, QStringLiteral("DL3XYZ"), QStringLiteral("14.100870"),
+             QStringLiteral("FT8  OE5SOS DL3XYZ JO62"));
+        fund(2, QStringLiteral("EA7KLM"), QStringLiteral("14.101412"),
+             QStringLiteral("FT8  <OE5SOS> EA7KLM -12"));
+        fund(3, QStringLiteral("OK1ABC"), QStringLiteral("14.101590"),
+             QStringLiteral("FT8  OE5SOSX OK1ABC JN79"));
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("spots:0;"));
+        QVERIFY2(warteAuf(QStringLiteral("spots_ok:")), "Keine Abschlusszeile");
+        QMap<QString, QString> art;
+        for (const QString& z : zeilenMit(QStringLiteral("spot_zeile:"))) {
+            const QStringList f = z.mid(QStringLiteral("spot_zeile:").size())
+                                      .chopped(1).split(QLatin1Char(','));
+            QCOMPARE(f.size(), 11);
+            art.insert(f.at(2), f.at(10));
+        }
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
+        QCOMPARE(art.value(QStringLiteral("DL3XYZ")), QStringLiteral("1"));
+        QCOMPARE(art.value(QStringLiteral("EA7KLM")), QStringLiteral("1"));
+        QCOMPARE(art.value(QStringLiteral("OK1ABC")), QStringLiteral("0"));
     }
 
     /// Ein leeres Band ist eine Antwort, kein Schweigen.

@@ -3825,7 +3825,9 @@ function zeichneFt8() {
   const mitText = nbFt8 && liste.some((x) => x.nachricht);
   $('ft8Feld').classList.toggle('mitText', mitText);
   const escT = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const art = (x) => x.farbe === '#d4a23c' ? ' land' : /^CQ\b/i.test(x.nachricht || '') ? ' cq' : '';
+  // Reihenfolge wie Ft8Applet::zeilenart: an mich vor neuem Land vor CQ.
+  const art = (x) => x.anMich ? ' anmich' : x.farbe === '#d4a23c' ? ' land'
+    : /^CQ\b/i.test(x.nachricht || '') ? ' cq' : '';
   const html = zeilen.map((x) =>
     `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
