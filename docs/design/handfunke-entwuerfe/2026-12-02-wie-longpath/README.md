@@ -775,3 +775,12 @@ Zeitversatz zwischen Dekoder und Spotliste verloren ging. Longpath reicht ihn je
 Messung; Dock 7a9dcc441, Gegenprobe fällt). Die App zeigt die Spalte nur, wenn Longpath sie
 schickt — ein älteres Longpath behält die Zeile von Runde 68.
 Bild: 75-ft8-dt.png
+
+## Runde 76 — „worked“-Zeile wie m_workedLine
+
+Unter dem Rufzeichen steht im Notebook jetzt der Wortlaut von
+`RotorLogbookPanel::updateWorkedLine`: „not in your log“, „worked once, last 2026-10-02“,
+„worked 3×, last …“, in kTextSecondary, 11 px. Am Telefon bleibt der deutsche Satz mit DUPE.
+Nicht übernommen: „NEW DXCC“ und „new band for <Land>“ — die rechnet der Mac aus WorkedBefore
+je Land, und `log_dup_ok:` liefert sie nicht.
+Bild: 76-worked.png

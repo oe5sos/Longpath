@@ -14,7 +14,7 @@
 //
 //     node pruefe-logbuch.mjs
 
-import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz }
+import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz }
   from './logbuch.js';
 import { feld } from './tci.js';
 
@@ -189,6 +189,17 @@ console.log('\nWas in einen Befehl hinausgeht');
   pruefe('der Befehl bleibt einer', !befehl.includes(';'));
   pruefe('mit genau drei Feldern',
          befehl.slice('log_qso:'.length).split(',').length === 3);
+}
+
+// Runde 76: Notebook-Wortlaut wie RotorLogbookPanel::updateWorkedLine.
+console.log('\nWorked-Zeile (Notebook)');
+{
+  pruefe('nie gearbeitet', workedSatz(bef({ anzahl: 0 })).text === 'not in your log');
+  pruefe('einmal', workedSatz(bef({ anzahl: 1, datum: '20261002' })).text === 'worked once, last 2026-10-02',
+         workedSatz(bef({ anzahl: 1, datum: '20261002' })).text);
+  pruefe('mehrmals', workedSatz(bef({ anzahl: 3, datum: '20261002', dupe: true })).text === 'worked 3×, last 2026-10-02');
+  pruefe('ohne Datum kein last', workedSatz(bef({ anzahl: 2 })).text === 'worked 2×');
+  pruefe('leer bleibt leer', workedSatz(null).text === '');
 }
 
 console.log(fehler === 0 ? '\nAlles gut.' : `\n${fehler} Punkt(e) offen.`);

@@ -8,7 +8,7 @@
 
 import { TciLink, Fft, feld } from './tci.js';
 import { Mikrofon, mikrofonMoeglich } from './mikrofon.js';
-import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz }
+import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz }
   from './logbuch.js';
 import { ABSCHNITTE as BP_ABSCHNITTE, MERKPUNKTE as BP_PUNKTE } from './bandplan.js';
 import { ft8Liste, alterText, spotLesen, marken, trefferBei, trefferAufSchrift } from './spots.js';
@@ -4020,7 +4020,8 @@ link.addEventListener('logdupe', (e) => {
   // Eine Antwort auf ein Rufzeichen, das inzwischen weitergetippt wurde,
   // gehoert nicht mehr unter das Feld.
   if (!b || b.ruf !== dupeOffen) { return; }
-  dupeZeigen(dupeSatz(b));
+  // Notebook: der Wortlaut des Mac-Panels; am Telefon der deutsche Satz.
+  dupeZeigen(istNb() ? workedSatz(b) : dupeSatz(b));
 });
 
 function qsoOeffnen() {

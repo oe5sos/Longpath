@@ -107,6 +107,22 @@ export function zeitKurz(datum, zeit) {
  * entscheidet die Farbe, nicht dieser Satz. Messing fuer bekannt und
  * dupe; kraeftiges Rot bleibt der Warnung (Hausregel).
  */
+/**
+ * Notebook (Runde 76): dieselbe Zeile wie RotorLogbookPanel::updateWorkedLine
+ * -- "worked once" / "worked 3×", ", last yyyy-MM-dd", sonst "not in your
+ * log". NEW DXCC und "new band for <Land>" rechnet der Mac aus WorkedBefore
+ * je Land; das liefert `log_dup_ok:` nicht, also steht es hier nicht.
+ */
+export function workedSatz(b) {
+  if (!b || !b.ruf) return { text: '', art: '' };
+  if (b.anzahl <= 0) return { text: 'not in your log', art: 'mac' };
+  let had = b.anzahl === 1 ? 'worked once' : `worked ${b.anzahl}×`;
+  if (/^\d{8}$/.test(b.datum || '')) {
+    had += `, last ${b.datum.slice(0, 4)}-${b.datum.slice(4, 6)}-${b.datum.slice(6, 8)}`;
+  }
+  return { text: had, art: 'mac' };
+}
+
 export function dupeSatz(b) {
   if (!b || !b.ruf) return { text: '', art: '' };
   if (b.anzahl <= 0) return { text: 'NEU — noch nie gearbeitet', art: 'neu' };
