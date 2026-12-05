@@ -5280,6 +5280,12 @@ function schleife(t) {
     $('fussTon').textContent += ' ⚠ stockt';
   }
   $('fussTon').className = state.tonFehler ? 'warn' : '';
+  // Am Notebook kuerzt die Fussleiste die Hinweise mit „…“ (05.12.): beim
+  // Darueberfahren steht der ganze Satz da. Nur bei Aenderung setzen.
+  for (const id of ['fussBild', 'fussTon']) {
+    const el = $(id);
+    if (el && el.title !== el.textContent) { el.title = el.textContent; }
+  }
   // Eine Verbindung kann formal offen stehen und trotzdem tot sein — WLAN
   // weg, Rechner im Ruhezustand, Longpath beendet. Der Socket merkt das erst
   // nach Minuten. Bis 2026-09-30 zeigte die Seite derweil gruen und
