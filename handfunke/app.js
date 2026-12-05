@@ -5824,6 +5824,20 @@ function sOptSetzen(k, v) {
   try { localStorage.setItem('handfunke.smeter', JSON.stringify(sOpt)); } catch (e) {}
   sOptAnwenden();
 }
+// Dasselbe fuer das SWR-Instrument (Runde 87): am Mac traegt jedes
+// InstrumentApplet seine eigene Spitzenhaltung (forEachInstrument wirkt
+// nur im eigenen Applet), also ein eigener Speicher.
+const wOpt = (() => {
+  const g = { zeigen: true, halten: 3000 };
+  try { return Object.assign(g, JSON.parse(localStorage.getItem('handfunke.swrmeter') || '{}')); } catch (e) { return g; }
+})();
+let wOptAnwenden = () => {}, wOptZurueck = () => {};
+function wOptSetzen(k, v) {
+  if (!(k in wOpt)) { return; }
+  wOpt[k] = v;
+  try { localStorage.setItem('handfunke.swrmeter', JSON.stringify(wOpt)); } catch (e) {}
+  wOptAnwenden();
+}
 // ── Bandwidth Filter am Notebook (Runde 81) ─────────────────────────────────
 // Wie BandwidthFilterApplet am Mac: die Kanten als Versatz zum VFO,
 // vorzeichenrichtig (LSB negativ wie SliceModel::filterLow/High). Meldet
@@ -5867,6 +5881,7 @@ function bwAusschnitt(vonHz, bisHz, punkte) {
 
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
+  swrMeter: { lesen: () => Object.assign({}, wOpt), setzen: wOptSetzen, zuruecksetzen: () => wOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile, durchlass: DURCHLASS_SCHEMEN },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   spotMenue: (z, x, y) => spotMenueZeigen(z, x, y, true),
@@ -5935,6 +5950,9 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
 // erfundene Zahl, und auch kein stehengebliebener Wert vom letzten Senden.
 {
   const zeigerW = zeigerBauen($('swrSvg'), SWR_KLEIN, 'w');
+  wOptAnwenden = () => { zeigerW.halten(wOpt.halten); zeigerW.zeigen(wOpt.zeigen); };
+  wOptZurueck = () => zeigerW.zuruecksetzen();
+  wOptAnwenden();
   zeigerW(null);
   setInterval(() => {
     const v = link.st.txSwr;

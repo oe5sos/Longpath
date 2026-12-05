@@ -900,3 +900,15 @@ Das ⚙ im Panelkopf öffnet jetzt das Menü wie
 panadapter“ (Vorgabe, folgt dem Spectrum scheme), einem Trennstrich und
 den sechs Schemata. Standard ist das kAccent-Glas des Panels. Vorher war
 das ⚙ ohne Funktion.
+
+## Runde 87 — ⚙ an S-Meter und SWR als Menü (05.12.)
+
+Das ⚙ am S-Meter öffnete eine Regler-Tafel, am Mac ist es das Menü aus
+`InstrumentApplet::buildContextMenu`: Source, Second reading, Shape,
+Peak hold (Show, Hold kurz/mittel/lang, Reset) und Show frequency. Source
+listet `readingsWithScale()`. Angehakt ist, was TCI liefert: am S-Meter
+„RX: Signal Avg“ (`rx_sensors` kommt aus `SignalAvg`), am SWR „TX: SWR“.
+Der Rest ist grau statt erfunden, ebenso Balken und Show frequency. Das
+SWR-Instrument hat jetzt seine eigene Spitzenhaltung (am Mac wirkt
+`forEachInstrument` nur im eigenen Applet); vorher war sein ⚙ ohne
+Funktion. Die Gegenprobe mit der alten Fassung fällt um.

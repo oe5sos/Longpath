@@ -26,7 +26,7 @@ const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter, bw }) {
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter, swrMeter, bw }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -638,19 +638,34 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     });
   }
 
-  // ⚙ am S-Meter (Runde 24) wie InstrumentApplet::buildContextMenu:
-  // Source — TCI meldet nur EINEN Pegel (rx_sensors), Avg/Peak/Max Bin
-  // sind daher nicht waehlbar statt erfunden; Peak hold Show, Hold
-  // kurz/mittel/lang (PeakHold kShortMs/kMediumMs/kLongMs), Reset.
-  function sMeterFlyout(knopf) {
-    klappTafel(knopf, sMeter, (h) => {
-      const quelle = mk('<div class="dtFlZeile"><span class="dtFlName">Source:</span><span class="dtFlKn">' +
-        '<b class="an" title="Der Pegel, den TCI meldet (rx_sensors)">RX: Signal</b>' +
-        '<b class="aus" title="TCI meldet nur einen Pegel — Avg/Peak gibt es hier nicht">Avg · Peak</b></span></div>');
-      return [quelle,
-        h.knoepfe('Peak hold:', 'zeigen', [['Show', true], ['Hide', false]]),
-        h.knoepfe('Hold:', 'halten', [['1 s', 1000, 'kurz'], ['3 s', 3000, 'mittel'], ['8 s', 8000, 'lang']]),
-        h.fuss('Reset', () => sMeter.zuruecksetzen())];
+  // ⚙ an S-Meter und SWR (Runde 87) als Menue wie
+  // InstrumentApplet::buildContextMenu: Source, Second reading, Shape,
+  // Peak hold (Show, Hold kurz/mittel/lang, Reset), Show frequency.
+  // Source zeigt die Liste readingsWithScale(); waehlbar ist nur, was TCI
+  // liefert (rx_sensors = RX: Signal Avg, tx_sensors = TX: SWR) -- der
+  // Rest steht grau, statt erfunden zu werden.
+  const QUELLEN = ['RX: Signal Peak', 'RX: Signal Avg', 'RX: Signal Max Bin', 'RX: noise floor',
+    'RX: RADE-SNR', 'TX: Forward Power', 'TX: SWR'];
+  function instrumentMenue(knopf, opt, quelle) {
+    const NUR_MAC = 'Wie am Mac — TCI liefert nur ' + quelle;
+    menueTafel(knopf, () => {
+      const o = opt.lesen();
+      return [
+        { t: 'Source', unter: () => QUELLEN.map((q) => q === quelle
+          ? { t: q, an: true, tip: 'Der Pegel, den TCI meldet' }
+          : { t: q, an: false, aus: true, tip: NUR_MAC }) },
+        { t: 'Second reading', unter: () => [{ t: 'none', an: true }, '-',
+          ...QUELLEN.map((q) => ({ t: q, an: false, aus: true, tip: NUR_MAC }))] },
+        { t: 'Shape', unter: () => [{ t: 'Zeiger', an: true },
+          { t: 'Balken', an: false, aus: true, tip: 'Wie am Mac — in der App nur der Zeiger' }] },
+        { t: 'Peak hold', unter: () => [
+          { t: 'Show', an: !!o.zeigen, tun: () => opt.setzen('zeigen', !o.zeigen) },
+          { t: 'Hold', unter: () => [['kurz', 1000], ['mittel', 3000], ['lang', 8000]].map(([n, ms]) =>
+            ({ t: n + ' (' + ms / 1000 + ' s)', an: o.halten === ms, tun: () => opt.setzen('halten', ms) })) },
+          '-',
+          { t: 'Reset', tun: () => opt.zuruecksetzen() }] },
+        '-',
+        { t: 'Show frequency', an: false, aus: true, tip: 'Wie am Mac — in der App ohne Funktion' }];
     });
   }
 
@@ -1735,8 +1750,12 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         });
       }
       if (optK && sMeter && k.closest('.meter')) {
-        optK.title = 'Optionen — Quelle und Spitzenhaltung';
-        sMeterFlyout(optK);
+        optK.title = 'Options — source and peak hold';
+        instrumentMenue(optK, sMeter, 'RX: Signal Avg');
+      }
+      if (optK && swrMeter && k.closest('#swrBox') && !k.classList.contains('fuss')) {
+        optK.title = 'Options — source and peak hold';
+        instrumentMenue(optK, swrMeter, 'TX: SWR');
       }
       // ✕ wie WindowTitleBar m_closeBtn (Runde 24): Panels der linken Spalte
       // verschwinden, „+" am Ende der Bandleiste holt sie zurueck. Seit
