@@ -187,6 +187,11 @@ bool ContestFenster::lade(QString* grund, QWidget* elternFenster)
         return false;
     }
 
+    // Gelaendekacheln und eigene Contest-Regeln dort, wo sie eigenstaendig
+    // liegen -- nicht in Longpaths Ordner (2026-12-05: dort lagen 11 GB
+    // zum zweiten Mal, und ohne Netz fehlten die des Contestprogramms).
+    Contestprogramm::setzeBeiwerkVerzeichnis(ordner);
+
     auto steuerung = std::make_unique<Contestprogramm::AppController>();
     // CAT kommt hier von Longpath selbst; ein zweiter rigctld wuerde ihm
     // den Anschluss wegnehmen.
