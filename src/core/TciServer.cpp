@@ -3317,7 +3317,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // abgestimmt.
         //
         //     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,
-        //                         <alter sek>,<#rrggbb>,<db>,<kommentar>;
+        //                         <alter sek>,<#rrggbb>,<db>,<kommentar>,
+        //                         <spotter>;
         //                         je Spot, nach Frequenz (Farbe seit
         //                         2026-12-04, dB und Kommentar seit 12-05)
         //                     spots_ok:<anzahl>;
@@ -3431,7 +3432,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     const int snr = sp != alle.constEnd() ? sp->snrDb : kSpotKeinSnr;
                     const QString kommentar = sp != alle.constEnd()
                         ? sp->comment.simplified() : QString();
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+                    // Feld 10: der Spotter, fuer den Tooltip wie am Mac.
+                    const QString spotter = sp != alle.constEnd()
+                        ? sp->spotterCallsign.trimmed() : QString();
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3441,7 +3445,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                 .arg(farbeVon(x),
                                      snr == kSpotKeinSnr ? QString()
                                                          : QString::number(snr),
-                                     TciFeld::sicher(kommentar)));
+                                     TciFeld::sicher(kommentar),
+                                     TciFeld::sicher(spotter)));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
