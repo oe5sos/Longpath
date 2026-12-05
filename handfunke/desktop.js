@@ -616,7 +616,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           ({ t: ms > 0 ? n + ' (' + Math.round(ms * r / (o.rate || 1)) + ' ms)' : n,
              an: o.rate === r, tun: () => anzeige.setzen('rate', r) })) },
         '-',
-        { t: 'Spots', unter: () => [], aus: true, tip: MAC_NUR },
+        { t: 'Spots', unter: () => {
+          // kSpotQuellen: Reihenfolge und Namen des Spot Hub
+          const Q = [['Cluster', 'DX Cluster'], ['RBN', 'RBN'], ['WSJT-X', 'WSJT-X'], ['SpotCollector', 'SpotCollector'],
+            ['POTA', 'POTA'], ['FreeDV', 'FreeDV'], ['PSK', 'PSK Reporter'], ['Roundtable', 'Roundtable'],
+            ['Longpath', 'Own decoder (FT8, RTTY)']];
+          const aus = o.spotsAus || [];
+          const z = Q.map(([q, n]) => {
+            const k = q.toUpperCase(), an = !aus.includes(k);
+            return { t: n, an, tun: () => anzeige.setzen('spotsAus', an ? [...aus, k] : aus.filter((x) => x !== k)) };
+          });
+          return [...z, '-', { t: 'Show all', tun: () => anzeige.setzen('spotsAus', []) },
+            { t: 'Hide all', tun: () => anzeige.setzen('spotsAus', Q.map(([q]) => q.toUpperCase())) }];
+        } },
         '-',
         { t: 'Choose background image…', aus: true, tip: MAC_NUR },
         '-',

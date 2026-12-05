@@ -881,3 +881,14 @@ war. Die Gegenprobe mit der alten Fassung fällt um.
 - **Fehler behoben**: Bei ausgeschaltetem S-meter readout (Grundstand)
   rutschte SWR in der Frequenzzeile nach links neben „MHz“. In der
   Gegenprobe stand SWR 8 px neben MHz, jetzt rechts.
+
+## Runde 85 — Spots je Quelle im ⚙ (05.12.)
+
+Das Spots-Untermenü ist wählbar wie `PanadapterApplet::addSpotSourceMenu`:
+neun Quellen in der Reihenfolge und mit den Namen des Spot Hub (DX
+Cluster … Own decoder (FT8, RTTY)), dazu Show all und Hide all. Gefiltert
+wird nur das Bild im Panadapter, die Spot List zeigt weiter alle. Grund:
+alle sichtbar, wie die Vorgabe am Mac. Martin hat am Mac „Own decoder“
+aus; die App übernimmt das nicht von selbst, weil sonst die FT8-Rufzeichen
+ohne sichtbaren Grund fehlen würden. Die Gegenprobe mit der alten Fassung
+fällt um.

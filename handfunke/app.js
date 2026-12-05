@@ -28,6 +28,8 @@ const link = new TciLink();
 // Fuer die Fehlersuche im Pruefbrowser erreichbar machen. Schadet auf dem
 // Telefon nicht und erspart beim Nachsehen jedes Mal eine Sonde.
 window.__link = link;
+// Fuer die Pruefstaende: die gerade gezeichneten Spot-Marken (Runde 85).
+window.__spotMarken = () => spotMarken;
 
 // ── Baender: Anfang, Ende, Anzeigename ──────────────────────────────────────
 // Nur die Baender, die Longpath auch kennt (IARU R1, Kurzwelle + 6 m).
@@ -1430,7 +1432,7 @@ const SCHEMEN = {
 // Runde 82: Anzeigezeile (zFreq/zS/zSwr wie panReadouts, Martins Stand
 // frequency an, smeter aus, swr an) und sSkala (DisplaySUnitsScale True).
 const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1,
-  zFreq: true, zS: false, zSwr: true, sSkala: true, glatt: 1, spurMs: 2500, pSchema: 'Standard' };
+  zFreq: true, zS: false, zSwr: true, sSkala: true, glatt: 1, spurMs: 2500, pSchema: 'Standard', spotsAus: [] };
 const anzeigeOpt = (() => {
   try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
   catch (e) { return Object.assign({}, ANZEIGE_GRUND); }
@@ -2368,7 +2370,7 @@ function zeichneBild() {
     const mitteSpot = bildMitteHz() || 0;
     spotGruppen = [];
     spotMarken = mitteSpot
-      ? marken(spotZeilen, mitteSpot, bildSpanneHz(192000), W)
+      ? marken(spotsSichtbar(), mitteSpot, bildSpanneHz(192000), W)
       : [];
     if (spotMarken.length) {
       panCtx.font = '9px ui-monospace,Menlo,monospace';
@@ -3582,6 +3584,12 @@ function hzAusEingabe(roh) {
 // dann hat sich der Ausschnitt verschoben und die alten Marken sitzen falsch.
 const spotSammler = new Sammelstelle();
 let spotZeilen = [];      // zuletzt vollstaendig empfangene Liste
+// Runde 85: Spots je Quelle im ⚙ (PanadapterApplet::addSpotSourceMenu,
+// SpotSourceVisible/<Quelle>) -- nur das Bild, die Spot List zeigt alle.
+const spotsSichtbar = () => {
+  const aus = (anzeigeOpt.spotsAus || []);
+  return aus.length ? spotZeilen.filter((z) => !aus.includes((z.quelle || '').toUpperCase())) : spotZeilen;
+};
 let spotMarken = [];
 let spotGruppen = [];     // die "+N"-Abzeichen: { kasten, spots }      // daraus gerechnet, in Canvas-Einheiten
 let spotFrist = null;
