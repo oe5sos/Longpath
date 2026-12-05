@@ -2304,6 +2304,12 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
   body.nb #ft8Feld.mitText .ft8Z.cq{color:#d8a55f}
   body.nb #ft8Feld.mitText .ft8Z.land{color:#d4a23c;font-weight:700}
   body.nb #ft8Feld.mitText .ft8Z.anmich{color:#6fa384;font-weight:700}   /* kGreenText, fett */
+  /* Mit DT (spot_zeile Feld 12): die volle Zeile von zeilentext,
+     UTC 6, dB 4, DT 5, Freq 5, Message. */
+  body.nb #ft8Feld.mitText.mitDt .ft8Spalten,body.nb #ft8Feld.mitText.mitDt .ft8Z{grid-template-columns:6ch 4ch 5ch 5ch 1fr}
+  body.nb #ft8Feld.mitText.mitDt .ft8Spalten .sDt{display:block;text-align:right}
+  body.nb #ft8Feld.mitText.mitDt .ft8Spalten span:nth-child(4){text-align:right}
+  body.nb #ft8Feld.mitText.mitDt .ft8Z .ft8Dt{display:block;order:3;text-align:right}
 }
 @media (min-width: 900px){
   body.nb #ft8Feld .ft8Peil{padding:3px 6px;gap:6px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace}

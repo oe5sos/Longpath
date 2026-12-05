@@ -37,6 +37,14 @@ pruefe('leer bleibt leer', ft8Liste([], 14074000).length === 0 && ft8Liste(null,
 const nachWechsel = ft8Liste(z, 3573000);
 pruefe('Funde vom anderen Band fallen heraus', nachWechsel.length === 0, nachWechsel.map((x) => x.ruf + ' ' + x.df).join(' '));
 pruefe('am Fensterrand +4900 Hz bleibt drin', ft8Liste([spotLesen('9,14078900,K1ABC,FT8,LONGPATH,3'.split(','))], 14074000).length === 1);
+// Feld 12 (2026-12-05): DT des eigenen Funds, leer = nicht gemessen.
+{
+  const mitDt = ft8Liste([spotLesen('0,14074500,K1ABC,FT8,LONGPATH,3,#00b4d8,-7,FT8  CQ K1ABC FN42,Longpath,0,-0.4'.split(','))], 14074000);
+  pruefe('DT kommt mit', mitDt.length === 1 && mitDt[0].dt === -0.4, JSON.stringify(mitDt[0]));
+  const ohneDt = ft8Liste([spotLesen('0,14074500,K1ABC,FT8,LONGPATH,3,#00b4d8,-7,FT8  CQ K1ABC FN42,Longpath,0,'.split(','))], 14074000);
+  pruefe('leeres DT bleibt null, keine erfundene 0', ohneDt[0].dt === null);
+  pruefe('aelteres Longpath ohne Feld 12: null', l[0].dt === null);
+}
 pruefe('Alter in s', alterText(12) === '12 s');
 pruefe('Alter in min', alterText(130) === '2 min');
 

@@ -3820,10 +3820,13 @@ function zeichneFt8() {
   // Runde 68: bringt Longpath dB und Nachricht mit (spot_zeile Felder 8/9),
   // zeigt das Notebook die Zeile wie Ft8Applet::zeilentext -- UTC dB DT Freq
   // Message -- und faerbt wie haengeAn: CQ in kAmberText, ein neues Land
-  // fett in der DXCC-Farbe (kBusyAmber). DT traegt der Spot nicht: die
-  // Spalte faellt weg.
+  // fett in der DXCC-Farbe (kBusyAmber). DT bringt Longpath seit
+  // 7a9dcc441 mit (Feld 12); ein aelteres laesst die Spalte weg.
   const mitText = nbFt8 && liste.some((x) => x.nachricht);
+  const mitDt = mitText && liste.some((x) => x.dt !== null && x.dt !== undefined);
   $('ft8Feld').classList.toggle('mitText', mitText);
+  $('ft8Feld').classList.toggle('mitDt', mitDt);
+  const dtText = (v) => (v === null || v === undefined) ? '' : (Object.is(v, -0) ? 0 : v).toFixed(1);
   const escT = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Reihenfolge wie Ft8Applet::zeilenart: an mich vor neuem Land vor CQ.
   const art = (x) => x.anMich ? ' anmich' : x.farbe === '#d4a23c' ? ' land'
@@ -3832,6 +3835,7 @@ function zeichneFt8() {
     `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
     (mitText ? `<span class="ft8Db">${x.snr === null ? '' : x.snr}</span>` +
+      (mitDt ? `<span class="ft8Dt">${dtText(x.dt)}</span>` : '') +
       `<span class="ft8N">${escT(x.nachricht || x.ruf)}</span>` : '') +
     `<span class="ft8Df">${dfText(x.df)}</span>` +
     `<span class="ft8A"></span>` +

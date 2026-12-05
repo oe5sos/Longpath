@@ -766,3 +766,12 @@ Instrumente geben bis 300 nach, FT8 hält 260, beide rücken per Container-Abfra
 Geprüft 768×1024, 820×1180, 1024×768, 1180×820, 1280×800, 1366×1024, 1440×900, 390×844, 844×390:
 Seitenbreite = Fensterbreite, kein Kind ragt aus seinem Kasten.
 Bild: 73-ipad-quer.png
+
+## Runde 75 — FT8: DT-Spalte wie im Ft8Applet
+
+Am Mac zeigt `Ft8Applet::zeilentext` „UTC dB DT Freq Message“; der App fehlte DT, weil der
+Zeitversatz zwischen Dekoder und Spotliste verloren ging. Longpath reicht ihn jetzt durch
+(DxSpot → RadioModel → SpotData → `spot_zeile` Feld 12, eine Nachkommastelle, leer ohne
+Messung; Dock 7a9dcc441, Gegenprobe fällt). Die App zeigt die Spalte nur, wenn Longpath sie
+schickt — ein älteres Longpath behält die Zeile von Runde 68.
+Bild: 75-ft8-dt.png

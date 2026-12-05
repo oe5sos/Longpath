@@ -148,6 +148,8 @@ FT8_NACHRICHT = {
     'JA1QRS': ('-21', 'FT8  CQ JA1QRS PM95'),
     'OK1ABC': ('-3',  'FT8  S57CCC OK1ABC R-07'),
 }
+# Feld 12 (2026-12-05): DT der eigenen Funde, eine Nachkommastelle.
+FT8_DT = {'EA7KLM': '0.2', 'DL3XYZ': '-0.4', 'JA1QRS': '1.3', 'OK1ABC': '0.0'}
 SPOT_VORRAT = [
     (-18000, 'OE3AAA', 'CW',   'CLUSTER',   30),
     ( -2300, 'DL1BBB', 'SSB',  'CLUSTER',  240),
@@ -660,7 +662,8 @@ class Verbindung(threading.Thread):
                     + ('' if ALTE_SPOTS else
                        f',{farbe},{db},{kom},'
                        f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"},'
-                       f'{1 if "OE5SOS" in kom.split() else 0}') + ';')
+                       f'{1 if "OE5SOS" in kom.split() else 0},'
+                       f'{FT8_DT.get(ruf, "")}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')

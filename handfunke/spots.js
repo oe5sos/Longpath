@@ -34,7 +34,11 @@ export function spotLesen(args) {
   // Felder 8 und 9 (2026-12-05): dB (leer = nicht gemessen) und Kommentar;
   // bei einem eigenen Fund "FT8 <Nachricht>".
   const db = parseInt(args[7], 10);
+  // Feld 12 (2026-12-05): DT des eigenen FT8-Funds; leer = nicht gemessen.
+  const dtT = (args[11] || '').trim();
+  const dt = dtT === '' ? NaN : parseFloat(dtT);
   return {
+    dt: isNaN(dt) ? null : dt,
     farbe: /^#[0-9a-f]{6}$/i.test(f) ? f.toLowerCase() : null,
     snr: isNaN(db) ? null : db,
     kommentar: (args[8] || '').trim(),
@@ -191,7 +195,7 @@ export function ft8Liste(zeilen, dialHz) {
     const k = (z.kommentar || '').replace(/\s+/g, ' ').trim();
     const nachricht = k.toUpperCase().startsWith(z.mode + ' ') ? k.slice(z.mode.length + 1) : k;
     je.set(z.ruf, {
-      snr: z.snr ?? null, nachricht, farbe: z.farbe || null, anMich: !!z.anMich,
+      snr: z.snr ?? null, dt: z.dt ?? null, nachricht, farbe: z.farbe || null, anMich: !!z.anMich,
       ruf: z.ruf, hz: z.hz, mode: z.mode, alterSek: z.alterSek || 0,
       df: dialHz > 0 ? z.hz - dialHz : null,
     });
