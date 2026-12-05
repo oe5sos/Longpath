@@ -755,3 +755,14 @@ ADIF COMMENT im Logbuch und wird nach dem Eintragen geleert. In der App fehlte e
 - App: Feld am Notebook in der SENT/RCVD-Zeile, am Telefon unter den RST-Feldern; `;` und
   Steuerzeichen werden zu Leerzeichen; nach „eingetragen“ leer.
 Bild: 72-log-kommentar.png
+
+## Runde 73 — iPad quer: nichts ragt mehr hinaus
+
+Breitenprüfung (Grundregel „alles passt sich der Breite an“) über 768–1920 Punkte: bei iPad quer
+(1024 × 768, `tabQuer`) war die Seite 1085 breit — die linke Spalte `1fr` nahm die Mindestbreite
+des Panadapters an, die rechte Spalte lag 61 Punkte außerhalb. Jetzt `minmax(0,1fr)`. Danach
+wurde unten die FT8-Liste zu schmal („+2330 H“) und SWR/PWR/ALC ragte 11 Punkte aus dem Kasten:
+Instrumente geben bis 300 nach, FT8 hält 260, beide rücken per Container-Abfrage zusammen.
+Geprüft 768×1024, 820×1180, 1024×768, 1180×820, 1280×800, 1366×1024, 1440×900, 390×844, 844×390:
+Seitenbreite = Fensterbreite, kein Kind ragt aus seinem Kasten.
+Bild: 73-ipad-quer.png

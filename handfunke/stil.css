@@ -891,6 +891,12 @@ footer #onAir.an{color:var(--tx-border)}
 .ft8Z{display:grid;grid-template-columns:1fr 34px 84px 52px;align-items:center;gap:6px;
   height:34px;padding:0 8px;border-radius:7px;cursor:pointer;
   font:var(--f-small)/1 var(--mono);color:#a6a6ac;-webkit-tap-highlight-color:transparent}
+/* Schmal (iPad quer neben den Instrumenten, 05.12.): die Spalten ruecken
+   zusammen, statt rechts das Alter abzuschneiden. */
+.ft8Liste{container-type:inline-size}
+@container (max-width: 300px){
+  .ft8Z{grid-template-columns:minmax(6ch,1fr) 24px 70px 34px;gap:4px;padding:0 6px}
+}
 .ft8Z + .ft8Z{border-top:1px solid #141417}
 .ft8Z b{font-weight:600;color:var(--text);letter-spacing:.02em}
 .ft8Z .ft8M{color:#6b6b71;font-size:var(--f-caption)}
@@ -972,6 +978,13 @@ body.tabHoch #instrumente .meter .ring,body.tabHoch #instrumente #gaugeSvg{max-w
 #instrumente #swrBox{grid-column:1;grid-row:2;display:flex;flex-direction:row;gap:10px;align-items:center;padding:8px 10px}
 #instrumente #swrBox .kopf,#instrumente #swrBox .kopf.fuss{flex:1;margin:0}
 #instrumente #swrBox .caps{letter-spacing:.12em}
+/* Schmal (iPad quer, 05.12.): SWR/PWR/ALC ruecken zusammen statt hinauszuragen. */
+#instrumente #swrBox{container-type:inline-size}
+body.tabQuer #instrumente #swrBox{gap:6px;padding:8px}
+@container (max-width: 200px){
+  #instrumente #swrBox .kopf{gap:3px}
+  #instrumente #swrBox .caps{letter-spacing:.04em}
+}
 #instrumente #kompassBox{grid-column:2;grid-row:1 / 3;display:flex;flex-direction:column}
 #instrumente #kompassBox .kopf{align-self:stretch}
 #instrumente #kompassBox[hidden]{display:none}
@@ -1026,12 +1039,12 @@ body.tabHoch #ft8Feld{margin-top:10px}
 
 /* Tablet quer (A): Bild links, darunter Instrumente und FT8; rechts Kopf,
    Combined, alle Pillen als Block, AF/PWR, Mikrofon. Keine Leiste oben. */
-body.tabQuer #dtGitter{grid-template-columns:1fr 400px;grid-template-rows:1fr auto;inset:0 0 92px 0}
+body.tabQuer #dtGitter{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:1fr auto;inset:0 0 92px 0}
 body.tabQuer #dtMitte{grid-column:1;grid-row:1}
 body.tabQuer #dtMitte #pan{height:220px}
 body.tabQuer #dtLinks{grid-column:1;grid-row:2;flex-direction:row;height:220px}
-body.tabQuer #dtLinks #instrumente{flex:0 0 380px;margin:0}
-body.tabQuer #dtLinks #ft8Feld:not([hidden]){flex:1;max-height:none;margin:0}
+body.tabQuer #dtLinks #instrumente{flex:0 1 380px;min-width:300px;margin:0}
+body.tabQuer #dtLinks #ft8Feld:not([hidden]){flex:1 1 0;min-width:260px;max-height:none;margin:0}
 body.tabQuer .dtLogPnl{display:none}
 body.tabQuer #dtRechts{grid-column:2;grid-row:1 / 3;overflow-y:auto}
 body.tabQuer #dtRechts .vfo .hz{font-size:40px}
