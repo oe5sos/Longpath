@@ -3189,7 +3189,13 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // muss -- danach ist sie wertlos.
         //
         //     log_last:<n>;      -> log_qso_zeile:<nr>,<yyyymmdd>,<hhmmss>,
-        //                              <ruf>,<band>,<mode>,<rst_s>,<rst_r>;
+        //                              <ruf>,<band>,<mode>,<rst_s>,<rst_r>,
+        //                              <freq mhz>,<submode>;
+        //                           (die letzten zwei seit 2026-12-05, fuer
+        //                           die Tabelle wie RotorLogbookPanel
+        //                           m_recent: Freq mit drei Stellen, Mode =
+        //                           Submode, wenn es einen gibt; freq leer
+        //                           = unbekannt)
         //                           ... je Kontakt, juengster zuerst
         //                           log_last_ok:<anzahl>;
         //     log_dup:<ruf>;     -> log_dup_ok:<ruf>,<anzahl>,<yyyymmdd>,
@@ -3247,7 +3253,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     for (int i = 0; i < l.size(); ++i) {
                         const LogEntry& e = l.at(i);
                         const QDateTime u = e.timeOn.toUTC();
-                        antwort(QStringLiteral("log_qso_zeile:%1,%2,%3,%4,%5,%6,%7,%8;")
+                        antwort(QStringLiteral("log_qso_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
                                     .arg(i)
                                     .arg(u.isValid()
                                              ? u.toString(QStringLiteral("yyyyMMdd"))
@@ -3263,7 +3269,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                          TciFeld::sicher(e.band),
                                          TciFeld::sicher(e.mode),
                                          TciFeld::sicher(e.rstSent),
-                                         TciFeld::sicher(e.rstRcvd)));
+                                         TciFeld::sicher(e.rstRcvd))
+                                    .arg(e.freqMHz > 0.0
+                                             ? QString::number(e.freqMHz, 'f', 6)
+                                             : QString(),
+                                         TciFeld::sicher(e.submode)));
                     }
                     antwort(QStringLiteral("log_last_ok:%1;").arg(l.size()));
                     return;
