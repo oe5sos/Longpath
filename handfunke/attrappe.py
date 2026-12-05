@@ -82,7 +82,7 @@ EINGETRAGEN = []
 ROTOR_FREI = '--rotorfrei' in sys.argv
 # --alte-peilung: rotor_peilung ohne <quelle>, wie Longpath vor 2026-11-27.
 ALTE_PEILUNG = '--alte-peilung' in sys.argv
-ALTE_SPOTS = '--alte-spots' in sys.argv   # spot_zeile ohne Farbe (vor 2026-12-04)
+ALTE_SPOTS = '--alte-spots' in sys.argv   # spot_zeile ohne Farbe, log_qso_zeile ohne Freq (vor 2026-12-04/05)
 # Zustand als NAME, wie `rotor_ist:` ihn seit dem 2026-10-07 sendet.
 ROTOR = {'ist': 143.0, 'ziel': 143.0, 'zustand': 'bereit', 'frisch': True}
 # --rotorstand N: Anfangsstellung des Rotors (fuer Entwurfsblaetter; 143 liegt
@@ -513,10 +513,16 @@ class Verbindung(threading.Thread):
                 n = 10
             n = min(n, 50)
             liste = (VORRAT + EINGETRAGEN)[::-1][:n]
+            # Frequenz und Submode seit 2026-12-05 (Felder 9 und 10); die
+            # Vorratskontakte haben eine Frequenz, ein frisch eingetragener
+            # nimmt die der Attrappe. --alte-spots schickt die alte Form.
+            frei = {'OE3CCC': 7.155, 'OE2BBB': 14.250, 'OE1AAA': 14.025}
             for i, (zeit, ruf, band, mode, rs, re_) in enumerate(liste):
+                mhz = frei.get(ruf, self.mitte_hz / 1e6 if self.mitte_hz else 0)
+                rest = '' if ALTE_SPOTS else f',{mhz:.6f},'
                 self.sende_text(
                     f'log_qso_zeile:{i},{zeit[0]},{zeit[1]},{ruf},'
-                    f'{band},{mode},{rs},{re_};')
+                    f'{band},{mode},{rs},{re_}{rest};')
             print(f'  {self.addr[1]}: log_last {n} -> {len(liste)} Zeilen')
             self.sende_text(f'log_last_ok:{len(liste)};')
         elif name.startswith('antenna') and OHNE_ANTENNE:

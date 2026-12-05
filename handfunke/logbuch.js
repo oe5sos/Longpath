@@ -68,6 +68,10 @@ export function zeileLesen(args) {
     mode:  (args[5] || '').trim(),
     rstS:  (args[6] || '').trim(),
     rstE:  (args[7] || '').trim(),
+    // Seit 2026-12-05 (fehlen bei aelterem Longpath): Frequenz in MHz und
+    // Submode -- fuer die Tabelle wie RotorLogbookPanel m_recent.
+    mhz:   parseFloat(args[8]) > 0 ? parseFloat(args[8]) : null,
+    submode: (args[9] || '').trim(),
   };
 }
 

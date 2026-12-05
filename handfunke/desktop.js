@@ -1425,7 +1425,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const reihen = [...quelle.children].filter((k) => k.dataset && k.dataset.ruf).slice(0, 12);
         neu = '<table class="dtLogTab"><thead><tr><th>UTC</th><th>Freq</th><th>Call</th><th>Band</th><th>Mode</th></tr></thead><tbody>' +
           reihen.map((k) => '<tr data-k="' + esc((k.dataset.utc || '') + '|' + k.dataset.ruf) + '"' +
-            (logWahl === (k.dataset.utc || '') + '|' + k.dataset.ruf ? ' class="gewaehlt"' : '') + '><td class="m">' + esc(k.dataset.utc || '—') + '</td><td class="m">—</td><td class="c">' +
+            (logWahl === (k.dataset.utc || '') + '|' + k.dataset.ruf ? ' class="gewaehlt"' : '') + '><td class="m">' + esc(k.dataset.utc || '—') + '</td><td class="m">' + esc(k.dataset.freq || '—') + '</td><td class="c">' +
             esc(k.dataset.ruf) + '</td><td>' + esc(k.dataset.band) + '</td><td>' + esc(k.dataset.mode) + '</td></tr>').join('') +
           '</tbody></table>';
       } else {

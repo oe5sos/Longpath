@@ -699,3 +699,13 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
 
 - `SpotTableModel` ForegroundRole: DX Call #00b4d8, Freq #e0d060; in der App fehlten beide.
   Die gewählte Zeile bleibt hell (#f0f0f4).
+
+## Runde 67 (2026-12-05) — Log-Tabelle mit Frequenz und Submode
+
+- Am Mac zeigt `RotorLogbookPanel` m_recent FREQ mit drei Stellen (unbekannt: Strich) und als
+  Mode den Submode, wenn es einen gibt (FT4 statt MFSK). Die App zeigte in FREQ immer „—“,
+  weil `log_qso_zeile` keine Frequenz trug.
+- `log_qso_zeile` hat jetzt die Felder 9 (Freq MHz, leer = unbekannt) und 10 (Submode),
+  TciServer.cpp. Im Dock als `3db15b8df`, `tst_tci_logbuch_lesen` grün, Gegenprobe mit alter
+  Fassung rot. Ohne neues Longpath bleibt FREQ ein Strich.
+- Bild: `67-gebaut-runde67-logfreq.png` (Attrappe)

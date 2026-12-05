@@ -3930,12 +3930,14 @@ function logListeZeigen(liste) {
     wo.className = 'wo';
     wo.textContent = [z.band, z.mode].filter(Boolean).join(' ');
     r.append(w, ruf, wo);
-    // Fuer die Tabelle am Notebook (RotorLogbookPanel: UTC, Freq, Call,
-    // Band, Mode). Die Liste kennt keine Frequenz.
+    // Fuer die Tabelle am Notebook (RotorLogbookPanel m_recent: UTC, Freq,
+    // Call, Band, Mode). Freq mit drei Stellen, unbekannt ein Strich; Mode
+    // ist der Submode, wenn es einen gibt (FT4 statt MFSK).
     r.dataset.utc = /^\d{4,6}$/.test(z.zeit || '') ? z.zeit.slice(0, 2) + ':' + z.zeit.slice(2, 4) : '';
+    r.dataset.freq = z.mhz ? z.mhz.toFixed(3) : '';
     r.dataset.ruf = z.ruf || '';
     r.dataset.band = z.band || '';
-    r.dataset.mode = z.mode || '';
+    r.dataset.mode = z.submode || z.mode || '';
     el.appendChild(r);
   }
 }
