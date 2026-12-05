@@ -784,3 +784,9 @@ Unter dem Rufzeichen steht im Notebook jetzt der Wortlaut von
 Nicht übernommen: „NEW DXCC“ und „new band for <Land>“ — die rechnet der Mac aus WorkedBefore
 je Land, und `log_dup_ok:` liefert sie nicht.
 Bild: 76-worked.png
+
+## Runde 77 — Stationszeile und DIST wie am Mac
+
+Stationszeile im Rotor/Log wie `onCallsignEdited`: „Japan · 9152 km (from prefix)“; ein
+unbekanntes Prefix lässt sie leer (vorher „… keine Peilung — unbekanntes prefix“). Kilometer wie
+`m_roWeite` ohne Tausenderpunkt. Ein getippter Locator bleibt „Locator JN78 · 111 km“.

@@ -628,10 +628,15 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const rlTakt = setInterval(() => {
           const p = window.__peilung ? window.__peilung() : null;
           const gut = p && p.grad !== undefined && !p.fehler;
-          const km = gut && p.km !== null ? String(p.km).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' km' : '';
+          // Runde 77: Zahlen wie m_roWeite ("%1 km", ohne Tausenderpunkt)
+          // und die Stationszeile wie onCallsignEdited: "<Land> · <km> km
+          // (from prefix)"; ein unbekanntes Prefix laesst sie leer.
+          const km = gut && p.km !== null ? Math.round(p.km) + ' km' : '';
           const st = karte.querySelector('.dtRlStation');
-          setz(st, !p ? '' : p.fehler ? p.ruf + ' · keine Peilung — ' + p.fehler
-            : !gut ? p.ruf + ' · …' : [p.quelle === 'locator' ? 'Locator ' + p.ruf : p.ruf, p.quelle === 'locator' ? '' : p.land, km].filter(Boolean).join(' · '));
+          setz(st, !p || p.fehler ? ''
+            : !gut ? p.ruf + ' · …'
+            : p.quelle === 'locator' ? ['Locator ' + p.ruf, km].filter(Boolean).join(' · ')
+            : p.land ? p.land + (km ? ' · ' + km + ' (from prefix)' : '') : km);
           setz(g4.querySelector('[data-f="SHORT"]'), gut ? p.grad + '°' : '—');
           setz(g4.querySelector('[data-f="LONG"]'), gut ? p.lang + '°' : '—');
           setz(g4.querySelector('[data-f="DIST"]'), km || '—');
