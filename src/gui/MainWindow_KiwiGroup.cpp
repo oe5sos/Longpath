@@ -914,6 +914,14 @@ void MainWindow::openKiwiHearingDialog()
                 stopKiwiGroupRecording(id);
             }
         });
+        // Die Hoerliste wird sonst nur bei Ereignissen neu gezeichnet, die
+        // Verdikte aendern sich aber mit der Zeit. Der Takt haengt am Fenster
+        // und endet mit ihm.
+        constexpr int kKiwiHearingRefreshMs = 2000;
+        auto* tick = new QTimer(dlg);
+        tick->setInterval(kKiwiHearingRefreshMs);
+        connect(tick, &QTimer::timeout, this, [this]() { refreshKiwiHearingDialog(); });
+        tick->start();
     }
     refreshKiwiHearingDialog();
     m_kiwiHearingDialog->show();
