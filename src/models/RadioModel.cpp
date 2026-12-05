@@ -3011,6 +3011,10 @@ void RadioModel::meldeEigenenFund(const DxSpot& spot,
         // (FT8/FT4/RTTY) messen immer.
         QMap<QString, QString> kvs = kvsFromSpot(spot, lifetime, color);
         kvs[QStringLiteral("snr")] = QString::number(spot.snr);
+        // Zeitversatz (2026-12-05): nur der FT8-Dekoder misst ihn.
+        if (spot.dtGemessen) {
+            kvs[QStringLiteral("dt")] = QString::number(spot.dtSek, 'f', 1);
+        }
         m_spotModel->applySpotStatus(idx, kvs);
     }
 

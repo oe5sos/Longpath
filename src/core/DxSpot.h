@@ -85,6 +85,10 @@ struct DxSpot {
     QString source;          // "Cluster", "RBN", "WSJT-X", "SpotCollector", "POTA", "FreeDV", "PSK"
     QString color;           // #AARRGGBB for radio spot color (optional)
     int     snr{0};          // signal-to-noise ratio (dB)
+    // Zeitversatz in s, wie ihn der eigene FT8-Dekoder misst (2026-12-05,
+    // fuer die DT-Spalte der App). Nur gueltig mit dtGemessen.
+    double  dtSek{0.0};
+    bool    dtGemessen{false};
     int     lifetimeSec{0};  // 0 = use source default from AppSettings
     QString reference;       // park/summit reference, e.g. "US-4558" (empty if source has none)
     QString entity;          // reference's location prefix, e.g. "US" (empty if source has none)

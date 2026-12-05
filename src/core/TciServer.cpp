@@ -3324,9 +3324,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //
         //     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,
         //                         <alter sek>,<#rrggbb>,<db>,<kommentar>,
-        //                         <spotter>,<an mich 0|1>;
+        //                         <spotter>,<an mich 0|1>,<dt s>;
         //                         je Spot, nach Frequenz (Farbe seit
-        //                         2026-12-04, dB und Kommentar seit 12-05)
+        //                         2026-12-04, dB und Kommentar seit 12-05,
+        //                         DT seit 12-05: leer = nicht gemessen)
         //                     spots_ok:<anzahl>;
         //
         // EINMALIGE ABFRAGE, kein Abonnement. Ein Abonnement muesste beim
@@ -3460,7 +3461,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Feld 10: der Spotter, fuer den Tooltip wie am Mac.
                     const QString spotter = sp != alle.constEnd()
                         ? sp->spotterCallsign.trimmed() : QString();
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
+                    // Feld 12 (2026-12-05): DT wie in Ft8Applet::zeilentext
+                    // (eine Nachkommastelle), leer, wenn ihn niemand misst.
+                    const QString dt = (sp != alle.constEnd() && sp->dtGemessen)
+                        ? QString::number(sp->dtSek, 'f', 1) : QString();
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3473,7 +3478,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                      TciFeld::sicher(kommentar),
                                      TciFeld::sicher(spotter),
                                      anMich(kommentar) ? QStringLiteral("1")
-                                                       : QStringLiteral("0")));
+                                                       : QStringLiteral("0"),
+                                     dt));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;

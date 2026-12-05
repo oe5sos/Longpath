@@ -3,7 +3,7 @@
 //
 // Longpath-eigener TCI-Befehl (2026-10-05):
 //
-//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>,<db>,<kommentar>,<spotter>,<an mich>;
+//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>,<db>,<kommentar>,<spotter>,<an mich>,<dt>;
 //                     spots_ok:<anzahl>;
 //                  oder spots_err:<grund>;
 //
@@ -31,6 +31,7 @@
 #include <QWebSocket>
 
 #include "core/AppSettings.h"
+#include "core/DxSpot.h"
 #include "core/TciServer.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -147,11 +148,13 @@ private slots:
         // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 11);
+        QCOMPARE(f.size(), 12);
         QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
         // dB und Kommentar (2026-12-05): ein Cluster-Spot ohne Messung hat
         // ein LEERES dB-Feld, keine erfundene Null.
         QVERIFY2(f.at(7).isEmpty(), qPrintable(f.at(7)));
+        // Ebenso DT: niemand hat ihn gemessen.
+        QVERIFY2(f.at(11).isEmpty(), qPrintable(f.at(11)));
     }
 
     /// Ein eigener FT8-Fund bringt dB und Nachricht mit, wie das Ft8Applet
@@ -169,6 +172,7 @@ private slots:
         kvs.insert(QStringLiteral("mode"), QStringLiteral("FT8"));
         kvs.insert(QStringLiteral("source"), QStringLiteral("Longpath"));
         kvs.insert(QStringLiteral("snr"), QStringLiteral("-12"));
+        kvs.insert(QStringLiteral("dt"), QStringLiteral("-0.4"));
         kvs.insert(QStringLiteral("comment"), QStringLiteral("FT8  CQ JA1QRS PM95, test"));
         kvs.insert(QStringLiteral("spotter_callsign"), QStringLiteral("Longpath"));
         kvs.insert(QStringLiteral("lifetime_seconds"), QStringLiteral("120"));
@@ -183,12 +187,13 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 11);
+        QCOMPARE(f.size(), 12);
         QCOMPARE(f.at(2), QStringLiteral("JA1QRS"));
         QCOMPARE(f.at(7), QStringLiteral("-12"));
         QCOMPARE(f.at(8), QStringLiteral("FT8 CQ JA1QRS PM95 test"));
         QCOMPARE(f.at(9), QStringLiteral("Longpath"));
         QCOMPARE(f.at(10), QStringLiteral("0"));   // CQ, nicht an mich
+        QCOMPARE(f.at(11), QStringLiteral("-0.4")); // DT wie im Ft8Applet
     }
 
     /// Steht das eigene Rufzeichen in der Nachricht -- auch in <...> --,
@@ -229,7 +234,7 @@ private slots:
         for (const QString& z : zeilenMit(QStringLiteral("spot_zeile:"))) {
             const QStringList f = z.mid(QStringLiteral("spot_zeile:").size())
                                       .chopped(1).split(QLatin1Char(','));
-            QCOMPARE(f.size(), 11);
+            QCOMPARE(f.size(), 12);
             art.insert(f.at(2), f.at(10));
         }
         AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
@@ -314,6 +319,38 @@ private slots:
         client.sendTextMessage(QStringLiteral("spots;"));
         QVERIFY(warteAuf(QStringLiteral("spots_ok:")));
         QCOMPARE(zeilenMit(QStringLiteral("spot_zeile:")).size(), 1);
+    }
+
+    /// Der ganze Weg (2026-12-05): ein Fund des eigenen FT8-Dekoders
+    /// bringt seinen Zeitversatz ueber RadioModel bis in die Zeile.
+    void eigenerFundBringtDt()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        Longpath::DxSpot spot;
+        spot.dxCall      = QStringLiteral("K1ABC");
+        spot.freqMhz     = 14.1012;
+        spot.snr         = -7;
+        spot.dtSek       = 0.3;
+        spot.dtGemessen  = true;
+        spot.comment     = QStringLiteral("FT8  CQ K1ABC FN42");
+        spot.source      = QStringLiteral("Longpath");
+        spot.spotterCall = QStringLiteral("Longpath");
+        model.onNativeFt8Decode(spot);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("spots:0;"));
+        QVERIFY(warteAuf(QStringLiteral("spots_ok:")));
+        const QStringList z = zeilenMit(QStringLiteral("spot_zeile:"));
+        QCOMPARE(z.size(), 1);
+        const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
+                                  .chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.at(7), QStringLiteral("-7"));
+        QCOMPARE(f.at(11), QStringLiteral("0.3"));
     }
 };
 

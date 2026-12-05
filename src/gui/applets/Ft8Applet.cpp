@@ -4330,6 +4330,8 @@ void Ft8Applet::onDecoded(const QVector<Longpath::Ft8Decode>& funde,
                                                           : d.freqHz))
                             / 1.0e6;
             spot.snr      = static_cast<int>(std::lround(d.snrDb));
+            spot.dtSek    = d.dtSeconds;
+            spot.dtGemessen = true;
             // Der Modus steht im Kommentar: SpotTableModel::extractMode
             // liest ihn dort heraus, so wie bei den WSJT-X-Funden.
             spot.comment  = QStringLiteral("%1  %2").arg(modus, d.text);
