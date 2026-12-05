@@ -31,8 +31,14 @@ export function spotLesen(args) {
   // Panadapter zeichnet (Override -> DXCC -> Quelle -> Cyan). Aeltere
   // Longpath-Fassungen schicken es nicht; dann bleibt `farbe` null.
   const f = (args[6] || '').trim();
+  // Felder 8 und 9 (2026-12-05): dB (leer = nicht gemessen) und Kommentar;
+  // bei einem eigenen Fund "FT8 <Nachricht>".
+  const db = parseInt(args[7], 10);
   return {
     farbe: /^#[0-9a-f]{6}$/i.test(f) ? f.toLowerCase() : null,
+    snr: isNaN(db) ? null : db,
+    kommentar: (args[8] || '').trim(),
+    spotter: (args[9] || '').trim(),        // Feld 10, seit 2026-12-05
     nr, hz, ruf,
     mode:   (args[3] || '').trim().toUpperCase(),
     quelle: (args[4] || '').trim().toUpperCase(),
@@ -86,6 +92,7 @@ export function marken(zeilen, mitteHz, spanneHz, breitePx,
       x: anteil * breitePx,
       hz: z.hz, ruf: z.ruf, mode: z.mode, quelle: z.quelle,
       farbe: z.farbe || null,
+      kommentar: z.kommentar || '', spotter: z.spotter || '',
       alterSek: z.alterSek || 0,
       deckung: deckung(z.alterSek),
       reihe: 0,
@@ -178,7 +185,12 @@ export function ft8Liste(zeilen, dialHz) {
     if (dialHz > 0 && (z.hz - dialHz < -500 || z.hz - dialHz > 5000)) continue;
     const alt = je.get(z.ruf);
     if (alt && alt.alterSek <= z.alterSek) continue;
+    // Die Nachricht ohne die vorangestellte Betriebsart ("FT8 CQ JA1QRS
+    // PM95" -> "CQ JA1QRS PM95"), wie das Ft8Applet sie zeigt.
+    const k = (z.kommentar || '').replace(/\s+/g, ' ').trim();
+    const nachricht = k.toUpperCase().startsWith(z.mode + ' ') ? k.slice(z.mode.length + 1) : k;
     je.set(z.ruf, {
+      snr: z.snr ?? null, nachricht, farbe: z.farbe || null,
       ruf: z.ruf, hz: z.hz, mode: z.mode, alterSek: z.alterSek || 0,
       df: dialHz > 0 ? z.hz - dialHz : null,
     });

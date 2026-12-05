@@ -3817,9 +3817,20 @@ function zeichneFt8() {
   // unten angehaengt, die Liste steht am Ende; die neueste ist also unten.
   const nbFt8 = istNb();
   const zeilen = nbFt8 ? [...liste].reverse() : liste;
+  // Runde 68: bringt Longpath dB und Nachricht mit (spot_zeile Felder 8/9),
+  // zeigt das Notebook die Zeile wie Ft8Applet::zeilentext -- UTC dB DT Freq
+  // Message -- und faerbt wie haengeAn: CQ in kAmberText, ein neues Land
+  // fett in der DXCC-Farbe (kBusyAmber). DT traegt der Spot nicht: die
+  // Spalte faellt weg.
+  const mitText = nbFt8 && liste.some((x) => x.nachricht);
+  $('ft8Feld').classList.toggle('mitText', mitText);
+  const escT = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const art = (x) => x.farbe === '#d4a23c' ? ' land' : /^CQ\b/i.test(x.nachricht || '') ? ' cq' : '';
   const html = zeilen.map((x) =>
-    `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}" role="listitem" data-ruf="${x.ruf}">` +
+    `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
+    (mitText ? `<span class="ft8Db">${x.snr === null ? '' : x.snr}</span>` +
+      `<span class="ft8N">${escT(x.nachricht || x.ruf)}</span>` : '') +
     `<span class="ft8Df">${dfText(x.df)}</span>` +
     `<span class="ft8A"></span>` +
     // Notebook (Runde 36): Spalten wie Ft8Applet — UTC und Freq (Tonabstand
@@ -4231,6 +4242,9 @@ $('scope').addEventListener('pointermove', (e) => {
     html = `<b>${esc(m0.ruf)}</b>&nbsp;&nbsp;${(m0.hz / 1e6).toFixed(4)} MHz`;
     if (m0.mode) { html += `<br>Mode: ${esc(m0.mode)}`; }
     if (m0.quelle) { html += `<br>Source: ${esc(m0.quelle)}`; }
+    // Spotter und Kommentar wie spotTooltip (spot_zeile Felder 9/10).
+    if (m0.spotter) { html += `<br>Spotter: ${esc(m0.spotter)}`; }
+    if (m0.kommentar) { html += `<br>${esc(m0.kommentar)}`; }
     const nach = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
     const d = new Date(Date.now() - ((m0.alterSek || 0) + nach) * 1000);
     html += `<br>Spotted: ${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;

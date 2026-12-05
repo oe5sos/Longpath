@@ -709,3 +709,21 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   TciServer.cpp. Im Dock als `3db15b8df`, `tst_tci_logbuch_lesen` grün, Gegenprobe mit alter
   Fassung rot. Ohne neues Longpath bleibt FREQ ein Strich.
 - Bild: `67-gebaut-runde67-logfreq.png` (Attrappe)
+
+## Runde 68 (2026-12-05) — FT8-Liste mit dB und Nachricht wie Ft8Applet
+
+- Am Mac zeigt `Ft8Applet::zeilentext` je Fund `UTC dB DT Freq  Message` und färbt wie
+  `haengeAn`: CQ in kAmberText, ein neues Land fett in der DXCC-Farbe, „an mich“ grün fett.
+  Die App zeigte nur UTC · Freq · Call, weil `spot_zeile` weder dB noch Nachricht trug.
+- `spot_zeile` hat jetzt Feld 8 (dB, leer = nicht gemessen) und Feld 9 (Kommentar; bei eigenen
+  Funden „FT8 <Nachricht>“). Im Dock `034e5e604`, `tst_tci_spots` grün, Gegenprobe rot.
+- Die App zeigt am Notebook damit UTC · dB · Freq · Message mit den Farben für CQ und neues
+  Land. **DT fehlt** — der Spot trägt es nicht; die Spalte fällt weg statt leer zu stehen.
+  **„An mich“ (grün)** fehlt, weil die App das eigene Rufzeichen nicht kennt. Ohne neues
+  Longpath bleibt die Form von Runde 36.
+- Bild: `68-gebaut-runde68-ft8-nachricht.png` (Attrappe)
+
+## Runde 69 — Spot-Tooltip mit Spotter und Kommentar
+
+- `spotTooltip` am Mac: Rufzeichen, Mode, Source, Spotter, Kommentar, Spotted. `spot_zeile`
+  Feld 10 = Spotter (Dock `d87525176`); die App zeigt Spotter und Kommentar, wenn sie kommen.

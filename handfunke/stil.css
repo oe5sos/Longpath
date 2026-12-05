@@ -2263,6 +2263,26 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
   body.nb #ft8Feld .ft8Z.an{background:#f0b44c}
   body.nb #ft8Feld .ft8Z.an *{color:#17130a!important}
 }
+/* Runde 68: mit dB und Nachricht (spot_zeile 8/9) die Spalten von
+   Ft8Applet::zeilentext — "%1 %2 %3 %4  %5": UTC 6, dB 4, DT 5, Freq 5,
+   zwei Zeichen Luft, Message; Farben wie haengeAn. DT trägt der Spot
+   nicht -- die Spalte fällt weg statt leer zu stehen. Ohne die Felder
+   (älteres Longpath) bleibt die Form von Runde 36. */
+#ft8Feld .ft8Spalten .sDb,#ft8Feld .ft8Spalten .sDt,#ft8Feld .ft8Spalten .sMsg,.ft8Z .ft8Db,.ft8Z .ft8Dt,.ft8Z .ft8N{display:none}
+@media (min-width: 900px){
+  body.nb #ft8Feld.mitText .ft8Spalten,body.nb #ft8Feld.mitText .ft8Z{grid-template-columns:6ch 4ch 5ch 1fr;column-gap:1ch}
+  body.nb #ft8Feld.mitText .ft8Spalten .sDb,body.nb #ft8Feld.mitText .ft8Spalten .sMsg{display:block}
+  body.nb #ft8Feld.mitText .ft8Spalten .sDb{text-align:right}
+  body.nb #ft8Feld.mitText .ft8Spalten .sCall,body.nb #ft8Feld.mitText .ft8Spalten .sMode{display:none}
+  body.nb #ft8Feld.mitText .ft8Spalten span:nth-child(4){text-align:right}
+  body.nb #ft8Feld.mitText .ft8Spalten .sMsg,body.nb #ft8Feld.mitText .ft8Z .ft8N{margin-left:1ch}
+  body.nb #ft8Feld.mitText .ft8Z b,body.nb #ft8Feld.mitText .ft8Z .ft8M{display:none}
+  body.nb #ft8Feld.mitText .ft8Z .ft8Db{display:block;order:2;text-align:right}
+  body.nb #ft8Feld.mitText .ft8Z .ft8F{order:4}
+  body.nb #ft8Feld.mitText .ft8Z .ft8N{display:block;order:5;white-space:nowrap;overflow:hidden}
+  body.nb #ft8Feld.mitText .ft8Z.cq{color:#d8a55f}
+  body.nb #ft8Feld.mitText .ft8Z.land{color:#d4a23c;font-weight:700}
+}
 @media (min-width: 900px){
   body.nb #ft8Feld .ft8Peil{padding:3px 6px;gap:6px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace}
   body.nb #ft8Feld .ft8Peil button{height:22px;min-height:0;padding:0 10px;border-radius:7px;font:700 11px/1 -apple-system,system-ui,sans-serif;

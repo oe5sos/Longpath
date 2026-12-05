@@ -141,6 +141,13 @@ def _rotor_nachziehen():
 # lassen: zwei dicht beieinander (die Beschriftungen muessen ausweichen),
 # einer am Rand, einer frisch und einer so alt, dass er sichtbar blasser
 # steht -- und einer weit draussen, der gar nicht kommen darf.
+# dB und Nachricht der eigenen Funde (spot_zeile Felder 8/9, 2026-12-05).
+FT8_NACHRICHT = {
+    'EA7KLM': ('-8',  'FT8  CQ EA7KLM IM76'),
+    'DL3XYZ': ('-15', 'FT8  OE5SOS DL3XYZ JO62'),
+    'JA1QRS': ('-21', 'FT8  CQ JA1QRS PM95'),
+    'OK1ABC': ('-3',  'FT8  S57CCC OK1ABC R-07'),
+}
 SPOT_VORRAT = [
     (-18000, 'OE3AAA', 'CW',   'CLUSTER',   30),
     ( -2300, 'DL1BBB', 'SSB',  'CLUSTER',  240),
@@ -639,11 +646,17 @@ class Verbindung(threading.Thread):
                 # Vorgabefarbe, S57CCC als „neues Land" (kBusyAmber), der
                 # Rest Cyan -- Cluster/RBN haben keine eigene Farbe.
                 farbe = ('#c2924f' if quelle == 'POTA'
-                         else '#d4a23c' if ruf == 'S57CCC' else '#00b4d8')
+                         else '#d4a23c' if ruf in ('S57CCC', 'JA1QRS') else '#00b4d8')
+                # Felder 8/9 seit 2026-12-05: dB und Kommentar. Eigene Funde
+                # wie Ft8Applet sie ablegt ("FT8  <Nachricht>", dB gemessen),
+                # Cluster ohne Messung -> leeres dB-Feld.
+                db, kom = FT8_NACHRICHT.get(ruf, ('', ''))
                 self.sende_text(
                     f'spot_zeile:{i},{mitte + versatz},{ruf},{mode},'
                     f'{quelle},{alter}'
-                    + ('' if ALTE_SPOTS else f',{farbe}') + ';')
+                    + ('' if ALTE_SPOTS else
+                       f',{farbe},{db},{kom},'
+                       f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')
