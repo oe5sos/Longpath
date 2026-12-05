@@ -218,6 +218,11 @@ console.log('\nRotor / Log\n');
     await new Promise(z => setTimeout(z, 2500));
     o.meld = document.getElementById('qsoMeldung').textContent;
     o.tabelle = (document.querySelector('.dtLogTab:not(.dtSpotTab) tbody td.c') || {}).textContent;
+    document.querySelector('.dtRlZahn').click();
+    o.rlMenue = [...document.querySelectorAll('.dtQMenue > div')].map(x => x.textContent).join('|');
+    o.rlGrau = document.querySelectorAll('.dtQMenue .dtQEintrag.aus').length;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    o.rlZu = !document.querySelector('.dtQMenue');
     c.querySelector('.dtReiter[data-reiter="rx"]').click();
     await new Promise(z => setTimeout(z, 100));
     o.kopfRx = c.querySelector('.dtSliceZeile').getBoundingClientRect().height > 0;
@@ -229,6 +234,7 @@ console.log('\nRotor / Log\n');
   pruefe('„Log QSO" traegt ein', /OE9PRF eingetragen/.test(r.meld || ''), r.meld);
   pruefe('neuer Kontakt oben in der Tabelle', r.tabelle === 'OE9PRF', r.tabelle);
   pruefe('Kopfzeile bei RX wieder da', r.kopfRx);
+  pruefe('⚙ im Rufzeichenkopf: Menue wie zeigeOptionen, nur „Show the rose" ohne Grau', r.rlMenue.startsWith('Rotor / Log|✓Show the rose|') && r.rlMenue.endsWith('Open logbook…') && r.rlGrau === 6 && r.rlZu, r.rlMenue + ' ' + r.rlGrau);
 }
 
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────

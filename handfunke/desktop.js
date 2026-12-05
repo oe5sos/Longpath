@@ -1068,6 +1068,17 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           '<button type="button" class="dtRlZahn" title="' + OHNE + '">⚙</button></div>');
         rl.prepend(kopf);
         gebaut.push(kopf);
+        // ⚙ wie RotorLogbookPanel::zeigeOptionen (Runde 89). Die App zeigt
+        // nur die Rose; Globus, Weltbild, Rotor setup, Locator, QRZ-Fotos
+        // und das Logbuchfenster gibt es nur am Mac -- grau statt tot.
+        {
+          const z = kopf.querySelector('.dtRlZahn');
+          z.title = 'Options: rose or globe, world image, rotor setup, your own locator, QRZ photos, the logbook';
+          const g = (t, an) => ({ t, an, aus: true, tip: 'Am Mac in Longpath; in der App nicht verfügbar' });
+          menueTafel(z, () => [{ kopf: 'Rotor / Log' }, { t: 'Show the rose', an: true }, g('Show the globe', false),
+            g('World image…'), '-', g('Rotor setup…'), g('Your locator…'), g('Show QRZ photos', false), '-',
+            g('Open logbook…')]);
+        }
         if (rufFeld) {
           hin(rufFeld, kopf, kopf.firstChild);
           const altPh = rufFeld.placeholder;

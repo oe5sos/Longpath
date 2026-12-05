@@ -923,3 +923,12 @@ haben keine Optionen, die App zeigte dort ein totes ⚙. Das ist jetzt weg,
 Window. Alle Einträge sind grau, weil die App nur die letzten zehn
 Einträge kennt (`log_last:10`). Ein Export davon wäre kein Export des
 Logs. Die Gegenprobe mit der alten Fassung fällt um.
+
+## Runde 89 — ⚙ im Rufzeichenkopf von Rotor / Log (05.12.)
+
+Das ⚙ neben QRZ und LOG war ohne Funktion. Jetzt öffnet es das Menü wie
+`RotorLogbookPanel::zeigeOptionen`: den Abschnitt „Rotor / Log“, darin
+„Show the rose“ (angehakt) und „Show the globe“, World image…, Rotor
+setup…, Your locator…, Show QRZ photos und Open logbook…. Die App zeigt
+nur die Rose. Alles andere gibt es nur am Mac, deshalb ist es grau. Die
+Gegenprobe mit der alten Fassung fällt um.
