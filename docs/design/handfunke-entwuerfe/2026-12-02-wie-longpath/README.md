@@ -807,3 +807,17 @@ mit Dehnung, Wert mit wachsender Mindestbreite): PK wird abgeschnitten,
 nie überdeckt. Die App setzt jetzt das rechte Ende von PK 14 px vor den
 Wert (gemerkte größte Breite) und schneidet ab. Gegenprobe bei 200 px:
 alt PK 137–170 px über dem Wert ab 161 px, neu endet PK vor dem Wert.
+
+## Runde 80 — ⚙ im Panadapter ist ein Menü wie am Mac (05.12.)
+
+Martin: „dieses geöffnete Fenster schaut nicht nach Longpath aus.“ Am Mac
+öffnet ⚙ kein Regler-Fenster, sondern das QMenu aus
+`PanadapterApplet::buildDisplayMenu`. Die App zeigt jetzt dieselben
+Einträge in derselben Reihenfolge, im App-Stil von Longpath (AppTheme.h:
+#1a1a1e, Schrift #dcdce1, Rand #2c2c31, Auswahl #2d5885). Häkchen und
+Untermenüs erscheinen wie in Qt. Was über TCI nicht geht, steht grau da.
+Es funktionieren Passband magnifier (= MAG), Waterfall scheme (die
+sechs Schemata des Macs) und Waterfall speed (Normal/Slow/Very slow =
+jede 1./2./4. Zeile, die ms sind gemessen). Die alten Regler liegen
+unter „All display settings…“. In der Gegenprobe mit der alten Fassung
+fällt der Prüfstand um.

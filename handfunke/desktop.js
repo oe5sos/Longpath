@@ -51,7 +51,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
   // Gemeinsame Klapptafel: Auf/Zu, Esc, Klick daneben, Lage unter dem Knopf
   // (fest am Fenster, damit kein Panel sie abschneidet). `quelle` liefert
   // lesen()/setzen(k, v); `fuellen(h)` baut die Zeilen mit den Helfern.
-  function klappTafel(knopf, quelle, fuellen, id) {
+  function klappTafel(knopf, quelle, fuellen, id, binden = true) {
     let tafel = null;
     const zu = () => {
       if (!tafel) { return; }
@@ -108,13 +108,94 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       document.addEventListener('pointerdown', daneben, true);
       document.addEventListener('keydown', esc, true);
     };
+    if (binden) { knopf.addEventListener('click', (e) => { e.stopPropagation(); tafel ? zu() : auf(); }); }
+    gebaut.push({ remove: zu });
+    return { auf, zu };
+  }
+
+  // ⚙ im Panadapter-Kopf wie am Mac (Runde 80): ein Menue wie
+  // PanadapterApplet::buildDisplayMenu (QMenu im App-Stil, AppTheme.h
+  // applyAppBaselineQss: Grund #1a1a1e, Schrift #dcdce1, Rand #2c2c31,
+  // Eintrag 4px 20px, gewaehlt #2d5885/weiss, gesperrt #58585e). Dieselben
+  // Eintraege in derselben Reihenfolge; was ueber TCI nicht geht, steht
+  // gesperrt da statt zu fehlen. Die alten Regler (Scheme, WF Gain, Black
+  // Lvl, Fill, Grid) bleiben unter „All display settings…", wie am Mac
+  // der letzte Eintrag in die Einstellungen fuehrt.
+  function menueTafel(knopf, eintraege) {
+    let tafel = null;
+    const zu = () => {
+      if (!tafel) { return; }
+      document.querySelectorAll('.dtQMenue').forEach((m) => m.remove());
+      tafel = null; knopf.classList.remove('an');
+      document.removeEventListener('pointerdown', daneben, true);
+      document.removeEventListener('keydown', esc, true);
+    };
+    const daneben = (e) => {
+      if (tafel && !e.target.closest('.dtQMenue') && e.target !== knopf) { zu(); }
+    };
+    const esc = (e) => { if (e.key === 'Escape') { zu(); } };
+    const liste = (punkte, ebene) => {
+      const m = mk('<div class="dtFlyout dtQMenue" role="menu"></div>');
+      m.dataset.ebene = String(ebene);
+      let unterOffen = null;
+      const unterZu = () => { if (unterOffen) { unterOffen.remove(); unterOffen = null; } };
+      punkte.forEach((p) => {
+        if (p === '-') { m.append(mk('<div class="dtQTrenn"></div>')); return; }
+        const z = mk('<div class="dtQEintrag" role="menuitem"><span class="dtQHaken"></span><span class="dtQText"></span><span class="dtQPfeil"></span></div>');
+        z.querySelector('.dtQText').textContent = p.t;
+        if (p.tip) { z.title = p.tip; }
+        if (p.an !== undefined) { z.querySelector('.dtQHaken').textContent = p.an ? '✓' : ''; }
+        if (p.unter) { z.querySelector('.dtQPfeil').textContent = '▸'; }
+        if (p.aus) { z.classList.add('aus'); }
+        z.addEventListener('pointerenter', () => {
+          if (p.unter && !p.aus) {
+            if (unterOffen && unterOffen.dataset.von === p.t) { return; }
+            unterZu();
+            unterOffen = liste(p.unter(), ebene + 1);
+            unterOffen.dataset.von = p.t;
+            document.body.append(unterOffen);
+            lage(unterOffen, z.getBoundingClientRect(), true);
+          } else { unterZu(); }
+        });
+        z.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (p.aus || p.unter) { return; }
+          zu();
+          if (p.tun) { p.tun(); }
+        });
+        m.append(z);
+      });
+      return m;
+    };
+    // Haupt-Menue unter dem Knopf, rechtsbuendig; Untermenue neben dem
+    // Eintrag, rechts wenn Platz ist, sonst links (wie Qt).
+    const lage = (m, r, seitlich) => {
+      m.style.position = 'fixed';
+      const b = m.getBoundingClientRect();
+      if (seitlich) {
+        const x = (r.right + b.width + 2 <= window.innerWidth) ? r.right + 2 : r.left - b.width - 2;
+        m.style.left = Math.max(4, Math.round(x)) + 'px';
+        m.style.top = Math.round(Math.max(4, Math.min(r.top - 5, window.innerHeight - b.height - 4))) + 'px';
+      } else {
+        m.style.top = Math.round(r.bottom + 2) + 'px';
+        m.style.left = Math.max(4, Math.round(Math.min(r.right - b.width, window.innerWidth - b.width - 4))) + 'px';
+      }
+    };
+    const auf = () => {
+      tafel = liste(eintraege(), 0);
+      document.body.append(tafel);
+      lage(tafel, knopf.getBoundingClientRect(), false);
+      knopf.classList.add('an');
+      document.addEventListener('pointerdown', daneben, true);
+      document.addEventListener('keydown', esc, true);
+    };
     knopf.addEventListener('click', (e) => { e.stopPropagation(); tafel ? zu() : auf(); });
     gebaut.push({ remove: zu });
   }
 
-  // ⚙ im Panadapter-Kopf: Display-Flyout (Runde 24).
+  // Die alten Regler (Runde 24) — jetzt hinter „All display settings…".
   function anzeigeFlyout(knopf) {
-    klappTafel(knopf, anzeige, (h) => {
+    return klappTafel(knopf, anzeige, (h) => {
       const sch = mk('<div class="dtFlZeile"><span class="dtFlName">Scheme:</span><select></select></div>');
       const sel = sch.querySelector('select');
       anzeige.schemen.forEach((n) => { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); });
@@ -127,7 +208,50 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         h.schieber('Fill Alpha:', 'fill', 0, 100),
         h.knoepfe('Grid Lines:', 'grid', [['On', true], ['Off', false]]),
         h.fuss('Reset', () => { Object.entries(anzeige.grund).forEach(([k, v]) => anzeige.setzen(k, v)); h.neu(); })];
-    }, 'dtFlyout');
+    }, 'dtFlyout', false);
+  }
+
+  // Eintraege wie buildDisplayMenu. `lupe` = { an(), setzen(bool) }.
+  const MAC_NUR = 'Am Mac in Longpath; über TCI hier nicht verfügbar';
+  function anzeigeMenue(knopf, lupe) {
+    const alle = anzeigeFlyout(knopf);
+    const nicht = (t) => ({ t, an: false, aus: true, tip: MAC_NUR });
+    // Waterfall scheme: Longpaths sechs Schemata -> die gleichnamigen
+    // Paletten der App (SCHEMEN in app.js, aus SpectrumWidget.cpp).
+    const WF_SCHEMEN = [['Standard', 'Default'], ['FT8 amber', 'FT8 amber'], ['Brass (muted)', 'Muted'],
+      ['Teal green', 'Teal green'], ['Slate blue', 'Slate blue'], ['Night', 'Night']];
+    // Waterfall speed: die App schreibt je eingetroffenem Spektrum eine
+    // Zeile; langsamer heisst jede 2./4. — die ms sind gemessen, nicht
+    // behauptet (anzeige.msJeZeile).
+    const TEMPI = [['Normal', 1], ['Slow', 2], ['Very slow', 4]];
+    menueTafel(knopf, () => {
+      const o = anzeige.lesen();
+      const ms = anzeige.msJeZeile ? anzeige.msJeZeile() : 0;
+      return [
+        nicht('Frequency readout'), nicht('SWR readout'), nicht('S-meter readout'),
+        '-',
+        nicht('Bandwidth label'), nicht('Signal brackets (width, SNR)'), nicht('Gap finder (CQ)'),
+        nicht('S-units on the scale'),
+        { t: 'Passband magnifier', an: lupe.an(), tun: () => lupe.setzen(!lupe.an()),
+          tip: 'Shows ±10 kHz around the VFO with the passband' },
+        '-',
+        { t: 'Trace smoothing', unter: () => [], aus: true, tip: MAC_NUR },
+        { t: 'Trace speed', unter: () => [], aus: true, tip: MAC_NUR },
+        nicht('Hold receive picture while transmitting'), nicht('TX passband in RX colour'),
+        { t: 'Spectrum scheme', unter: () => [], aus: true, tip: MAC_NUR },
+        { t: 'Waterfall scheme', unter: () => WF_SCHEMEN.map(([n, s]) =>
+          ({ t: n, an: o.schema === s, tun: () => anzeige.setzen('schema', s) })) },
+        { t: 'Waterfall speed', unter: () => TEMPI.map(([n, r]) =>
+          ({ t: ms > 0 ? n + ' (' + Math.round(ms * r / (o.rate || 1)) + ' ms)' : n,
+             an: o.rate === r, tun: () => anzeige.setzen('rate', r) })) },
+        '-',
+        { t: 'Spots', unter: () => [], aus: true, tip: MAC_NUR },
+        '-',
+        { t: 'Choose background image…', aus: true, tip: MAC_NUR },
+        '-',
+        { t: 'All display settings…', tun: () => setTimeout(() => alle.auf(), 0) },
+      ];
+    });
   }
 
   // ⚙ am S-Meter (Runde 24) wie InstrumentApplet::buildContextMenu:
@@ -302,7 +426,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const opt = mk('<span class="dtPanKnopf dtPanOpt" title="Anzeige-Optionen">⚙</span>');
       kopf.append(opt,
         mk('<span class="dtPanKnopf" title="Ablösen — am Mac; in der App ohne Funktion">↙</span>'));
-      if (anzeige) { anzeigeFlyout(opt); }
+      if (anzeige) {
+        anzeigeMenue(opt, { an: () => document.body.classList.contains('lupe'), setzen: lupeSetzen });
+      }
       hin(document.querySelector('.vfo'), mitte, kopf.nextSibling);
       const titel = comb.querySelector('.caps');
       titel.classList.add('dtKopf');

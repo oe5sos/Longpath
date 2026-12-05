@@ -5772,7 +5772,7 @@ function sOptSetzen(k, v) {
 }
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
-  anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN) },
+  anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   spotMenue: (z, x, y) => spotMenueZeigen(z, x, y, true),
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen

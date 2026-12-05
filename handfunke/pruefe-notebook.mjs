@@ -14,7 +14,7 @@
 //   - Trennbalken ziehen, Grenzen 20/85 %, gemerkt;
 //   - ⤢ auf einem Panel, 🔒 sperrt ⤢;
 //   - Combined-Reiter TX · Rotor / Log · Mem · RX;
-//   - ⚙ Panadapter (Scheme), ⚙ S-Meter (Hold), ✕ und „+";
+//   - ⚙ Panadapter (Menue, Untermenue, All display settings…), ⚙ S-Meter (Hold), ✕ und „+";
 //   - Kopfregler (Lautstaerke) folgt dem Zeiger;
 //   - Leistung bei 1024 Punkten: Bildtakt und Rechenzeit je Bild.
 //
@@ -235,7 +235,25 @@ console.log('\nRotor / Log\n');
 console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
 {
   const r = await js(`const o = {};
+    // Runde 80: ⚙ ist ein Menue wie buildDisplayMenu am Mac.
+    const eintrag = (t) => [...document.querySelectorAll('.dtQEintrag')].find(x => x.querySelector('.dtQText').textContent.startsWith(t));
     document.querySelector('.dtPanOpt').click();
+    o.menue = [...document.querySelectorAll('.dtQMenue .dtQText')].map(x => x.textContent);
+    o.gesperrt = !!eintrag('Frequency readout') && eintrag('Frequency readout').classList.contains('aus');
+    eintrag('Passband magnifier').click(); o.lupe = document.body.classList.contains('lupe');
+    o.menueZu = !document.querySelector('.dtQMenue');
+    document.querySelector('.dtPanOpt').click();
+    eintrag('Waterfall scheme').dispatchEvent(new PointerEvent('pointerenter'));
+    o.unter = document.querySelectorAll('.dtQMenue').length;
+    eintrag('Night').click();
+    o.nacht = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').schema;
+    document.querySelector('.dtPanOpt').click();
+    eintrag('Waterfall speed').dispatchEvent(new PointerEvent('pointerenter'));
+    eintrag('Slow').click();
+    o.rate = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').rate;
+    document.querySelector('.dtPanOpt').click();
+    eintrag('All display settings').click();
+    await new Promise(r => setTimeout(r, 50));
     const t = document.getElementById('dtFlyout'); o.zeilen = t ? t.children.length : 0;
     const sel = t.querySelector('select'); sel.value = 'Clarity Blue'; sel.dispatchEvent(new Event('change'));
     o.schema = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').schema;
@@ -251,7 +269,14 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
     const e = [...document.querySelectorAll('.dtPlusEintrag')]; o.liste = e.map(x => x.textContent);
     e[0].click(); o.ft8Da = ft8.getBoundingClientRect().height > 0;
     o.zuLs = localStorage.getItem('handfunke.zu'); return o;`);
-  pruefe('⚙ Panadapter oeffnet die Tafel (7 Zeilen)', r.zeilen === 7, String(r.zeilen));
+  pruefe('⚙ Panadapter: Menue wie am Mac', r.menue[0] === 'Frequency readout' && r.menue.includes('Waterfall scheme')
+    && r.menue[r.menue.length - 1] === 'All display settings…', r.menue.join('|'));
+  pruefe('was TCI nicht kann, ist gesperrt', r.gesperrt);
+  pruefe('Passband magnifier schaltet MAG und schliesst', r.lupe && r.menueZu);
+  pruefe('Untermenue oeffnet neben dem Eintrag', r.unter === 2, String(r.unter));
+  pruefe('Waterfall scheme Night gemerkt', r.nacht === 'Night', r.nacht);
+  pruefe('Waterfall speed Slow = jede 2. Zeile', r.rate === 2, String(r.rate));
+  pruefe('All display settings… oeffnet die Tafel (7 Zeilen)', r.zeilen === 7, String(r.zeilen));
   pruefe('Scheme gemerkt', r.schema === 'Clarity Blue', r.schema);
   pruefe('Esc schliesst', r.zu);
   pruefe('⚙ S-Meter: Hold 8 s gemerkt', r.halten === 8000, String(r.halten));
@@ -262,7 +287,7 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
   const nachLaden = await (async () => { await laden(); return js(`return { stops: document.body.classList.contains('nb'),
     schema: JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').schema };`); })();
   pruefe('Scheme ueberlebt das Neuladen', nachLaden.schema === 'Clarity Blue');
-  await js(`localStorage.removeItem('handfunke.anzeige'); localStorage.removeItem('handfunke.smeter'); return 1;`);
+  await js(`localStorage.removeItem('handfunke.anzeige'); localStorage.removeItem('handfunke.smeter'); localStorage.removeItem('handfunke.lupe'); return 1;`);
 }
 
 // ── 5b. Leere Spalte faellt weg (Runde 25) ─────────────────────────────────

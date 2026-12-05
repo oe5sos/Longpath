@@ -1940,6 +1940,19 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb #dtLinks .dtFkZu{cursor:pointer}
   body.nb .dtPlus{cursor:pointer}
   body.nb .dtPlusMenue{min-width:150px;z-index:80}
+  /* ⚙-Menue wie Longpaths QMenu (AppTheme.h: #1a1a1e, #dcdce1, Rand #2c2c31,
+     Eintrag 4px 20px, gewaehlt #2d5885/weiss, gesperrt #58585e). Runde 80. */
+  body.nb .dtQMenue{display:block;min-width:0;padding:4px 0;z-index:90;background:#1a1a1e;
+    border:1px solid #2c2c31;border-radius:0;box-shadow:0 4px 14px rgba(0,0,0,.5);
+    -webkit-backdrop-filter:none;backdrop-filter:none;font-size:13px;color:#dcdce1;white-space:nowrap}
+  body.nb .dtQEintrag{display:grid;grid-template-columns:20px auto 20px;align-items:center;
+    padding:4px 0;cursor:default;line-height:16px}
+  body.nb .dtQEintrag:hover:not(.aus){background:#2d5885;color:#fff}
+  body.nb .dtQEintrag.aus{color:#58585e}
+  body.nb .dtQHaken{text-align:center;font-size:11px}
+  body.nb .dtQPfeil{text-align:center;font-size:10px}
+  body.nb .dtQText{padding-right:12px}
+  body.nb .dtQTrenn{height:1px;background:#2c2c31;margin:4px 0}
   body.nb .dtPlusEintrag{display:block;font:600 11px -apple-system,system-ui,sans-serif;color:#c8d8e8;
     padding:4px 8px;border-radius:3px;cursor:pointer;white-space:nowrap}
   body.nb .dtPlusEintrag:hover{background:rgba(30,40,55,.86)}
