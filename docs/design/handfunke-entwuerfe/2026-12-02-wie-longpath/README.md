@@ -857,3 +857,16 @@ Drei Einträge im ⚙-Menü sind jetzt nicht mehr grau, weil die App sie kann:
   Grund ist an, wie Martins `DisplaySUnitsScale`.
 
 Die Gegenprobe mit der alten Fassung fällt um.
+
+## Runde 83 — Trace smoothing und Trace speed im ⚙ (05.12.)
+
+Beide Untermenüs sind jetzt wählbar, mit den Werten des Macs:
+- **Trace smoothing**: Off/Light/Medium/Strong/Very strong =
+  `glaetteFuerBild` mit 0/50/100/200/400 Hz je Seite und mindestens
+  0/1/2/4/8 Punkten (Dreieck in Leistung).
+- **Trace speed**: 50/150/350/1000/2500 ms. Wie `spurZeitSek` teilen
+  Medium, Strong und Very strong die Zeit durch 2, 4 und 8.
+- Ein fremder Wert erscheint als „Custom (N ms)“, gesperrt.
+
+Grund wie Martins Mac: Light, 2500 ms. Das Bild bleibt also so, wie es
+war. Die Gegenprobe mit der alten Fassung fällt um.

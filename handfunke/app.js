@@ -1291,6 +1291,15 @@ let hatSpektrum = false;
 // Faktor je Rahmen exp(-dt/tau) aus der gemessenen Zeit wie
 // SpectrumWidget.cpp (nicht aus einer angenommenen Bildrate).
 const KURVE_TAU_S = 2.5, WF_TAU_S = 1.0, GLAETTUNG_HZ = 50;
+// Runde 83: Trace smoothing / Trace speed im ⚙ wie am Mac.
+// glaetteFuerBild: kHz {0,50,100,200,400}, kPunkte {0,1,2,4,8};
+// spurZeitSek: Zeit / kSchneller {1,1,2,4,8}.
+const GLATT_HZ = [0, 50, 100, 200, 400], GLATT_PUNKTE = [0, 1, 2, 4, 8], GLATT_SCHNELLER = [1, 1, 2, 4, 8];
+const glattStufe = () => Math.max(0, Math.min(4, (typeof anzeigeOpt === 'object' && Number.isInteger(anzeigeOpt.glatt)) ? anzeigeOpt.glatt : 1));
+const kurveTauS = () => {
+  const ms = (typeof anzeigeOpt === 'object' && anzeigeOpt.spurMs > 0) ? anzeigeOpt.spurMs : KURVE_TAU_S * 1000;
+  return Math.max(10, ms) / 1000 / GLATT_SCHNELLER[glattStufe()];
+};
 let specLeistung = new Float64Array(0);   // Kurve: gemittelte Leistung (mW)
 let specWf = new Float32Array(0);         // Wasserfall: gemittelt in dB
 let specZeit = 0;
@@ -1304,7 +1313,7 @@ function mitteln(v) {
     mittelNeu = false;
   } else {
     const dt = Math.min(1, Math.max(0.001, (jetzt - specZeit) / 1000));
-    const ak = Math.exp(-dt / KURVE_TAU_S), aw = Math.exp(-dt / WF_TAU_S);
+    const ak = Math.exp(-dt / kurveTauS()), aw = Math.exp(-dt / WF_TAU_S);
     for (let i = 0; i < n; i++) {
       specLeistung[i] = ak * specLeistung[i] + (1 - ak) * Math.pow(10, v[i] / 10);
       specWf[i] = aw * specWf[i] + (1 - aw) * v[i];
@@ -1312,9 +1321,13 @@ function mitteln(v) {
   }
   specZeit = jetzt;
   // Light-Glaettung nur fuers Bild (SpectrumWidget::glaetteFuerBild).
-  const spanne = bildSpanneHz(0);
-  const halb = Math.min(Math.floor(n / 2), Math.max(1,
-    spanne > 0 ? Math.round(GLAETTUNG_HZ * (n - 1) / spanne) : 1));
+  const spanne = bildSpanneHz(0), gs = glattStufe();
+  if (gs === 0) {
+    for (let i = 0; i < n; i++) { specServer[i] = specLeistung[i] > 0 ? 10 * Math.log10(specLeistung[i]) : v[i]; }
+    return;
+  }
+  const halb = Math.min(Math.floor(n / 2), Math.max(GLATT_PUNKTE[gs],
+    spanne > 0 ? Math.round(GLATT_HZ[gs] * (n - 1) / spanne) : 1));
   for (let i = 0; i < n; i++) {
     let summe = 0, gew = 0;
     const von = Math.max(0, i - halb), bis = Math.min(n - 1, i + halb);
@@ -1417,7 +1430,7 @@ const SCHEMEN = {
 // Runde 82: Anzeigezeile (zFreq/zS/zSwr wie panReadouts, Martins Stand
 // frequency an, smeter aus, swr an) und sSkala (DisplaySUnitsScale True).
 const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1,
-  zFreq: true, zS: false, zSwr: true, sSkala: true };
+  zFreq: true, zS: false, zSwr: true, sSkala: true, glatt: 1, spurMs: 2500 };
 const anzeigeOpt = (() => {
   try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
   catch (e) { return Object.assign({}, ANZEIGE_GRUND); }

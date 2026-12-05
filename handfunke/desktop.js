@@ -588,8 +588,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         { t: 'Passband magnifier', an: lupe.an(), tun: () => lupe.setzen(!lupe.an()),
           tip: 'Shows ±10 kHz around the VFO with the passband' },
         '-',
-        { t: 'Trace smoothing', unter: () => [], aus: true, tip: MAC_NUR },
-        { t: 'Trace speed', unter: () => [], aus: true, tip: MAC_NUR },
+        { t: 'Trace smoothing', tip: 'Draws the spectrum line smoothed; narrow signals get lower. Medium, Strong and Very strong also react 2, 4 and 8 times faster than Off and Light.',
+          unter: () => ['Off', 'Light', 'Medium', 'Strong', 'Very strong'].map((n, i) =>
+            ({ t: n, an: o.glatt === i, tun: () => anzeige.setzen('glatt', i) })) },
+        { t: 'Trace speed', tip: 'How quickly the spectrum line follows the signal. The waterfall is not changed.',
+          unter: () => {
+            const l = [['Very fast', 50], ['Fast', 150], ['Medium', 350], ['Slow', 1000], ['Very slow', 2500]];
+            const z = l.map(([n, ms]) => ({ t: n + ' (' + ms + ' ms)', an: o.spurMs === ms, tun: () => anzeige.setzen('spurMs', ms) }));
+            if (!l.some(([, ms]) => ms === o.spurMs)) { z.push({ t: 'Custom (' + o.spurMs + ' ms)', an: true, aus: true }); }
+            return z;
+          } },
         nicht('Hold receive picture while transmitting'), nicht('TX passband in RX colour'),
         { t: 'Spectrum scheme', unter: () => [], aus: true, tip: MAC_NUR },
         { t: 'Waterfall scheme', unter: () => WF_SCHEMEN.map(([n, s]) =>
