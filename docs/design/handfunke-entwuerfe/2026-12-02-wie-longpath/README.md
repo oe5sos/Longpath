@@ -798,3 +798,12 @@ Live gesehen: Longpath am Mac hat die Flex, die Brücke weist die App mit
 Antwort“ bzw. „verlangt ein Token“. Jetzt steht dort der Grund. Attrappe
 `--belegt` spielt die Abweisung nach; Gegenprobe mit der alten Fassung
 zeigt den Token-Satz.
+
+## Runde 79 — PK-Zeile wird nie überdeckt (05.12.)
+
+Live in Martins Safari: im 200 px schmalen S-Meter lag das große „S4“ auf
+„PK S5“. Am Mac ist die Fußzeile ein QHBoxLayout (Beschriftung, 14 px, PK
+mit Dehnung, Wert mit wachsender Mindestbreite): PK wird abgeschnitten,
+nie überdeckt. Die App setzt jetzt das rechte Ende von PK 14 px vor den
+Wert (gemerkte größte Breite) und schneidet ab. Gegenprobe bei 200 px:
+alt PK 137–170 px über dem Wert ab 161 px, neu endet PK vor dem Wert.

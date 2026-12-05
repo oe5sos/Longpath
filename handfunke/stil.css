@@ -1534,7 +1534,8 @@ svg .tlK text{fill:#c4c4ca}
 .pkLim{display:none}
 @media (min-width: 900px){
   body.nb #instrumente .pkLim{display:block;position:absolute;bottom:13px;
-    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630;white-space:nowrap}
+    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630;white-space:nowrap;
+    overflow:hidden;text-overflow:clip}
   body.nb #sPkLim{left:134px}   /* hinter „SIGNAL AVERAGE“ (2026-12-04) */
   body.nb #swrPkLim{left:52px}
 }

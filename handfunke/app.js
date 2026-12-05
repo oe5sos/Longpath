@@ -5090,6 +5090,23 @@ link.addEventListener('txfehler', (e) => {
   if (!link.ready && /in Benutzung/i.test(t)) { belegtZuletzt = Date.now(); }
 });
 
+// PK-Zeile der Instrumente wie InstrumentFooter am Mac (QHBoxLayout,
+// Abstand 14): sie endet 14 px vor dem Wert und wird abgeschnitten, wenn
+// es eng wird -- nie liegt der Wert darueber. Im 200 px schmalen S-Meter
+// stand das grosse „S4" bis 05.12. mitten auf „PK S5". Die Breite des
+// Werts waechst nur, wie setValueText() sie reserviert.
+const pkWertBreite = {};
+function pkRaum(pkId, wertId) {
+  const pk = $(pkId), wert = $(wertId);
+  if (!pk || !wert || !istNb() || !pk.offsetParent) { return; }
+  const box = pk.offsetParent.getBoundingClientRect();
+  const w = wert.getBoundingClientRect();
+  if (!w.width) { return; }
+  pkWertBreite[wertId] = Math.max(pkWertBreite[wertId] || 0, w.width);
+  const rechts = Math.max(0, Math.round(box.right - w.right + pkWertBreite[wertId] + 14));
+  if (pk.style.right !== rechts + 'px') { pk.style.right = rechts + 'px'; }
+}
+
 function koppelGrund() {
   if (belegtZuletzt && Date.now() - belegtZuletzt < 20000) {
     return 'Die Flex ist gerade in Longpath am Mac in Benutzung. '
@@ -5793,6 +5810,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const pkS = zeigerS.spitze();
     const pkSt = 'PK ' + (pkS === null ? '—' : sText(pkS));
     if ($('sPkLim').textContent !== pkSt) { $('sPkLim').textContent = pkSt; }
+    pkRaum('sPkLim', 'sval');
     for (const id of ['sval', 'swrWert', 'rotorGradK']) {
       const e = $(id); if (e) { e.classList.toggle('aus', !e.textContent.trim() || e.textContent.trim() === '—'); }
     }
@@ -5843,6 +5861,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const pkW = zeigerW.spitze();
     const pkWt = 'PK ' + (pkW === null ? '—' : pkW.toFixed(2)) + ' · LIM 2.50';
     if ($('swrPkLim').textContent !== pkWt) { $('swrPkLim').textContent = pkWt; }
+    pkRaum('swrPkLim', 'swrWert');
     // Leistung daneben, nach derselben Regel: nur beim Senden und nur frisch.
     const p = link.st.txPower;
     const pw = (sendet && frisch && p !== null && p >= 0)
