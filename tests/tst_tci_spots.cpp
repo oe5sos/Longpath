@@ -3,7 +3,7 @@
 //
 // Longpath-eigener TCI-Befehl (2026-10-05):
 //
-//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>;
+//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>;
 //                     spots_ok:<anzahl>;
 //                  oder spots_err:<grund>;
 //
@@ -26,6 +26,7 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include <QtTest>
+#include <QColor>
 #include <QSignalSpy>
 #include <QWebSocket>
 
@@ -140,10 +141,13 @@ private slots:
         QVERIFY2(z.at(1).startsWith(QStringLiteral("spot_zeile:1,14110000,OE1DX,CW,CLUSTER,")),
                  qPrintable(z.at(1)));
 
-        // Sechs Felder, wie die Seite sie liest.
+        // Sieben Felder, wie die Seite sie liest; das siebte ist die Farbe
+        // im Panadapter -- ein Cluster-Spot ohne DXCC-Befund und ohne
+        // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.size(), 7);
+        QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
     }
 
     /// Ein leeres Band ist eine Antwort, kein Schweigen.

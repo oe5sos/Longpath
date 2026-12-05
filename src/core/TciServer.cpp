@@ -31,6 +31,7 @@
 #include "core/LogbookDatei.h"
 #include "core/LogbuchRueckschau.h"
 #include "core/SpotAuswahl.h"
+#include <QColor>
 #include "core/RotorPeilung.h"
 #include "core/RufPeilung.h"
 #include "core/DxccColorProvider.h"
@@ -3306,7 +3307,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // abgestimmt.
         //
         //     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,
-        //                         <alter sek>;   je Spot, nach Frequenz
+        //                         <alter sek>,<#rrggbb>;   je Spot, nach
+        //                         Frequenz (Farbe seit 2026-12-04)
         //                     spots_ok:<anzahl>;
         //
         // EINMALIGE ABFRAGE, kein Abonnement. Ein Abonnement muesste beim
@@ -3362,6 +3364,46 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     session->spectrumSpanGemeldetHz,
                     QDateTime::currentMSecsSinceEpoch());
 
+                // Die Farbe, in der Longpath den Spot im Panadapter zeichnet
+                // (2026-12-04, App "1:1 wie am Mac"). Dieselbe Reihenfolge wie
+                // SpectrumWidget::drawSpotMarkers: Override -> DXCC -> Farbe
+                // der Quelle -> Cyan. Die Seite kennt weder das eigene Log
+                // noch cty.dat; ohne dieses Feld zeichnete sie jeden Spot in
+                // einer Farbe, die es am Mac so nicht gibt.
+                auto& einst = AppSettings::instance();
+                const bool ueberschreiben =
+                    einst.value(QStringLiteral("IsSpotsOverrideColorsEnabled"),
+                                QStringLiteral("False")).toString()
+                        == QStringLiteral("True");
+                const QColor ueberFarbe(
+                    einst.value(QStringLiteral("SpotsOverrideColor"),
+                                QStringLiteral("#c2924f")).toString());
+                DxccColorProvider* dxcc =
+                    m_model ? m_model->dxccColorProvider() : nullptr;
+                const QMap<int, SpotData>& alle = modell->spots();
+                auto farbeVon = [&](const SpotAuswahl::Zeile& x) -> QString {
+                    QColor col(0x00, 0xb4, 0xd8);  // default cyan
+                    if (ueberschreiben && ueberFarbe.isValid()) {
+                        col = ueberFarbe;
+                    } else {
+                        const auto it = alle.constFind(x.index);
+                        QColor dx;
+                        if (dxcc && dxcc->isEnabled() && it != alle.constEnd()
+                            && !x.ruf.isEmpty() && x.hz > 0) {
+                            dx = dxcc->colorForSpot(it->callsign,
+                                                    x.hz / 1.0e6, it->mode);
+                        }
+                        if (dx.isValid()) {
+                            col = dx;
+                        } else if (it != alle.constEnd()
+                                   && it->color.startsWith(QLatin1Char('#'))) {
+                            const QColor q(it->color);
+                            if (q.isValid()) { col = q; }
+                        }
+                    }
+                    return col.name(QColor::HexRgb);
+                };
+
                 for (int i = 0; i < z.size(); ++i) {
                     const SpotAuswahl::Zeile& x = z.at(i);
                     // Die Felder durch TciFeld::sicher: `ruf`, `mode` und
@@ -3370,13 +3412,14 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Internet. Ein Semikolon darin wuerde die Zeile
                     // vorzeitig beenden -- und was danach kommt, liest die
                     // Gegenseite als neuen Befehl.
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6;")
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
                                      TciFeld::sicher(x.mode),
                                      TciFeld::sicher(x.quelle))
-                                .arg(x.alterSek));
+                                .arg(x.alterSek)
+                                .arg(farbeVon(x)));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
