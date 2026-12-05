@@ -912,3 +912,14 @@ Der Rest ist grau statt erfunden, ebenso Balken und Show frequency. Das
 SWR-Instrument hat jetzt seine eigene Spitzenhaltung (am Mac wirkt
 `forEachInstrument` nur im eigenen Applet); vorher war sein ⚙ ohne
 Funktion. Die Gegenprobe mit der alten Fassung fällt um.
+
+## Runde 88 — ⚙ nur, wo es Optionen gibt; ⚙ am Log (05.12.)
+
+Am Mac zeigt `GridCellWidget::updateOptionsButtonVisibility` das ⚙ nur,
+wenn das Applet `hasExtendedSettings()` meldet. FT8, Spots und Rotor
+haben keine Optionen, die App zeigte dort ein totes ⚙. Das ist jetzt weg,
+⤢ und ✕ bleiben. Das ⚙ am Log öffnet das Menü aus
+`LogbookWindow::showOptionsMenu` mit den Abschnitten File, Online und
+Window. Alle Einträge sind grau, weil die App nur die letzten zehn
+Einträge kennt (`log_last:10`). Ein Export davon wäre kein Export des
+Logs. Die Gegenprobe mit der alten Fassung fällt um.

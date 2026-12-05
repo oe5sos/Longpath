@@ -141,6 +141,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const unterZu = () => { if (unterOffen) { unterOffen.remove(); unterOffen = null; } };
       punkte.forEach((p) => {
         if (p === '-') { m.append(mk('<div class="dtQTrenn"></div>')); return; }
+        // QMenu::addSection: Trennstrich mit Titel (LogbookWindow::showOptionsMenu).
+        if (p.kopf) {
+          if (m.children.length) { m.append(mk('<div class="dtQTrenn"></div>')); }
+          const kz = mk('<div class="dtQKopf"></div>'); kz.textContent = p.kopf; m.append(kz); return;
+        }
         const z = mk('<div class="dtQEintrag" role="menuitem"><span class="dtQHaken"></span><span class="dtQText"></span><span class="dtQPfeil"></span></div>');
         z.querySelector('.dtQText').textContent = p.t;
         if (p.tip) { z.title = p.tip; }
@@ -1728,7 +1733,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       '.dtKopf, #instrumente .kopf:not(.fuss), #ft8Kopf, .dtLogKopf, #rotorKopf');
     for (const k of koepfe) {
       if (k.id === 'dtPanKopf' || k.querySelector('.dtFk')) { continue; }
-      const mitOpt = !(k.id === 'dtPanFenster' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
+      // ⚙ nur, wer Optionen hat (Runde 88): am Mac zeigt GridCellWidget
+      // den Knopf nur bei hasExtendedSettings() -- FT8, Spots und Rotor
+      // haben keine, also auch hier keiner statt eines toten Knopfs.
+      const ohneOpt = k.id === 'ft8Kopf' || k.id === 'rotorKopf' || k.closest('.dtSpots');
+      const mitOpt = !(ohneOpt || k.id === 'dtPanFenster' || k.querySelector('.dtReiter[data-reiter], .dtReiter.an'));
       const ohne = ' title="Wie am Mac — in der App ohne Funktion"';
       const fk = mk('<span class="dtFk">' +
         '<i class="dtFkSchloss">🔓</i>' + (mitOpt ? '<i class="dtFkOpt"' + ohne + '>⚙</i>' : '') +
@@ -1752,6 +1761,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (optK && sMeter && k.closest('.meter')) {
         optK.title = 'Options — source and peak hold';
         instrumentMenue(optK, sMeter, 'RX: Signal Avg');
+      }
+      // ⚙ am Log wie LogbookWindow::showOptionsMenu (Runde 88). Die App
+      // haelt nur die letzten zehn Eintraege (log_last:10) -- Export,
+      // Upload und Statistik gingen damit am Log vorbei, also grau.
+      if (optK && k.closest('.dtLogPnl')) {
+        optK.title = 'Options';
+        const g = (t) => ({ t, aus: true, tip: 'Am Mac — die App kennt nur die letzten zehn Einträge' });
+        menueTafel(optK, () => [{ kopf: 'File' }, g('Import ADIF…'), g('Export ADIF…'), g('Export CSV…'),
+          g('Export Cabrillo…'), { kopf: 'Online' }, g('Upload to a logging service…'), g('Sync with QRZ'),
+          g('SOTA…'), { kopf: 'Window' }, g('Statistics in their own window…')]);
       }
       if (optK && swrMeter && k.closest('#swrBox') && !k.classList.contains('fuss')) {
         optK.title = 'Options — source and peak hold';
