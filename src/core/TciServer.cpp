@@ -3318,7 +3318,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //
         //     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,
         //                         <alter sek>,<#rrggbb>,<db>,<kommentar>,
-        //                         <spotter>;
+        //                         <spotter>,<an mich 0|1>;
         //                         je Spot, nach Frequenz (Farbe seit
         //                         2026-12-04, dB und Kommentar seit 12-05)
         //                     spots_ok:<anzahl>;
@@ -3375,6 +3375,25 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     static_cast<qint64>(std::llround(scheibe->frequency())),
                     session->spectrumSpanGemeldetHz,
                     QDateTime::currentMSecsSinceEpoch());
+
+                // "An mich" wie Ft8Applet (2026-12-05): steht das eigene
+                // Rufzeichen als Wort in der Nachricht (auch in <...>), zeigt
+                // die App die Zeile gruen und fett wie haengeAn. Entschieden
+                // wird HIER, damit die Seite das Rufzeichen nicht kennen muss.
+                const QString meinRuf = AppSettings::stationCallsign().toUpper();
+                auto anMich = [&](const QString& kommentar) {
+                    if (meinRuf.isEmpty()) { return false; }
+                    const QStringList woerter = kommentar.toUpper().split(
+                        QLatin1Char(' '), Qt::SkipEmptyParts);
+                    for (QString w : woerter) {
+                        if (w.size() >= 3 && w.startsWith(QLatin1Char('<'))
+                            && w.endsWith(QLatin1Char('>'))) {
+                            w = w.mid(1, w.size() - 2);
+                        }
+                        if (w == meinRuf) { return true; }
+                    }
+                    return false;
+                };
 
                 // Die Farbe, in der Longpath den Spot im Panadapter zeichnet
                 // (2026-12-04, App "1:1 wie am Mac"). Dieselbe Reihenfolge wie
@@ -3435,7 +3454,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Feld 10: der Spotter, fuer den Tooltip wie am Mac.
                     const QString spotter = sp != alle.constEnd()
                         ? sp->spotterCallsign.trimmed() : QString();
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3446,7 +3465,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                      snr == kSpotKeinSnr ? QString()
                                                          : QString::number(snr),
                                      TciFeld::sicher(kommentar),
-                                     TciFeld::sicher(spotter)));
+                                     TciFeld::sicher(spotter),
+                                     anMich(kommentar) ? QStringLiteral("1")
+                                                       : QStringLiteral("0")));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
