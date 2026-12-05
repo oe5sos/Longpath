@@ -821,3 +821,24 @@ sechs Schemata des Macs) und Waterfall speed (Normal/Slow/Very slow =
 jede 1./2./4. Zeile, die ms sind gemessen). Die alten Regler liegen
 unter „All display settings…“. In der Gegenprobe mit der alten Fassung
 fällt der Prüfstand um.
+
+## Runde 81 — BANDWIDTH FILTER wie am Mac (05.12.)
+
+Martin: „weiters sollte auch die Bandwidth gezeigt werden“, dazu ein Foto
+seines Macs. Das Panel steht wie in seinem Profil LOGBUCH oben in der
+Mitte über dem Panadapter, 205 px hoch. Gebaut nach
+`BandwidthFilterApplet` und `BandwidthFilterPane`:
+- Versenkte Fläche mit Durchlass-Streifen, Bernstein-Kurve (Verlauf,
+  Hof, im Durchlass gefüllt) und blasser Mittelwertlinie.
+- Pegelraster mit dBm, Kanten und Griffe, LOW/HIGH CUT mit Zahl und
+  Breitenchip, Kapsel „RX1 · USB“, Achse auf runden Frequenzen.
+- Darunter LOW / WIDTH / HIGH (eintippbar; WIDTH hält bei SSB die nahe
+  Kante), MEMORY VAR 1 · VAR 2 · ↺ Centre, SPAN AUTO → 4/10/20/40 kHz.
+- Griffe und Durchlass lassen sich in 10-Hz-Schritten ziehen; VAR 1
+  füllt sich dabei selbst, Rechtsklick legt ab.
+- Bei LSB wird gespiegelt wie bei den Filterpillen.
+- ✕ und „+“ wie bei den anderen Panels. Bei schmaler Breite fallen
+  zuerst die Wortmarken, dann Memory.
+
+Der Prüfstand fährt alle Bedienpunkte. In der Gegenprobe mit der alten
+Fassung fehlt das Panel, und der Prüfstand fällt um.

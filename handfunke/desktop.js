@@ -26,7 +26,7 @@ const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter }) {
+export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter, bw }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -209,6 +209,356 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         h.knoepfe('Grid Lines:', 'grid', [['On', true], ['Off', false]]),
         h.fuss('Reset', () => { Object.entries(anzeige.grund).forEach(([k, v]) => anzeige.setzen(k, v)); h.neu(); })];
     }, 'dtFlyout', false);
+  }
+
+  // ── BANDWIDTH FILTER (Runde 81) ──────────────────────────────────────────
+  // Wie BandwidthFilterApplet + BandwidthFilterPane am Mac. In Martins
+  // Profil LOGBUCH steht es oben in der Mitte ueber dem Panadapter
+  // (861 x 205). Oben die Flaeche: versenkter Grund #050507, Durchlass als
+  // Streifen in kAccent (#4a7ba8, oben Alpha 54, unten 24), Kurve in
+  // kAmberText mit Verlauf, Hof und im Durchlass gefuellt, Kanten
+  // kAccent.lighter(140), Griffe als erhabene Pillen 9 x 22. Oben
+  // LOW/HIGH CUT mit Zahl, in der Mitte der Breitenchip, links die Kapsel
+  // „RX1 · USB", unten die Achse auf runden Frequenzen. Darunter LOW /
+  // WIDTH / HIGH (eintippbar), MEMORY VAR 1 · VAR 2 · ↺ Centre, SPAN AUTO.
+  const BW_PAD_X = 6, BW_PAD_TOP = 30, BW_PAD_BOT = 20, BW_SCHRITT = 10;
+  const bwCut = (hz) => { const m = Math.abs(hz); return m < 1000 ? m + ' Hz' : (m / 1000).toFixed(2) + ' kHz'; };
+  const bwBreite = (hz) => { const m = Math.abs(hz); return m < 1000 ? m + ' Hz' : (m / 1000).toFixed(1) + ' kHz'; };
+  // SPAN AUTO wie refreshPane: stufig nach der Breite, nie stufenlos.
+  const bwAutoSpanne = (w) => w <= 700 ? 3000 : w <= 1600 ? 6000 : w <= 4000 ? 10000
+    : w <= 7000 ? 16000 : w <= 12000 ? 25000 : 40000;
+  const BW_SPANNEN = [4000, 10000, 20000, 40000];
+  const bwMerk = () => { try { return JSON.parse(localStorage.getItem('handfunke.bw') || '{}') || {}; } catch (e) { return {}; } };
+  const bwMerken = (m) => { try { localStorage.setItem('handfunke.bw', JSON.stringify(m)); } catch (e) {} };
+
+  function bwPanel(mitte, vor) {
+    const pnl = mk('<div class="schicht dtPnl dtBwPnl">' +
+      '<div class="dtKopf dtBwKopf"><span class="caps">Bandwidth Filter</span></div>' +
+      '<div class="dtBwKoerper"><canvas class="dtBwBild"></canvas>' +
+      '<div class="dtBwZeile">' +
+      '<label class="dtBwGr"><span class="caps">Low</span><input class="dtBwFeld" data-k="lo" inputmode="numeric"></label>' +
+      '<label class="dtBwGr"><span class="caps">Width</span><input class="dtBwFeld" data-k="w" inputmode="numeric"></label>' +
+      '<label class="dtBwGr"><span class="caps">High</span><input class="dtBwFeld" data-k="hi" inputmode="numeric"></label>' +
+      '<div class="dtBwGr dtBwMem"><span class="caps">Memory</span><span class="dtBwKn">' +
+      '<button type="button" class="dtReiter dtBwVar" data-i="0">VAR 1</button>' +
+      '<button type="button" class="dtReiter dtBwVar" data-i="1">VAR 2</button>' +
+      '<button type="button" class="dtReiter dtBwMitte" title="Put the passband back where this mode wants it — on the sidetone for CW, at the default low cut for SSB.">↺ Centre</button></span></div>' +
+      '<span class="dtBwDehn"></span>' +
+      '<div class="dtBwGr dtBwSpan"><span class="caps">Span</span><button type="button" class="dtReiter dtBwSpanKn" title="How much band the panes show. Click to cycle.">AUTO</button></div>' +
+      '</div></div></div>');
+    mitte.insertBefore(pnl, vor);
+    gebaut.push(pnl);
+    const cv = pnl.querySelector('canvas'), ctx = cv.getContext('2d');
+    const felder = {};
+    pnl.querySelectorAll('.dtBwFeld').forEach((f) => { felder[f.dataset.k] = f; });
+    let ziehen = null, schweben = null;
+
+    const spanne = (b) => {
+      const m = bwMerk();
+      if (m.span > 0) { return m.span; }
+      return bwAutoSpanne(b.lo === null ? 2700 : b.hi - b.lo);
+    };
+    const geo = () => {
+      const w = cv.clientWidth, h = cv.clientHeight;
+      return { w, h, l: BW_PAD_X, t: BW_PAD_TOP, rw: Math.max(1, w - 2 * BW_PAD_X), rh: Math.max(1, h - BW_PAD_TOP - BW_PAD_BOT) };
+    };
+    const hzZuX = (g, sp, hz) => g.l + Math.round((hz + sp / 2) / sp * g.rw);
+    const xZuHz = (g, sp, x) => Math.round((x - g.l) / g.rw * sp - sp / 2);
+    const zone = (g, sp, b, x) => {
+      if (b.lo === null) { return null; }
+      const xl = hzZuX(g, sp, b.lo), xh = hzZuX(g, sp, b.hi);
+      const nl = Math.abs(x - xl) <= 6, nh = Math.abs(x - xh) <= 6;
+      if (nl && nh) { return Math.abs(x - xl) <= Math.abs(x - xh) ? 'lo' : 'hi'; }
+      if (nl) { return 'lo'; }
+      if (nh) { return 'hi'; }
+      return (x > xl && x < xh) ? 'mitte' : null;
+    };
+    let mittel = null;
+    const glasChip = (x, y, w, h, r) => {
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, w, h, r);
+      ctx.fillStyle = '#000'; ctx.fill(); ctx.strokeStyle = '#2c2c31'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,' + (18 / 255).toFixed(3) + ')'; ctx.fillRect(x + 2, y + 1, w - 3, 1);
+      ctx.fillStyle = 'rgba(0,0,0,' + (90 / 255).toFixed(3) + ')'; ctx.fillRect(x + 2, y + 2, w - 3, 1);
+      ctx.restore();
+    };
+    const MONO = '"SF Mono", Menlo, ui-monospace, monospace';
+    const malen = () => {
+      if (!pnl.isConnected || pnl.offsetParent === null) { return; }
+      const dpr = window.devicePixelRatio || 1;
+      const g = geo();
+      if (g.w < 10 || g.h < 10) { return; }
+      if (cv.width !== Math.round(g.w * dpr) || cv.height !== Math.round(g.h * dpr)) {
+        cv.width = Math.round(g.w * dpr); cv.height = Math.round(g.h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const b = bw.lesen(), sp = spanne(b);
+      const W = g.w, H = g.h, bot = g.t + g.rh;
+      // Grund: versenkt (paintInsetTop)
+      ctx.fillStyle = '#050507'; ctx.fillRect(0, 0, W, H);
+      [110, 70, 40, 18].forEach((a, i) => { ctx.fillStyle = 'rgba(0,0,0,' + (a / 255).toFixed(3) + ')'; ctx.fillRect(0, 1 + i, W, 1); });
+      ctx.fillStyle = 'rgba(255,255,255,' + (18 / 255).toFixed(3) + ')'; ctx.fillRect(0, 0, W, 1);
+      ctx.fillStyle = 'rgba(255,255,255,' + (6 / 255).toFixed(3) + ')'; ctx.fillRect(0, H - 1, W, 1);
+      // Marken auf runden Frequenzen
+      const stepHz = sp <= 6000 ? 1000 : sp <= 24000 ? 2000 : 5000;
+      const marken = [];
+      if (b.vfo) {
+        for (let f = Math.ceil((b.vfo - sp / 2) / stepHz) * stepHz; f <= b.vfo + sp / 2; f += stepHz) { marken.push(Math.round(f - b.vfo)); }
+      }
+      ctx.fillStyle = 'rgba(138,143,150,' + (28 / 255).toFixed(3) + ')';
+      marken.forEach((hz) => ctx.fillRect(hzZuX(g, sp, hz), g.t - 6, 1, bot - g.t + 7));
+      const hat = b.lo !== null;
+      const xl = hat ? hzZuX(g, sp, b.lo) : 0, xh = hat ? hzZuX(g, sp, b.hi) : 0;
+      if (hat) {
+        const gr = ctx.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, 'rgba(74,123,168,' + (54 / 255).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(74,123,168,' + (24 / 255).toFixed(3) + ')');
+        ctx.fillStyle = gr; ctx.fillRect(xl, 0, Math.max(1, xh - xl), H);
+        ctx.fillStyle = 'rgba(255,255,255,' + (26 / 255).toFixed(3) + ')'; ctx.fillRect(xl + 1, 0, Math.max(0, xh - xl - 2), 1);
+      }
+      // Nulllinie = VFO
+      ctx.fillStyle = '#2c2c31'; ctx.fillRect(hzZuX(g, sp, 0), g.t - 6, 1, bot - g.t + 7);
+      // Das Signal
+      const top = g.t + 6, unten = bot - 2;
+      const n = Math.max(2, Math.min(400, Math.round(g.rw)));
+      const spur = b.vfo ? bw.ausschnitt(b.vfo - sp / 2, b.vfo + sp / 2, n) : null;
+      if (spur && unten > top) {
+        const sor = Float32Array.from(spur).sort();
+        const lo = sor[Math.floor(sor.length / 10)], spitze = sor[sor.length - 1];
+        const hi = Math.max(lo + 40, spitze + 3);
+        const ys = (unten - top) / (hi - lo);
+        const yv = (v) => Math.max(top, Math.min(unten, unten - (v - lo) * ys));
+        const xv = (i) => g.l + (g.rw - 1) * i / (spur.length - 1);
+        // Pegelraster mit dBm-Marke
+        ctx.font = '9px ' + MONO;
+        const abst = (unten - top) / 4;
+        for (let k = 1; k <= 3; k++) {
+          const y = Math.round(unten - (unten - top) * k / 4);
+          ctx.fillStyle = 'rgba(138,143,150,' + (44 / 255).toFixed(3) + ')'; ctx.fillRect(g.l + 1, y, g.rw - 2, 1);
+          if (!(abst >= 14) && !(abst >= 10 && k === 2)) { continue; }
+          ctx.fillStyle = '#7e7e85'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(Math.round(lo + (hi - lo) * k / 4)), g.l + g.rw - 4, y);
+        }
+        const pfad = new Path2D();
+        pfad.moveTo(g.l, unten);
+        for (let i = 0; i < spur.length; i++) { pfad.lineTo(xv(i), yv(spur[i])); }
+        pfad.lineTo(g.l + g.rw - 1, unten); pfad.closePath();
+        const linie = new Path2D();
+        for (let i = 0; i < spur.length; i++) { i ? linie.lineTo(xv(i), yv(spur[i])) : linie.moveTo(xv(i), yv(spur[i])); }
+        const amb = (a) => 'rgba(216,165,95,' + (a / 255).toFixed(3) + ')';
+        let v = ctx.createLinearGradient(0, top, 0, unten);
+        v.addColorStop(0, amb(96)); v.addColorStop(1, amb(0));
+        ctx.fillStyle = v; ctx.fill(pfad);
+        if (hat) {
+          ctx.save();
+          const a = Math.max(g.l, Math.min(g.l + g.rw, xl)), e = Math.max(g.l, Math.min(g.l + g.rw, xh));
+          ctx.beginPath(); ctx.rect(a, top, Math.max(1, e - a), unten - top + 1); ctx.clip();
+          v = ctx.createLinearGradient(0, top, 0, unten);
+          v.addColorStop(0, amb(150)); v.addColorStop(1, amb(64));
+          ctx.fillStyle = v; ctx.fill(pfad);
+          ctx.restore();
+        }
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        [[8, 14], [4, 30], [2.5, 60]].forEach(([w, a]) => { ctx.strokeStyle = amb(a); ctx.lineWidth = w; ctx.stroke(linie); });
+        ctx.strokeStyle = '#d8a55f'; ctx.lineWidth = 0.75; ctx.stroke(linie);
+        // Die blasse Bezugslinie: geglaetteter Mittelwert (0,02)
+        if (!mittel || mittel.length !== spur.length) { mittel = Float32Array.from(spur); }
+        else { for (let i = 0; i < spur.length; i++) { mittel[i] = mittel[i] * 0.98 + spur[i] * 0.02; } }
+        ctx.beginPath();
+        for (let i = 0; i < mittel.length; i++) { i ? ctx.lineTo(xv(i), yv(mittel[i])) : ctx.moveTo(xv(i), yv(mittel[i])); }
+        ctx.strokeStyle = 'rgba(126,126,133,' + (60 / 255).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      if (hat) {
+        // Kanten und Griffe
+        const kante = '#6cacd4';   // kAccent.lighter(140)
+        ctx.fillStyle = kante; ctx.fillRect(xl, 0, 1, H); ctx.fillRect(xh, 0, 1, H);
+        const cy = Math.round(g.t + g.rh / 2);
+        const griff = (x, aktiv) => {
+          const gx = x - 4, gy = cy - 11;
+          ctx.save();
+          ctx.beginPath(); ctx.roundRect(gx + 0.5, gy + 1.5, 9, 22, 4); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1; ctx.stroke();
+          const gg = ctx.createLinearGradient(0, gy, 0, gy + 22);
+          gg.addColorStop(0, aktiv ? '#131317' : '#222227'); gg.addColorStop(1, aktiv ? '#0d0d10' : '#141417');
+          ctx.beginPath(); ctx.roundRect(gx + 0.5, gy + 0.5, 9, 22, 4); ctx.fillStyle = gg; ctx.fill();
+          ctx.strokeStyle = kante; ctx.lineWidth = aktiv ? 1.5 : 1; ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,' + (26 / 255).toFixed(3) + ')'; ctx.fillRect(gx + 3, gy + 1, 4, 1);
+          ctx.fillStyle = 'rgba(108,172,212,.85)'; ctx.fillRect(x, gy + 6, 1, 10);
+          ctx.restore();
+        };
+        griff(xl, schweben === 'lo' || (ziehen && ziehen.z === 'lo'));
+        griff(xh, schweben === 'hi' || (ziehen && ziehen.z === 'hi'));
+        // Beschriftungen oben
+        const platz = xh - xl;
+        const wort = platz >= 190;
+        const wt = bwBreite(b.hi - b.lo);
+        ctx.font = '11px ' + MONO;
+        const chipW = ctx.measureText(wt).width + 18;
+        const valW = Math.max(ctx.measureText(bwCut(b.lo)).width, ctx.measureText(bwCut(b.hi)).width);
+        const zahlen = platz >= chipW + 2 * (valW + 14);
+        const lsb = b.lo < 0 && b.hi <= 0;
+        if (wort) {
+          ctx.font = '600 8px -apple-system, system-ui, sans-serif'; ctx.fillStyle = '#7e7e85'; ctx.textBaseline = 'middle';
+          if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1px'; }
+          ctx.textAlign = 'left'; ctx.fillText(lsb ? 'HIGH CUT' : 'LOW CUT', xl + 5, 6);
+          ctx.textAlign = 'right'; ctx.fillText(lsb ? 'LOW CUT' : 'HIGH CUT', xh - 5, 6);
+          if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '0px'; }
+        }
+        ctx.font = '11px ' + MONO; ctx.fillStyle = '#dcdce1'; ctx.textBaseline = 'middle';
+        if (zahlen) {
+          const yv2 = wort ? 18.5 : 10.5;
+          ctx.textAlign = 'left'; ctx.fillText(bwCut(b.lo), xl + 5, yv2);
+          ctx.textAlign = 'right'; ctx.fillText(bwCut(b.hi), xh - 5, yv2);
+        }
+        const cx = (xl + xh) / 2;
+        glasChip(Math.round(cx - chipW / 2), 7, Math.round(chipW), 19, 7);
+        ctx.fillStyle = '#dcdce1'; ctx.textAlign = 'center'; ctx.fillText(wt, cx, 17);
+      }
+      // Kapsel „RX1 · USB"
+      {
+        const t = 'RX' + (b.trx + 1) + (b.mode ? ' · ' + b.mode.toUpperCase() : '');
+        ctx.font = '600 8px -apple-system, system-ui, sans-serif';
+        if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1px'; }
+        const tw = Math.round(ctx.measureText(t).width + 14);
+        glasChip(4, 4, tw, 14, 7);
+        ctx.fillStyle = '#a6a6ac'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, 4 + tw / 2, 11.5);
+        if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '0px'; }
+      }
+      // Achse
+      ctx.font = '9px ' + MONO; ctx.fillStyle = '#7e7e85'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      if (!b.vfo) { ctx.fillText('no radio', W / 2, H - BW_PAD_BOT / 2); return; }
+      let jede = 1;
+      if (marken.length >= 2) {
+        const breit = Math.max(...marken.map((hz) => ctx.measureText(((b.vfo + hz) / 1e6).toFixed(3)).width));
+        const abst = Math.abs(hzZuX(g, sp, marken[1]) - hzZuX(g, sp, marken[0]));
+        if (abst > 0) { while (jede * abst < breit + 10) { jede++; } }
+      }
+      let rechtsZuletzt = -1000;
+      marken.forEach((hz, i) => {
+        if (i % jede) { return; }
+        const t = ((b.vfo + hz) / 1e6).toFixed(3), tw = ctx.measureText(t).width + 8;
+        let li = hzZuX(g, sp, hz) - tw / 2;
+        li = Math.max(1, Math.min(li, W - 1 - tw));
+        if (li < rechtsZuletzt + 4) { return; }
+        rechtsZuletzt = li + tw;
+        ctx.fillText(t, li + tw / 2, H - BW_PAD_BOT + 8.5);
+      });
+    };
+
+    // Zahlenfelder und Knoepfe nachziehen
+    const zahlenZeigen = () => {
+      const b = bw.lesen();
+      // Wie am Mac ohne Vorzeichen: LOW ist die nahe Kante (bei LSB die
+      // obere), HIGH die ferne.
+      const lsb = b.lo !== null && b.lo < 0 && b.hi <= 0;
+      const werte = b.lo === null ? { lo: '', w: '', hi: '' }
+        : { lo: lsb ? Math.abs(b.hi) : b.lo, w: b.hi - b.lo, hi: lsb ? Math.abs(b.lo) : b.hi };
+      for (const k of ['lo', 'w', 'hi']) {
+        const f = felder[k];
+        if (document.activeElement === f) { continue; }
+        const t = werte[k] === '' ? '——' : werte[k] + ' Hz';
+        if (f.value !== t) { f.value = t; }
+      }
+      const m = bwMerk(), vars = (m.vars && m.vars[b.art]) || [];
+      pnl.querySelectorAll('.dtBwVar').forEach((k) => {
+        const i = +k.dataset.i, v = vars[i];
+        const t = v ? ((v[1] - v[0]) >= 1000 ? ((v[1] - v[0]) / 1000).toFixed(1) + 'k' : String(v[1] - v[0])) : 'VAR ' + (i + 1);
+        if (k.textContent !== t) { k.textContent = t; }
+        k.title = v ? 'VAR ' + (i + 1) + ': ' + v[0] + ' Hz … ' + v[1] + ' Hz -- click recalls it, right-click overwrites it.'
+          : 'Still empty. VAR 1 fills itself as soon as you drag the filter; right-click stores the current setting.';
+        k.classList.toggle('leer', !v);
+      });
+      // Eng: zuerst fallen die Wortmarken, dann Memory (resizeEvent).
+      const zeile = pnl.querySelector('.dtBwZeile'), bz = pnl.clientWidth;
+      if (bz > 0) { zeile.classList.toggle('eng', bz < 640); zeile.classList.toggle('sehrEng', bz < 470); }
+      const sk = pnl.querySelector('.dtBwSpanKn'), t = m.span > 0 ? (m.span / 1000) + ' kHz' : 'AUTO';
+      if (sk.textContent !== t) { sk.textContent = t; }
+    };
+    const varAblegen = (i) => {
+      const b = bw.lesen();
+      if (b.lo === null) { return; }
+      const m = bwMerk(); m.vars = m.vars || {}; m.vars[b.art] = m.vars[b.art] || [];
+      m.vars[b.art][i] = [b.lo, b.hi]; bwMerken(m); zahlenZeigen();
+    };
+    pnl.querySelectorAll('.dtBwVar').forEach((k) => {
+      k.addEventListener('click', () => {
+        const b = bw.lesen(), v = ((bwMerk().vars || {})[b.art] || [])[+k.dataset.i];
+        if (v) { bw.setzen(v[0], v[1]); }
+      });
+      k.addEventListener('contextmenu', (e) => { e.preventDefault(); varAblegen(+k.dataset.i); });
+    });
+    // ↺ Centre: der Durchlass dahin, wo die Betriebsart ihn will -- CW um
+    // den Ton (in der App: um 0, wie die Filterpillen), Sprache ab 100 Hz,
+    // AM/FM symmetrisch. Die Breite bleibt.
+    pnl.querySelector('.dtBwMitte').addEventListener('click', () => {
+      const b = bw.lesen();
+      if (b.lo === null) { return; }
+      const w = b.hi - b.lo, lsb = b.lo < 0 && b.hi <= 0;
+      if (b.art === 'cw' || b.art === 'am') { bw.setzen(-Math.round(w / 2), Math.round(w / 2)); }
+      else if (lsb) { bw.setzen(-100 - w, -100); }
+      else { bw.setzen(100, 100 + w); }
+    });
+    pnl.querySelector('.dtBwSpanKn').addEventListener('click', () => {
+      const m = bwMerk(), i = BW_SPANNEN.indexOf(m.span);
+      m.span = !(m.span > 0) ? BW_SPANNEN[0] : (i + 1 < BW_SPANNEN.length ? BW_SPANNEN[i + 1] : 0);
+      bwMerken(m); zahlenZeigen(); malen();
+    });
+    // LOW / WIDTH / HIGH eintippen (erst bei Enter oder Verlassen).
+    // WIDTH haelt die nahe Kante (SSB) bzw. die Mitte (CW, AM).
+    Object.values(felder).forEach((f) => {
+      f.addEventListener('focus', () => { f.value = f.value.replace(/[^0-9]/g, ''); f.select(); });
+      const uebernehmen = () => {
+        const z = parseInt(f.value.replace(/[^0-9]/g, ''), 10), b = bw.lesen();
+        if (!Number.isFinite(z) || b.lo === null) { zahlenZeigen(); return; }
+        const lsb = b.lo < 0 && b.hi <= 0;
+        let lo = b.lo, hi = b.hi;
+        if (f.dataset.k === 'lo') { if (lsb) { hi = -z; } else { lo = z; } }
+        else if (f.dataset.k === 'hi') { if (lsb) { lo = -z; } else { hi = z; } }
+        else if (b.art === 'cw' || b.art === 'am') { const c = (lo + hi) / 2; lo = Math.round(c - z / 2); hi = Math.round(c + z / 2); }
+        else if (lsb) { lo = hi - z; } else { hi = lo + z; }
+        if (hi - lo >= BW_SCHRITT) { bw.setzen(lo, hi); }
+        f.blur();
+      };
+      f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); uebernehmen(); } if (e.key === 'Escape') { f.blur(); } });
+      f.addEventListener('blur', () => setTimeout(zahlenZeigen, 0));
+      f.addEventListener('change', uebernehmen);
+    });
+    // Ziehen: Kanten und Durchlass, in 10-Hz-Schritten (kStepHz). VAR 1
+    // fuellt sich dabei von selbst (SliceModel::setFilterByHand).
+    cv.addEventListener('pointerdown', (e) => {
+      const g = geo(), b = bw.lesen(), sp = spanne(b), r = cv.getBoundingClientRect();
+      const z = zone(g, sp, b, e.clientX - r.left);
+      if (!z) { return; }
+      ziehen = { z, x0: e.clientX - r.left, lo: b.lo, hi: b.hi, sp };
+      cv.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const g = geo(), r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+      if (!ziehen) {
+        const b = bw.lesen(), z = zone(g, spanne(b), b, x);
+        if (z !== schweben) { schweben = z; cv.style.cursor = z === 'lo' || z === 'hi' ? 'ew-resize' : z === 'mitte' ? 'grab' : ''; }
+        return;
+      }
+      const d = Math.round((xZuHz(g, ziehen.sp, x) - xZuHz(g, ziehen.sp, ziehen.x0)) / BW_SCHRITT) * BW_SCHRITT;
+      let lo = ziehen.lo, hi = ziehen.hi;
+      if (ziehen.z === 'mitte') { lo += d; hi += d; }
+      if (ziehen.z === 'lo') { lo += d; }
+      if (ziehen.z === 'hi') { hi += d; }
+      if (hi - lo < BW_SCHRITT) { if (ziehen.z === 'lo') { lo = hi - BW_SCHRITT; } else { hi = lo + BW_SCHRITT; } }
+      if (lo !== ziehen.zl || hi !== ziehen.zh) { ziehen.zl = lo; ziehen.zh = hi; bw.setzen(lo, hi); }
+    });
+    const loslassen = () => {
+      if (!ziehen) { return; }
+      const geaendert = ziehen.zl !== undefined;
+      ziehen = null;
+      if (geaendert) { setTimeout(() => varAblegen(0), 300); }
+    };
+    cv.addEventListener('pointerup', loslassen);
+    cv.addEventListener('pointercancel', loslassen);
+    cv.addEventListener('pointerleave', () => { if (!ziehen && schweben) { schweben = null; cv.style.cursor = ''; } });
+    const takt = setInterval(() => { malen(); zahlenZeigen(); }, 100);
+    gebaut.push({ remove: () => clearInterval(takt) });
+    malen(); zahlenZeigen();
   }
 
   // Eintraege wie buildDisplayMenu. `lupe` = { an(), setzen(bool) }.
@@ -420,6 +770,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const fenster = mk('<div id="dtPanFenster" class="dtKopf"><span class="caps">Panadapter Pan-0</span></div>');
       mitte.insertBefore(fenster, kopf);
       gebaut.push(fenster);
+      // Runde 81: BANDWIDTH FILTER oben in der Mitte, wie in Martins
+      // Profil LOGBUCH (ueber dem Panadapter).
+      if (bw) { bwPanel(mitte, fenster); }
       const marken = mk('<span class="dtPanMarken"><span class="dtCh">CH 0</span><span class="dtTxPill">TX</span></span>');
       kopf.insertBefore(marken, raum);
       kopf.insertBefore(mk('<span class="dtPanTrenn"></span>'), raum);
@@ -1343,6 +1696,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Runde 25 auch das Combined rechts (am Mac schliesst jedes Applet);
       // nur der Panadapter bleibt -- ohne ihn bleibt keine Hauptflaeche.
       const zuPanel = (k.closest('#dtLinks') && (k.closest('.schicht') || k.closest('#ft8Feld') || k.closest('#swrBox'))) ||
+        k.closest('.dtBwPnl') ||
         // nur der eigene Kopf des Combined -- nicht Log/Rotor in seinen Reitern
         (k.parentElement && k.parentElement.id === 'dtCombined' && k.parentElement);
       if (zuPanel) {
@@ -1357,7 +1711,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // ⤢ wie WindowTitleBar m_zoomBtn (2026-12-03): das Panel fuellt die
       // Arbeitsflaeche, ⤡ stellt es zurueck. Nur Darstellung, nichts wandert.
       const zoom = fk.querySelector('.dtFkZoom');
-      const panel = k.closest('#dtMitte') || k.closest('.schicht');
+      const panel = k.closest('.dtBwPnl') || k.closest('#dtMitte') || k.closest('.schicht');
       // 🔓/🔒 wie WindowTitleBar::setLocked/applyLockVisuals (Runde 24):
       // festgestellt ist ⤢ aus („auch die volle Groesse ist eine
       // Groessenaenderung") und der Anfasser blass; ✕ bleibt wie am Mac.

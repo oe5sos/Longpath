@@ -5770,6 +5770,47 @@ function sOptSetzen(k, v) {
   try { localStorage.setItem('handfunke.smeter', JSON.stringify(sOpt)); } catch (e) {}
   sOptAnwenden();
 }
+// ── Bandwidth Filter am Notebook (Runde 81) ─────────────────────────────────
+// Wie BandwidthFilterApplet am Mac: die Kanten als Versatz zum VFO,
+// vorzeichenrichtig (LSB negativ wie SliceModel::filterLow/High). Meldet
+// der Server sie bei LSB positiv, wird gespiegelt -- und beim Setzen
+// zurueckgespiegelt, damit der Draht dieselbe Sprache spricht wie die
+// Filterpillen. Der Ausschnitt kommt aus derselben Kurve wie der
+// Panadapter (specServer), linear zwischen den Stuetzstellen.
+function bwLesen() {
+  const trx = state.trx, st = link.st;
+  const f = (st.filter && st.filter[trx]) || [];
+  const m = ((st.mode && st.mode[trx]) || '').toLowerCase();
+  const vfo = st.vfo && st.vfo[trx] ? st.vfo[trx][0] : 0;
+  let lo = f[0], hi = f[1], gespiegelt = false;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) { return { trx, vfo, mode: m, art: modeArt(m), lo: null, hi: null, gespiegelt }; }
+  if (lo > hi) { const t = lo; lo = hi; hi = t; }
+  const unten = m === 'lsb' || m === 'cwl' || m === 'digl';
+  if (unten && lo >= 0 && hi > 0) { const a = -hi; hi = -lo; lo = a; gespiegelt = true; }
+  return { trx, vfo, mode: m, art: modeArt(m), lo, hi, gespiegelt };
+}
+function bwSetzen(lo, hi) {
+  const b = bwLesen();
+  lo = Math.round(lo); hi = Math.round(hi);
+  if (hi <= lo) { return; }
+  if (b.gespiegelt) { const a = -hi; hi = -lo; lo = a; }
+  link.send(`rx_filter_band:${b.trx},${lo},${hi}`);
+}
+function bwAusschnitt(vonHz, bisHz, punkte) {
+  const mitte = link.st.dds ? link.st.dds[state.trx] : 0, spanne = bildSpanneHz(0), M = specServer.length;
+  if (!mitte || !(spanne > 0) || M < 8 || punkte < 2) { return null; }
+  const binHz = spanne / M, unten = mitte - spanne / 2;
+  const aus = new Float32Array(punkte);
+  for (let i = 0; i < punkte; i++) {
+    const f = vonHz + (bisHz - vonHz) * i / (punkte - 1);
+    const x = (f - unten) / binHz - 0.5;
+    if (x < 0 || x > M - 1) { return null; }   // ausserhalb des Bildes: keine erfundene Kurve
+    const k = Math.floor(x), t = x - k;
+    aus[i] = k + 1 < M ? specServer[k] * (1 - t) + specServer[k + 1] * t : specServer[k];
+  }
+  return aus;
+}
+
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile },
@@ -5780,7 +5821,8 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   regler: (art) => reglerBereich(art),
   // Lautstaerke am Geraet (AF) auch in der Kopfzeile, wie der Hauptausgang
   // am Mac (2026-12-03): EIN Wert, zwei Anzeigen.
-  af: { lesen: () => state.afPct, setzen: afSetzen } });
+  af: { lesen: () => state.afPct, setzen: afSetzen },
+  bw: { lesen: bwLesen, setzen: bwSetzen, ausschnitt: bwAusschnitt } });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────
 // Die Zahlen schreibt weiter die Schleife oben nach #smeter/#sbar/#rotorGrad;

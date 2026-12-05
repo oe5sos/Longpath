@@ -330,6 +330,67 @@ console.log('\n✕ Combined, Spalten\n');
   await laden();
 }
 
+// ── 5c. BANDWIDTH FILTER (Runde 81) ───────────────────────────────────────
+console.log('\nBandwidth Filter\n');
+{
+  const r = await js(`const o = {}, w = (ms) => new Promise(r => setTimeout(r, ms));
+    const p = document.querySelector('.dtBwPnl');
+    o.da = !!p; if (!p) { return o; }
+    const pan = document.getElementById('dtPanFenster');
+    o.ueberPan = p.getBoundingClientRect().bottom <= pan.getBoundingClientRect().top;
+    o.hoehe = Math.round(p.getBoundingClientRect().height);
+    o.titel = p.querySelector('.dtKopf .caps').textContent;
+    const f = (k) => p.querySelector('.dtBwFeld[data-k="' + k + '"]');
+    await w(300);
+    o.start = [f('lo').value, f('w').value, f('hi').value];
+    // WIDTH eintippen: haelt bei USB die nahe Kante (LOW)
+    f('w').focus(); f('w').value = '1800'; f('w').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await w(400);
+    o.breite = [f('lo').value, f('w').value, f('hi').value];
+    o.draht = JSON.stringify(window.__link.st.filter[0]);
+    // HIGH-Griff ziehen: +40 px nach rechts
+    const cv = p.querySelector('canvas'), cr = cv.getBoundingClientRect();
+    const sp = 10000, rw = cr.width - 12, x = (hz) => cr.left + 6 + (hz + sp / 2) / sp * rw;
+    const y = cr.top + 30 + (cr.height - 50) / 2;
+    const ev = (t, xx) => cv.dispatchEvent(new PointerEvent(t, { clientX: xx, clientY: y, bubbles: true, pointerId: 1, button: 0 }));
+    ev('pointerdown', x(1900)); ev('pointermove', x(1900) + 40); ev('pointerup', x(1900) + 40);
+    await w(700);
+    o.gezogen = window.__link.st.filter[0][1];
+    o.var1 = p.querySelector('.dtBwVar[data-i="0"]').textContent;
+    // VAR 2 per Rechtsklick ablegen, dann wegstellen und zurueckholen
+    const v2 = p.querySelector('.dtBwVar[data-i="1"]');
+    v2.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    o.var2 = v2.textContent;
+    p.querySelector('.dtBwMitte').click(); await w(300);
+    f('w').focus(); f('w').value = '2700'; f('w').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); await w(400);
+    v2.click(); await w(400);
+    o.zurueck = JSON.stringify(window.__link.st.filter[0]);
+    // SPAN schaltet AUTO -> 4 kHz -> ... -> AUTO
+    const sk = p.querySelector('.dtBwSpanKn'), sp2 = [];
+    for (let i = 0; i < 5; i++) { sk.click(); sp2.push(sk.textContent); }
+    o.span = sp2.join('|');
+    // LSB: LOW bleibt die nahe Kante, ohne Vorzeichen
+    [...document.querySelectorAll('#modes .chip')].find(c => c.textContent === 'LSB').click(); await w(600);
+    o.lsb = [f('lo').value, f('hi').value, JSON.stringify(window.__link.st.filter[0])];
+    [...document.querySelectorAll('#modes .chip')].find(c => c.textContent === 'USB').click(); await w(400);
+    // ✕ schliesst, „+" holt zurueck
+    p.querySelector('.dtFkZu').click(); o.zu = p.getBoundingClientRect().height === 0;
+    document.querySelector('.dtPlus').click();
+    const e = [...document.querySelectorAll('.dtPlusEintrag')].find(x => /Bandwidth/i.test(x.textContent));
+    o.plus = !!e; if (e) { e.click(); } o.wieder = p.getBoundingClientRect().height > 0;
+    localStorage.removeItem('handfunke.bw'); return o;`);
+  pruefe('Panel da, ueber dem Panadapter, 205 px', r.da && r.ueberPan && r.hoehe === 205, r.hoehe + ' ' + r.ueberPan);
+  pruefe('Titel „Bandwidth Filter"', r.titel === 'Bandwidth Filter', r.titel);
+  pruefe('Zahlen aus dem Server (100 / 2400 / 2500)', r.start && r.start.join('|') === '100 Hz|2400 Hz|2500 Hz', r.start && r.start.join('|'));
+  pruefe('WIDTH 1800 haelt LOW', r.breite.join('|') === '100 Hz|1800 Hz|1900 Hz', r.breite.join('|') + ' ' + r.draht);
+  pruefe('HIGH-Griff ziehen setzt die Kante (10-Hz-Schritte)', r.gezogen > 1900 && r.gezogen % 10 === 0, String(r.gezogen));
+  pruefe('VAR 1 fuellt sich beim Ziehen', /k$|^\d+$/.test(r.var1), r.var1);
+  pruefe('VAR 2 per Rechtsklick abgelegt und zurueckgeholt', /k$|^\d+$/.test(r.var2) && r.zurueck.includes(String(r.gezogen)), r.var2 + ' ' + r.zurueck);
+  pruefe('SPAN schaltet AUTO → 4/10/20/40 kHz → AUTO', r.span === '4 kHz|10 kHz|20 kHz|40 kHz|AUTO', r.span);
+  pruefe('LSB: LOW = nahe Kante ohne Vorzeichen', r.lsb[0] === '100 Hz', r.lsb.join(' '));
+  pruefe('✕ schliesst, „+" holt es zurueck', r.zu && r.plus && r.wieder);
+}
+
 // ── 6. Kopfregler ──────────────────────────────────────────────────────────
 console.log('\nKopfregler (Lautstaerke)\n');
 {
