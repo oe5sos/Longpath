@@ -842,3 +842,18 @@ Mitte über dem Panadapter, 205 px hoch. Gebaut nach
 
 Der Prüfstand fährt alle Bedienpunkte. In der Gegenprobe mit der alten
 Fassung fehlt das Panel, und der Prüfstand fällt um.
+
+## Runde 82 — Anzeigezeile und S-Skala im ⚙ schaltbar (05.12.)
+
+Drei Einträge im ⚙-Menü sind jetzt nicht mehr grau, weil die App sie kann:
+- **Frequency readout, SWR readout, S-meter readout** schalten die
+  Frequenzzeile wie `PanadapterApplet::setFrequencyReadoutShown` usw.
+  Der S-meter readout ist neu (`m_anzeigeSMeter`): „S“, Wert wie
+  `sigFormat`, Balken 120 × 8 nach `signalFraction` (S9 bei 0,66) und
+  dBm. Grundstand wie Martins Profil (panReadouts): Frequenz und SWR an,
+  S aus.
+- **S-units on the scale** schaltet den rechten Streifen auf dBm-Marken
+  um, wie `drawDbmScale`: Schritt 20/10/5/2 dB nach `adaptiveStepDb`.
+  Grund ist an, wie Martins `DisplaySUnitsScale`.
+
+Die Gegenprobe mit der alten Fassung fällt um.

@@ -1414,18 +1414,29 @@ const SCHEMEN = {
 // Grundwerte = Longpaths eigene (DisplayWfColorGain 45, DisplayWfBlackLevel
 // 104, DisplayPanFill False -> Fill 0, Gitter an). Bei diesen Werten sieht
 // der Wasserfall genau aus wie vorher.
-const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1 };
+// Runde 82: Anzeigezeile (zFreq/zS/zSwr wie panReadouts, Martins Stand
+// frequency an, smeter aus, swr an) und sSkala (DisplaySUnitsScale True).
+const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1,
+  zFreq: true, zS: false, zSwr: true, sSkala: true };
 const anzeigeOpt = (() => {
   try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
   catch (e) { return Object.assign({}, ANZEIGE_GRUND); }
 })();
 if (!SCHEMEN[anzeigeOpt.schema]) { anzeigeOpt.schema = 'Default'; }
+function zeileAnwenden() {
+  const b = document.body.classList;
+  b.toggle('ohneFreqZeile', !anzeigeOpt.zFreq);
+  b.toggle('ohneSZeile', !anzeigeOpt.zS);
+  b.toggle('ohneSwrZeile', !anzeigeOpt.zSwr);
+}
 function anzeigeSetzen(k, v) {
   if (!(k in ANZEIGE_GRUND)) { return; }
   anzeigeOpt[k] = v;
   if (!SCHEMEN[anzeigeOpt.schema]) { anzeigeOpt.schema = 'Default'; }
   try { localStorage.setItem('handfunke.anzeige', JSON.stringify(anzeigeOpt)); } catch (e) {}
+  zeileAnwenden();
 }
+zeileAnwenden();
 const istNb = () => document.body.classList.contains('nb');
 
 // Flaechen aus EINER Quelle: die Panadapter-Flaeche steht im Stilblatt
@@ -2279,8 +2290,15 @@ function zeichneBild() {
       panCtx.fillRect(sx, 0, STREIFEN, H);
       panCtx.font = '7px -apple-system,system-ui,sans-serif';
       panCtx.textAlign = 'left'; panCtx.textBaseline = 'middle';
-      const marken = [['S1', -121], ['S3', -109], ['S5', -97], ['S7', -85], ['S9', -73],
-                      ['+10', -63], ['+20', -53], ['+40', -33], ['+60', -13]];
+      // Runde 82: „S-units on the scale" (⚙) aus -> dBm-Marken wie
+      // drawDbmScale: Schritt adaptiveStepDb(Spanne) = 20/10/5/2 dB.
+      let marken = [['S1', -121], ['S3', -109], ['S5', -97], ['S7', -85], ['S9', -73],
+                    ['+10', -63], ['+20', -53], ['+40', -33], ['+60', -13]];
+      if (!anzeigeOpt.sSkala) {
+        const roh = (hi - lo) / 5, st = roh >= 20 ? 20 : roh >= 10 ? 10 : roh >= 5 ? 5 : 2;
+        marken = [];
+        for (let d = Math.ceil(lo / st) * st; d <= hi; d += st) { marken.push([String(Math.round(d)), d]); }
+      }
       for (const [t, db] of marken) {
         const yy = Math.round(y(db)) + 0.5;
         if (yy < 14 + 4 || yy > H - 5) { continue; }
@@ -5848,6 +5866,19 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const w = parseFloat($('sbar').style.width) || 0;
     const dbmS = (link.ready && link.st.vfo[state.trx] && link.st.vfo[state.trx][0]) ? link.st.smeter[state.trx] : null;
     zeigerS(dbmS === null || dbmS === undefined ? null : sEinheiten(dbmS));
+    // Dasselbe in der Frequenzzeile (aktualisiereAnzeigeSMeter): Text wie
+    // sigFormat, Balken nach signalFraction (S9 bei 0,66), dBm daneben.
+    {
+      const gem = dbmS !== null && dbmS !== undefined && Number.isFinite(dbmS);
+      const su = gem ? sEinheiten(dbmS) : 0;
+      const fr = !gem ? 0 : Math.max(0, Math.min(1, su <= 9 ? su / 9 * 0.66 : 0.66 + (su - 9) / 6 * 0.34));
+      const tx = gem ? sText(su) : '—', farbe = gem ? '#d8a55f' : '#6b5630';
+      if ($('panSW').textContent !== tx) { $('panSW').textContent = tx; }
+      $('panSW').style.color = farbe;
+      $('panSB').style.width = (fr * 100).toFixed(1) + '%';
+      const dt = gem ? Math.round(dbmS) + ' dBm' : '';
+      if ($('panSDbm').textContent !== dt) { $('panSDbm').textContent = dt; }
+    }
     // Fusszeile wie InstrumentFooter am Mac: „PK S9+10" (gehaltene Spitze).
     const pkS = zeigerS.spitze();
     const pkSt = 'PK ' + (pkS === null ? '—' : sText(pkS));

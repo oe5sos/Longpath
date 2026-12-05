@@ -116,6 +116,9 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <span class="spacer"></span>
   <!-- SWR in der Frequenzzeile wie am Mac (PanadapterApplet, 2026-12-03):
        „SWR" in kAmberDim, Wert, Balken 120 x 8. Nur am Notebook. -->
+  <!-- S-Meter in der Frequenzzeile wie am Mac (PanadapterApplet
+       m_anzeigeSMeter, Runde 82): „S", Wert, Balken 120 x 8, dBm. -->
+  <span class="panS" id="panS"><span class="caps">S</span><span class="mono" id="panSW">—</span><span class="balken"><i id="panSB"></i></span><span class="caps" id="panSDbm"></span></span>
   <span class="panSwr" id="panSwr"><span class="caps">SWR</span><span class="mono" id="panSwrW">—</span><span class="balken"><i id="panSwrB"></i></span><span class="warn" id="panSwrX"></span></span>
   <span class="b" id="band"></span>
   <button class="zoom" id="zoomRaus" aria-label="Ausschnitt vergroessern">−</button>

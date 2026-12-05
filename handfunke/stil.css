@@ -1561,7 +1561,23 @@ svg .tlK text{fill:#c4c4ca}
     border:1px solid #2c2c31;border-radius:4px;overflow:hidden;display:block}
   body.nb .panSwr .balken i{display:block;height:100%;width:0;border-radius:2px}
   body.nb #panSwrX{width:10px;font-weight:700;color:#d8a55f}
+  /* S-meter readout (Runde 82): wie SWR, Wert mind. 92 breit, Balken in
+     kAmberText, dBm versal 9 px kAmberDim mind. 64 breit; 12 px Luft. */
+  body.nb .vfo .panS{display:flex;align-items:center;gap:8px;margin:0 12px 0 auto}
+  body.nb .vfo .panS + .panSwr{margin-left:0}
+  body.nb .panS .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#6b5630}
+  body.nb #panSW{font:500 22px/1 ui-monospace,"SF Mono",Menlo,monospace;min-width:92px;color:#6b5630}
+  body.nb #panSDbm{min-width:64px}
+  body.nb .panS .balken{width:120px;height:8px;box-sizing:border-box;background:#1a1a1e;
+    border:1px solid #2c2c31;border-radius:4px;overflow:hidden;display:block}
+  body.nb .panS .balken i{display:block;height:100%;width:0;border-radius:2px;background:#d8a55f}
+  /* Anzeigezeile je ⚙ (frequency / smeter / swr wie panReadouts) */
+  body.nb.ohneFreqZeile .vfo .hz,body.nb.ohneFreqZeile .vfo .unit{display:none!important}
+  body.nb.ohneSZeile .vfo .panS{display:none!important}
+  body.nb.ohneSwrZeile .vfo .panSwr{display:none!important}
+  body.nb.ohneFreqZeile.ohneSZeile.ohneSwrZeile #dtMitte .vfo{display:none!important}
 }
+.panS{display:none}
 
 /* Mode-Klappliste im Combined wie am Mac (ComboStyle): dunkle Flaeche,
    Rahmen kBorder, Pfeil rechts. */

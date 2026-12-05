@@ -578,10 +578,13 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const o = anzeige.lesen();
       const ms = anzeige.msJeZeile ? anzeige.msJeZeile() : 0;
       return [
-        nicht('Frequency readout'), nicht('SWR readout'), nicht('S-meter readout'),
+        { t: 'Frequency readout', an: o.zFreq, tun: () => anzeige.setzen('zFreq', !o.zFreq) },
+        { t: 'SWR readout', an: o.zSwr, tun: () => anzeige.setzen('zSwr', !o.zSwr) },
+        { t: 'S-meter readout', an: o.zS, tun: () => anzeige.setzen('zS', !o.zS) },
         '-',
         nicht('Bandwidth label'), nicht('Signal brackets (width, SNR)'), nicht('Gap finder (CQ)'),
-        nicht('S-units on the scale'),
+        { t: 'S-units on the scale', an: o.sSkala, tun: () => anzeige.setzen('sSkala', !o.sSkala),
+          tip: 'S1…S9, +10…+60 instead of dBm.' },
         { t: 'Passband magnifier', an: lupe.an(), tun: () => lupe.setzen(!lupe.an()),
           tip: 'Shows ±10 kHz around the VFO with the passband' },
         '-',

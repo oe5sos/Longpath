@@ -239,7 +239,17 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
     const eintrag = (t) => [...document.querySelectorAll('.dtQEintrag')].find(x => x.querySelector('.dtQText').textContent.startsWith(t));
     document.querySelector('.dtPanOpt').click();
     o.menue = [...document.querySelectorAll('.dtQMenue .dtQText')].map(x => x.textContent);
-    o.gesperrt = !!eintrag('Frequency readout') && eintrag('Frequency readout').classList.contains('aus');
+    o.gesperrt = !!eintrag('Gap finder') && eintrag('Gap finder').classList.contains('aus');
+    // Runde 82: Anzeigezeile wie panReadouts (Grund: Frequenz + SWR, S aus)
+    const sicht = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
+    o.zeileVor = [sicht('panS'), sicht('panSwr')];
+    eintrag('S-meter readout').click();
+    document.querySelector('.dtPanOpt').click(); eintrag('SWR readout').click();
+    o.zeileNach = [sicht('panS'), sicht('panSwr')];
+    document.querySelector('.dtPanOpt').click(); o.sHaken = eintrag('S-meter readout').querySelector('.dtQHaken').textContent;
+    eintrag('S-units on the scale').click();
+    o.sSkala = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').sSkala;
+    document.querySelector('.dtPanOpt').click();
     eintrag('Passband magnifier').click(); o.lupe = document.body.classList.contains('lupe');
     o.menueZu = !document.querySelector('.dtQMenue');
     document.querySelector('.dtPanOpt').click();
@@ -272,6 +282,9 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
   pruefe('⚙ Panadapter: Menue wie am Mac', r.menue[0] === 'Frequency readout' && r.menue.includes('Waterfall scheme')
     && r.menue[r.menue.length - 1] === 'All display settings…', r.menue.join('|'));
   pruefe('was TCI nicht kann, ist gesperrt', r.gesperrt);
+  pruefe('Anzeigezeile: Grund S aus, SWR an', !r.zeileVor[0] && r.zeileVor[1], JSON.stringify(r.zeileVor));
+  pruefe('S-meter / SWR readout schalten', r.zeileNach[0] && !r.zeileNach[1] && r.sHaken === '✓', JSON.stringify(r.zeileNach) + r.sHaken);
+  pruefe('S-units on the scale aus gemerkt', r.sSkala === false, String(r.sSkala));
   pruefe('Passband magnifier schaltet MAG und schliesst', r.lupe && r.menueZu);
   pruefe('Untermenue oeffnet neben dem Eintrag', r.unter === 2, String(r.unter));
   pruefe('Waterfall scheme Night gemerkt', r.nacht === 'Night', r.nacht);
