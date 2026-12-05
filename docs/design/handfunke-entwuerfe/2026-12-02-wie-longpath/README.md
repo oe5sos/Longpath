@@ -736,3 +736,11 @@ Bewusst anders: das Menü (File, Radio …) gibt es nur am Mac; die Zustandszeil
   Klammer-Regel rot. Die App färbt in der Reihenfolge von `zeilenart`: an mich (kGreenText
   #6fa384, fett) vor neuem Land vor CQ.
 - Bild: `70-gebaut-runde70-ft8-an-mich.png`
+
+## Runde 71 — Antenne RX/TX wie im RxApplet
+
+Umschalten RX und TX ging schon (antenna_rx/antenna_tx, gegen die Attrappe geprüft).
+Am Notebook stand aber eine einzige blaue Pille „ANT2ANT1“, bei gleichen Antennen nur
+„ANT1“. Jetzt wie m_rxAntBtn/m_txAntBtn: zwei flache Knöpfe, RX #4a7ba8, TX #c25a5c,
+immer beide; jeder öffnet nur seine Liste, links unter dem Knopf, und eine Wahl schließt sie.
+Bild: 71-antenne-rx-tx.png

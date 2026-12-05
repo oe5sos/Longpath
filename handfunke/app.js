@@ -4752,7 +4752,12 @@ link.addEventListener('ready', () => setTimeout(rotorHolen, 500));
 // trotzdem anbietet, verspricht etwas, das der Draht nicht tut. Geschaltet
 // wird erst mit der Bestaetigung `antenna_ist:`, nicht beim Tippen: die
 // Pille zeigt, was Longpath sagt, nicht was hier gewuenscht wurde.
-const ant = { liste: null, stand: null, alt: false, warte: null, offen: false };
+const ant = { liste: null, stand: null, alt: false, warte: null, offen: false, nur: null };
+
+// Am Notebook wie am Mac (RxApplet, Runde 71): zwei flache Knoepfe, RX blau,
+// TX rot, IMMER beide -- auch wenn sie gleich sind. Jeder oeffnet nur seine
+// Liste, und eine Wahl schliesst sie wieder wie das QMenu.
+function antNb() { return document.body.classList.contains('nb'); }
 
 function antSendet() { return link.ready && (link.st.mox || link.st.tune); }
 
@@ -4778,7 +4783,15 @@ function antZeigen() {
       if (klein) { const k = document.createElement('small'); k.textContent = klein; pille.append(k); }
       pille.append(document.createTextNode(name));
     };
-    if (t.tx) { teil('RX', t.rx); teil('TX', t.tx); } else { teil('', t.rx); }
+    if (antNb()) {
+      const st = ant.stand || {};
+      for (const [k, n] of [['antNbRx', st.rx], ['antNbTx', st.tx]]) {
+        const s = document.createElement('span');
+        s.className = k;
+        s.textContent = n || '—';
+        pille.append(s);
+      }
+    } else if (t.tx) { teil('RX', t.rx); teil('TX', t.tx); } else { teil('', t.rx); }
   }
   pille.classList.toggle('on', ant.offen);
   if (!da && ant.offen) { antZu(); }
@@ -4810,7 +4823,8 @@ function antBlattFuellen() {
   const st = ant.stand || {};
   reihe('antRx', ant.liste.rx, st.rx, false);
   reihe('antTx', ant.liste.tx, st.tx, true);
-  $('antTx').hidden = $('antTxCaps').hidden = !ant.liste.tx.length;
+  $('antTx').hidden = $('antTxCaps').hidden = !ant.liste.tx.length || ant.nur === 'rx';
+  $('antRx').hidden = $('antRxCaps').hidden = ant.nur === 'tx';
   // Beim Senden schaltet Longpath die Sendeantenne nicht um. Die Reihe
   // bleibt sichtbar (man soll sehen, worueber gesendet wird), ist aber
   // gedaempft und schickt nichts.
@@ -4837,6 +4851,12 @@ function antAuf() {
     const b = $('antBlatt');
     b.style.top = (r.bottom + window.scrollY + 8) + 'px';
     b.style.left = Math.max(8, r.right + window.scrollX - 330) + 'px';
+    // Am Notebook wie das QMenu: links buendig unter dem gedrueckten Knopf.
+    const k = antNb() && ant.nur && $('antPille').querySelector(ant.nur === 'tx' ? '.antNbTx' : '.antNbRx');
+    if (k) {
+      const kr = k.getBoundingClientRect();
+      b.style.left = Math.max(8, Math.min(kr.left + window.scrollX, window.innerWidth - b.offsetWidth - 8)) + 'px';
+    }
   } else {
     $('antBlatt').style.top = $('antBlatt').style.left = '';
   }
@@ -4856,6 +4876,7 @@ function antWaehlen(senden, name) {
   if (senden && antSendet()) { return; }
   link.send(`antenna_${senden ? 'tx' : 'rx'}:${state.trx},${name}`);
   $('antMeldung').textContent = '';
+  if (antNb()) { antZu(); }
 }
 
 function antHolen() {
@@ -4888,7 +4909,14 @@ link.addEventListener('antfehler', (e) => {
 });
 link.addEventListener('state', () => { if (ant.offen) { antBlattFuellen(); } });
 link.addEventListener('ready', () => setTimeout(antHolen, 300));
-$('antPille').addEventListener('click', () => { if (ant.offen) { antZu(); } else { antAuf(); } });
+$('antPille').addEventListener('click', (e) => {
+  const nur = !antNb() ? null
+    : e.target.closest('.antNbTx') ? 'tx' : e.target.closest('.antNbRx') ? 'rx' : null;
+  if (ant.offen && ant.nur === nur) { antZu(); return; }
+  ant.nur = nur;
+  ant.gebaut = null;
+  antAuf();
+});
 $('antSchleier').addEventListener('click', antZu);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ant.offen) { antZu(); } });
 // Am Desktop schliesst ein Klick daneben.

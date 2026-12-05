@@ -1207,7 +1207,7 @@ body.nb .cursor::before{left:-5px!important;border-left:6px solid transparent!im
    jede Auswahl (.chip.on), kein Rot, kein Auswahl-Blau. Gesperrt (beim
    Senden) ist gedaempft, nicht farbig. Am Desktop eine Zeile in „Combined". */
 .antZeile{display:flex;gap:8px;align-items:center}
-.antZeile[hidden],.antBlatt[hidden],.antSchleier[hidden]{display:none}
+.antZeile[hidden],.antBlatt[hidden],.antSchleier[hidden],.antBlatt .chips[hidden],.antBlatt .caps[hidden]{display:none}
 .antPille{flex:none;padding:0 14px;gap:8px;font-family:var(--mono)}
 .antPille small{font-size:var(--f-caption);letter-spacing:.14em;color:#7e7e85;font-family:inherit}
 .antPille.on small{color:#3a2a08}
@@ -2039,6 +2039,11 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtSliceZeile .antPille,body.nb #dtCombined .dtSliceZeile #antPille.chip{height:20px;min-height:0;padding:0 2px;gap:8px;background:none!important;
     border:0!important;box-shadow:none!important;color:#4a7ba8!important;font:700 11px var(--mono)}
   body.nb .dtSliceZeile .antPille small{display:none}
+  /* Runde 71: RX- und TX-Knopf wie m_rxAntBtn/m_txAntBtn, Abstand 3 + 2x2 */
+  body.nb .dtSliceZeile #antPille.chip{gap:0;padding:0}
+  body.nb .dtSliceZeile .antNbRx,body.nb .dtSliceZeile .antNbTx{padding:0 2px}
+  body.nb .dtSliceZeile .antNbTx{margin-left:3px;color:#c25a5c}
+  body.nb #dtCombined .dtSliceZeile #antPille.tot .antNbTx{color:inherit}
   body.nb #dtCombined .dtSliceZeile #antPille.tot{color:#58585e!important}
 }
 
