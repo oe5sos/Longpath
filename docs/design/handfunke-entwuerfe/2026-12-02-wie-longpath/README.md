@@ -892,3 +892,11 @@ alle sichtbar, wie die Vorgabe am Mac. Martin hat am Mac „Own decoder“
 aus; die App übernimmt das nicht von selbst, weil sonst die FT8-Rufzeichen
 ohne sichtbaren Grund fehlen würden. Die Gegenprobe mit der alten Fassung
 fällt um.
+
+## Runde 86 — ⚙ am BANDWIDTH FILTER (05.12.)
+
+Das ⚙ im Panelkopf öffnet jetzt das Menü wie
+`BandwidthFilterApplet::baueOptionsMenue`: „Passband scheme“ mit „Like
+panadapter“ (Vorgabe, folgt dem Spectrum scheme), einem Trennstrich und
+den sechs Schemata. Standard ist das kAccent-Glas des Panels. Vorher war
+das ⚙ ohne Funktion.

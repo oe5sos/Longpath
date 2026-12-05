@@ -311,7 +311,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       const xl = hat ? hzZuX(g, sp, b.lo) : 0, xh = hat ? hzZuX(g, sp, b.hi) : 0;
       // Durchlass folgt dem Spectrum scheme des Panadapters (Bote, Vorgabe
       // kFolgtPanadapter); Standard = kAccent-Glas.
-      const sch = anzeige && anzeige.durchlass && anzeige.durchlass[anzeige.lesen().pSchema];
+      const bwWahl = bwMerk().schema;
+      const sch = anzeige && anzeige.durchlass && anzeige.durchlass[bwWahl || anzeige.lesen().pSchema];
       const rgba = (h, a) => 'rgba(' + parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16) + ',' + a.toFixed(3) + ')';
       if (hat && sch) {
         const gr = ctx.createLinearGradient(0, 0, 0, H);
@@ -1720,6 +1721,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       k.append(fk);
       gebaut.push(fk);
       const optK = fk.querySelector('.dtFkOpt');
+      // ⚙ am BANDWIDTH FILTER (Runde 86) wie baueOptionsMenue: Passband
+      // scheme -- „Like panadapter" (Vorgabe), Trennstrich, die sechs Schemata.
+      if (optK && k.closest('.dtBwPnl')) {
+        optK.title = 'Options — passband scheme';
+        menueTafel(optK, () => {
+          const w = bwMerk().schema;
+          const L = ['Standard', 'FT8 amber', 'Brass (muted)', 'Teal green', 'Slate blue', 'Night'];
+          const setz = (v) => { const m = bwMerk(); if (v === null) { delete m.schema; } else { m.schema = v; } bwMerken(m); };
+          return [{ t: 'Passband scheme', unter: () => [
+            { t: 'Like panadapter', an: !w, tun: () => setz(null), tip: 'Follow the spectrum scheme of the panadapter.' }, '-',
+            ...L.map((n) => ({ t: n, an: w === n, tun: () => setz(n) }))] }];
+        });
+      }
       if (optK && sMeter && k.closest('.meter')) {
         optK.title = 'Optionen — Quelle und Spitzenhaltung';
         sMeterFlyout(optK);

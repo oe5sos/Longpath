@@ -422,6 +422,13 @@ console.log('\nBandwidth Filter\n');
     [...document.querySelectorAll('#modes .chip')].find(c => c.textContent === 'LSB').click(); await w(600);
     o.lsb = [f('lo').value, f('hi').value, JSON.stringify(window.__link.st.filter[0])];
     [...document.querySelectorAll('#modes .chip')].find(c => c.textContent === 'USB').click(); await w(400);
+    // ⚙: Passband scheme (Runde 86)
+    p.querySelector('.dtFkOpt').click();
+    const qe = (t) => [...document.querySelectorAll('.dtQEintrag')].find(x => x.querySelector('.dtQText').textContent === t);
+    qe('Passband scheme').dispatchEvent(new PointerEvent('pointerenter'));
+    o.bwFolgt = qe('Like panadapter').querySelector('.dtQHaken').textContent;
+    qe('Night').click();
+    o.bwSchema = JSON.parse(localStorage.getItem('handfunke.bw') || '{}').schema;
     // ✕ schliesst, „+" holt zurueck
     p.querySelector('.dtFkZu').click(); o.zu = p.getBoundingClientRect().height === 0;
     document.querySelector('.dtPlus').click();
@@ -437,6 +444,7 @@ console.log('\nBandwidth Filter\n');
   pruefe('VAR 2 per Rechtsklick abgelegt und zurueckgeholt', /k$|^\d+$/.test(r.var2) && r.zurueck.includes(String(r.gezogen)), r.var2 + ' ' + r.zurueck);
   pruefe('SPAN schaltet AUTO → 4/10/20/40 kHz → AUTO', r.span === '4 kHz|10 kHz|20 kHz|40 kHz|AUTO', r.span);
   pruefe('LSB: LOW = nahe Kante ohne Vorzeichen', r.lsb[0] === '100 Hz', r.lsb.join(' '));
+  pruefe('⚙ Passband scheme: Grund „Like panadapter", Night gemerkt', r.bwFolgt === '✓' && r.bwSchema === 'Night', r.bwFolgt + ' ' + r.bwSchema);
   pruefe('✕ schliesst, „+" holt es zurueck', r.zu && r.plus && r.wieder);
 }
 
