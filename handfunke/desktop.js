@@ -309,7 +309,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       marken.forEach((hz) => ctx.fillRect(hzZuX(g, sp, hz), g.t - 6, 1, bot - g.t + 7));
       const hat = b.lo !== null;
       const xl = hat ? hzZuX(g, sp, b.lo) : 0, xh = hat ? hzZuX(g, sp, b.hi) : 0;
-      if (hat) {
+      // Durchlass folgt dem Spectrum scheme des Panadapters (Bote, Vorgabe
+      // kFolgtPanadapter); Standard = kAccent-Glas.
+      const sch = anzeige && anzeige.durchlass && anzeige.durchlass[anzeige.lesen().pSchema];
+      const rgba = (h, a) => 'rgba(' + parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16) + ',' + a.toFixed(3) + ')';
+      if (hat && sch) {
+        const gr = ctx.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, rgba(sch[0], sch[1])); gr.addColorStop(1, rgba(sch[0], sch[2]));
+        ctx.fillStyle = gr; ctx.fillRect(xl, 0, Math.max(1, xh - xl), H);
+        ctx.fillStyle = rgba(sch[3], 190 / 255); ctx.fillRect(xl, 0, 1, H); ctx.fillRect(xh, 0, 1, H);
+      } else if (hat) {
         const gr = ctx.createLinearGradient(0, 0, 0, H);
         gr.addColorStop(0, 'rgba(74,123,168,' + (54 / 255).toFixed(3) + ')');
         gr.addColorStop(1, 'rgba(74,123,168,' + (24 / 255).toFixed(3) + ')');
@@ -599,7 +608,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
             return z;
           } },
         nicht('Hold receive picture while transmitting'), nicht('TX passband in RX colour'),
-        { t: 'Spectrum scheme', unter: () => [], aus: true, tip: MAC_NUR },
+        { t: 'Spectrum scheme', unter: () => ['Standard', 'FT8 amber', 'Brass (muted)', 'Teal green', 'Slate blue', 'Night'].map((n) =>
+          ({ t: n, an: (o.pSchema || 'Standard') === n, tun: () => anzeige.setzen('pSchema', n) })) },
         { t: 'Waterfall scheme', unter: () => WF_SCHEMEN.map(([n, s]) =>
           ({ t: n, an: o.schema === s, tun: () => anzeige.setzen('schema', s) })) },
         { t: 'Waterfall speed', unter: () => TEMPI.map(([n, r]) =>

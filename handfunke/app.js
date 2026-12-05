@@ -1430,13 +1430,28 @@ const SCHEMEN = {
 // Runde 82: Anzeigezeile (zFreq/zS/zSwr wie panReadouts, Martins Stand
 // frequency an, smeter aus, swr an) und sSkala (DisplaySUnitsScale True).
 const ANZEIGE_GRUND = { schema: 'Default', gain: 100, black: 125, fill: 0, grid: true, rate: 1,
-  zFreq: true, zS: false, zSwr: true, sSkala: true, glatt: 1, spurMs: 2500 };
+  zFreq: true, zS: false, zSwr: true, sSkala: true, glatt: 1, spurMs: 2500, pSchema: 'Standard' };
 const anzeigeOpt = (() => {
   try { return Object.assign({}, ANZEIGE_GRUND, JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}')); }
   catch (e) { return Object.assign({}, ANZEIGE_GRUND); }
 })();
 if (!SCHEMEN[anzeigeOpt.schema]) { anzeigeOpt.schema = 'Default'; }
+// Farbschema::durchlassFuer (Farbschema.cpp): Flaeche, Alpha oben/unten,
+// Kante mit Alpha 190. Standard = Filterfarbe aus dem Setup (Stilblatt).
+const DURCHLASS_SCHEMEN = {
+  'FT8 amber': ['#e8862e', 0.48, 0.14, '#f0a050'],
+  'Brass (muted)': ['#a88a5c', 0.20, 0.03, '#c2924f'],
+  'Teal green': ['#2fa58a', 0.36, 0.10, '#5fc8ac'],
+  'Slate blue': ['#6a88a8', 0.32, 0.08, '#8aa4c0'],
+  'Night': ['#8a6a3a', 0.20, 0.04, '#7a5e36'],
+};
+const hexA = (h, a) => 'rgba(' + parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16) + ',' + a.toFixed(3) + ')';
 function zeileAnwenden() {
+  const sch = DURCHLASS_SCHEMEN[anzeigeOpt.pSchema], st = document.body.style;
+  if (sch) {
+    st.setProperty('--pd-o', hexA(sch[0], sch[1])); st.setProperty('--pd-u', hexA(sch[0], sch[2]));
+    st.setProperty('--pd-k', hexA(sch[3], 190 / 255));
+  } else { ['--pd-o', '--pd-u', '--pd-k'].forEach((k) => st.removeProperty(k)); }
   const b = document.body.classList;
   b.toggle('ohneFreqZeile', !anzeigeOpt.zFreq);
   b.toggle('ohneSZeile', !anzeigeOpt.zS);
@@ -5844,7 +5859,7 @@ function bwAusschnitt(vonHz, bisHz, punkte) {
 
 desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
-  anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile },
+  anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile, durchlass: DURCHLASS_SCHEMEN },
   spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   spotMenue: (z, x, y) => spotMenueZeigen(z, x, y, true),
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen

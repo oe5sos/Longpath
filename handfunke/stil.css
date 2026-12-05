@@ -1112,10 +1112,12 @@ body.nb .durchlass{background:rgba(0,180,216,.31)}
    bis an den Bandplan, Kanten #00d4ff alpha 130; im Wasserfall die helle
    Tuenche kPassbandWash #dce6f0 alpha 60, Kanten kPassbandEdgeLight alpha
    165; ueber Bandplan und Skala nichts. */
+/* Runde 84: Spectrum scheme (⚙) ueber --pd-o/--pd-u/--pd-k (Flaeche oben,
+   unten, Kante im Spektrum); Standard = die Werte oben. */
 body.nb .durchlass{border:none;background:
-  linear-gradient(to bottom,rgba(0,212,255,.51) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) left top/1px 100% no-repeat,
-  linear-gradient(to bottom,rgba(0,212,255,.51) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) right top/1px 100% no-repeat,
-  linear-gradient(to bottom,rgba(0,180,216,.314) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.235) var(--wf-o,60%))}
+  linear-gradient(to bottom,var(--pd-k,rgba(0,212,255,.51)) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) left top/1px 100% no-repeat,
+  linear-gradient(to bottom,var(--pd-k,rgba(0,212,255,.51)) 0 var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.647) var(--wf-o,60%)) right top/1px 100% no-repeat,
+  linear-gradient(to bottom,var(--pd-o,rgba(0,180,216,.314)) 0,var(--pd-u,rgba(0,180,216,.314)) var(--spek-u,55%),transparent var(--spek-u,55%) var(--wf-o,60%),rgba(220,230,240,.235) var(--wf-o,60%))}
 /* Mittellinie 2 px #00d4ff alpha 220 durch Spektrum und Wasserfall,
    Dreieck 12 x 10 in #00d4ff (kTriHalf 6, kTriH 10). */
 body.nb .cursor{width:2px!important;margin-left:-1px;background:rgba(0,212,255,.863)!important}
@@ -1564,7 +1566,7 @@ svg .tlK text{fill:#c4c4ca}
   /* S-meter readout (Runde 82): wie SWR, Wert mind. 92 breit, Balken in
      kAmberText, dBm versal 9 px kAmberDim mind. 64 breit; 12 px Luft. */
   body.nb .vfo .panS{display:flex;align-items:center;gap:8px;margin:0 12px 0 auto}
-  body.nb .vfo .panS + .panSwr{margin-left:0}
+  body.nb:not(.ohneSZeile) .vfo .panS + .panSwr{margin-left:0}
   body.nb .panS .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#6b5630}
   body.nb #panSW{font:500 22px/1 ui-monospace,"SF Mono",Menlo,monospace;min-width:92px;color:#6b5630}
   body.nb #panSDbm{min-width:64px}

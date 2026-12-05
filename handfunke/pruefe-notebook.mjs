@@ -243,12 +243,22 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
     // Runde 82: Anzeigezeile wie panReadouts (Grund: Frequenz + SWR, S aus)
     const sicht = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
     o.zeileVor = [sicht('panS'), sicht('panSwr')];
+    // SWR steht rechts, auch wenn S aus ist (Runde 84: rutschte neben „MHz")
+    o.swrRechts = document.getElementById('panSwr').getBoundingClientRect().left - document.querySelector('#dtMitte .vfo .unit').getBoundingClientRect().right;
     eintrag('S-meter readout').click();
     document.querySelector('.dtPanOpt').click(); eintrag('SWR readout').click();
     o.zeileNach = [sicht('panS'), sicht('panSwr')];
     document.querySelector('.dtPanOpt').click(); o.sHaken = eintrag('S-meter readout').querySelector('.dtQHaken').textContent;
     eintrag('S-units on the scale').click();
     o.sSkala = JSON.parse(localStorage.getItem('handfunke.anzeige') || '{}').sSkala;
+    document.querySelector('.dtPanOpt').click();
+    // Runde 84: Spectrum scheme setzt die Durchlassfarbe
+    eintrag('Spectrum scheme').dispatchEvent(new PointerEvent('pointerenter'));
+    eintrag('Teal green').click();
+    o.pd = getComputedStyle(document.body).getPropertyValue('--pd-o').trim();
+    document.querySelector('.dtPanOpt').click(); eintrag('Spectrum scheme').dispatchEvent(new PointerEvent('pointerenter'));
+    eintrag('Standard').click();
+    o.pdStd = getComputedStyle(document.body).getPropertyValue('--pd-o').trim();
     document.querySelector('.dtPanOpt').click();
     eintrag('Passband magnifier').click(); o.lupe = document.body.classList.contains('lupe');
     o.menueZu = !document.querySelector('.dtQMenue');
@@ -295,8 +305,10 @@ console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
     && r.menue[r.menue.length - 1] === 'All display settings…', r.menue.join('|'));
   pruefe('was TCI nicht kann, ist gesperrt', r.gesperrt);
   pruefe('Anzeigezeile: Grund S aus, SWR an', !r.zeileVor[0] && r.zeileVor[1], JSON.stringify(r.zeileVor));
+  pruefe('SWR steht rechts, nicht neben „MHz"', r.swrRechts > 200, String(Math.round(r.swrRechts)));
   pruefe('S-meter / SWR readout schalten', r.zeileNach[0] && !r.zeileNach[1] && r.sHaken === '✓', JSON.stringify(r.zeileNach) + r.sHaken);
   pruefe('S-units on the scale aus gemerkt', r.sSkala === false, String(r.sSkala));
+  pruefe('Spectrum scheme Teal green faerbt den Durchlass, Standard nimmt es zurueck', r.pd === 'rgba(47,165,138,0.360)' && r.pdStd === '', r.pd + ' / ' + r.pdStd);
   pruefe('Passband magnifier schaltet MAG und schliesst', r.lupe && r.menueZu);
   pruefe('Untermenue oeffnet neben dem Eintrag', r.unter === 2, String(r.unter));
   pruefe('Waterfall scheme Night gemerkt', r.nacht === 'Night', r.nacht);

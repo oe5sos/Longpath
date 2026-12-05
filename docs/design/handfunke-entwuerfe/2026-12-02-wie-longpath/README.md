@@ -870,3 +870,14 @@ Beide Untermenüs sind jetzt wählbar, mit den Werten des Macs:
 
 Grund wie Martins Mac: Light, 2500 ms. Das Bild bleibt also so, wie es
 war. Die Gegenprobe mit der alten Fassung fällt um.
+
+## Runde 84 — Spectrum scheme und ein Fehler aus Runde 82 (05.12.)
+
+- **Spectrum scheme** im ⚙ ist wählbar, nach `Farbschema::durchlassFuer`:
+  FT8 amber, Brass (muted), Teal green, Slate blue und Night mit Fläche
+  (Alpha oben/unten) und Kante (Alpha 190). Standard bleibt Martins
+  Filterfarbe. Das BANDWIDTH FILTER-Panel folgt, wie am Mac voreingestellt
+  (`Bote`, kFolgtPanadapter).
+- **Fehler behoben**: Bei ausgeschaltetem S-meter readout (Grundstand)
+  rutschte SWR in der Frequenzzeile nach links neben „MHz“. In der
+  Gegenprobe stand SWR 8 px neben MHz, jetzt rechts.
