@@ -3,7 +3,7 @@
 //
 // Longpath-eigener TCI-Befehl (2026-10-05):
 //
-//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>;
+//     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,<alter>,<farbe>,<db>,<kommentar>;
 //                     spots_ok:<anzahl>;
 //                  oder spots_err:<grund>;
 //
@@ -146,8 +146,45 @@ private slots:
         // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 7);
+        QCOMPARE(f.size(), 9);
         QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
+        // dB und Kommentar (2026-12-05): ein Cluster-Spot ohne Messung hat
+        // ein LEERES dB-Feld, keine erfundene Null.
+        QVERIFY2(f.at(7).isEmpty(), qPrintable(f.at(7)));
+    }
+
+    /// Ein eigener FT8-Fund bringt dB und Nachricht mit, wie das Ft8Applet
+    /// sie zeigt -- und ein Komma im Kommentar zerlegt die Zeile nicht.
+    void eigenerFundBringtDbUndNachricht()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotModel* sm = model.spotModel();
+        QVERIFY(sm);
+        QMap<QString, QString> kvs;
+        kvs.insert(QStringLiteral("callsign"), QStringLiteral("JA1QRS"));
+        kvs.insert(QStringLiteral("rx_freq"), QStringLiteral("14.101235"));
+        kvs.insert(QStringLiteral("mode"), QStringLiteral("FT8"));
+        kvs.insert(QStringLiteral("source"), QStringLiteral("Longpath"));
+        kvs.insert(QStringLiteral("snr"), QStringLiteral("-12"));
+        kvs.insert(QStringLiteral("comment"), QStringLiteral("FT8  CQ JA1QRS PM95, test"));
+        kvs.insert(QStringLiteral("lifetime_seconds"), QStringLiteral("120"));
+        sm->applySpotStatus(7, kvs);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("spots:0;"));
+        QVERIFY2(warteAuf(QStringLiteral("spots_ok:")), "Keine Abschlusszeile");
+        const QStringList z = zeilenMit(QStringLiteral("spot_zeile:"));
+        QCOMPARE(z.size(), 1);
+        const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
+                                  .chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 9);
+        QCOMPARE(f.at(2), QStringLiteral("JA1QRS"));
+        QCOMPARE(f.at(7), QStringLiteral("-12"));
+        QCOMPARE(f.at(8), QStringLiteral("FT8 CQ JA1QRS PM95 test"));
     }
 
     /// Ein leeres Band ist eine Antwort, kein Schweigen.

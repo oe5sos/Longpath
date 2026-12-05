@@ -3317,8 +3317,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // abgestimmt.
         //
         //     spots:<rx>;  -> spot_zeile:<nr>,<hz>,<ruf>,<mode>,<quelle>,
-        //                         <alter sek>,<#rrggbb>;   je Spot, nach
-        //                         Frequenz (Farbe seit 2026-12-04)
+        //                         <alter sek>,<#rrggbb>,<db>,<kommentar>;
+        //                         je Spot, nach Frequenz (Farbe seit
+        //                         2026-12-04, dB und Kommentar seit 12-05)
         //                     spots_ok:<anzahl>;
         //
         // EINMALIGE ABFRAGE, kein Abonnement. Ein Abonnement muesste beim
@@ -3422,14 +3423,25 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Internet. Ein Semikolon darin wuerde die Zeile
                     // vorzeitig beenden -- und was danach kommt, liest die
                     // Gegenseite als neuen Befehl.
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7;")
+                    // Felder 8 und 9 (2026-12-05): dB und Kommentar, wie das
+                    // Ft8Applet sie zeigt ("UTC dB DT Freq Message"); bei
+                    // einem eigenen Fund steht im Kommentar "FT8  <Nachricht>".
+                    // dB leer = nicht gemessen (Cluster), nie eine erfundene 0.
+                    const auto sp = alle.constFind(x.index);
+                    const int snr = sp != alle.constEnd() ? sp->snrDb : kSpotKeinSnr;
+                    const QString kommentar = sp != alle.constEnd()
+                        ? sp->comment.simplified() : QString();
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
                                      TciFeld::sicher(x.mode),
                                      TciFeld::sicher(x.quelle))
                                 .arg(x.alterSek)
-                                .arg(farbeVon(x)));
+                                .arg(farbeVon(x),
+                                     snr == kSpotKeinSnr ? QString()
+                                                         : QString::number(snr),
+                                     TciFeld::sicher(kommentar)));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
