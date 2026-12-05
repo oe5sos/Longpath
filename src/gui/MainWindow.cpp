@@ -21548,14 +21548,27 @@ void MainWindow::bereiteContestFensterVor()
                                          QStringLiteral("127.0.0.1")).toString())) {
             bindAddr = QHostAddress(QHostAddress::LocalHost);
         }
-        if (m_rigctldServer->start(bindAddr, port)) {
-            m_rigctldServer->setPttAllowed(
-                s.value(QStringLiteral("RigctldAllowPtt"), QStringLiteral("False")).toString()
-                == QStringLiteral("True"));
+        const bool ptt =
+            s.value(QStringLiteral("RigctldAllowPtt"), QStringLiteral("False")).toString()
+            == QStringLiteral("True");
+        const auto starte = [this, bindAddr, port, ptt]() {
+            if (!m_rigctldServer || m_rigctldServer->isListening()) { return true; }
+            if (!m_rigctldServer->start(bindAddr, port)) { return false; }
+            m_rigctldServer->setPttAllowed(ptt);
             qInfo() << "Contest logbook: rigctld server started for this session on port" << port;
-        } else {
-            qWarning() << "Contest logbook: rigctld server could not start on port" << port
-                       << "-- the logbook will show CAT as disconnected";
+            return true;
+        };
+        // Haelt ein verwaister rigctld den Port, beendet ihn das
+        // Contestprogramm beim Oeffnen der Datenbank -- also erst NACH
+        // dieser Funktion (2026-12-05). Darum einmal nachfassen, sonst
+        // bliebe CAT beim ersten Oeffnen tot.
+        if (!starte()) {
+            QTimer::singleShot(2000, this, [starte, port]() {
+                if (!starte()) {
+                    qWarning() << "Contest logbook: rigctld server could not start on port" << port
+                               << "-- the logbook will show CAT as disconnected";
+                }
+            });
         }
     }
 #endif
