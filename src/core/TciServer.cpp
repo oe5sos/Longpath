@@ -3192,10 +3192,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // Longpath-eigener Befehl, so wie `spectrum_span` einer ist. Die
         // Handfunke schickt ihn, Longpath schreibt den Eintrag.
         //
-        //     log_qso:<rufzeichen>[,<rst gesendet>[,<rst empfangen>]];
+        //     log_qso:<rufzeichen>[,<rst gesendet>[,<rst empfangen>[,<kommentar>]]];
         //     -> log_qso_ok:<rufzeichen>;   oder   log_qso_err:<grund>;
         //
-        // WARUM NUR DAS RUFZEICHEN UND RST: Frequenz, Band, Betriebsart und
+        // Der Kommentar (2026-12-05) ist das Feld „comment“ neben SENT/RCVD
+        // im RotorLogbookPanel. Was nach dem dritten Komma kommt, gehoert
+        // ganz dazu -- ein Komma im Text schneidet nichts ab. Ein aelteres
+        // Longpath nimmt nur die ersten drei Felder und laesst ihn weg.
+        //
+        // WARUM NUR DAS RUFZEICHEN, RST UND KOMMENTAR: Frequenz, Band, Betriebsart und
         // Zeit nimmt Longpath aus dem laufenden Zustand -- genau wie das Pult
         // es tut (RotorLogbookPanel). Wuerde die Seite sie mitschicken,
         // koennte sie etwas anderes eintragen, als das Geraet gerade macht,
@@ -3246,6 +3251,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 e.rstRcvd = a.value(2, QStringLiteral("59")).trimmed().left(8);
                 if (e.rstSent.isEmpty()) { e.rstSent = QStringLiteral("59"); }
                 if (e.rstRcvd.isEmpty()) { e.rstRcvd = QStringLiteral("59"); }
+                e.comment = a.mid(3).join(QLatin1Char(',')).trimmed().left(200);
 
                 if (SliceModel* sl = m_model ? m_model->activeSlice() : nullptr) {
                     e.freqMHz = sl->frequency() / 1e6;

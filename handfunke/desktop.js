@@ -585,6 +585,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         if (rstS) { hin(rstS, rap); }
         rap.insertAdjacentHTML('beforeend', '<span class="caps">RCVD</span>');
         if (rstE) { hin(rstE, rap); }
+        // „comment“ rechts daneben, der Rest der Zeile (m_comment, Streckung 1).
+        const km = $('qsoKommentar');
+        if (km) { hin(km, rap); }
         const logQso = mk('<button type="button" class="dtRlLogQso">Log QSO</button>');
         rap.after(logQso);
         gebaut.push(logQso);

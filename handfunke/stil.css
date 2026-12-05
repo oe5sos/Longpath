@@ -451,6 +451,8 @@ footer .warn{color:var(--warn)}
   background:var(--inset);border:1px solid rgba(0,0,0,.8);color:var(--text);
   font:600 19px/1 var(--mono);box-shadow:inset 0 2px 5px rgba(0,0,0,.85)}
 #qsoBlatt .rstfeld input:focus{outline:none;border-color:var(--accent)}
+#qsoBlatt .kommentarfeld{margin-top:10px}
+#qsoBlatt .kommentarfeld input{text-align:left;padding:0 14px;font:400 17px -apple-system,system-ui,sans-serif;letter-spacing:0}
 #qsoBlatt .automatisch{display:flex;flex-direction:column;gap:3px;
   padding:9px 11px;border-radius:10px;background:rgba(255,255,255,.025);
   border:1px solid rgba(255,255,255,.05)}
@@ -2206,6 +2208,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     font:400 11px -apple-system,system-ui,sans-serif;color:#dcdce1;background:linear-gradient(#000,#08080c);
     border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07);border-radius:7px}
   body.nb .dtRlRapport input:focus{outline:none;border-color:#4a7ba8}
+  body.nb .dtRlRapport #qsoKommentar{flex:1 1 70px;min-width:70px;width:auto;text-align:left;padding:2px 6px}
   body.nb .dtRlLogQso{width:100%;min-height:30px;color:#d8a55f;border-color:#6b5426}
   body.nb #dtRotorLog #qsoMeldung{font-size:11px;color:#a6a6ac;margin:0;text-align:left}
   body.nb #dtRotorLog #qsoMeldung:empty{display:none}

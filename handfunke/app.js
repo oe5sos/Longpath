@@ -4059,7 +4059,12 @@ function qsoEintragen() {
   // Durch feld(): ein Semikolon im Rufzeichen macht aus dem Eintrag
   // einen zweiten Befehl -- und der naechste in der Zeile waere der
   // Sendebefehl. Begruendung bei feld() in tci.js.
-  link.send(`log_qso:${feld(ruf)},${feld(rs)},${feld(re)}`);
+  // Der Kommentar wie „comment“ im RotorLogbookPanel (2026-12-05): ein
+  // Komma darf bleiben -- Longpath nimmt alles nach dem dritten Komma als
+  // EINEN Text. Das Semikolon und Steuerzeichen nicht (siehe feld()).
+  const km = ($('qsoKommentar') ? $('qsoKommentar').value : '')
+    .replace(/[;\r\n\t\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  link.send(`log_qso:${feld(ruf)},${feld(rs)},${feld(re)}${km ? ',' + km : ''}`);
   // Kommt keine Antwort, bleibt es nicht bei "wird eingetragen" stehen.
   // Eine Anzeige, die ewig auf dem Zwischenstand verharrt, liest sich wie
   // ein Erfolg.
@@ -4080,6 +4085,7 @@ link.addEventListener('qso', (e) => {
     $('qsoMeldung').textContent = `${d.text} eingetragen`;
     $('qsoMeldung').className = 'ok';
     $('qsoRuf').value = '';
+    if ($('qsoKommentar')) { $('qsoKommentar').value = ''; }
     dupeZeigen({ text: '', art: '' });
     dupeOffen = '';
     // Der Beleg: der eigene Kontakt steht jetzt als erste Zeile in der

@@ -744,3 +744,14 @@ Am Notebook stand aber eine einzige blaue Pille „ANT2ANT1“, bei gleichen Ant
 „ANT1“. Jetzt wie m_rxAntBtn/m_txAntBtn: zwei flache Knöpfe, RX #4a7ba8, TX #c25a5c,
 immer beide; jeder öffnet nur seine Liste, links unter dem Knopf, und eine Wahl schließt sie.
 Bild: 71-antenne-rx-tx.png
+
+## Runde 72 — Kommentar beim Eintragen wie „comment“ im RotorLogbookPanel
+
+Am Mac steht rechts neben SENT/RCVD ein Feld „comment“ (m_comment, Streckung 1), es landet als
+ADIF COMMENT im Logbuch und wird nach dem Eintragen geleert. In der App fehlte es.
+- Longpath: `log_qso:<ruf>,<rst s>,<rst r>[,<kommentar>]` — alles nach dem dritten Komma ist EIN Text
+  (Kommas bleiben), höchstens 200 Zeichen. Älteres Longpath lässt ihn weg. Dock mit Prüfstand
+  (tst_tci_qso_eintragen: derKommentarKommtMit, ohneKommentarKeinFeld), Gegenprobe rot.
+- App: Feld am Notebook in der SENT/RCVD-Zeile, am Telefon unter den RST-Feldern; `;` und
+  Steuerzeichen werden zu Leerzeichen; nach „eingetragen“ leer.
+Bild: 72-log-kommentar.png

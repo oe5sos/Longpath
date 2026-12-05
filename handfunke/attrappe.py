@@ -500,7 +500,10 @@ class Verbindung(threading.Thread):
             else:
                 rs = args[1] if len(args) > 1 and args[1] else '59'
                 re_ = args[2] if len(args) > 2 and args[2] else '59'
-                print(f'  {self.addr[1]}: log_qso {ruf} {rs}/{re_}')
+                # Ab 2026-12-05 darf ein Kommentar folgen; Kommas darin
+                # gehoeren zum Text, wie am Server.
+                km = ','.join(args[3:]).strip()
+                print(f'  {self.addr[1]}: log_qso {ruf} {rs}/{re_}' + (f' «{km}»' if km else ''))
                 self.sende_text(f'log_qso_ok:{ruf};')
                 # Eingetragenes merken, damit `log_last` und `log_dup`
                 # etwas zu sagen haben. Nur im Speicher dieser Attrappe —
