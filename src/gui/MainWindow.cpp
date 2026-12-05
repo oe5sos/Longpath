@@ -21531,9 +21531,26 @@ void MainWindow::bereiteContestFensterVor()
             showToast(text, warnung ? ToastSeverity::Warning : ToastSeverity::Info,
                       warnung ? 10000 : 6000);
         });
+        // Haelt Longpath den 590 selbst (Begleitgeraet oder als Funkgeraet),
+        // fragt das Logbuch bei dessen rigctld mit, statt den Anschluss ein
+        // zweites Mal zu oeffnen. Nachgesehen statt abonniert: Ein- und
+        // Ausschalten haben kein gemeinsames Signal.
+        const auto begleiter = [this]() {
+            auto* rig = m_radioModel ? m_radioModel->companionRig() : nullptr;
+            const auto* client = rig && (rig->aktiv() || rig->catBetrieb()) ? rig->client() : nullptr;
+            const QString host = client ? client->host() : QString();
+            const bool hier = host == QStringLiteral("127.0.0.1") || host == QStringLiteral("localhost")
+                              || host == QStringLiteral("::1");
+            m_contestFenster->setzeBegleitRigPort(hier ? client->port() : 0);
+        };
+        auto* begleiterUhr = new QTimer(m_contestFenster);
+        connect(begleiterUhr, &QTimer::timeout, this, begleiter);
+        begleiterUhr->start(2000);
+        begleiter();
     }
 
-    // Das Contestprogramm liest die Frequenz ueber rigctld (4532). Laeuft
+    // Ohne eigenes Funkgeraet in seinen Einstellungen liest das
+    // Contestprogramm die Frequenz ueber rigctld (4532). Laeuft
     // Longpaths Server nicht (Vorgabe RigctldEnabled=False), wird er fuer
     // diese Sitzung gestartet -- NUR lesend, PTT bleibt beim Schalter
     // RigctldAllowPtt (Vorgabe aus; Betreiber 2026-11-01: "Nein, nur
