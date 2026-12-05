@@ -375,12 +375,46 @@ void MainWindow::setKiwiSolo(bool on)
 namespace {
 const QString kKiwiEvictingKey = QStringLiteral("KiwiEvictingReceivers");
 const QString kKiwiVolumesKey = QStringLiteral("KiwiVolumes");   // "id=dB;..."
-// Die Gruppe ueber Neustarts: Endpunkte, ";"-getrennt. Kein Verbinden beim Start.
+// Die Gruppe ueber Neustarts, ";"-getrennt. Je Kiwi "Endpunkt|km" und, wenn
+// bekannt, "|lat|lon". Aeltere Stände haben nur den Endpunkt; sie bleiben gueltig.
 const QString kKiwiGroupKey = QStringLiteral("KiwiGroup/Members");
+struct KiwiSavedMember {
+    QString endpoint;
+    double km{-1.0};
+    bool hasPos{false};
+    double lat{0.0};
+    double lon{0.0};
+};
+QVector<KiwiSavedMember> kiwiSavedMembers()
+{
+    QVector<KiwiSavedMember> out;
+    const QStringList records = AppSettings::instance().value(kKiwiGroupKey).toString()
+        .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    for (const QString& record : records) {
+        const QStringList f = record.split(QLatin1Char('|'));
+        KiwiSavedMember m;
+        m.endpoint = f.value(0);
+        if (m.endpoint.isEmpty()) { continue; }
+        bool okKm = false;
+        const double km = f.value(1).toDouble(&okKm);
+        if (okKm) { m.km = km; }
+        bool okLat = false, okLon = false;
+        const double lat = f.value(2).toDouble(&okLat);
+        const double lon = f.value(3).toDouble(&okLon);
+        if (okLat && okLon) {
+            m.hasPos = true;
+            m.lat = lat;
+            m.lon = lon;
+        }
+        out.append(m);
+    }
+    return out;
+}
 QStringList kiwiSavedEndpoints()
 {
-    return AppSettings::instance().value(kKiwiGroupKey).toString()
-        .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    QStringList ends;
+    for (const KiwiSavedMember& m : kiwiSavedMembers()) { ends << m.endpoint; }
+    return ends;
 }
 }
 
@@ -917,9 +951,8 @@ void MainWindow::openKiwiHearingDialog()
         // Die Hoerliste wird sonst nur bei Ereignissen neu gezeichnet, die
         // Verdikte aendern sich aber mit der Zeit. Der Takt haengt am Fenster
         // und endet mit ihm.
-        constexpr int kKiwiHearingRefreshMs = 2000;
         auto* tick = new QTimer(dlg);
-        tick->setInterval(kKiwiHearingRefreshMs);
+        tick->setInterval(KiwiHearingDialog::kRefreshIntervalMs);
         connect(tick, &QTimer::timeout, this, [this]() { refreshKiwiHearingDialog(); });
         tick->start();
     }
@@ -1212,13 +1245,18 @@ static QString stateTextFor(KiwiSdrClient::State s)
 void MainWindow::saveKiwiGroup()
 {
     if (!m_kiwiSdrManager) { return; }
-    QStringList ends;
-    for (const QString& id : m_kiwiGroup.ids()) {
-        if (m_kiwiSdrManager->hasProfile(id)) {
-            ends << m_kiwiSdrManager->profile(id).endpoint;
+    QStringList records;
+    for (const KiwiGroupMember& member : m_kiwiGroup.members()) {
+        if (!m_kiwiSdrManager->hasProfile(member.id)) { continue; }
+        QStringList f{m_kiwiSdrManager->profile(member.id).endpoint,
+                      QString::number(member.km, 'f', 1)};
+        if (m_kiwiPositions.contains(member.id)) {
+            const QPointF pos = m_kiwiPositions.value(member.id);
+            f << QString::number(pos.x(), 'f', 5) << QString::number(pos.y(), 'f', 5);
         }
+        records << f.join(QLatin1Char('|'));
     }
-    AppSettings::instance().setValue(kKiwiGroupKey, ends.join(QLatin1Char(';')));
+    AppSettings::instance().setValue(kKiwiGroupKey, records.join(QLatin1Char(';')));
 }
 
 // "Pick for me": nimmt die freien Plaetze aus der geladenen Liste -- nah
@@ -1276,11 +1314,11 @@ void MainWindow::pickKiwisForListening()
 void MainWindow::restoreKiwiGroup()
 {
     if (!m_kiwiSdrManager || m_kiwiGroup.size() > 0) { return; }
-    for (const QString& endpoint : kiwiSavedEndpoints()) {
-        QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
-        if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(endpoint, endpoint); }
+    for (const KiwiSavedMember& m : kiwiSavedMembers()) {
+        QString id = m_kiwiSdrManager->profileIdForEndpoint(m.endpoint);
+        if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(m.endpoint, m.endpoint); }
         if (id.isEmpty()) { continue; }
-        addKiwiListener(id, -1.0, false, 0.0, 0.0);
+        addKiwiListener(id, m.km, m.hasPos, m.lat, m.lon);
     }
     refreshKiwiHearingDialog();
 }

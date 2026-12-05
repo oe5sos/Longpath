@@ -69,6 +69,9 @@ class KiwiHearingDialog : public QDialog {
 public:
     explicit KiwiHearingDialog(QWidget* parent = nullptr);
 
+    // Wie oft der Aufrufer die Zeilen neu meldet, solange das Fenster offen ist.
+    static constexpr int kRefreshIntervalMs = 2000;
+
     void setRows(const QVector<KiwiHearingRow>& rows);
     void pushWaterfallRow(const QString& id, const QVector<float>& binsDbm,
                           double lowHz, double highHz);
@@ -128,6 +131,9 @@ private:
     QTableWidget* m_table{nullptr};
     QHash<QString, Tile> m_tiles;
     QVector<QString> m_order;
+    // Was zuletzt gezeichnet wurde; setRows() zeichnet nichts neu, solange
+    // sich daran nichts aendert (sonst springt die Tabelle jeden Takt).
+    QString m_lastRowsSignature;
     double m_markHz{0.0};
     bool m_transmitting{false};
     int m_slotsFree{0};

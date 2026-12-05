@@ -316,6 +316,27 @@ int KiwiHearingDialog::miniRowsForTest(const QString& id) const
 
 void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
 {
+    // Alles, was gezeichnet wird, in einer Zeile je Kiwi. Gleicht sie der
+    // letzten, ist nichts zu tun: der Takt meldet jede Sekunde neu, und ein
+    // ungetreues Neuzeichnen wuerde Auswahl und Scrollen der Tabelle loeschen.
+    QStringList parts;
+    for (const KiwiHearingRow& r : rows) {
+        parts << QStringList{
+            r.id, r.name, QString::number(r.km, 'f', 1),
+            QString::number(r.lat, 'f', 5), QString::number(r.lon, 'f', 5),
+            QString::number(int(r.hasPosition)), r.stateText,
+            QString::number(int(r.connected)),
+            QString::number(int(r.result.verdict)), QString::number(r.result.rows),
+            QString::number(r.result.sUnits), QString::number(r.result.overS9Db),
+            QString::number(int(r.result.delayMeasured)),
+            QString::number(r.result.delayMs),
+            QString::number(int(r.primary)), QString::number(int(r.recording))}.join(
+                QStringLiteral("\x1f"));
+    }
+    const QString signature = parts.join(QStringLiteral("\x1e"));
+    if (signature == m_lastRowsSignature) { return; }
+    m_lastRowsSignature = signature;
+
     // Kacheln abgleichen: neue anlegen, bestehende nachfuehren (damit der
     // Wasserfall nicht jede Sekunde verschwindet), weggefallene entfernen.
     QSet<QString> wanted;

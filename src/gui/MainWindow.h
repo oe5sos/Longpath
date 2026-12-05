@@ -300,6 +300,7 @@ public:
     void kiwiGroupTxEdgeForTest(bool on) { kiwiGroupTxEdge(on); }
     void sendKiwiGroupTrackingForTest() { sendKiwiGroupTracking(); }
     void openKiwiHearingDialogForTest() { openKiwiHearingDialog(); }
+    void restoreKiwiGroupForTest() { restoreKiwiGroup(); }
     void setKiwiSoloForTest(bool on) { setKiwiSolo(on); }
     void adoptPickedKiwiForTest(const QString& endpoint, const QString& name)
     { adoptPickedKiwi(endpoint, name, 10.0, false, 0.0, 0.0); }

@@ -18,6 +18,7 @@
 #include <QtTest>
 #include <QSignalBlocker>
 #include <QListWidget>
+#include <QTableWidget>
 #include <QPushButton>
 #include <QPointer>
 #include <QRegularExpression>
@@ -28,6 +29,7 @@
 #include <vector>
 #include <QScopeGuard>
 
+#include "core/AppSettings.h"
 #include "core/AudioEngine.h"
 #include "core/KiwiGroup.h"
 #include "core/KiwiSdrManager.h"
@@ -642,6 +644,68 @@ private slots:
         dlg->removeButtonForTest(a)->click();
         QCOMPARE(mw->kiwiGroupForTest().size(), 0);
         QVERIFY(!mgr->isProfileListener(a));
+    }
+
+    // Die gemerkte Gruppe behaelt Entfernung und Lage ueber den Neustart. Ein
+    // Stand ohne diese Angaben (aeltere Version) laedt trotzdem.
+    void gemerkteGruppeBehaeltEntfernungUndLage()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+        const QString a = profile(mgr, "Linz", 30);
+        QVERIFY(mw->addKiwiListenerForTest(a, 60.0, true, 48.3, 14.3));
+        const QString saved = AppSettings::instance().value(
+            QStringLiteral("KiwiGroup/Members")).toString();
+        QVERIFY(saved.contains(QStringLiteral("|60.0|48.30000|14.30000")));
+
+        // Neustart: die gemerkte Gruppe steht in den Einstellungen, die Gruppe
+        // im Speicher ist leer. Das Entfernen des letzten Kiwi hat den Stand
+        // bereits geleert, deshalb wird er hier wieder eingetragen.
+        mw->removeKiwiListenerForTest(a);
+        QCOMPARE(mw->kiwiGroupForTest().size(), 0);
+        AppSettings::instance().setValue(QStringLiteral("KiwiGroup/Members"), saved);
+        mw->restoreKiwiGroupForTest();
+        QCOMPARE(mw->kiwiGroupForTest().size(), 1);
+        QCOMPARE(mw->kiwiGroupForTest().members().first().km, 60.0);
+
+        // Aelterer Stand: nur der Endpunkt.
+        mw->removeKiwiListenerForTest(a);
+        AppSettings::instance().setValue(QStringLiteral("KiwiGroup/Members"),
+                                         QStringLiteral("linz.example:8073"));
+        mw->restoreKiwiGroupForTest();
+        QCOMPARE(mw->kiwiGroupForTest().size(), 1);
+        QCOMPARE(mw->kiwiGroupForTest().members().first().km, -1.0);
+    }
+
+    // Der Takt meldet die Zeilen jede Sekunde neu. Unveraenderte Zeilen duerfen
+    // die Tabelle nicht neu aufbauen (sonst springt sie), geaenderte muessen
+    // sichtbar werden.
+    void gleicheZeilenZeichnenNichtNeuAberAenderungKommtAn()
+    {
+        KiwiHearingDialog dlg;
+        KiwiHearingRow r;
+        r.id = QStringLiteral("linz");
+        r.name = QStringLiteral("Linz");
+        r.km = 60.0;
+        r.stateText = QStringLiteral("Connected");
+        r.connected = true;
+        r.result.verdict = KiwiHearMeMeter::Verdict::Waiting;
+        dlg.setRows({r});
+        QTableWidgetItem* first = dlg.tableForTest()->item(0, 0);
+        QVERIFY(first);
+
+        dlg.setRows({r});
+        QCOMPARE(dlg.tableForTest()->item(0, 0), first);
+
+        r.result.verdict = KiwiHearMeMeter::Verdict::Nothing;
+        dlg.setRows({r});
+        QVERIFY(dlg.tableForTest()->item(0, 3)->text() != QString());
+        QCOMPARE(dlg.tileVerdictText(QStringLiteral("linz")),
+                 dlg.tableForTest()->item(0, 3)->text());
     }
 
     // Betreiber 2026-11-25: der Kiwi `93` trennt nach 10 s (Programm-Limit).
