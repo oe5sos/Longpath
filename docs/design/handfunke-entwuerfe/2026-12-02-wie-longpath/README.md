@@ -790,3 +790,11 @@ Bild: 76-worked.png
 Stationszeile im Rotor/Log wie `onCallsignEdited`: „Japan · 9152 km (from prefix)“; ein
 unbekanntes Prefix lässt sie leer (vorher „… keine Peilung — unbekanntes prefix“). Kilometer wie
 `m_roWeite` ohne Tausenderpunkt. Ein getippter Locator bleibt „Locator JN78 · 111 km“.
+
+## Runde 78 — „Flex am Mac in Benutzung“ statt „Keine Antwort“ (05.12.)
+
+Live gesehen: Longpath am Mac hat die Flex, die Brücke weist die App mit
+`tx_err:Flex ist am Mac in Benutzung` ab, das Blatt sagte aber „Keine
+Antwort“ bzw. „verlangt ein Token“. Jetzt steht dort der Grund. Attrappe
+`--belegt` spielt die Abweisung nach; Gegenprobe mit der alten Fassung
+zeigt den Token-Satz.

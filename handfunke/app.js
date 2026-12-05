@@ -5079,7 +5079,22 @@ $('station').addEventListener('click', () => {
 // abgeschaltet, sobald ein Token gesetzt war: `if (!link.ready && !state.token)`.
 // Also genau im haeufigsten Fall — Token falsch oder veraltet — schwieg die
 // Seite und liess den Bediener raten (Durchsicht 2026-09-30).
+// Die Flex-Bruecke am Server weicht, solange Longpath am Mac die Flex hat,
+// und sagt das mit `tx_err:Flex ist am Mac in Benutzung` (flex_tci.py,
+// `Belegt`). Bis 05.12. kam dieser Satz nur bei der Sendetaste an; das
+// Blatt sagte „Keine Antwort", obwohl alles antwortete -- Martin sah es
+// live, als Longpath am Mac lief.
+let belegtZuletzt = 0;
+link.addEventListener('txfehler', (e) => {
+  const t = (e.detail && e.detail.text) || '';
+  if (!link.ready && /in Benutzung/i.test(t)) { belegtZuletzt = Date.now(); }
+});
+
 function koppelGrund() {
+  if (belegtZuletzt && Date.now() - belegtZuletzt < 20000) {
+    return 'Die Flex ist gerade in Longpath am Mac in Benutzung. '
+         + 'Sobald Longpath sie freigibt, verbindet die App von selbst.';
+  }
   // Der Server trennt mit 1008 und Klartext, wenn dreimal falsch angemeldet
   // wurde. Das ist die eindeutigste Auskunft, die es gibt.
   if (link.schliessCode === 1008) {

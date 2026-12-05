@@ -27,6 +27,7 @@ if '--port' in sys.argv:
         PORT = int(sys.argv[_i + 1])
 # Ein Band ohne Stationen — siehe die Begruendung bei `traeger`.
 STILL = '--still' in sys.argv
+BELEGT = '--belegt' in sys.argv
 # --sendet N: alle N Sekunden den Sendezustand umschalten (trx:0,true/false).
 #
 # Warum als Schalter der Attrappe und nicht am echten Geraet geprueft: den
@@ -868,6 +869,14 @@ class Verbindung(threading.Thread):
             self.sock.close()
             return
         print(f'Client {self.addr[0]}:{self.addr[1]} verbunden')
+        # --belegt: so weist die Flex-Bruecke ab, wenn Longpath am Mac die
+        # Flex hat (flex_tci.py, `Belegt`): Grund als tx_err, kein Init-Burst,
+        # nach 2 s zu. Die App verbindet danach immer wieder neu.
+        if BELEGT:
+            self.sende_text('tx_err:Flex ist am Mac in Benutzung;')
+            time.sleep(2)
+            self.sock.close()
+            return
         for zeile in INIT_BURST:
             self.sende_text(zeile)
         threading.Thread(target=self.lesen, daemon=True).start()
