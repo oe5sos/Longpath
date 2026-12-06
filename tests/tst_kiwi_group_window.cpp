@@ -615,6 +615,7 @@ private slots:
         btn->click();
         KiwiHearingDialog* dlg = mw->kiwiHearingDialogForTest();
         QVERIFY(dlg);
+        dlg->setWaterfallRowIntervalMs(0);   // hier zaehlt jede Zeile
         QVERIFY(dlg->isVisible());
         QCOMPARE(dlg->tileCount(), 1);
         QVERIFY(dlg->tileVerdictText(a).contains(QStringLiteral("waiting")));

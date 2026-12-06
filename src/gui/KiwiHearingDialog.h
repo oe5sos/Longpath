@@ -45,12 +45,22 @@ struct KiwiHearingRow {
 };
 
 // Ein kleiner Wasserfall: neueste Zeile oben, Marke auf der Sendefrequenz.
+// Betreiber 2026-12-06: "geschwindigkeit der 4 kiwis viel zu schnell" und
+// "sollte auch ein bisschen deutlich (gezoomt) sein". Darum zeigt die Kachel
+// hoechstens eine Zeile je kRowIntervalMs (dazwischen der Spitzenwert je
+// Punkt, ein kurzer Ruf geht nicht verloren) und nur +/- kZoomHalfHz um die
+// Marke. Die Messung (KiwiGroup::feedRow) bekommt weiter jede Zeile.
 class KiwiMiniWaterfall : public QWidget {
     Q_OBJECT
 public:
     explicit KiwiMiniWaterfall(QWidget* parent = nullptr);
     static constexpr int kRows = 60;
-    void pushRow(const QVector<float>& binsDbm, double lowHz, double highHz);
+    static constexpr int kRowIntervalMs = 500;
+    static constexpr double kZoomHalfHz = 6000.0;
+    // nowMs < 0: die Uhr des Rechners.
+    void pushRow(const QVector<float>& binsDbm, double lowHz, double highHz,
+                 qint64 nowMs = -1);
+    void setRowIntervalMs(int ms) { m_intervalMs = ms; }
     void clearRows();
     void setMarkHz(double hz);
     int rowCount() const { return m_rows.size(); }
@@ -62,7 +72,11 @@ protected:
 private:
     struct Row { QVector<float> bins; double lowHz{0}; double highHz{0}; };
     void render(QImage& img) const;
+    void flushPending();
     QVector<Row> m_rows;
+    Row m_pending;
+    qint64 m_pendingSinceMs{0};
+    int m_intervalMs{kRowIntervalMs};
     double m_markHz{0.0};
 };
 
@@ -76,7 +90,11 @@ public:
 
     void setRows(const QVector<KiwiHearingRow>& rows);
     void pushWaterfallRow(const QString& id, const QVector<float>& binsDbm,
-                          double lowHz, double highHz);
+                          double lowHz, double highHz, qint64 nowMs = -1);
+    // Fuer die Pruefung: 0 = jede Zeile sofort.
+    void setWaterfallRowIntervalMs(int ms);
+    // Fuer die Pruefung: Kachelbreite nach geaenderter Beschriftung.
+    void refitTilesForTest();
     void clearWaterfall(const QString& id);
     void setMarkHz(double hz);
     void setHome(double lat, double lon, bool valid, const QString& label);
@@ -123,6 +141,7 @@ private:
         QPushButton* play{nullptr};
         QPushButton* remove{nullptr};
     };
+    static void fitTileWidth(Tile& t);
     void rebuildMapAndTable(const QVector<KiwiHearingRow>& rows);
     void updateSummary(const QVector<KiwiHearingRow>& rows);
 
@@ -140,6 +159,7 @@ private:
     // sich daran nichts aendert (sonst springt die Tabelle jeden Takt).
     QString m_lastRowsSignature;
     double m_markHz{0.0};
+    int m_rowIntervalMs{KiwiMiniWaterfall::kRowIntervalMs};
     bool m_transmitting{false};
     int m_slotsFree{0};
 };

@@ -9,6 +9,7 @@
 #include "core/KiwiGroup.h"
 #include "gui/StyleConstants.h"
 
+#include <QDateTime>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QSet>
@@ -75,15 +76,38 @@ KiwiMiniWaterfall::KiwiMiniWaterfall(QWidget* parent) : QWidget(parent)
     setObjectName(QStringLiteral("kiwiMiniWaterfall"));
 }
 
-void KiwiMiniWaterfall::pushRow(const QVector<float>& binsDbm, double lowHz, double highHz)
+void KiwiMiniWaterfall::pushRow(const QVector<float>& binsDbm, double lowHz, double highHz,
+                                qint64 nowMs)
 {
     if (binsDbm.isEmpty() || highHz <= lowHz) { return; }
-    m_rows.prepend({binsDbm, lowHz, highHz});
+    if (nowMs < 0) { nowMs = QDateTime::currentMSecsSinceEpoch(); }
+    const bool sameRange = !m_pending.bins.isEmpty()
+        && m_pending.bins.size() == binsDbm.size()
+        && m_pending.lowHz == lowHz && m_pending.highHz == highHz;
+    if (!m_pending.bins.isEmpty() && !sameRange) { flushPending(); }
+    if (m_pending.bins.isEmpty()) {
+        m_pending = {binsDbm, lowHz, highHz};
+        m_pendingSinceMs = nowMs;
+    } else {
+        // Spitzenwert je Punkt: ein kurzer Ruf zwischen zwei Bildzeilen bleibt.
+        for (int i = 0; i < binsDbm.size(); ++i) {
+            m_pending.bins[i] = std::max(m_pending.bins[i], binsDbm[i]);
+        }
+    }
+    // Die erste Zeile sofort, damit die Kachel nicht leer wartet.
+    if (m_rows.isEmpty() || nowMs - m_pendingSinceMs >= m_intervalMs) { flushPending(); }
+}
+
+void KiwiMiniWaterfall::flushPending()
+{
+    if (m_pending.bins.isEmpty()) { return; }
+    m_rows.prepend(m_pending);
     if (m_rows.size() > kRows) { m_rows.resize(kRows); }
+    m_pending = {};
     update();
 }
 
-void KiwiMiniWaterfall::clearRows() { m_rows.clear(); update(); }
+void KiwiMiniWaterfall::clearRows() { m_rows.clear(); m_pending = {}; update(); }
 
 void KiwiMiniWaterfall::setMarkHz(double hz)
 {
@@ -98,6 +122,12 @@ void KiwiMiniWaterfall::render(QImage& img) const
     if (m_rows.isEmpty()) { return; }
     const int W = img.width();
     const int H = img.height();
+    // Ausschnitt: +/- kZoomHalfHz um die Marke; ohne Marke im Bereich die
+    // ganze Zeile.
+    const Row& top = m_rows.first();
+    const bool zoom = m_markHz > top.lowHz && m_markHz < top.highHz;
+    const double viewLo = zoom ? m_markHz - kZoomHalfHz : top.lowHz;
+    const double viewHi = zoom ? m_markHz + kZoomHalfHz : top.highHz;
     for (int y = 0; y < H; ++y) {
         const int r = std::min<int>(int(m_rows.size()) - 1, y * kRows / std::max(1, H));
         if (r >= m_rows.size()) { break; }
@@ -106,17 +136,19 @@ void KiwiMiniWaterfall::render(QImage& img) const
         std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
         const float median = sorted[sorted.size() / 2];
         QRgb* line = reinterpret_cast<QRgb*>(img.scanLine(y));
+        const double span = row.highHz - row.lowHz;
         for (int x = 0; x < W; ++x) {
-            const int b = std::clamp(int(double(x) / W * row.bins.size()), 0,
+            const double hz = viewLo + (double(x) + 0.5) / W * (viewHi - viewLo);
+            if (hz < row.lowHz || hz >= row.highHz) { continue; }
+            const int b = std::clamp(int((hz - row.lowHz) / span * row.bins.size()), 0,
                                      int(row.bins.size()) - 1);
             const float v = std::clamp((row.bins[b] - median) / 40.0f, 0.0f, 1.0f);
             const int g = 12 + int(v * 200);
             line[x] = qRgb(g, g, g);
         }
     }
-    const Row& first = m_rows.first();
-    if (m_markHz > first.lowHz && m_markHz < first.highHz) {
-        const int mx = int((m_markHz - first.lowHz) / (first.highHz - first.lowHz) * W);
+    if (zoom) {
+        const int mx = int((m_markHz - viewLo) / (viewHi - viewLo) * W);
         QPainter p(&img);
         p.setPen(QPen(col(Style::kRedBorder), std::max(1, W / 400)));
         p.drawLine(mx, 0, mx, H);
@@ -270,10 +302,30 @@ void KiwiHearingDialog::setTransmitting(bool on)
 }
 
 void KiwiHearingDialog::pushWaterfallRow(const QString& id, const QVector<float>& binsDbm,
-                                         double lowHz, double highHz)
+                                         double lowHz, double highHz, qint64 nowMs)
 {
     auto it = m_tiles.find(id);
-    if (it != m_tiles.end()) { it->wf->pushRow(binsDbm, lowHz, highHz); }
+    if (it != m_tiles.end()) { it->wf->pushRow(binsDbm, lowHz, highHz, nowMs); }
+}
+
+// Mindestens 196 breit, breiter, wenn die drei Knoepfe es brauchen (auf
+// Deutsch "Aufnehmen" / "Schliessen" -- vorher abgeschnitten).
+void KiwiHearingDialog::fitTileWidth(Tile& t)
+{
+    const int knoepfe = t.record->sizeHint().width() + t.play->sizeHint().width()
+                        + t.remove->sizeHint().width() + 2 * 4 + 8 + 8 + 2;
+    t.frame->setFixedWidth(std::max(196, knoepfe));
+}
+
+void KiwiHearingDialog::refitTilesForTest()
+{
+    for (Tile& t : m_tiles) { fitTileWidth(t); }
+}
+
+void KiwiHearingDialog::setWaterfallRowIntervalMs(int ms)
+{
+    m_rowIntervalMs = ms;
+    for (Tile& t : m_tiles) { t.wf->setRowIntervalMs(ms); }
 }
 
 void KiwiHearingDialog::clearWaterfall(const QString& id)
@@ -382,6 +434,7 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
                                      .arg(QLatin1String(Style::kTextGroupHead)));
             t.wf = new KiwiMiniWaterfall(t.frame);
             t.wf->setMarkHz(m_markHz);
+            t.wf->setRowIntervalMs(m_rowIntervalMs);
             t.verdict = new QLabel(t.frame);
             t.verdict->setStyleSheet(QStringLiteral("QLabel { font-size: 13px; border: none; }"));
             auto* buttons = new QHBoxLayout;
@@ -394,6 +447,12 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             t.play = new QPushButton(tr("Play"), t.frame);
             t.play->setCheckable(true);
             t.play->setStyleSheet(buttonStyle() + Style::aktivGelb());
+            // Drei Knoepfe in der Kachel: schmalerer Innenrand, sonst stand
+            // "ufnehme" / "chliesse" da (Bild des Betreibers 2026-12-06).
+            for (QPushButton* b : {t.record, t.play, t.remove}) {
+                b->setStyleSheet(b->styleSheet()
+                                 + QStringLiteral("QPushButton { padding: 2px 6px; }"));
+            }
             buttons->addWidget(t.record);
             buttons->addWidget(t.play);
             buttons->addWidget(t.remove);
@@ -402,6 +461,7 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             v->addWidget(t.wf, 1);
             v->addWidget(t.verdict);
             v->addLayout(buttons);
+            fitTileWidth(t);
             const QString id = r.id;
             connect(t.record, &QPushButton::toggled, this,
                     [this, id](bool on) { emit recordToggled(id, on); });

@@ -191,9 +191,43 @@ private slots:
         QCOMPARE(s.judged, 0);           // Unbekanntes ist kein Befund
     }
 
+    // Betreiber 2026-12-06: "geschwindigkeit der 4 kiwis viel zu schnell",
+    // "sollte auch ein bisschen deutlich (gezoomt) sein".
+    void kachelLangsamUndUmDieMarkeGezoomt()
+    {
+        KiwiMiniWaterfall w;
+        w.resize(240, 120);
+        w.setMarkHz(kMark);
+        // Zehn Zeilen in 900 ms: die erste sofort, dann eine je 500 ms.
+        for (int i = 0; i < 10; ++i) {
+            // Ein kurzer Ruf nur in der Zeile bei 300 ms.
+            w.pushRow(row(i == 3 ? 30.0 : 0.0, i), kLo, kHi, qint64(i) * 100);
+        }
+        QCOMPARE(w.rowCount(), 2);
+        const QImage img = w.image(400);
+        // Der Ruf steckt als Spitzenwert in der neuesten Zeile, an der Marke.
+        QVERIFY2(qGray(img.pixel(200, 0)) > 100, qPrintable(QString::number(qGray(img.pixel(200, 0)))));
+
+        // Ausschnitt +/- 6 kHz: ein Signal 3 kHz ueber der Marke steht bei
+        // drei Vierteln der Breite (ohne Zoom laege es bei 0,575).
+        KiwiMiniWaterfall z;
+        z.setMarkHz(kMark);
+        QVector<float> v(1024, -120.0f);
+        const double binHz = (kHi - kLo) / 1024;
+        for (int i = 0; i < 1024; ++i) {
+            const double f = kLo + (i + 0.5) * binHz;
+            if (std::abs(f - (kMark + 3000.0)) <= 300.0) { v[i] = -80.0f; }
+        }
+        z.pushRow(v, kLo, kHi, 0);
+        const QImage zi = z.image(400);
+        QVERIFY2(qGray(zi.pixel(300, 2)) > 100, qPrintable(QString::number(qGray(zi.pixel(300, 2)))));
+        QVERIFY(qGray(zi.pixel(230, 2)) < 40);
+    }
+
     void kachelnZeigenDasUrteilUndBehaltenDenWasserfall()
     {
         KiwiHearingDialog dlg;
+        dlg.setWaterfallRowIntervalMs(0);   // hier zaehlt jede Zeile
         dlg.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dlg, 15000));
 
@@ -239,6 +273,18 @@ private slots:
         // 2026-12-06, bei "wartet auf eine Sendung" fehlte der Knopf).
         QVERIFY(!dlg.removeButtonForTest(QStringLiteral("nah"))->isHidden());
         QVERIFY(!dlg.removeButtonForTest(QStringLiteral("knapp"))->isHidden());
+        // Keine abgeschnittene Beschriftung ("ufnehme", Bild 2026-12-06) --
+        // mit den deutschen Woertern, die der Betreiber sieht.
+        dlg.recordButtonForTest(QStringLiteral("knapp"))->setText(QStringLiteral("Aufnehmen"));
+        dlg.removeButtonForTest(QStringLiteral("knapp"))->setText(QStringLiteral("Schließen"));
+        dlg.refitTilesForTest();
+        QTest::qWait(30);
+        for (QPushButton* k : {dlg.recordButtonForTest(QStringLiteral("knapp")),
+                               dlg.playButtonForTest(QStringLiteral("knapp")),
+                               dlg.removeButtonForTest(QStringLiteral("knapp"))}) {
+            QVERIFY2(k->width() >= k->sizeHint().width(),
+                     qPrintable(k->text() + QStringLiteral(" %1 < %2").arg(k->width()).arg(k->sizeHint().width())));
+        }
         QVERIFY(dlg.addButtonForTest()->isEnabled());
 
         // Wasserfall der Kachel ueberlebt das naechste Auffrischen.
