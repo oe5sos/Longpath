@@ -46,6 +46,11 @@ on:
       tag:
         description: 'Tag to (re-)build, e.g. v0.2.0'
         required: true
+      publish:
+        description: 'Publish when all builds succeed (default: stays a draft)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -1091,11 +1096,28 @@ jobs:
             artifacts/SHA256SUMS.txt \
             artifacts/*.asc
 
+      # Nur auf ausdruecklichen Wunsch (der woechentliche Lauf setzt ihn,
+      # weekly-release.yml). Per Tag oder von Hand bleibt es beim Entwurf.
+      # Diesen Job gibt es nur, wenn alle Plattformen gebaut haben.
+      - name: Publish the release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+        run: |
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "$TAG" --draft=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+
       - name: Print release URL
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           URL=$(gh release view "${{ needs.prepare.outputs.tag }}" --json url -q .url)
-          echo "Draft release: $URL"
-          echo "## Draft release" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release: $URL"
+          echo "## Release" >> "$GITHUB_STEP_SUMMARY"
           echo "$URL" >> "$GITHUB_STEP_SUMMARY"
