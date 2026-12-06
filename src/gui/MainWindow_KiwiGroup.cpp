@@ -283,6 +283,16 @@ void MainWindow::wireKiwiGroup()
             [this](const QString& id, const QString&, const QVector<float>& bins,
                    double lowMhz, double highMhz, quint32) {
         const bool inGroup = m_kiwiGroup.contains(id);
+        // Diagnose (2026-12-06, leere Kacheln): je Kiwi einmal melden, ob seine
+        // Zeilen ankommen und ob es Gruppe und Kachel dafuer gibt.
+        static QSet<QString> wfLogged;
+        if (!wfLogged.contains(id)) {
+            wfLogged.insert(id);
+            qCInfo(lcKiwiSdr).noquote()
+                << "Wasserfall-Zeile fuer" << m_kiwiSdrManager->displayName(id)
+                << "Bins" << bins.size() << "Gruppe" << inGroup
+                << "Dialog" << (m_kiwiHearingDialog != nullptr);
+        }
         if (!inGroup && id != m_kiwiOwnProfileId) { return; }
         const double lowHz = lowMhz * 1.0e6;
         const double highHz = highMhz * 1.0e6;
