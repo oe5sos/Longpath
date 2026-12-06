@@ -8462,6 +8462,26 @@ QString RadioModel::flexSwrBandKennung() const
     return bandKeyName(m_lastBand);
 }
 
+bool RadioModel::flexAntenneSperrtSenden() const
+{
+    // Martin 2026-12-06: Auf 160, 80 und 60 m koennen nur die
+    // Drahtantennen senden -- ANT1 darf dort nie tasten, gleich ob
+    // MOX, TUNE oder FT8. Quelle ist wie bei der Antennenumschaltung
+    // die Sendescheibe: ihre Frequenz und ihre Sendeantenne.
+    const SliceModel* tx = nullptr;
+    if (!m_flexSendescheibenId.isEmpty()) {
+        tx = sliceById(m_flexSendescheibenId.toInt());
+    }
+    if (!tx) { tx = txBoundSlice(); }
+    if (!tx) { return false; }
+    if (tx->txAntenna().trimmed().compare(QStringLiteral("ANT1"),
+                                          Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    const Band b = bandFromFrequency(tx->frequency());
+    return b == Band::Band160m || b == Band::Band80m || b == Band::Band60m;
+}
+
 bool RadioModel::flexTasten(bool tasten)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) {
@@ -8487,6 +8507,12 @@ bool RadioModel::flexTasten(bool tasten)
             qCWarning(lcConnection)
                 << "Flex: nicht getastet — Transverter steht auf nur Empfang (IFo2)";
             emit flexNichtGetastet(tr("the transverter is set to receive only"));
+            return false;
+        }
+        if (flexAntenneSperrtSenden()) {
+            qCWarning(lcConnection)
+                << "Flex: nicht getastet — ANT1 sendet nicht auf 160/80/60 m";
+            emit flexNichtGetastet(tr("ANT1 must not transmit on 160, 80 or 60 m"));
             return false;
         }
         if (m_flexSendescheibenId.isEmpty()) {
@@ -8649,6 +8675,11 @@ bool RadioModel::flexAbstimmen(bool an)
     if (an && TransverterSetup::current().sperrtSenden()) {
         qCWarning(lcConnection)
             << "Flex: nicht abgestimmt — Transverter steht auf nur Empfang (IFo2)";
+        return false;
+    }
+    if (an && flexAntenneSperrtSenden()) {
+        qCWarning(lcConnection)
+            << "Flex: nicht abgestimmt — ANT1 sendet nicht auf 160/80/60 m";
         return false;
     }
     // Dieselbe Trennung wie beim Tasten: nur ein gehoertes Nein ist
