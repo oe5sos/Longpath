@@ -802,6 +802,11 @@ private slots:
                             .arg(mhz, 0, 'f', 6).arg(betriebsart));
         QTRY_VERIFY(s.model->activeSlice()
                     && std::abs(s.model->activeSlice()->frequency() - mhz * 1.0e6) < 10.0);
+        // Hier geht es um den Bandplan, nicht um die Antenne. ANT1 darf auf
+        // 160/80/60 m nie senden (2026-12-06, tst_ant1_sperre); die Zeile
+        // "60 m WRC-15" haette sonst an der Antenne scheitern muessen und
+        // nicht am Bandplan.
+        s.model->activeSlice()->setTxAntenna(QStringLiteral("ANT2"));
 
         for (const QString& art : {QStringLiteral("MOX"), QStringLiteral("TUNE")}) {
             QPushButton* knopf = art == QStringLiteral("MOX") ? s.moxKnopf() : s.tune;
