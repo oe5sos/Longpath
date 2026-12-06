@@ -257,6 +257,27 @@ private slots:
         QVERIFY(!table->item(2, api)->toolTip().isEmpty());
     }
 
+    // Doppelklick auf eine Zeile der Liste nimmt sie an und schliesst den Dialog.
+    void doppelklickAufZeileNimmtAn()
+    {
+        KiwiPublicReceiverPicker dlg;
+        dlg.showReceiversForTest({
+            rx("Linz", "linz.example", "(48.30, 14.30)", 0, 4, 4),
+            rx("Pisa", "pisa.example", "(43.70, 10.40)", 2, 4, 4),
+        });
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg, 15000));
+        QTableWidget* table = dlg.tableForTest();
+        QSignalSpy accepted(&dlg, &QDialog::accepted);
+        const QPoint at = table->visualItemRect(table->item(1, 0)).center();
+        // Ein Doppelklick ist erst ein Druck, dann das Ereignis Doppelklick.
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+        QMouseEvent dbl(QEvent::MouseButtonDblClick, QPointF(at), QPointF(at),
+                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(table->viewport(), &dbl);
+        QTRY_COMPARE_WITH_TIMEOUT(accepted.count(), 1, 3000);
+    }
+
     void dialogZeigtDieselbenWieDieTabelle()
     {
         KiwiPublicReceiverPicker dlg;

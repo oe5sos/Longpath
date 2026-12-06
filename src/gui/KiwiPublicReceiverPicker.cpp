@@ -14,6 +14,7 @@
 #include "gui/widgets/KiwiWorldMap.h"
 #include "core/AppSettings.h"
 #include "core/Maidenhead.h"
+#include "core/LogCategories.h"
 
 #include <QAccessible>
 #include <QDialogButtonBox>
@@ -140,7 +141,10 @@ KiwiPublicReceiverPicker::KiwiPublicReceiverPicker(QWidget* parent)
     connect(buttons, &QDialogButtonBox::accepted, this, &KiwiPublicReceiverPicker::acceptCurrentRow);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(m_table, &QTableWidget::itemDoubleClicked, this,
-            [this](QTableWidgetItem*) { acceptCurrentRow(); });
+            [this](QTableWidgetItem* item) {
+                qCInfo(lcKiwiSdr) << "Auswahl: Doppelklick auf Zeile" << (item ? item->row() : -1);
+                acceptCurrentRow();
+            });
     connect(m_table, &QTableWidget::itemSelectionChanged, this,
             [this] { m_ok->setEnabled(!m_table->selectedItems().isEmpty()); });
     connect(m_map, &KiwiWorldMap::pointClicked, this, [this](const QString& id) {
