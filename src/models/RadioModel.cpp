@@ -9569,6 +9569,14 @@ void RadioModel::startFlexStreams()
                 // (`verarbeiteFlexVerriegelung`), nicht bei jedem
                 // Paket, dem der Messwert fehlt. Solange gesendet
                 // wird, steht eine Zahl aus EINER Quelle.
+                // 2026-12-06: Die Maschine meldete 1,000, waehrend Vor- und
+                // Ruecklauf (32,9 / 19,9 dBm) rund 1,5 ergaben. Kamen beide
+                // Leistungen in DIESEM Paket, gilt die Rechnung daraus und
+                // nicht der Geraetewert; der gilt nur, wo sie fehlt.
+                if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
+                    const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
+                    swrGeraet = (1.0 + gamma) / (1.0 - gamma);
+                }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
 
                 // ── Der zweite Riegel: waehrend der Sendung ──────
