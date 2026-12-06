@@ -438,8 +438,11 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             const QSignalBlocker b(t.play);
             t.play->setChecked(r.playing);
         }
-        t.remove->setVisible(!r.primary);
-        t.remove->setToolTip(r.primary ? QString() : tr("Disconnect this Kiwi."));
+        // Auch der Kiwi von "Mein Signal" laesst sich schliessen (Betreiber
+        // 2026-12-06: "auch wenn kein Signal ankommt ... mit X schliessen",
+        // bei "wartet auf eine Sendung" fehlte der Knopf).
+        t.remove->setVisible(true);
+        t.remove->setToolTip(tr("Disconnect this Kiwi."));
     }
     rebuildMapAndTable(rows);
     updateSummary(rows);

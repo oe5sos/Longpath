@@ -307,6 +307,7 @@ void MainWindow::setKiwiOwnSignalProfile(const QString& profileId, double km)
     }
     m_kiwiOwnProfileId = profileId;
     m_kiwiOwnKm = km;
+    m_kiwiOwnClosedInHearing = false;
     // Auch im Fenster KIWI WASSERFAELLE, dort stehen +/-, Ton und Bereich.
     m_kiwiSdrManager->setWaterfallPreviewEnabled(profileId, true);
     AppSettings::instance().setValue(kKeyProfile, profileId);
@@ -417,6 +418,7 @@ void MainWindow::setKiwiOwnSignal(bool on)
     }
 
     // ── Einschalten ──────────────────────────────────────────────────
+    m_kiwiOwnClosedInHearing = false;
     if (m_kiwiOwnProfileId.isEmpty()
         || !m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
         // Noch kein Kiwi gewaehlt: das Verzeichnis, nicht ein Rateversuch.

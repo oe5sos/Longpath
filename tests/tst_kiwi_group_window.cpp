@@ -646,6 +646,40 @@ private slots:
         QVERIFY(!mgr->isProfileListener(a));
     }
 
+    // Auch der Kiwi von "Mein Signal" schliesst im Hoerfenster (Betreiber
+    // 2026-12-06: bei "wartet auf eine Sendung" fehlte das X). Danach ist er
+    // getrennt und seine Kachel weg; waehlt man ihn wieder, ist sie zurueck.
+    void meinSignalKiwiSchliesstImHoerfenster()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+        const QString own = profile(mgr, "Eigen", 30);
+        const QString a = profile(mgr, "Linz", 31);
+        mw->setKiwiOwnSignalProfileForTest(own, 573.0);
+        QVERIFY(mw->addKiwiListenerForTest(a, 60.0, true, 48.3, 14.3));
+        mw->openKiwiHearingDialogForTest();
+        KiwiHearingDialog* dlg = mw->kiwiHearingDialogForTest();
+        QVERIFY(dlg);
+        QCOMPARE(dlg->tileCount(), 2);
+        QVERIFY(dlg->removeButtonForTest(own));
+        QVERIFY(!dlg->removeButtonForTest(own)->isHidden());
+
+        dlg->removeButtonForTest(own)->click();
+        QTest::qWait(30);
+        QCOMPARE(dlg->tileCount(), 1);
+        QVERIFY(!mgr->waterfallPreviewEnabled(own));
+        // Der Mithoerer bleibt.
+        QCOMPARE(mw->kiwiGroupForTest().size(), 1);
+
+        mw->setKiwiOwnSignalProfileForTest(own, 573.0);
+        QTest::qWait(30);
+        QCOMPARE(dlg->tileCount(), 2);
+    }
+
     // Die gemerkte Gruppe behaelt Entfernung und Lage ueber den Neustart. Ein
     // Stand ohne diese Angaben (aeltere Version) laedt trotzdem.
     void gemerkteGruppeBehaeltEntfernungUndLage()

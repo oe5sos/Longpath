@@ -235,8 +235,9 @@ private slots:
         QCOMPARE(dlg.tableForTest()->rowCount(), 3);
         QCOMPARE(dlg.tableForTest()->item(2, 3)->text(), QStringLiteral("hears nothing"));
         QCOMPARE(dlg.mapForTest()->pointCount(), 3);
-        // Der Kiwi von "Mein Signal" hat keinen Schliessen-Knopf.
-        QVERIFY(dlg.removeButtonForTest(QStringLiteral("nah"))->isHidden());
+        // Auch der Kiwi von "Mein Signal" laesst sich schliessen (Betreiber
+        // 2026-12-06, bei "wartet auf eine Sendung" fehlte der Knopf).
+        QVERIFY(!dlg.removeButtonForTest(QStringLiteral("nah"))->isHidden());
         QVERIFY(!dlg.removeButtonForTest(QStringLiteral("knapp"))->isHidden());
         QVERIFY(dlg.addButtonForTest()->isEnabled());
 
@@ -256,6 +257,9 @@ private slots:
         dlg.recordButtonForTest(QStringLiteral("knapp"))->click();
         QCOMPARE(rem.count(), 1);
         QCOMPARE(rem.at(0).at(0).toString(), QStringLiteral("tot"));
+        dlg.removeButtonForTest(QStringLiteral("nah"))->click();
+        QCOMPARE(rem.count(), 2);
+        QCOMPARE(rem.at(1).at(0).toString(), QStringLiteral("nah"));
         QCOMPARE(rec.count(), 1);
         QCOMPARE(rec.at(0).at(1).toBool(), true);
 

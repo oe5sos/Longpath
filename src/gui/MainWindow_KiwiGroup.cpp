@@ -940,7 +940,16 @@ void MainWindow::openKiwiHearingDialog()
         connect(dlg, &KiwiHearingDialog::restoreRequested, this,
                 [this]() { restoreKiwiGroup(); });
         connect(dlg, &KiwiHearingDialog::removeRequested, this,
-                [this](const QString& id) { removeKiwiListener(id); });
+                [this](const QString& id) {
+            // Der Kiwi von "Mein Signal" ist kein Mithoerer: schliessen wie
+            // das X im Wasserfall-Fenster (closeKiwi), dann die Kachel weg.
+            if (id == m_kiwiOwnProfileId) {
+                m_kiwiOwnClosedInHearing = true;
+                closeKiwi(id);
+                return;
+            }
+            removeKiwiListener(id);
+        });
         connect(dlg, &KiwiHearingDialog::playToggled, this,
                 [this](const QString& id, bool on) {
             if (on) { startKiwiRecordingPlayback(id); }
@@ -1352,7 +1361,8 @@ void MainWindow::refreshKiwiHearingDialog()
         r.connected = KiwiSdrClient::stateHasReceiveAudio(st);
         return r;
     };
-    if (!m_kiwiOwnProfileId.isEmpty() && m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
+    if (!m_kiwiOwnProfileId.isEmpty() && !m_kiwiOwnClosedInHearing
+        && m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
         KiwiHearingRow r = fill(m_kiwiOwnProfileId, m_kiwiOwnKm);
         r.primary = true;
         r.result = m_kiwiOwnSignalOn ? m_kiwiHearMe->result() : KiwiHearMeMeter::Result();

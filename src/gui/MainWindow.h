@@ -2478,6 +2478,9 @@ private:
     bool m_kiwiOwnSignalOn{false};
     QString m_kiwiOwnProfileId;
     double m_kiwiOwnKm{-1.0};
+    // Im Hoerfenster geschlossen: die Kachel von "Mein Signal" bleibt weg,
+    // bis der Kiwi wieder gewaehlt oder eingeschaltet wird.
+    bool m_kiwiOwnClosedInHearing{false};
     QVector<QMetaObject::Connection> m_kiwiOwnConnections;
     QPointer<class SpectrumWidget> m_kiwiOwnPan;
     QTimer* m_kiwiRecordTimer{nullptr};
