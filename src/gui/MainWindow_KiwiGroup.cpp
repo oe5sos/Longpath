@@ -1421,8 +1421,17 @@ void MainWindow::startKiwiRecordingPlayback(const QString& profileId)
         });
         connect(m_kiwiPlayer, &QMediaPlayer::errorOccurred, this,
                 [this](QMediaPlayer::Error, const QString& msg) {
+            qCWarning(lcKiwiSdr) << "Wiedergabe-Fehler:" << msg;
             showToast(tr("Playback failed: %1").arg(msg), ToastSeverity::Warning, 8000);
             stopKiwiRecordingPlayback();
+        });
+        connect(m_kiwiPlayer, &QMediaPlayer::mediaStatusChanged, this,
+                [](QMediaPlayer::MediaStatus st) {
+            qCInfo(lcKiwiSdr) << "Wiedergabe Medium:" << int(st);
+        });
+        connect(m_kiwiPlayer, &QMediaPlayer::playbackStateChanged, this,
+                [](QMediaPlayer::PlaybackState st) {
+            qCInfo(lcKiwiSdr) << "Wiedergabe Zustand:" << int(st);
         });
     }
     // Alles andere leise: Radio stumm und jeder Kiwi-Ton aus. Beim Stopp
@@ -1436,8 +1445,10 @@ void MainWindow::startKiwiRecordingPlayback(const QString& profileId)
         }
     }
     m_kiwiPlayingId = profileId;
+    qCInfo(lcKiwiSdr) << "Wiedergabe der Aufnahme:" << file;
     m_kiwiPlayer->setSource(QUrl::fromLocalFile(file));
     m_kiwiPlayer->play();
+    showToast(tr("Playing %1").arg(QFileInfo(file).fileName()), ToastSeverity::Info, 4000);
     refreshKiwiHearingDialog();
 }
 
