@@ -2927,6 +2927,8 @@ if(TEST tst_swr_riegel)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+longpath_add_test(tst_ant1_sperre)
+
 # ── 2026-10-28: Freigabe bei jedem Unkey + Riegel nach offener Antenne ─────
 # Zwei Luecken gegen Thetis geschlossen. Erstens: onMoxOff() loeschte den
 # Trippzaehler und den gemessenen Stehwert, die UIMOXChangedFalse
