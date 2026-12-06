@@ -965,11 +965,14 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle class="halo" cx="14" cy="14" r="12"/>' +
         '<circle class="ring" cx="14" cy="14" r="11"/><path class="zeichen" d="M10.75 8.87A6.5 6.5 0 1 0 17.25 8.87M14 7V14.5"/></svg></i>' +
         '<span class="dtStText"><b id="dtStName"></b><small id="dtStZust"></small></span></span>');
-      // PA-Zeile wie SystemTile am Mac („PA 13.8V 31.0°C"); nur, wenn die
-      // Station sie meldet (Flex-Bruecke pa_sensors), sonst unsichtbar.
+      // SystemTile wie am Mac (Runde 92): zwei Zeilen, oben PA („PA 13.8V
+      // 31.0°C", nur wenn die Station sie meldet), unten immer CPU. Die
+      // Auslastung des Mac kommt ueber TCI nicht an -- es steht der Strich,
+      // den der Mac vor der ersten Messung zeigt.
       const fr = mk('<span class="dtTci"><span class="dtCat"><span class="dtKachel">CAT<b>Off</b></span><i class="dtTrenn"></i></span>' +
         '<span class="dtKachel">TCI<b id="dtTciW">—</b></span>' +
-        '<span class="dtPa" id="dtPa" hidden><i class="dtTrenn"></i><span class="dtPaZeile">PA <b id="dtPaW"></b></span></span>' +
+        '<i class="dtTrenn"></i><span class="dtSys"><span class="dtPaZeile" id="dtPa" hidden>PA <b id="dtPaW"></b></span>' +
+        '<span class="dtPaZeile dtCpu">CPU <b>—</b></span></span>' +
         '<i class="dtTrenn"></i>' +
         '<span class="dtBadge dtOk"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">' +
         '<path d="M3 7.4l2.6 2.6L11 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>PA</span>' +
@@ -1926,7 +1929,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const zt = link.ready ? 'on' : wsz === 0 ? 'connecting…' : 'off';
         const en = document.getElementById('dtStName'), ez = document.getElementById('dtStZust');
         if (en.textContent !== nm) { en.textContent = nm; }
-        if (ez.textContent !== zt) { ez.textContent = zt; }
+        // Runde 92: eine Warnung der App (keine Daten, nur Rauschen, Ton
+        // stockt) steht in der zweiten Zeile des Kastens -- dort, wo der Mac
+        // „on · <Geraet>" fuehrt --, in Messing. Ohne Warnung nur „on".
+        const warn = ['fussStatus', 'fussBild', 'fussTon'].map((i) => document.getElementById(i))
+          .find((e) => e && e.classList.contains('warn') && e.textContent.trim());
+        const ztw = warn ? zt + ' · ' + warn.textContent.trim().replace(/^◆\s*/, '') : zt;
+        if (ez.textContent !== ztw) { ez.textContent = ztw; }
+        ez.classList.toggle('warn', !!warn);
+        // Runde 92: die Zustandszeile der App steht am Notebook nicht mehr
+        // in der Leiste (der Mac hat dort nur Luft), sondern ganz im Hinweis
+        // des Kastens.
+        const hw = ['fussStatus', 'fussBild', 'fussTon'].map((i) => { const e = document.getElementById(i); return e ? e.textContent.trim() : ''; })
+          .filter((t) => t && t !== '—').join('\n');
+        if (stb.title !== hw) { stb.title = hw; }
       }
       const np = document.getElementById('dtNetzPunkt');
       if (np) {

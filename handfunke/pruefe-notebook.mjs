@@ -277,6 +277,24 @@ console.log('\nSchrift und Farbe wie Longpath\n');
   pruefe('Instrumente auf der Platte #17171b -> #0e0e10, Griff bleibt', /rgb\(23, 23, 27\).*rgb\(14, 14, 16\)/.test(r.platte) && /M9.5 13.5/.test(r.platte), r.platte.slice(-80));
 }
 
+// ── 4d. Fussleiste wie am Mac gemessen (Runde 92, 06.12.) ─────────────────
+console.log('\nFussleiste: Kasten mittig, SystemTile zweizeilig\n');
+{
+  const r = await js(`const q = (s) => document.querySelector(s), b = (s) => q(s).getBoundingClientRect();
+    const links = b('footer .dtZustaende').right, st = b('#dtStation'), rechts = b('footer .dtTci').left;
+    const sicht = ['fussStatus', 'fussBild', 'fussTon'].filter((i) => { const e = document.getElementById(i); return e && e.getBoundingClientRect().width > 0; });
+    return { luftL: st.left - links, luftR: rechts - st.right, sicht,
+      cpu: !!q('footer .dtSys .dtCpu'), cpuFarbe: getComputedStyle(q('footer .dtSys .dtCpu')).color,
+      cpuWert: getComputedStyle(q('footer .dtSys .dtCpu b')).color,
+      kachel: Math.round(b('footer .dtCat .dtKachel').width), strichTci: Math.round(b('#dtTciW').left - b('footer .dtCat > .dtTrenn').right),
+      hinweis: q('#dtStation').title };`);
+  pruefe('Geraetekasten mittig zwischen Schaltern und CAT', Math.abs(r.luftL - r.luftR) <= 5, r.luftL.toFixed(1) + ' / ' + r.luftR.toFixed(1));
+  pruefe('keine Zustandszeile der App in der Leiste', r.sicht.length === 0, r.sicht.join(','));
+  pruefe('Zustand steht im Hinweis des Kastens', r.hinweis.length > 0);
+  pruefe('SystemTile mit CPU-Zeile, #828288 / #dcdce1', r.cpu && r.cpuFarbe === 'rgb(130, 130, 136)' && r.cpuWert === 'rgb(220, 220, 225)', r.cpuFarbe + ' ' + r.cpuWert);
+  pruefe('CAT-Kachel 60 px, Strich→TCI 6 px', r.kachel === 60 && r.strichTci === 6, r.kachel + ' ' + r.strichTci);
+}
+
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────
 console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
 {

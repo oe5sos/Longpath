@@ -975,3 +975,27 @@ Mac gemessen kommt dasselbe heraus.
 
 Die Gegenprobe mit der alten Fassung fällt um (RX-Rand 13 px, Köpfe
 24 px/10 px, keine Platte).
+
+## Runde 92 — Fußleiste wie am Mac (06.12.)
+
+Gemessen an der laufenden App (FLEX-8400) und gelesen in
+`MainWindow::buildStatusBar`. Dort steht links die Reihe der Schalter, dann
+`addStretch(1)`, der Gerätekasten (`StationBlock`), wieder `addStretch(1)`,
+rechts CAT | TCI | `SystemTile`.
+
+- Der Gerätekasten steht mittig in der freien Luft. Vorher lehnte er links
+  an den Schaltern.
+- Die Zustandszeile der App („◆ gekoppelt“, Bild, Ton) steht nicht mehr in
+  der Leiste, weil der Mac dort nur Luft hat. Der ganze Text steht im
+  Hinweis des Kastens. Meldet die App eine Warnung, steht sie in Messing in
+  der zweiten Zeile des Kastens. Dort führt der Mac „on · <Gerät>“.
+- `SystemTile` hat zwei Zeilen: oben PA (nur wenn gemeldet), unten immer
+  CPU. Beschriftung Menlo 9 px, Wert Menlo 11 px halbfett, gemessen #828288
+  und #dcdce1. Die Auslastung des Mac kommt über TCI nicht an, darum steht
+  der Strich, den der Mac vor der ersten Messung zeigt.
+- Die Kacheln CAT und TCI sind 60 px breit (`setMinimumWidth(60)`), der
+  Strich steht 6 px daneben (`setSpacing(6)`, fester Strich 1 px).
+  Gemessen: App 886/952/959, Mac 890/955/962.
+
+Die Gegenprobe mit der alten Fassung fällt um (kein `SystemTile`, Kasten
+links).

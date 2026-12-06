@@ -2489,3 +2489,30 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   body.nb #dtCombined{padding-left:4px!important;padding-right:4px!important}
   body.nb .dtPnl.zeigtRl #dtRotorLog{margin-left:-4px;margin-right:-4px}
 }
+
+/* ═══ Runde 92 (2026-12-06) — Fussleiste wie am Mac gemessen ═══
+   MainWindow::buildStatusBar: links die Schalter, dann addStretch(1),
+   StationBlock, addStretch(1), rechts CAT | TCI | SystemTile. Der Kasten
+   steht also mittig in der freien Luft, nicht links angelehnt.
+   SystemTile: zwei MetricLabel-Zeilen (PA oben, CPU unten), Beschriftung
+   Menlo 9 px 500 gesperrt .5 px, Wert Menlo 11 px 600; gemessen #828288
+   und #dcdce1 (themed). */
+@media (min-width: 900px){
+  body.nb footer .dtStation{margin:0 auto}
+  body.nb footer .dtTci{margin-left:0}
+  body.nb footer #fussStatus,body.nb footer #fussBild,body.nb footer #fussTon{display:none!important}
+  body.nb footer .dtStText small.warn{color:#c2924f!important;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.nb footer .dtTci .dtSys{display:flex;flex-direction:column;justify-content:center;min-width:60px}
+  body.nb footer .dtTci .dtSys .dtPaZeile{display:flex;align-items:baseline;gap:6px;line-height:15px;
+    font:500 9px/15px Menlo,ui-monospace,monospace;letter-spacing:.5px;color:#828288}
+  body.nb footer .dtTci .dtSys .dtPaZeile[hidden]{display:none}
+  body.nb footer .dtTci .dtSys .dtPaZeile b{font:600 11px/15px Menlo,ui-monospace,monospace;letter-spacing:0;color:#dcdce1}
+}
+/* Runde 92: makeIndicator setMinimumWidth(60), hbox setSpacing(6); der
+   Trennstrich ist setFixedWidth(1) -- sein QSS-Rand 7 px verschwindet in der
+   festen Breite, gemessen stehen CAT|TCI 65 px und Strich→TCI 7 px. */
+@media (min-width: 900px){
+  body.nb footer .dtTci .dtKachel{min-width:60px!important;padding:0!important}
+  body.nb footer .dtTci > .dtTrenn,body.nb footer .dtCat > .dtTrenn{margin:0 6px!important}
+  body.nb footer .dtTci .dtSys{padding-left:5px}
+}
