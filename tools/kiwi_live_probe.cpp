@@ -4,7 +4,7 @@
 // Kiwis (2026-11-25), OHNE die Anwendung, ohne Funkgeraet, ohne Scheibe.
 //
 //   cmake --build build --target kiwi_live_probe
-//   LONGPATH_CONFIG_DIR=$(mktemp -d) ./build/kiwi_live_probe JN77 14205000 [Sekunden]
+//   LONGPATH_CONFIG_DIR=$(mktemp -d) ./build/kiwi_live_probe JN77 14205000 [Sekunden] [Host]
 //
 // Ein Verzeichnisabruf (wie ein Klick), die zwei naechsten freien Kiwis mit
 // erlaubter Schnittstelle, je EIN Kanal als Mithoerer (setProfileListener,
@@ -48,6 +48,9 @@ int main(int argc, char** argv)
     const QString grid = argc > 1 ? QString::fromLatin1(argv[1]) : QStringLiteral("JN77");
     const double freqHz = argc > 2 ? QString::fromLatin1(argv[2]).toDouble() : 14205000.0;
     const int seconds = argc > 3 ? QString::fromLatin1(argv[3]).toInt() : 30;
+    // 2026-12-06: optional ein Host, z. B. relais-fk.flupo.org — dann nur
+    // dieser Kiwi, ohne die 100-km-Untergrenze.
+    const QString onlyHost = argc > 4 ? QString::fromLatin1(argv[4]).toLower() : QString();
 
     KiwiPublicDirectory dir;
     QObject::connect(&dir, &KiwiPublicDirectory::failed, &app, [&](const QString& e) {
@@ -59,6 +62,12 @@ int main(int argc, char** argv)
         QVector<KiwiCandidate> c = kiwiPreselect(all, grid, freqHz);
         QVector<KiwiCandidate> pick;
         for (const KiwiCandidate& k : c) {
+            if (!onlyHost.isEmpty()) {
+                if (QUrl(k.receiver.url).host().toLower() == onlyHost && pick.isEmpty()) {
+                    pick.append(k);
+                }
+                continue;
+            }
             if (k.km >= 100.0 && k.km < 3000.0 && k.receiver.users == 0 && pick.size() < 2) {
                 pick.append(k);
             }

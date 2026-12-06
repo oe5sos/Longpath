@@ -307,6 +307,9 @@ private:
     void handleStatusPreflightFinished(QNetworkReply* reply);
     void openWebSockets();
     bool retryWithSecureWebSocket(bool transportEstablished);
+    bool retryWithLegacyPath();
+    bool retryTransport(bool transportEstablished);
+    void restartTransport(const QString& detail);
 #endif
 
     State m_state{State::Disconnected};
@@ -334,6 +337,9 @@ private:
     bool m_userDisconnecting{false};
     bool m_secureWebSocket{false};
     bool m_secureWebSocketRetryAttempted{false};
+    bool m_legacyKiwiPath{false};            // Longpath 2026-12-06
+    bool m_legacyPathRetryAttempted{false};
+    bool m_serverMessageSeen{false};
     bool m_soundSocketConnected{false};
     bool m_waterfallSocketConnected{false};
     bool m_monitorMode{false};

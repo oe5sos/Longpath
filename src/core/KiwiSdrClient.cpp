@@ -16,6 +16,10 @@
 //   2026-11-25 — Kommen Bildzeilen, gilt der Wasserfall als vorhanden,
 //                auch wenn rx_chan >= wf_chans (Betreiber: Kiwi zeigte
 //                Bild und darueber "nur Ton").
+//   2026-12-06 — Alte Kiwi-Fassungen (gemessen: v1.665 am Feuerkogel)
+//                kennen /ws/kiwi/<ts>/<strom> nicht und schliessen sofort
+//                nach dem Handschlag, ohne ein MSG. Dann genau ein zweiter
+//                Versuch ueber /<ts>/<strom> (retryWithLegacyPath).
 // =================================================================
 
 #include "core/KiwiSdrClient.h"
@@ -489,6 +493,9 @@ void KiwiSdrClient::connectToEndpoint(const QString& endpoint,
     m_webSocketPort = 0;
     m_secureWebSocket = false;
     m_secureWebSocketRetryAttempted = false;
+    m_legacyKiwiPath = false;
+    m_legacyPathRetryAttempted = false;
+    m_serverMessageSeen = false;
     m_soundSocketConnected = false;
     m_waterfallSocketConnected = false;
     m_monitorMode = false;
@@ -846,10 +853,12 @@ void KiwiSdrClient::openWebSockets()
         kWebSocketSessionIdBase
         + static_cast<quint64>(QDateTime::currentMSecsSinceEpoch());
     const QString sessionIdText = QString::number(sessionId);
-    const QString secureAwareBase = QStringLiteral("%1://%2:%3/ws/kiwi/%4")
+    // Longpath (2026-12-06): nach retryWithLegacyPath() ohne "/ws/kiwi".
+    const QString secureAwareBase = QStringLiteral("%1://%2:%3%4/%5")
         .arg(scheme)
         .arg(m_host)
         .arg(socketPort)
+        .arg(m_legacyKiwiPath ? QString() : QStringLiteral("/ws/kiwi"))
         .arg(sessionIdText);
     const QString soundUrl = secureAwareBase + QStringLiteral("/SND");
     const QString waterfallUrl = secureAwareBase + QStringLiteral("/W/F");
@@ -889,7 +898,7 @@ void KiwiSdrClient::openWebSockets()
         traceClose(StreamKind::Sound, closeCode, closeReason);
         if (!m_userDisconnecting) {
             if (m_state == State::Connecting) {
-                if (retryWithSecureWebSocket(m_soundSocketConnected)) {
+                if (retryTransport(m_soundSocketConnected)) {
                     return;
                 }
                 setState(State::Error,
@@ -908,7 +917,7 @@ void KiwiSdrClient::openWebSockets()
                          tr("KiwiSDR busy/waiting connection closed."));
                 cleanupSockets();
             } else if (m_state == State::Connected) {
-                if (retryWithSecureWebSocket(m_soundSocketConnected)) {
+                if (retryTransport(m_soundSocketConnected)) {
                     return;
                 }
                 const QString detail = tr("KiwiSDR sound connection closed.");
@@ -976,7 +985,7 @@ void KiwiSdrClient::openWebSockets()
                 || m_state == State::CampDisconnected) {
                 return;
             }
-            if (retryWithSecureWebSocket(m_waterfallSocketConnected)) {
+            if (retryTransport(m_waterfallSocketConnected)) {
                 return;
             }
             if (m_state == State::Connected) {
@@ -2435,6 +2444,7 @@ void KiwiSdrClient::handleMessage(StreamKind stream, const QByteArray& frame)
 
 void KiwiSdrClient::handleTextMessage(StreamKind stream, const QString& text)
 {
+    m_serverMessageSeen = true;   // Longpath (2026-12-06), retryWithLegacyPath
     traceInboundText(stream, text);
     const QVector<KiwiSdrProtocol::MsgToken> msgTokens =
         KiwiSdrProtocol::parseMsgTokens(text);
@@ -3729,6 +3739,41 @@ bool KiwiSdrClient::retryWithSecureWebSocket(bool transportEstablished)
     m_secureWebSocketRetryAttempted = true;
     m_secureWebSocket = true;
     m_webSocketPort = 443;
+    restartTransport(tr("Retrying %1 over secure KiwiSDR WebSocket.")
+                         .arg(m_endpoint));
+    return true;
+}
+
+bool KiwiSdrClient::retryTransport(bool transportEstablished)
+{
+    return retryWithSecureWebSocket(transportEstablished)
+        || retryWithLegacyPath();
+}
+
+// Longpath (2026-12-06): Der Handschlag gelingt auf beiden Wegen (101),
+// aber eine alte Fassung schliesst /ws/kiwi/... sofort, bevor sie ein
+// einziges MSG schickt. Ein Kiwi, der voll ist oder ein Passwort will,
+// meldet das vorher per MSG (too_busy, badp) -- dann kein zweiter Versuch.
+bool KiwiSdrClient::retryWithLegacyPath()
+{
+    if (m_legacyKiwiPath || m_legacyPathRetryAttempted
+        || m_serverMessageSeen || m_state != State::Connecting
+        || m_host.isEmpty()) {
+        return false;
+    }
+    m_legacyPathRetryAttempted = true;
+    m_legacyKiwiPath = true;
+    qCInfo(lcKiwiSdr).noquote()
+        << "KiwiSDR closed /ws/kiwi before any MSG, retrying legacy path"
+        << QStringLiteral("endpoint=%1").arg(logEndpoint());
+    restartTransport(tr("Retrying %1 over the older KiwiSDR path.")
+                         .arg(m_endpoint));
+    return true;
+}
+
+void KiwiSdrClient::restartTransport(const QString& detail)
+{
+    m_serverMessageSeen = false;
     m_soundSocketConnected = false;
     m_waterfallSocketConnected = false;
     m_monitorMode = false;
@@ -3767,16 +3812,13 @@ bool KiwiSdrClient::retryWithSecureWebSocket(bool transportEstablished)
     m_userDisconnecting = true;
     cleanupSockets();
     m_userDisconnecting = false;
-    setState(State::Connecting,
-             tr("Retrying %1 over secure KiwiSDR WebSocket.")
-                 .arg(m_endpoint));
+    setState(State::Connecting, detail);
 
     QTimer::singleShot(0, this, [this]() {
         if (!m_userDisconnecting) {
             openWebSockets();
         }
     });
-    return true;
 }
 
 void KiwiSdrClient::sendSoundCommand(const QString& command)
@@ -3816,7 +3858,7 @@ void KiwiSdrClient::handleSocketError(const QString& detail,
                                       bool transportEstablished)
 {
     if (!m_userDisconnecting) {
-        if (retryWithSecureWebSocket(transportEstablished)) {
+        if (retryTransport(transportEstablished)) {
             return;
         }
         if (m_monitorMode
