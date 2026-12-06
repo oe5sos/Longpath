@@ -51,6 +51,9 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QUrl>
+#include <QAudioOutput>
+#include <QMediaPlayer>
 #include <QPointer>
 #include <QGuiApplication>
 #include <QGuiApplication>
@@ -938,6 +941,11 @@ void MainWindow::openKiwiHearingDialog()
                 [this]() { restoreKiwiGroup(); });
         connect(dlg, &KiwiHearingDialog::removeRequested, this,
                 [this](const QString& id) { removeKiwiListener(id); });
+        connect(dlg, &KiwiHearingDialog::playToggled, this,
+                [this](const QString& id, bool on) {
+            if (on) { startKiwiRecordingPlayback(id); }
+            else { stopKiwiRecordingPlayback(); }
+        });
         connect(dlg, &KiwiHearingDialog::recordToggled, this,
                 [this](const QString& id, bool on) {
             if (id == m_kiwiOwnProfileId) {
@@ -1349,6 +1357,8 @@ void MainWindow::refreshKiwiHearingDialog()
         r.primary = true;
         r.result = m_kiwiOwnSignalOn ? m_kiwiHearMe->result() : KiwiHearMeMeter::Result();
         r.recording = m_kiwiRecording && m_kiwiRecording->isRecording();
+        r.playable = kiwiHasPlayableRecording(m_kiwiOwnProfileId);
+        r.playing = m_kiwiPlayingId == m_kiwiOwnProfileId;
         rows.append(r);
     }
     for (const KiwiGroupMember& m : m_kiwiGroup.members()) {
@@ -1356,6 +1366,8 @@ void MainWindow::refreshKiwiHearingDialog()
         r.result = m.meter.result();
         KiwiRecording* rec = m_kiwiGroupRecordings.value(m.id, nullptr);
         r.recording = rec && rec->isRecording();
+        r.playable = kiwiHasPlayableRecording(m.id);
+        r.playing = m_kiwiPlayingId == m.id;
         rows.append(r);
     }
     m_kiwiHearingDialog->setSlotsFree(
@@ -1367,6 +1379,75 @@ void MainWindow::refreshKiwiHearingDialog()
     const bool valid = isValidGridSquare(grid);
     if (valid) { calculateLatLonFromGridSquare(grid, lat, lon); }
     m_kiwiHearingDialog->setHome(lat, lon, valid, grid.left(6).toUpper());
+}
+
+bool MainWindow::kiwiHasPlayableRecording(const QString& profileId) const
+{
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return false; }
+    return !KiwiRecording::latestFileFor(
+               AppSettings::dataDir() + QStringLiteral("/recordings"),
+               m_kiwiSdrManager->displayName(profileId)).isEmpty();
+}
+
+void MainWindow::startKiwiRecordingPlayback(const QString& profileId)
+{
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
+    stopKiwiRecordingPlayback();
+    const QString file = KiwiRecording::latestFileFor(
+        AppSettings::dataDir() + QStringLiteral("/recordings"),
+        m_kiwiSdrManager->displayName(profileId));
+    if (file.isEmpty()) {
+        showToast(tr("No recording of this Kiwi yet."), ToastSeverity::Info, 5000);
+        refreshKiwiHearingDialog();
+        return;
+    }
+    if (!m_kiwiPlayer) {
+        m_kiwiPlayerOut = new QAudioOutput(this);
+        m_kiwiPlayer = new QMediaPlayer(this);
+        m_kiwiPlayer->setAudioOutput(m_kiwiPlayerOut);
+        connect(m_kiwiPlayer, &QMediaPlayer::playbackStateChanged, this,
+                [this](QMediaPlayer::PlaybackState st) {
+            if (st == QMediaPlayer::StoppedState) { stopKiwiRecordingPlayback(); }
+        });
+        connect(m_kiwiPlayer, &QMediaPlayer::errorOccurred, this,
+                [this](QMediaPlayer::Error, const QString& msg) {
+            showToast(tr("Playback failed: %1").arg(msg), ToastSeverity::Warning, 8000);
+            stopKiwiRecordingPlayback();
+        });
+    }
+    // Alles andere leise: Radio stumm und jeder Kiwi-Ton aus. Beim Stopp
+    // kommt, was vorher lief, wieder an.
+    m_kiwiPlaySavedRadioMuted = m_radioMuted;
+    setRadioMuted(true);
+    if (AudioEngine* audio = m_radioModel ? m_radioModel->audioEngine() : nullptr) {
+        for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+            const int slice = m_kiwiSdrManager->assignedSliceForProfile(pr.id);
+            if (slice >= 0) { audio->setKiwiSdrAudioSourceEnabled(slice, false); }
+        }
+    }
+    m_kiwiPlayingId = profileId;
+    m_kiwiPlayer->setSource(QUrl::fromLocalFile(file));
+    m_kiwiPlayer->play();
+    refreshKiwiHearingDialog();
+}
+
+void MainWindow::stopKiwiRecordingPlayback()
+{
+    if (m_kiwiPlayingId.isEmpty()) { return; }   // schon gestoppt (auch aus dem Rueckruf)
+    m_kiwiPlayingId.clear();
+    if (m_kiwiPlayer) { m_kiwiPlayer->stop(); }
+    if (m_kiwiSdrManager && m_radioModel) {
+        if (AudioEngine* audio = m_radioModel->audioEngine()) {
+            for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+                const int slice = m_kiwiSdrManager->assignedSliceForProfile(pr.id);
+                if (slice >= 0 && !m_kiwiUserMuted.contains(pr.id)) {
+                    audio->setKiwiSdrAudioSourceEnabled(slice, true);
+                }
+            }
+        }
+    }
+    setRadioMuted(m_kiwiPlaySavedRadioMuted);
+    refreshKiwiHearingDialog();
 }
 
 void MainWindow::startKiwiGroupRecording(const QString& profileId)

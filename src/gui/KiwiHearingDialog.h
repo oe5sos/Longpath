@@ -40,6 +40,8 @@ struct KiwiHearingRow {
     KiwiHearMeMeter::Result result;
     bool primary{false};               // der Kiwi von "Mein Signal"
     bool recording{false};
+    bool playable{false};              // es gibt eine fertige Aufnahme zum Abspielen
+    bool playing{false};               // wird gerade abgespielt
 };
 
 // Ein kleiner Wasserfall: neueste Zeile oben, Marke auf der Sendefrequenz.
@@ -97,6 +99,7 @@ public:
     QPushButton* restoreButtonForTest() const { return m_restore; }
     QPushButton* recordButtonForTest(const QString& id) const;
     QPushButton* removeButtonForTest(const QString& id) const;
+    QPushButton* playButtonForTest(const QString& id) const;
     int miniRowsForTest(const QString& id) const;
 
     static QString verdictText(const KiwiHearMeMeter::Result& r);
@@ -107,6 +110,7 @@ signals:
     void recordToggled(const QString& id, bool on);
     void pickRequested();
     void restoreRequested();
+    void playToggled(const QString& id, bool on);
 
 private:
     struct Tile {
@@ -116,6 +120,7 @@ private:
         KiwiMiniWaterfall* wf{nullptr};
         QLabel* verdict{nullptr};
         QPushButton* record{nullptr};
+        QPushButton* play{nullptr};
         QPushButton* remove{nullptr};
     };
     void rebuildMapAndTable(const QVector<KiwiHearingRow>& rows);

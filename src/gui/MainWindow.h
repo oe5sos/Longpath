@@ -102,6 +102,8 @@ class QThread;
 class QSplitter;
 class QMenu;
 class QAudioSource;
+class QAudioOutput;
+class QMediaPlayer;
 class QIODevice;
 
 namespace Longpath {
@@ -1858,6 +1860,10 @@ private:
     void zoomKiwiStrip(const QString& profileId, int direction);
     void setAllKiwiSound(bool on);
     void startKiwiGroupRecording(const QString& profileId);
+    // Play in der Kachel: die letzte Aufnahme dieses Kiwi, alles andere leise.
+    void startKiwiRecordingPlayback(const QString& profileId);
+    void stopKiwiRecordingPlayback();
+    bool kiwiHasPlayableRecording(const QString& profileId) const;
     void stopKiwiGroupRecording(const QString& profileId);
     class SliceModel* kiwiOwnTxSlice() const;
     qint64 kiwiOwnNowMs() const;
@@ -2515,6 +2521,11 @@ private:
     // Waehrend "Radio stumm" lief ein Kiwi: bricht er weg, kommt das Radio.
     bool m_radioMuteReliesOnKiwi{false};
     QHash<QString, class KiwiRecording*> m_kiwiGroupRecordings;
+    // Wiedergabe der Aufnahme aus einer Kachel (Qt Multimedia, eigener Ausgang).
+    QMediaPlayer* m_kiwiPlayer{nullptr};
+    QAudioOutput* m_kiwiPlayerOut{nullptr};
+    QString       m_kiwiPlayingId;              // leer = nichts laeuft
+    bool          m_kiwiPlaySavedRadioMuted{false};
     QHash<QString, QPointF> m_kiwiPositions;   // Profilkennung -> (Breite, Laenge)
     QPointer<class UpdateDialog> m_updateDialog;
 

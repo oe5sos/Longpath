@@ -684,6 +684,37 @@ private slots:
     // Der Takt meldet die Zeilen jede Sekunde neu. Unveraenderte Zeilen duerfen
     // die Tabelle nicht neu aufbauen (sonst springt sie), geaenderte muessen
     // sichtbar werden.
+    // Play nur mit fertiger Aufnahme und nie waehrend einer Aufnahme; ein
+    // Klick meldet den Wunsch.
+    void playKnopfNurMitAufnahme()
+    {
+        KiwiHearingDialog d;
+        KiwiHearingRow r;
+        r.id = QStringLiteral("a.example:8073");
+        r.name = QStringLiteral("A");
+        r.connected = true;
+        r.playable = false;
+        d.setRows({r});
+        QVERIFY(d.playButtonForTest(r.id));
+        QVERIFY(!d.playButtonForTest(r.id)->isEnabled());
+
+        r.playable = true;
+        d.setRows({r});
+        QVERIFY(d.playButtonForTest(r.id)->isEnabled());
+
+        r.recording = true;
+        d.setRows({r});
+        QVERIFY(!d.playButtonForTest(r.id)->isEnabled());
+
+        r.recording = false;
+        d.setRows({r});
+        QSignalSpy spy(&d, &KiwiHearingDialog::playToggled);
+        d.playButtonForTest(r.id)->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toString(), r.id);
+        QCOMPARE(spy.first().at(1).toBool(), true);
+    }
+
     void gleicheZeilenZeichnenNichtNeuAberAenderungKommtAn()
     {
         KiwiHearingDialog dlg;

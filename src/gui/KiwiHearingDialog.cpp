@@ -302,6 +302,12 @@ QPushButton* KiwiHearingDialog::recordButtonForTest(const QString& id) const
     return it == m_tiles.constEnd() ? nullptr : it->record;
 }
 
+QPushButton* KiwiHearingDialog::playButtonForTest(const QString& id) const
+{
+    auto it = m_tiles.constFind(id);
+    return it == m_tiles.constEnd() ? nullptr : it->play;
+}
+
 QPushButton* KiwiHearingDialog::removeButtonForTest(const QString& id) const
 {
     auto it = m_tiles.constFind(id);
@@ -330,7 +336,8 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             QString::number(r.result.sUnits), QString::number(r.result.overS9Db),
             QString::number(int(r.result.delayMeasured)),
             QString::number(r.result.delayMs),
-            QString::number(int(r.primary)), QString::number(int(r.recording))}.join(
+            QString::number(int(r.primary)), QString::number(int(r.recording)),
+            QString::number(int(r.playable)), QString::number(int(r.playing))}.join(
                 QStringLiteral("\x1f"));
     }
     const QString signature = parts.join(QStringLiteral("\x1e"));
@@ -384,7 +391,11 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             t.record->setStyleSheet(buttonStyle() + Style::aktivGelb());
             t.remove = new QPushButton(tr("Close"), t.frame);
             t.remove->setStyleSheet(buttonStyle() + Style::aktivGelb());
+            t.play = new QPushButton(tr("Play"), t.frame);
+            t.play->setCheckable(true);
+            t.play->setStyleSheet(buttonStyle() + Style::aktivGelb());
             buttons->addWidget(t.record);
+            buttons->addWidget(t.play);
             buttons->addWidget(t.remove);
             v->addWidget(t.name);
             v->addWidget(t.sub);
@@ -394,6 +405,8 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
             const QString id = r.id;
             connect(t.record, &QPushButton::toggled, this,
                     [this, id](bool on) { emit recordToggled(id, on); });
+            connect(t.play, &QPushButton::toggled, this,
+                    [this, id](bool on) { emit playToggled(id, on); });
             connect(t.remove, &QPushButton::clicked, this,
                     [this, id]() { emit removeRequested(id); });
             it = m_tiles.insert(r.id, t);
@@ -415,6 +428,15 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
         {
             const QSignalBlocker b(t.record);
             t.record->setChecked(r.recording);
+        }
+        // Abspielen nur, wenn eine fertige Aufnahme da ist und nicht gerade
+        // mitgeschnitten wird.
+        t.play->setEnabled(r.playable && !r.recording);
+        t.play->setToolTip(r.recording ? tr("Stop the recording first.")
+                                       : tr("Play the last recording. Everything else goes quiet."));
+        {
+            const QSignalBlocker b(t.play);
+            t.play->setChecked(r.playing);
         }
         t.remove->setVisible(!r.primary);
         t.remove->setToolTip(r.primary ? QString() : tr("Disconnect this Kiwi."));
