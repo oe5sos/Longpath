@@ -105,6 +105,13 @@ public:
     // Exposed so it can run offline and under test.
     static QVector<KiwiPublicReceiver> parse(const QByteArray& directoryHtml);
 
+    // Longpath (2026-12-06): Kiwis, die der Betreiber kennt, die aber nicht
+    // im oeffentlichen Verzeichnis stehen (status=private). Sie werden an
+    // jede geholte Liste angehaengt, sofern ihr Host dort nicht schon steht.
+    static QVector<KiwiPublicReceiver> knownReceivers();
+    static QVector<KiwiPublicReceiver> withKnownReceivers(
+        QVector<KiwiPublicReceiver> receivers);
+
     // The honest User-Agent AetherSDR identifies with.
     static QByteArray userAgent();
 
