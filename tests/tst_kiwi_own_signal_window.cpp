@@ -340,10 +340,14 @@ private slots:
         AudioEngine* audio = model->audioEngine();
         QVERIFY(audio);
         audio->setKiwiSdrAudioSourceEnabled(sliceA, true);
+        // Betreiber 2026-12-06: beim Senden ist jeder Kiwi leise, auch der
+        // abgeloeste; nach der Sendung kommt er wieder.
         model->transmitModel().setMox(true);
-        QVERIFY2(audio->kiwiSdrAudioEnabled(sliceA),
-                 "der abgeloeste Kiwi wurde beim Senden stumm");
+        QVERIFY2(!audio->kiwiSdrAudioEnabled(sliceA),
+                 "der abgeloeste Kiwi ist beim Senden nicht leise");
         model->transmitModel().setMox(false);
+        QVERIFY2(audio->kiwiSdrAudioEnabled(sliceA),
+                 "der abgeloeste Kiwi kam nach dem Senden nicht zurueck");
         // Ton aus heisst aus.
         mw->closeKiwiForTest(a);
         QCOMPARE(mgr->assignedSliceForProfile(a), -1);
@@ -452,19 +456,20 @@ private slots:
         model->transmitModel().setMox(false);
         QVERIFY(audio->kiwiSdrAudioEnabled(sliceId));
 
-        // Im Modus bleibt er an -- auch wenn der Modus MITTEN in der Sendung
-        // eingeschaltet wird.
+        // Betreiber 2026-12-06: auch im Modus Mein Signal ist der Kiwi beim
+        // Senden leise, selbst wenn der Modus MITTEN in der Sendung eingeschaltet
+        // wird.
         mw->setKiwiOwnSignalProfileForTest(pid);
         mw->setKiwiOwnSignalForTest(true);
         model->transmitModel().setMox(true);
-        QVERIFY2(audio->kiwiSdrAudioEnabled(sliceId),
-                 "Im Modus Mein Signal wurde der Kiwi beim Senden stumm");
-        mw->setKiwiOwnSignalForTest(false);
         QVERIFY2(!audio->kiwiSdrAudioEnabled(sliceId),
-                 "Nach dem Ausschalten gilt die Sendesperre wieder");
+                 "Im Modus Mein Signal blieb der Kiwi beim Senden hoerbar");
+        mw->setKiwiOwnSignalForTest(false);
         mw->setKiwiOwnSignalForTest(true);
-        QVERIFY(audio->kiwiSdrAudioEnabled(sliceId));
+        QVERIFY2(!audio->kiwiSdrAudioEnabled(sliceId),
+                 "Modus wieder an, Sendung laeuft: der Kiwi muss leise bleiben");
         model->transmitModel().setMox(false);
+        QVERIFY(audio->kiwiSdrAudioEnabled(sliceId));
     }
 
     void hoertErMich_ausZeilenDesManagers()

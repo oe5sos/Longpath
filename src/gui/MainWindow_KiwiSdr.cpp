@@ -399,20 +399,10 @@ void MainWindow::syncKiwiSdrTransmitMute()
         }
 
         if (sending) {
-            // "Mein Signal" haelt den Ton des Modus-Kiwi beim Senden an
-            // (2026-11-24); ausdruecklich aufheben statt "nichts tun", denn
-            // wer den Modus MITTEN in der Sendung einschaltet, trifft eine
-            // schon stumm geschaltete Quelle an.
-            // Auch ein Kiwi, dessen Ton der Betreiber eingeschaltet hat (Ton-Schalter
-            // im Streifen / in der Liste): man hoert sich beim Senden ueber den Kiwi
-            // selbst (2026-11-25).
-            if (kiwiKeepsAudioDuringTx(
-                    profile, (m_kiwiOwnSignalOn && profile.id == m_kiwiOwnProfileId)
-                                 || m_kiwiSoundSlices.contains(profile.id)
-                                 || m_kiwiListenWanted.contains(profile.id))) {
-                audio->setKiwiSdrAudioSourceEnabled(sliceId, true);
-                continue;
-            }
+            // Betreiber 2026-12-06: beim Druck auf MOX werden ALLE Kiwis
+            // leise, auch "Mein Signal" und die mit Ton-Schalter. Die
+            // Ausnahmen von 2026-11-24/25 (kiwiKeepsAudioDuringTx) sind
+            // damit aufgehoben; beim Ende der Sendung kommt der Ton wieder.
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             continue;
         }
@@ -846,9 +836,8 @@ void MainWindow::wireKiwiSdr()
     // Der Manager selbst weiss schon genau, wann eine Quelle bereit ist
     // (audioSourceEnabledChanged) -- das fehlte war nur die Bruecke zur
     // AudioEngine. Waehrend einer eigenen Aussendung hat die Sendesperre
-    // Vorrang, es sei denn das Profil will waehrend TX hoerbar bleiben;
-    // syncKiwiSdrTransmitMute uebernimmt in dem Fall das Aufheben nach
-    // dem Senden.
+    // Vorrang, ohne Ausnahme (Betreiber 2026-12-06); syncKiwiSdrTransmitMute
+    // hebt das nach dem Senden wieder auf.
     connect(m_kiwiSdrManager, &KiwiSdrManager::audioSourceEnabledChanged,
             this, [this](const QString& profileId, bool enabled) {
         if (!m_kiwiSdrManager || !m_radioModel || profileId.isEmpty()) {
@@ -864,14 +853,11 @@ void MainWindow::wireKiwiSdr()
             return;
         }
         if (enabled) {
+            // Waehrend einer Sendung bleibt jeder Kiwi leise (siehe
+            // syncKiwiSdrTransmitMute).
             const TransmitModel& tx = m_radioModel->transmitModel();
             const bool sending = tx.isMox() || tx.isTune() || m_radioModel->flexSendetGerade();
-            if (sending
-                && !kiwiKeepsAudioDuringTx(
-                       m_kiwiSdrManager->profile(profileId),
-                       (m_kiwiOwnSignalOn && profileId == m_kiwiOwnProfileId)
-                           || m_kiwiSoundSlices.contains(profileId)
-                           || m_kiwiListenWanted.contains(profileId))) {
+            if (sending) {
                 return;
             }
         }
