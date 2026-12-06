@@ -198,10 +198,10 @@ private slots:
         KiwiMiniWaterfall w;
         w.resize(240, 120);
         w.setMarkHz(kMark);
-        // Zehn Zeilen in 900 ms: die erste sofort, dann eine je 500 ms.
+        // Zehn Zeilen in 360 ms: die erste sofort, dann eine je 250 ms.
         for (int i = 0; i < 10; ++i) {
-            // Ein kurzer Ruf nur in der Zeile bei 300 ms.
-            w.pushRow(row(i == 3 ? 30.0 : 0.0, i), kLo, kHi, qint64(i) * 100);
+            // Ein kurzer Ruf nur in der Zeile bei 120 ms.
+            w.pushRow(row(i == 3 ? 30.0 : 0.0, i), kLo, kHi, qint64(i) * 40);
         }
         QCOMPARE(w.rowCount(), 2);
         const QImage img = w.image(400);
@@ -222,6 +222,26 @@ private slots:
         const QImage zi = z.image(400);
         QVERIFY2(qGray(zi.pixel(300, 2)) > 100, qPrintable(QString::number(qGray(zi.pixel(300, 2)))));
         QVERIFY(qGray(zi.pixel(230, 2)) < 40);
+
+        // "pixel im wasserfall": gezoomt liegen wenige Punkte im Ausschnitt
+        // (hier 64 ueber 40 kHz, rund 19 sichtbar). Sie duerfen nicht als
+        // breite gleichfarbige Bloecke erscheinen.
+        KiwiMiniWaterfall grob;
+        grob.setMarkHz(kMark);
+        QVector<float> gv(64);
+        for (int i = 0; i < 64; ++i) { gv[i] = -120.0f + float((i * 37) % 41); }
+        grob.pushRow(gv, kLo, kHi, 0);
+        const QImage gi = grob.image(400);
+        // Nur helle Stellen zaehlen: unter dem Mittelwert ist alles schwarz.
+        int hell = 0;
+        int gleich = 0;
+        for (int x = 1; x < 400; ++x) {
+            if (qGray(gi.pixel(x, 2)) <= 12 || qGray(gi.pixel(x - 1, 2)) <= 12) { continue; }
+            ++hell;
+            if (gi.pixel(x, 2) == gi.pixel(x - 1, 2)) { ++gleich; }
+        }
+        QVERIFY(hell > 50);
+        QVERIFY2(gleich * 4 < hell, qPrintable(QStringLiteral("%1 von %2").arg(gleich).arg(hell)));
     }
 
     void kachelnZeigenDasUrteilUndBehaltenDenWasserfall()

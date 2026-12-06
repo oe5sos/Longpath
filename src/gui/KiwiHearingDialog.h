@@ -55,7 +55,7 @@ class KiwiMiniWaterfall : public QWidget {
 public:
     explicit KiwiMiniWaterfall(QWidget* parent = nullptr);
     static constexpr int kRows = 60;
-    static constexpr int kRowIntervalMs = 500;
+    static constexpr int kRowIntervalMs = 250;
     static constexpr double kZoomHalfHz = 6000.0;
     // nowMs < 0: die Uhr des Rechners.
     void pushRow(const QVector<float>& binsDbm, double lowHz, double highHz,

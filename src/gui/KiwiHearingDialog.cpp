@@ -140,9 +140,16 @@ void KiwiMiniWaterfall::render(QImage& img) const
         for (int x = 0; x < W; ++x) {
             const double hz = viewLo + (double(x) + 0.5) / W * (viewHi - viewLo);
             if (hz < row.lowHz || hz >= row.highHz) { continue; }
-            const int b = std::clamp(int((hz - row.lowHz) / span * row.bins.size()), 0,
-                                     int(row.bins.size()) - 1);
-            const float v = std::clamp((row.bins[b] - median) / 40.0f, 0.0f, 1.0f);
+            // Zwischen den Punkten weich ueberblenden: gezoomt liegen nur
+            // wenige Punkte im Ausschnitt, ohne Ueberblendung wuerden sie als
+            // breite Bloecke gezeichnet.
+            const int n = int(row.bins.size());
+            const double fb = std::clamp((hz - row.lowHz) / span * n - 0.5, 0.0, double(n - 1));
+            const int b0 = int(fb);
+            const int b1 = std::min(n - 1, b0 + 1);
+            const float t = float(fb - b0);
+            const float val = row.bins[b0] * (1.0f - t) + row.bins[b1] * t;
+            const float v = std::clamp((val - median) / 40.0f, 0.0f, 1.0f);
             const int g = 12 + int(v * 200);
             line[x] = qRgb(g, g, g);
         }
