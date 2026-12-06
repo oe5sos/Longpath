@@ -213,9 +213,12 @@ private slots:
         // denkt deutsch, und beide Wege sollen ins Ziel fuehren. Sie
         // stehen neben ihren englischen Entsprechungen.
         //
+        // Seit 04.12. kommen "rufzeichen" und "peilung" als Suchwoerter
+        // im Applet-Waehler dazu (Decke 9 -> 11).
+        //
         // Jede weitere Uebersetzung senkt die Zahl; wer eine neue
         // deutsche Beschriftung einbaut, laeuft auf.
-        constexpr int kDecke = 9;
+        constexpr int kDecke = 11;
         QVERIFY2(funde.size() <= kDecke,
                  qPrintable(QStringLiteral(
                      "%1 deutsche Texte in src/gui — die Decke steht bei "
