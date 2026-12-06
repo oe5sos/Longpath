@@ -133,21 +133,7 @@ MeterWidget::MeterWidget(QWidget* parent)
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
 #elif defined(Q_OS_WIN)
-    // 2026-12-06 (Windows-Befund des Betreibers): in Profilen mit
-    // schwebenden Messgeraeten (S-Meter, SWR) oder dem Kiwi-Fenster steht
-    // das Panadapter still, waehrend das Bandwidth-Spektrum weiterlaeuft —
-    // die Daten kommen an, nur die Direct3D11-Flaeche des Panadapters wird
-    // nicht mehr neu gezeichnet. Profile ohne solche Fenster laufen.
-    // VERMUTUNG, nicht bewiesen: mehrere D3D11-Flaechen in getrennten
-    // Top-Level-Fenstern stoeren sich. Pruefversuch: die Messgeraete
-    // zeichnen ueber OpenGL, das Panadapter bleibt allein auf D3D11.
-    // LONGPATH_METER_API=d3d11 stellt den alten Zustand wieder her.
-    if (qEnvironmentVariable("LONGPATH_METER_API").compare(
-            QStringLiteral("d3d11"), Qt::CaseInsensitive) == 0) {
-        setApi(QRhiWidget::Api::Direct3D11);
-    } else {
-        setApi(QRhiWidget::Api::OpenGL);
-    }
+    setApi(QRhiWidget::Api::Direct3D11);
     setAttribute(Qt::WA_NativeWindow);
 #endif
 #else
