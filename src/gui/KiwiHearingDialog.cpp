@@ -204,7 +204,7 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
 {
     setObjectName(QStringLiteral("kiwiHearingDialog"));
     setWindowTitle(tr("Where am I heard"));
-    resize(960, 780);
+    resize(760, 620);
 
     auto* outer = new QVBoxLayout(this);
     auto* top = new QHBoxLayout;
