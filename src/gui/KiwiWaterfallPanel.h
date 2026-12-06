@@ -51,6 +51,7 @@ signals:
     void removeRequested(const QString& profileId);
     void renameRequested(const QString& profileId);
     void soundToggled(const QString& profileId, bool on);
+    void powerToggled(const QString& profileId, bool on);
     void zoomRequested(const QString& profileId, int direction);
     void chooseOtherRequested(const QString& profileId);
 

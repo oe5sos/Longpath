@@ -147,6 +147,25 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
             [this](bool on) { emit soundToggled(m_profileId, on); });
     header->addWidget(m_soundButton, 0);
 
+    // Ein/Aus: trennt diesen Kiwi (kein Bild, kein Ton, kein Wiederverbinden),
+    // der Streifen bleibt stehen. Betreiber 2026-12-06: nur einen Kiwi hoeren.
+    m_powerButton = new QToolButton(this);
+    m_powerButton->setText(QStringLiteral("⏻"));
+    m_powerButton->setCheckable(true);
+    m_powerButton->setChecked(true);
+    m_powerButton->setAutoRaise(true);
+    m_powerButton->setCursor(Qt::PointingHandCursor);
+    m_powerButton->setToolTip(tr("Switch this Kiwi on or off (off disconnects it, the waterfall stays)"));
+    m_powerButton->setAccessibleName(tr("Kiwi on or off"));
+    m_powerButton->setFixedSize(20, 18);
+    m_powerButton->setStyleSheet(QStringLiteral(
+        "QToolButton { color: %1; border: none; font-size: 13px; }"
+        "QToolButton:hover, QToolButton:checked { color: %2; }")
+            .arg(QString::fromLatin1(Style::kTextSecondary), ink()));
+    connect(m_powerButton, &QToolButton::toggled, this,
+            [this](bool on) { emit powerToggled(m_profileId, on); });
+    header->addWidget(m_powerButton, 0);
+
     // Optionen rechts oben, sichtbar (Betreiber 2026-11-27: "Geschwindigkeit
     // Wasserfall Kiwi sehr langsam" -- einstellbar war sie nur per Rechtsklick).
     m_optionsButton = new QToolButton(this);

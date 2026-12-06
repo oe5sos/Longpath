@@ -165,6 +165,10 @@ public slots:
     void connectProfile(const QString& id);
     void disconnectProfile(const QString& id);
     void disconnectAll();
+    // Ein/Aus je Kiwi (Betreiber 2026-12-06): Aus trennt und verhindert jedes
+    // Wiederverbinden, der Streifen bleibt stehen. Ein hebt es auf und verbindet.
+    void setProfilePowered(const QString& id, bool on);
+    bool isProfilePowered(const QString& id) const { return !m_poweredOff.contains(id); }
     void setOperatorCallsign(const QString& callsign);
     void startAutoConnect();
     // Pruefstand: die zuletzt vorgegebene Frequenz (0: keine).
@@ -328,6 +332,7 @@ private:
     QSet<QString> m_loadingProfilePasswords;
     QSet<QString> m_pendingPasswordConnects;
     QSet<QString> m_listeners;
+    QSet<QString> m_poweredOff;
     std::shared_ptr<IKiwiSdrCredentialStore> m_credentialStore;
     QString m_operatorCallsign;
     QThread* m_clientThread{nullptr};

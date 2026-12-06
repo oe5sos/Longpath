@@ -234,6 +234,15 @@ void MainWindow::wireKiwiGroup()
         });
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::soundToggled, this,
                 [this](const QString& id, bool on) { setKiwiSound(id, on); });
+        // Ein/Aus je Kiwi (Betreiber 2026-12-06): Aus trennt ihn und nimmt den Ton
+        // weg; der Streifen bleibt. Ein verbindet wieder, der Ton kommt nicht von selbst.
+        connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::powerToggled, this,
+                [this](const QString& id, bool on) {
+            if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(id)) { return; }
+            if (!on) { setKiwiSound(id, false); }
+            m_kiwiSdrManager->setProfilePowered(id, on);
+            refreshKiwiSoundButtons();
+        });
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::zoomRequested, this,
                 [this](const QString& id, int dir) { zoomKiwiStrip(id, dir); });
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::chooseOtherRequested, this,

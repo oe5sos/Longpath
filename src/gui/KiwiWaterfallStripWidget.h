@@ -94,6 +94,8 @@ signals:
     void expandToggled(const QString& profileId, bool expanded);   ///< gross / wieder alle
     void renameRequested(const QString& profileId);
     void soundToggled(const QString& profileId, bool on);
+    // Ein/Aus dieses Kiwi (trennen bzw. verbinden); der Streifen bleibt.
+    void powerToggled(const QString& profileId, bool on);
     // +1 = naeher heran (kleinerer Bereich), -1 = weiter weg.
     void zoomRequested(const QString& profileId, int direction);
     void chooseOtherRequested(const QString& profileId);
@@ -130,6 +132,7 @@ private:
     // Tempo, Pegelbereich usw. -- Zahnrad und Rechtsklick.
     void showOptionsMenu(const QPoint& globalPos);
     QToolButton* m_soundButton{nullptr};
+    QToolButton* m_powerButton{nullptr};
     QToolButton* m_zoomIn{nullptr};
     QToolButton* m_zoomOut{nullptr};
     QLabel* m_spanLabel{nullptr};

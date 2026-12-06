@@ -893,11 +893,28 @@ void KiwiSdrManager::removeProfile(const QString& id)
     emit profilesChanged();
 }
 
+void KiwiSdrManager::setProfilePowered(const QString& id, bool on)
+{
+    if (profileIndex(id) < 0) {
+        return;
+    }
+    if (on) {
+        m_poweredOff.remove(id);
+        connectProfile(id);
+    } else {
+        m_poweredOff.insert(id);
+        disconnectProfile(id);
+    }
+}
+
 void KiwiSdrManager::connectProfile(const QString& id)
 {
     const int idx = profileIndex(id);
     if (idx < 0) {
         return;
+    }
+    if (m_poweredOff.contains(id)) {
+        return;   // Aus: nichts verbinden, auch nicht auf Umwegen
     }
 
     if (!isProfilePasswordLoaded(id)) {
@@ -1832,6 +1849,9 @@ bool KiwiSdrManager::shouldMaintainProfileConnection(const QString& id) const
 {
     const int idx = profileIndex(id);
     if (idx < 0 || m_profiles[idx].endpoint.trimmed().isEmpty()) {
+        return false;
+    }
+    if (m_poweredOff.contains(id)) {
         return false;
     }
 

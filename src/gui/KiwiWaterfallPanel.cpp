@@ -77,6 +77,8 @@ void KiwiWaterfallPanel::setStripEnabled(const QString& profileId, bool enabled,
         if (!m_expandedId.isEmpty()) { strip->setVisible(false); }
         connect(strip, &KiwiWaterfallStripWidget::soundToggled,
                 this, &KiwiWaterfallPanel::soundToggled);
+        connect(strip, &KiwiWaterfallStripWidget::powerToggled,
+                this, &KiwiWaterfallPanel::powerToggled);
         connect(strip, &KiwiWaterfallStripWidget::zoomRequested,
                 this, &KiwiWaterfallPanel::zoomRequested);
         connect(strip, &KiwiWaterfallStripWidget::chooseOtherRequested,
