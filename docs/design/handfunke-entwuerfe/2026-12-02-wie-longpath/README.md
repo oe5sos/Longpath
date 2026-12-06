@@ -999,3 +999,24 @@ rechts CAT | TCI | `SystemTile`.
 
 Die Gegenprobe mit der alten Fassung fällt um (kein `SystemTile`, Kasten
 links).
+
+## Runde 93 — TX-Reiter wie TxApplet (06.12.)
+
+Gemessen am laufenden Combined-Fenster (Zoom auf den Kopf) und gelesen in
+`TxApplet.cpp`, `AppletWidget::sliderRow`, `HGauge::paintReadout` und
+`Style::sliderHStyle`.
+
+- Der Messblock beginnt 5 px unter dem Kopf (vbox-Rand 5). Vorher lagen
+  zusätzlich 8 px Abstand des Combined dazwischen.
+- MOX und TUNE: ein `QVBoxLayout` mit festen Knöpfen ohne Stretch verteilt
+  die freie Höhe gleichmäßig (Mac 34/103, App jetzt 35/104 mit 1 px Rand).
+  Die Schalterreihe steht wie am Mac bei 139.
+- Reglerzeilen 17 px statt 20 px.
+- Links vom Griff wird keine Füllung gemalt, weil `sliderHStyle` keine
+  sub-page kennt.
+- Die Rinne von VORLAUF/SWR beginnt 4 px hinter der Beschriftung und endet
+  4 px vor dem 62 px breiten Zahlenfeld, bündig mit den Reglern darunter.
+- Die Kopfreiter sind 16 px hoch, TX/RX 30 px, Rotor / Log 69 px breit.
+  Die Schrift der nicht gewählten Reiter ist #9a999f statt #c8ccd2.
+
+Die Gegenprobe mit der alten Fassung fällt in allen sieben Punkten um.

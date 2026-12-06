@@ -2516,3 +2516,31 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   body.nb footer .dtTci > .dtTrenn,body.nb footer .dtCat > .dtTrenn{margin:0 6px!important}
   body.nb footer .dtTci .dtSys{padding-left:5px}
 }
+
+/* ═══ Runde 93 (2026-12-06) — TX-Reiter wie TxApplet gemessen ═══
+   Kopf 22 px, darunter gleich vbox-Rand 5 (kein Abstand des Combined
+   dazwischen): MOX steht am Mac bei 34, VOX bei 139. Reglerzeilen 17 px
+   (3 Zeilen + 2x2 = 55 px gemessen). sliderHStyle kennt keine
+   sub-page: links vom Griff bleibt die Rinne leer. */
+@media (min-width: 900px){
+  body.nb .dtPnl.zeigtTx #dtTx{margin-top:-8px}
+  body.nb #dtTx .sliders .sl,body.nb .dtTxBlind{height:17px!important}
+  body.nb #dtTx .sliders .sl .track i{display:none!important}
+}
+/* Runde 93: QVBoxLayout mit festen Knoepfen ohne Stretch verteilt die freie
+   Hoehe gleich um MOX und TUNE (gemessen 7/11/7 px bei 107 px Zeile). */
+@media (min-width: 900px){
+  body.nb .dtPnl.zeigtTx .dtTxTasten{align-self:stretch;justify-content:space-evenly}
+}
+/* Runde 93: Kopfreiter des Combined am Mac gemessen (Zoom auf den
+   laufenden Kopf): 16 px hoch, TX/RX 30 px breit, Rotor / Log 69 px,
+   Schrift der nicht gewaehlten Reiter #9a999f auf #1a1a1e. */
+@media (min-width: 900px){
+  body.nb #dtCombined > .dtKopf .dtReiter{height:16px!important;min-width:30px;border-radius:6px!important}
+  body.nb #dtCombined > .dtKopf .dtReiter:not(.an){color:#9a999f!important}
+}
+/* Runde 93: HGauge::paintReadout -- Rinne bei labelWidth + 4, endet 4 px
+   vor dem 62 px breiten Zahlenfeld (x = 72..149 am Mac gemessen). */
+@media (min-width: 900px){
+  body.nb .dtHgRinne{margin:0 4px}
+}

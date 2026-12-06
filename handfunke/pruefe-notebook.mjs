@@ -295,6 +295,29 @@ console.log('\nFussleiste: Kasten mittig, SystemTile zweizeilig\n');
   pruefe('CAT-Kachel 60 px, Strich→TCI 6 px', r.kachel === 60 && r.strichTci === 6, r.kachel + ' ' + r.strichTci);
 }
 
+// ── 4e. TX-Reiter wie TxApplet gemessen (Runde 93, 06.12.) ───────────────
+console.log('\nTX-Reiter: Lage, Zeilen, Reiter im Kopf\n');
+{
+  const r = await js(`const k = [...document.querySelectorAll('#dtCombined .dtKopf .dtReiter')].find((e) => e.textContent.trim() === 'TX');
+    k.click();
+    const c0 = document.getElementById('dtCombined').getBoundingClientRect().top;
+    const b = (s) => document.querySelector(s).getBoundingClientRect();
+    const reiter = [...document.querySelectorAll('#dtCombined > .dtKopf .dtReiter')];
+    const fuell = document.querySelector('#dtTx .sliders .sl .track i');
+    return { hg: Math.round(b('#dtTx .dtHg').top - c0), mox: Math.round(b('.dtTxMox').top - c0), tune: Math.round(b('.dtTxTune').top - c0),
+      vox: Math.round(b('.dtTxSchalter button').top - c0), zeile: Math.round(b('#dtTx .dtTxBlind').height),
+      fuellung: fuell ? getComputedStyle(fuell).display : 'none',
+      reiterH: reiter.map((e) => e.getBoundingClientRect().height), aus: getComputedStyle(reiter.find((e) => !e.classList.contains('an'))).color,
+      rinne: Math.round(b('.dtHgRinne').left - b('#dtTx .dtHg').left) };`);
+  pruefe('Messblock 5 px unter dem Kopf (Mac 27)', Math.abs(r.hg - 28) <= 1, String(r.hg));
+  pruefe('MOX/TUNE gleich verteilt (Mac 34/103)', Math.abs(r.mox - 35) <= 1 && Math.abs(r.tune - 104) <= 1, r.mox + '/' + r.tune);
+  pruefe('Schalterreihe bei 139 wie am Mac', Math.abs(r.vox - 140) <= 1, String(r.vox));
+  pruefe('Reglerzeilen 17 px', r.zeile === 17, String(r.zeile));
+  pruefe('keine Fuellung links vom Griff', r.fuellung === 'none', r.fuellung);
+  pruefe('Kopfreiter 16 px, aus in #9a999f', r.reiterH.every((h) => h === 16) && r.aus === 'rgb(154, 153, 159)', r.reiterH.join(',') + ' ' + r.aus);
+  pruefe('Rinne 4 px hinter der Beschriftung', r.rinne === 66, String(r.rinne));
+}
+
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────
 console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
 {
