@@ -153,11 +153,23 @@ QVector<KiwiCandidate> kiwiPickForGroup(
 {
     QVector<KiwiCandidate> out;
     if (count <= 0) { return out; }
+    QVector<KiwiCandidate> frei;
     for (const KiwiCandidate& c
          : kiwiPreselect(receivers, ownGrid, frequencyHz)) {
         if (excluded.contains(kiwiEndpointOf(c.receiver.url))) { continue; }
-        out.append(c);
-        if (out.size() >= count) { break; }
+        frei.append(c);
+    }
+    if (frei.size() <= count) { return frei; }
+    // Verteilt statt nur die naechsten: der erste (naechste), der letzte
+    // (fernste) und die uebrigen gleichmaessig dazwischen, in der Liste nach
+    // Entfernung. So sieht man auch, wie weit die Ausbreitung reicht, statt
+    // fuenf Kiwis aus derselben Gegend. Der Abstand zwischen zwei Plaetzen
+    // ist mindestens eine Stelle, also keine doppelte Wahl.
+    for (int i = 0; i < count; ++i) {
+        const int idx = (count == 1)
+            ? 0
+            : int(std::lround(double(i) * double(frei.size() - 1) / double(count - 1)));
+        out.append(frei[idx]);
     }
     return out;
 }

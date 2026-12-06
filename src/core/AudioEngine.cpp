@@ -920,6 +920,12 @@ std::unique_ptr<IAudioBus> AudioEngine::makeBus(const AudioDeviceConfig& cfg,
     if (!geoeffnet) {
         return nullptr;   // oeffneMitFrist hat den Grund schon gemeldet
     }
+    if (!capture) {
+        const auto* pa = dynamic_cast<const PortAudioBus*>(geoeffnet.get());
+        if (pa && !pa->fallbackFrom().isEmpty()) {
+            emit outputDeviceFellBack(pa->fallbackFrom());
+        }
+    }
     return geoeffnet;
 }
 

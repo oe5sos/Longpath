@@ -55,9 +55,10 @@ QVector<KiwiCandidate> kiwiPreselect(
 // Endpunkt "host[:port]" aus der URL eines Verzeichniseintrags.
 QString kiwiEndpointOf(const QString& url);
 
-// Wie kiwiPreselect, aber fuer die Gruppe: hoechstens `count` Kiwis, nah
-// zuerst, ohne die Endpunkte in `excluded` (schon gehoert, eigener Kiwi,
-// hinausgeworfen). Nur Lesen, keine Verbindung.
+// Wie kiwiPreselect, aber fuer die Gruppe: hoechstens `count` Kiwis, ohne die
+// Endpunkte in `excluded` (schon gehoert, eigener Kiwi, hinausgeworfen).
+// Verteilt ueber die Entfernungen: naechster, fernster und dazwischen
+// gleichmaessig (bei count == 1 der naechste). Nur Lesen, keine Verbindung.
 QVector<KiwiCandidate> kiwiPickForGroup(
     const QVector<KiwiPublicReceiver>& receivers,
     const QString& ownGrid, double frequencyHz, int count,

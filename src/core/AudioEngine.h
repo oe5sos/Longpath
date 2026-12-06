@@ -1088,6 +1088,11 @@ signals:
     // lands with the segment integration in sub-PR-4 / D.2.
     void flowStateChanged(Longpath::AudioEngine::FlowState state);
 
+    /// Das gewaehlte Ausgabegeraet ist nicht angesteckt; der Bus laeuft auf
+    /// dem Standardgeraet (sonst sieht man nur im Protokoll, dass kein Ton
+    /// von dort kommt). `wanted` ist der gesuchte Name.
+    void outputDeviceFellBack(const QString& wanted);
+
     /// One mixed anti-VOX reference block, interleaved stereo float32,
     /// length = frames * 2. Emitted from rxBlockReady on the DSP thread,
     /// once per audio period, whenever the anti-VOX mixer's readiness

@@ -142,6 +142,12 @@ private slots:
         QCOMPARE(kiwiEndpointOf(alle[2].receiver.url), QStringLiteral("fern.example:8073"));
 
         QCOMPARE(kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 2, {}).size(), 2);
+        // Zwei von dreien: naechster und fernster, nicht die zwei naechsten.
+        const auto zwei = kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 2, {});
+        QCOMPARE(kiwiEndpointOf(zwei[0].receiver.url), QStringLiteral("nah.example:8073"));
+        QCOMPARE(kiwiEndpointOf(zwei[1].receiver.url), QStringLiteral("fern.example:8073"));
+        QCOMPARE(kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 1, {})[0]
+                     .receiver.url.contains(QStringLiteral("nah.example")), true);
 
         const QSet<QString> schon{QStringLiteral("nah.example:8073")};
         const auto ohneNah = kiwiPickForGroup(liste, QStringLiteral("JN78"), 14.2e6, 5, schon);

@@ -1209,6 +1209,14 @@ MainWindow::MainWindow(QWidget* parent)
         if (auto* engine = m_radioModel->audioEngine()) {
             connect(engine, &AudioEngine::flowStateChanged,
                     seg, &ConnectionSegment::setAudioFlowState);
+            // Ausgabegeraet fehlt: sichtbar sagen, dass der Ton vom
+            // Standardgeraet kommt (2026-12-06, Betreiber: „kein Ton").
+            connect(engine, &AudioEngine::outputDeviceFellBack, this,
+                    [this](const QString& wanted) {
+                        showToast(tr("Output device \"%1\" is not connected — sound comes from the system default. Choose the output again in Setup.")
+                                      .arg(wanted),
+                                  ToastSeverity::Warning, 12000);
+                    });
         }
 
         // 6. Click affordances.
