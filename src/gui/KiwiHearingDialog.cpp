@@ -16,6 +16,7 @@
 #include <QSignalBlocker>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -230,8 +231,14 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
     m_restore->setObjectName(QStringLiteral("kiwiHearingRestore"));
     m_restore->setStyleSheet(buttonStyle());
     m_restore->setVisible(false);
+    m_heard = new QPushButton(tr("Heard me"), this);
+    m_heard->setObjectName(QStringLiteral("kiwiHearingHeard"));
+    m_heard->setStyleSheet(buttonStyle());
+    m_heard->setToolTip(tr("Kiwis that have heard you before. Click one to add it again."));
+    m_heard->setEnabled(false);
     top->addWidget(m_pick);
     top->addWidget(m_restore);
+    top->addWidget(m_heard);
     outer->addLayout(top);
 
     m_map = new KiwiWorldMap(this);
@@ -273,6 +280,22 @@ KiwiHearingDialog::KiwiHearingDialog(QWidget* parent) : QDialog(parent)
     connect(m_pick, &QPushButton::clicked, this, &KiwiHearingDialog::pickRequested);
     connect(m_restore, &QPushButton::clicked, this, &KiwiHearingDialog::restoreRequested);
     connect(m_zoom, &QPushButton::toggled, m_map, &KiwiWorldMap::setAutoFit);
+    connect(m_heard, &QPushButton::clicked, this, [this]() {
+        if (m_heardLog.isEmpty()) { return; }
+        QMenu menu(this);
+        for (const KiwiHeardEntry& e : m_heardLog) {
+            QAction* a = menu.addAction(heardEntryText(e));
+            a->setData(e.endpoint);
+        }
+        QAction* chosen = menu.exec(m_heard->mapToGlobal(QPoint(0, m_heard->height())));
+        if (chosen) { emit heardKiwiRequested(chosen->data().toString()); }
+    });
+    // Ein Klick auf einen frueheren Kiwi auf der Karte holt ihn wieder dazu.
+    connect(m_map, &KiwiWorldMap::pointClicked, this, [this](const QString& id) {
+        if (id.startsWith(QLatin1String("heard:"))) {
+            emit heardKiwiRequested(id.mid(6));
+        }
+    });
     updateSummary({});
 }
 
@@ -280,6 +303,36 @@ void KiwiHearingDialog::setRestoreCount(int n)
 {
     m_restore->setVisible(n > 0);
     m_restore->setText(tr("Restore group (%1)").arg(n));
+}
+
+QString KiwiHearingDialog::heardEntryText(const KiwiHeardEntry& e)
+{
+    QStringList parts;
+    parts << (e.name.isEmpty() ? e.endpoint : e.name);
+    if (e.km >= 0.0) { parts << tr("%1 km").arg(qRound(e.km)); }
+    parts << kiwiSUnitsText(e.bestSUnits, e.bestOverS9Db);
+    if (e.lastFrequencyHz > 0.0) {
+        parts << tr("%1 MHz").arg(e.lastFrequencyHz / 1.0e6, 0, 'f', 3);
+    }
+    parts << e.lastUtc.toUTC().toString(QStringLiteral("dd.MM.yyyy HH:mm 'UTC'"));
+    parts << tr("%n time(s)", nullptr, e.count);
+    return parts.join(QStringLiteral("  ·  "));
+}
+
+void KiwiHearingDialog::setHeardLog(const QVector<KiwiHeardEntry>& entries)
+{
+    QString sig;
+    for (const KiwiHeardEntry& e : entries) {
+        sig += e.endpoint + QLatin1Char('|') + QString::number(e.count) + QLatin1Char('|')
+             + QString::number(e.bestSUnits) + QLatin1Char('|') + e.name + QLatin1Char(';');
+    }
+    if (sig == m_heardSignature && !entries.isEmpty()) { return; }
+    m_heardSignature = sig;
+    m_heardLog = entries;
+    m_heard->setEnabled(!entries.isEmpty());
+    m_heard->setText(entries.isEmpty() ? tr("Heard me")
+                                       : tr("Heard me (%1)").arg(entries.size()));
+    rebuildMapAndTable(m_lastRows);
 }
 
 void KiwiHearingDialog::setSlotsFree(int free)
@@ -511,6 +564,7 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
         t.remove->setVisible(true);
         t.remove->setToolTip(tr("Disconnect this Kiwi."));
     }
+    m_lastRows = rows;
     rebuildMapAndTable(rows);
     updateSummary(rows);
 }
@@ -532,6 +586,22 @@ void KiwiHearingDialog::rebuildMapAndTable(const QVector<KiwiHearingRow>& rows)
             p.label = kiwiSUnitsText(r.result.sUnits, r.result.overS9Db);
         }
         p.detail = QStringLiteral("%1\n%2").arg(r.name, verdictText(r.result));
+        points.append(p);
+    }
+    // Fruehere Hoerer, die gerade nicht offen sind: Punkt ohne Linie.
+    QSet<QString> offen;
+    for (const KiwiHearingRow& r : rows) { offen.insert(r.name); }
+    for (const KiwiHeardEntry& e : m_heardLog) {
+        if (!e.hasPosition || offen.contains(e.name)) { continue; }
+        KiwiMapPoint p;
+        p.id = QStringLiteral("heard:") + e.endpoint;
+        p.name = (e.name.isEmpty() ? e.endpoint : e.name).left(14);
+        p.lat = e.lat;
+        p.lon = e.lon;
+        p.state = KiwiMapPoint::State::Offline;
+        p.heard = KiwiMapPoint::Heard::Hears;
+        p.open = false;
+        p.detail = tr("Heard you before\n%1").arg(heardEntryText(e));
         points.append(p);
     }
     m_map->setPoints(points);

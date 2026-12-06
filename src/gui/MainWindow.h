@@ -86,6 +86,7 @@
 #include "core/WdspTypes.h"
 #include "core/DigiFrequenzen.h"
 #include "core/KiwiGroup.h"
+#include "core/KiwiHeardLog.h"
 #include "core/KiwiReplayBuffer.h"
 #include "gui/KiwiHearingDialog.h"
 #include "gui/applets/PanelAutomatik.h"
@@ -299,6 +300,10 @@ public:
     { return addKiwiListener(id, km, hasPos, lat, lon); }
     void removeKiwiListenerForTest(const QString& id) { removeKiwiListener(id); }
     const KiwiGroup& kiwiGroupForTest() const { return m_kiwiGroup; }
+    KiwiHeardLog* kiwiHeardLogForTest() const { return m_kiwiHeardLog.get(); }
+    void noteKiwiHeardForTest() { noteKiwiHeard(); }
+    void addHeardKiwiForTest(const QString& endpoint) { addHeardKiwi(endpoint); }
+    KiwiGroup& kiwiGroupMutableForTest() { return m_kiwiGroup; }
     void kiwiGroupTxEdgeForTest(bool on) { kiwiGroupTxEdge(on); }
     void sendKiwiGroupTrackingForTest() { sendKiwiGroupTracking(); }
     void openKiwiHearingDialogForTest() { openKiwiHearingDialog(); }
@@ -1845,6 +1850,10 @@ private:
                          double lat, double lon);
     void removeKiwiListener(const QString& profileId);
     void kiwiGroupTxEdge(bool sending);
+    // Jedes "hoert mich" der offenen Kiwis ins Verzeichnis (einmal je Sendung).
+    void noteKiwiHeard();
+    // Einen Kiwi aus dem Verzeichnis wieder als Mithoerer oeffnen.
+    void addHeardKiwi(const QString& endpoint);
     void sendKiwiGroupTracking();
     void refreshKiwiHearingDialog();
     void updateKiwiGroupCapacity();
@@ -2496,6 +2505,10 @@ private:
     QTimer* m_kiwiReplayPlay{nullptr};
     // Wo werde ich gehoert: Mithoerer, ohne Scheibe, ohne Ton.
     KiwiGroup m_kiwiGroup;
+    // Wer mich schon gehoert hat (kiwi-gehoert.json neben den Einstellungen).
+    std::unique_ptr<KiwiHeardLog> m_kiwiHeardLog;
+    quint64 m_kiwiTxSerial{0};
+    bool m_kiwiLastSending{false};
     QPointer<KiwiHearingDialog> m_kiwiHearingDialog;
     QTimer* m_kiwiGroupTimer{nullptr};
     QSet<QString> m_kiwiUserMuted;   // Kiwis, deren Ton der Betreiber ausgeschaltet hat

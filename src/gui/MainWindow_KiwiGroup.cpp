@@ -109,6 +109,9 @@ constexpr double kMaxViewHz = 200000.0;
 void MainWindow::wireKiwiGroup()
 {
     if (!m_kiwiSdrManager || !m_kiwiSdrApplet) { return; }
+    m_kiwiHeardLog = std::make_unique<KiwiHeardLog>(
+        AppSettings::dataDir() + QStringLiteral("/kiwi-gehoert.json"));
+    m_kiwiHeardLog->load();
 
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::hearingRequested, this,
             [this]() { openKiwiHearingDialog(); });
@@ -323,6 +326,7 @@ void MainWindow::wireKiwiGroup()
             m_kiwiSdrManager->setWaterfallPreviewEnabled(m_kiwiOwnProfileId, true);
         }
         sendKiwiGroupTracking();
+        noteKiwiHeard();
         refreshKiwiHearingDialog();
     });
     // Laeuft immer: auch ein Kiwi, der nur per WF-Schalter verbunden ist, braucht
@@ -939,6 +943,8 @@ void MainWindow::openKiwiHearingDialog()
                 [this]() { pickKiwisForListening(); });
         connect(dlg, &KiwiHearingDialog::restoreRequested, this,
                 [this]() { restoreKiwiGroup(); });
+        connect(dlg, &KiwiHearingDialog::heardKiwiRequested, this,
+                [this](const QString& endpoint) { addHeardKiwi(endpoint); });
         connect(dlg, &KiwiHearingDialog::removeRequested, this,
                 [this](const QString& id) {
             // Der Kiwi von "Mein Signal" ist kein Mithoerer: schliessen wie
@@ -1327,6 +1333,61 @@ void MainWindow::pickKiwisForListening()
     refreshKiwiHearingDialog();
 }
 
+// Betreiber 2026-12-06: "vielleicht solle man die kiwis auch vermerken, wo
+// man empfangen worden ist!" Jedes Urteil "hoert mich" (auch "schwach") des
+// Kiwi von "Mein Signal" und der Mithoerer kommt ins Verzeichnis; je Kiwi und
+// Sendung einmal, ein staerkeres Urteil derselben Sendung hebt den Bestwert.
+void MainWindow::noteKiwiHeard()
+{
+    if (!m_kiwiHeardLog || !m_kiwiSdrManager) { return; }
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const double hz = kiwiDisplayFrequencyHz();
+    const auto note = [&](const QString& id, double km, const KiwiHearMeMeter::Result& r) {
+        if (r.verdict != KiwiHearMeMeter::Verdict::Hears
+            || !m_kiwiSdrManager->hasProfile(id)) {
+            return;
+        }
+        KiwiHeardEntry who;
+        who.endpoint = m_kiwiSdrManager->profile(id).endpoint;
+        who.name = m_kiwiSdrManager->displayName(id);
+        who.km = km;
+        if (m_kiwiPositions.contains(id)) {
+            who.hasPosition = true;
+            who.lat = m_kiwiPositions.value(id).x();
+            who.lon = m_kiwiPositions.value(id).y();
+        }
+        if (m_kiwiHeardLog->note(who, r, hz, now, m_kiwiTxSerial)) {
+            qCInfo(lcKiwiSdr) << "Gehoert: vermerkt" << who.name << who.endpoint
+                              << "S" << r.sUnits << "Sendung" << m_kiwiTxSerial;
+        }
+    };
+    if (m_kiwiOwnSignalOn && m_kiwiHearMe && !m_kiwiOwnProfileId.isEmpty()) {
+        note(m_kiwiOwnProfileId, m_kiwiOwnKm, m_kiwiHearMe->result());
+    }
+    for (const KiwiGroupMember& m : m_kiwiGroup.members()) {
+        note(m.id, m.km, m.meter.result());
+    }
+}
+
+void MainWindow::addHeardKiwi(const QString& endpoint)
+{
+    if (!m_kiwiSdrManager || !m_kiwiHeardLog || endpoint.isEmpty()) { return; }
+    const KiwiHeardEntry e = m_kiwiHeardLog->entry(endpoint);
+    QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
+    if (id.isEmpty()) {
+        id = m_kiwiSdrManager->addProfile(e.name.isEmpty() ? endpoint : e.name, endpoint);
+    }
+    if (id.isEmpty()) { return; }
+    if (m_kiwiGroup.contains(id) || id == m_kiwiOwnProfileId) {
+        showToast(tr("That Kiwi is already open."), ToastSeverity::Info, 5000);
+        return;
+    }
+    if (addKiwiListener(id, e.km, e.hasPosition, e.lat, e.lon)) {
+        m_kiwiSdrManager->setWaterfallPreviewEnabled(id, true);
+        zeigeKiwiFenster(id);
+    }
+}
+
 // Die gemerkte Gruppe wiederherstellen -- nur, wenn gerade keine da ist.
 void MainWindow::restoreKiwiGroup()
 {
@@ -1383,6 +1444,7 @@ void MainWindow::refreshKiwiHearingDialog()
     m_kiwiHearingDialog->setSlotsFree(
         kKiwiMaxTotal - int(rows.size()));
     m_kiwiHearingDialog->setRows(rows);
+    if (m_kiwiHeardLog) { m_kiwiHearingDialog->setHeardLog(m_kiwiHeardLog->entries()); }
 
     double lat = 0.0, lon = 0.0;
     const QString grid = AppSettings::stationGridSquare();

@@ -639,6 +639,7 @@ set(CORE_SOURCES
     src/core/KiwiSdrManager.cpp
     src/core/KiwiOwnSignal.cpp
     src/core/KiwiGroup.cpp
+    src/core/KiwiHeardLog.cpp
     src/core/KiwiRecording.cpp
     src/core/KiwiReplayBuffer.cpp
     src/core/ReceivePresentationSync.cpp

@@ -372,8 +372,14 @@ void MainWindow::syncKiwiSdrTransmitMute()
     // stehen MOX/TUNE im Modell auf aus, und ein Kiwi bliebe hoerbar
     // (Betreiber 2026-11-25: "beim Senden hoere ich einen Kiwi").
     const bool sending = tx.isMox() || tx.isTune() || m_radioModel->flexSendetGerade();
+    // Eine neue Sendung: im Verzeichnis "hat mich gehoert" zaehlt jeder Kiwi
+    // je Sendung einmal.
+    if (sending && !m_kiwiLastSending) { ++m_kiwiTxSerial; }
+    const bool endet = !sending && m_kiwiLastSending;
+    m_kiwiLastSending = sending;
     kiwiOwnSignalTxEdge(sending);
     kiwiGroupTxEdge(sending);
+    if (endet) { noteKiwiHeard(); }
 
     AudioEngine* audio = m_radioModel->audioEngine();
     if (!audio) { return; }

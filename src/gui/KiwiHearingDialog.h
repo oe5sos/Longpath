@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "core/KiwiHeardLog.h"
 #include "core/KiwiOwnSignal.h"
 #include "gui/widgets/KiwiWorldMap.h"
 
@@ -105,6 +106,12 @@ public:
     void setSlotsFree(int free);
     // "Restore group" nur sichtbar, wenn gespeicherte Kiwis da sind.
     void setRestoreCount(int n);
+    // Kiwis, die mich frueher schon gehoert haben (Betreiber 2026-12-06:
+    // "die kiwis auch vermerken, wo man empfangen worden ist"). Auf der
+    // Karte als Punkte ohne Linie, im Knopf "Heard me (N)" als Liste;
+    // ein Klick holt den Kiwi wieder dazu.
+    void setHeardLog(const QVector<KiwiHeardEntry>& entries);
+    static QString heardEntryText(const KiwiHeardEntry& e);
 
     // Fuer die Pruefung.
     int tileCount() const { return m_tiles.size(); }
@@ -115,6 +122,7 @@ public:
     QPushButton* addButtonForTest() const { return m_add; }
     QPushButton* pickButtonForTest() const { return m_pick; }
     QPushButton* restoreButtonForTest() const { return m_restore; }
+    QPushButton* heardButtonForTest() const { return m_heard; }
     QPushButton* recordButtonForTest(const QString& id) const;
     QPushButton* removeButtonForTest(const QString& id) const;
     QPushButton* playButtonForTest(const QString& id) const;
@@ -128,6 +136,7 @@ signals:
     void recordToggled(const QString& id, bool on);
     void pickRequested();
     void restoreRequested();
+    void heardKiwiRequested(const QString& endpoint);
     void playToggled(const QString& id, bool on);
 
 private:
@@ -149,6 +158,10 @@ private:
     QPushButton* m_add{nullptr};
     QPushButton* m_pick{nullptr};
     QPushButton* m_restore{nullptr};
+    QPushButton* m_heard{nullptr};
+    QVector<KiwiHeardEntry> m_heardLog;
+    QString m_heardSignature;
+    QVector<KiwiHearingRow> m_lastRows;
     QPushButton* m_zoom{nullptr};
     KiwiWorldMap* m_map{nullptr};
     QHBoxLayout* m_tileLayout{nullptr};

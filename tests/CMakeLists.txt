@@ -5962,6 +5962,8 @@ endif()
 longpath_add_test(tst_kiwi_world_map)
 longpath_add_test(tst_kiwi_group)
 longpath_add_test(tst_kiwi_group_window)
+# 2026-12-06: Verzeichnis "hat mich gehoert" und seine Anzeige.
+longpath_add_test(tst_kiwi_heard_log)
 longpath_add_test(tst_kiwi_waterfall_strips)
 longpath_add_test(tst_kiwi_profile_dedup)
 # 2026-09-21: Nebenfenster (Channel Strip, Logbuch, Setup, Meldungen) auf

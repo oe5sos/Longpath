@@ -32,6 +32,7 @@
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
 #include "core/KiwiGroup.h"
+#include "core/KiwiHeardLog.h"
 #include "core/KiwiSdrManager.h"
 #include "gui/KiwiHearingDialog.h"
 #include "gui/KiwiWaterfallPanel.h"
@@ -89,6 +90,66 @@ private slots:
         mw->removeKiwiListenerForTest(a);
         QVERIFY(!mgr->isProfileListener(a));
         QCOMPARE(mw->kiwiGroupForTest().size(), 0);
+    }
+
+    // Betreiber 2026-12-06: "vielleicht solle man die kiwis auch vermerken,
+    // wo man empfangen worden ist!" Ein Mithoerer, der mich hoert, steht
+    // danach im Verzeichnis -- je Sendung einmal -- und laesst sich von dort
+    // wieder oeffnen, auch nachdem er geschlossen wurde.
+    void wasMichHoertWirdVermerktUndKommtWieder()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        QVERIFY(mgr);
+        clearProfiles(mgr);
+        KiwiHeardLog* log = mw->kiwiHeardLogForTest();
+        QVERIFY(log);
+        const QString a = profile(mgr, "Feuerkogel", 11);
+        const QString endpoint = mgr->profile(a).endpoint;
+        QVERIFY(!log->contains(endpoint));
+        QVERIFY(mw->addKiwiListenerForTest(a, 12.0, true, 47.81, 13.72));
+
+        constexpr double lo = 7085000.0, hi = 7125000.0, mark = 7105000.0;
+        const auto zeile = [&](double bump, int seed) {
+            QVector<float> v(1024);
+            const double binHz = (hi - lo) / 1024;
+            for (int i = 0; i < 1024; ++i) {
+                double d = -110.0 + ((i * 37 + seed * 11) % 7 - 3) * 0.4;
+                if (bump > 0.0 && std::abs(lo + (i + 0.5) * binHz - mark) <= 1200.0) { d += bump; }
+                v[i] = float(d);
+            }
+            return v;
+        };
+        KiwiGroup& g = mw->kiwiGroupMutableForTest();
+        g.setMarkHz(mark);
+        int seed = 0;
+        for (qint64 t = 0; t <= 900; t += 100) { g.feedRow(a, zeile(0, seed++), lo, hi, t); }
+        g.txChanged(true, 1000);
+        for (qint64 t = 1100; t <= 6000; t += 100) {
+            g.feedRow(a, zeile(t >= 2400 ? 30.0 : 0.0, seed++), lo, hi, t);
+        }
+        g.txChanged(false, 6000);
+        QCOMPARE(g.result(a).verdict, KiwiHearMeMeter::Verdict::Hears);
+
+        mw->noteKiwiHeardForTest();
+        mw->noteKiwiHeardForTest();   // derselbe Takt nochmal: zaehlt nicht doppelt
+        QVERIFY(log->contains(endpoint));
+        const KiwiHeardEntry e = log->entry(endpoint);
+        QCOMPARE(e.count, 1);
+        QCOMPARE(e.name, QStringLiteral("Feuerkogel"));
+        QVERIFY(e.hasPosition);
+        QCOMPARE(e.km, 12.0);
+
+        // Geschlossen und aus dem Verzeichnis wieder geholt.
+        mw->removeKiwiListenerForTest(a);
+        QCOMPARE(mw->kiwiGroupForTest().size(), 0);
+        mw->addHeardKiwiForTest(endpoint);
+        QCOMPARE(mw->kiwiGroupForTest().size(), 1);
+        QVERIFY(mw->kiwiGroupForTest().contains(a));
+        mw->removeKiwiListenerForTest(a);
     }
 
     void hoechstensFuenfInsgesamt()
