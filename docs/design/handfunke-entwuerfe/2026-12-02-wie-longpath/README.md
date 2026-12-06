@@ -932,3 +932,24 @@ Das ⚙ neben QRZ und LOG war ohne Funktion. Jetzt öffnet es das Menü wie
 setup…, Your locator…, Show QRZ photos und Open logbook…. Die App zeigt
 nur die Rose. Alles andere gibt es nur am Mac, deshalb ist es grau. Die
 Gegenprobe mit der alten Fassung fällt um.
+
+## Runde 90 — Schrift und Farbe wie am Mac gemessen (06.12.)
+
+Vergleich mit dem laufenden Longpath am Mac (Aufnahmen der Fenster, Farben
+pixelgenau ausgelesen, Quelle StyleConstants.h / InstrumentPainter.cpp):
+
+- Mono-Schrift: Longpath nimmt Menlo (`monoFont`), die App nannte
+  `ui-monospace` zuerst und bekam damit SF Mono. Jetzt Menlo überall:
+  `--mono`, Canvas, Instrumente und Stationsfeld.
+- Fenstergrund am Notebook `kAppBg` #08080a statt #040405.
+- Zeigerinstrumente: Teilung und Zahlen in `kTextScale` #7e7e85, normale
+  Stärke (vorher #a0a0a6, halbfett). Die Rille ist `kButtonBg` #1a1a1e statt
+  fast schwarz. Die Strichmaße stammen aus `paintTicks`: Hauptstrich 8/1,2,
+  Nebenstrich 4/1,0, Zahl 22 innerhalb, mittig. Die Schriftgröße ergibt
+  sich aus der tatsächlichen Skalierung des SVG.
+- TX-Reiter: Rand 6 px wie `TxApplet`, vorher 19 px, weil sich Panelrand
+  und Inhaltsrand addierten. „Leistung“, „Tune“ und „Mic“ stehen in
+  normaler Stärke (`sliderRow`: 11 px, `kTextSecondary`).
+- Kopf des Panadapters in der Systemschrift, 9 px halbfett, nicht in Mono.
+
+Die Gegenprobe mit der alten Fassung fällt in allen sieben Punkten um.

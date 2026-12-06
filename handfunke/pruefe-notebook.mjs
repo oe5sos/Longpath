@@ -237,6 +237,37 @@ console.log('\nRotor / Log\n');
   pruefe('⚙ im Rufzeichenkopf: Menue wie zeigeOptionen, nur „Show the rose" ohne Grau', r.rlMenue.startsWith('Rotor / Log|✓Show the rose|') && r.rlMenue.endsWith('Open logbook…') && r.rlGrau === 6 && r.rlZu, r.rlMenue + ' ' + r.rlGrau);
 }
 
+// ── 4c. Schrift und Farbe wie am Mac gemessen (Runde 90, 06.12.) ──────────
+// Menlo (monoFont), kAppBg, Skala kTextScale in 9 px, Rille kButtonBg,
+// TX-Reiter ohne Doppelrand, Panadapter-Kopf in der Systemschrift.
+console.log('\nSchrift und Farbe wie Longpath\n');
+{
+  const r = await js(`const o = {};
+    o.mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
+    o.grund = getComputedStyle(document.body).backgroundColor;
+    const s = document.getElementById('gaugeSvg'), t = s.querySelector('.tlV text');
+    const vb = s.viewBox.baseVal, b = s.getBoundingClientRect();
+    o.tlPx = parseFloat(getComputedStyle(t).fontSize) * Math.min(b.width / vb.width, b.height / vb.height);
+    o.tlFarbe = getComputedStyle(t).fill; o.tlFam = getComputedStyle(t).fontFamily;
+    o.rille = [...s.querySelectorAll('path')].map(p => p.getAttribute('stroke')).includes('#1a1a1e');
+    o.pan = getComputedStyle(document.querySelector('#dtPanKopf .caps')).fontFamily;
+    const c = document.querySelector('#dtRechts .dtPnl');
+    c.querySelector('.dtReiter[data-reiter="tx"]').click();
+    await new Promise(z => setTimeout(z, 100));
+    o.txRand = [...c.querySelectorAll('.caps')].find(x => x.textContent === 'VORLAUF').getBoundingClientRect().x - c.getBoundingClientRect().x;
+    const l = [...c.querySelectorAll('*')].find(x => x.children.length === 0 && x.textContent === 'Leistung');
+    o.leistung = getComputedStyle(l).fontWeight;
+    c.querySelector('.dtReiter[data-reiter="rx"]').click();
+    return o;`);
+  pruefe('Mono ist Menlo (monoFont), nicht SF Mono', r.mono.startsWith('Menlo'), r.mono);
+  pruefe('Fenstergrund kAppBg #08080a', r.grund === 'rgb(8, 8, 10)', r.grund);
+  pruefe('Skalenzahlen 9 px Menlo in #7e7e85', Math.abs(r.tlPx - 9) < 0.3 && r.tlFarbe === 'rgb(126, 126, 133)' && r.tlFam.startsWith('Menlo'), r.tlPx.toFixed(2) + ' ' + r.tlFarbe);
+  pruefe('Rille in kButtonBg', r.rille);
+  pruefe('Panadapter-Kopf in der Systemschrift', !/Menlo|mono/i.test(r.pan.split(',')[0]), r.pan);
+  pruefe('TX-Reiter: Rand 6 px wie TxApplet', r.txRand <= 8, String(r.txRand));
+  pruefe('Leistung/Tune in normaler Staerke', r.leistung === '400', r.leistung);
+}
+
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────
 console.log('\n⚙ Panadapter, ⚙ S-Meter, ✕ und „+"\n');
 {

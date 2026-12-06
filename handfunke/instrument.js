@@ -13,8 +13,10 @@
 // Neu ist nur die Fassung fuer kleine Flaechen: weniger, groessere Beschriftung.
 
 const NS = 'http://www.w3.org/2000/svg';
-const C = { face: '#5e5e64', arc: '#2c2c31', meas: '#d8a55f', dim: '#6b5630',
-            danger: '#a86b6d', inset: '#08080a' };
+// face = kTextScale #7e7e85 (Teilung und Zahlen, InstrumentPainter::paintTicks),
+// inset = kButtonBg #1a1a1e (die Rille, paintTrough) -- am Mac gemessen 06.12.
+const C = { face: '#7e7e85', arc: '#2c2c31', meas: '#d8a55f', dim: '#6b5630',
+            danger: '#a86b6d', inset: '#1a1a1e' };
 const el = (t, a) => { const e = document.createElementNS(NS, t);
   for (const k in a) { e.setAttribute(k, a[k]); } return e; };
 
@@ -66,8 +68,12 @@ const macBeobachter = typeof ResizeObserver === 'function' ? new ResizeObserver(
     const svg = e.target, nb = document.body.classList.contains('nb');
     const vb = nb ? MAC_VIEWBOX : ZEIGER_VIEWBOX;
     if (svg.getAttribute('viewBox') !== vb) { svg.setAttribute('viewBox', vb); }
-    const b = e.contentRect.width;
-    if (nb && b > 0) { svg.style.setProperty('--tl', (9 * MAC_BREITE / b).toFixed(2) + 'px'); }
+    // 9 px Menlo wie monoFont(kFontCaption) am Mac. Das SVG skaliert mit
+    // min(Breite, Hoehe) (preserveAspectRatio meet) -- vorher rechnete das
+    // nur mit der Breite, und in der flachen Zelle wurden es 7,5 px.
+    const b = e.contentRect.width, h = e.contentRect.height;
+    const mass = h > 0 ? Math.min(b / MAC_BREITE, h / MAC_HOEHE) : b / MAC_BREITE;
+    if (nb && mass > 0) { svg.style.setProperty('--tl', (9 / mass).toFixed(2) + 'px'); }
     else { svg.style.removeProperty('--tl'); }
   }
 }) : null;
@@ -110,14 +116,24 @@ export function zeiger(svg, cfg, kennung) {
   // Zwei Teilungen, wenn es eine volle gibt: die knappe fuers Telefon
   // (Klasse tlK), die volle wie am Mac (tlV). Welche sichtbar ist, sagt
   // stil.css nach der Fassung (body.nb) -- kein Neubau beim Umschalten.
+  // Die volle Teilung (tlV, Notebook) nach InstrumentPainter::paintTicks:
+  // Abstand 1, Hauptstrich 8 lang / 1.2 breit, Nebenstrich 4 / 1.0 bei 55 %,
+  // Zahl 22 innerhalb der Rille, mittig auf dem Anker (ascent/2). Die knappe
+  // fuers Telefon (tlK) behaelt ihre groesseren Masse.
   const teilung = (ticks, minor, klasse) => {
+    const mac = klasse === 'tlV';
+    const [lH, bH, lN, bN, ab] = mac ? [8, 1.2, 4, 1.0, 22] : [10, 2, 4, 1.2, 28];
     const g = el('g', klasse ? { class: klasse } : {}); svg.appendChild(g);
-    minor.forEach((v) => { const a = deg(v), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 5, a);
-      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 1.2, opacity: '.55' })); });
-    ticks.forEach((t) => { const a = deg(t[0]), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 11, a), lp = pt(R - W / 2 - 28, a);
-      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': 2 }));
-      const tx = el('text', { x: lp[0].toFixed(1), y: (lp[1] + cfg.label * 0.35).toFixed(1), fill: C.face, 'font-size': cfg.label,
-        'font-family': 'ui-monospace, Menlo, monospace', 'text-anchor': 'middle' }); tx.textContent = t[1]; g.appendChild(tx); });
+    minor.forEach((v) => { const a = deg(v), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 1 - lN, a);
+      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': bN, opacity: '.55' })); });
+    ticks.forEach((t) => { const a = deg(t[0]), p1 = pt(R - W / 2 - 1, a), p2 = pt(R - W / 2 - 1 - lH, a), lp = pt(R - W / 2 - ab, a);
+      g.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.face, 'stroke-width': bH }));
+      const tx = el('text', mac
+        ? { x: lp[0].toFixed(1), y: lp[1].toFixed(1), 'dominant-baseline': 'central', fill: C.face, 'font-size': cfg.label,
+            'font-family': 'Menlo,ui-monospace,monospace', 'text-anchor': 'middle' }
+        : { x: lp[0].toFixed(1), y: (lp[1] + cfg.label * 0.35).toFixed(1), fill: C.face, 'font-size': cfg.label,
+            'font-family': 'Menlo,ui-monospace,monospace', 'text-anchor': 'middle' });
+      tx.textContent = t[1]; g.appendChild(tx); });
   };
   teilung(cfg.ticks, cfg.minor, cfg.voll ? 'tlK' : '');
   if (cfg.voll) { teilung(cfg.voll.ticks, cfg.voll.minor, 'tlV'); }
@@ -200,7 +216,7 @@ export function kompassRund(svg, kennung) {
     const p = pt(KR - KW / 2 - 30, d);
     const x = el('text', { x: p[0].toFixed(1), y: (p[1] + 11).toFixed(1), 'text-anchor': 'middle' });
     // Inline, weil .ring text{} in stil.css die Attribute ueberstimmt.
-    x.setAttribute('style', 'fill:#909096;font:600 32px ui-monospace,Menlo,monospace');
+    x.setAttribute('style', 'fill:#909096;font:600 32px Menlo,ui-monospace,monospace');
     x.textContent = t; svg.appendChild(x);
   }
   const edge = el('line', { stroke: C.meas, 'stroke-width': 1.8, opacity: '.75' });

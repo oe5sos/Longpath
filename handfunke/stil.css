@@ -28,7 +28,7 @@
   --f-sub:16px; --f-reading:22px; --f-display:38px;
 
   --r-chip:7px; --r-panel:10px;
-  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --mono:Menlo,ui-monospace,monospace;
 }
 
 /* Die blaue Fassung des Panadapters -- bis 2026-10-08 die einzige, jetzt
@@ -58,7 +58,7 @@ input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:d
 .feinschritt{position:absolute;top:6px;right:6px;z-index:3;display:flex;
   align-items:center;gap:2px;padding:2px 4px;border-radius:9px;
   background:rgba(10,12,16,.62);border:1px solid rgba(138,143,150,.22)}
-.feinschritt span{font:600 9px/1 ui-monospace,Menlo,monospace;
+.feinschritt span{font:600 9px/1 Menlo,ui-monospace,monospace;
   letter-spacing:.04em;color:var(--text3);padding:0 1px}
 .feinschritt button{width:30px;height:26px;border:0;border-radius:7px;
   background:transparent;color:var(--text2);font:400 17px/1 inherit;cursor:pointer}
@@ -94,7 +94,7 @@ input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:d
   padding:18px;border-radius:15px;background:var(--panel);border:1px solid var(--line)}
 #qsy h1{font-size:var(--f-sub);font-weight:600;letter-spacing:.07em;color:var(--title)}
 #qsy input{width:100%;height:46px;padding:0 12px;border-radius:11px;text-align:center;
-  font:600 20px/1 ui-monospace,Menlo,monospace;color:var(--title);
+  font:600 20px/1 Menlo,ui-monospace,monospace;color:var(--title);
   background:var(--sunk);border:1px solid var(--line)}
 #qsy input:focus{outline:none;border-color:var(--accent)}
 #qsy .reihe{display:flex;gap:9px}
@@ -622,6 +622,8 @@ footer .warn{color:var(--warn)}
    unveraendert und ab Werk gesperrt. */
 :root{--or:#f0a82c;--orT:#ee9a34;--orD:#b87a2a;--flat:#131316;--flatB:#2c2c31}
 body{background:#040405;background-attachment:scroll}
+/* Notebook: Fenstergrund kAppBg #08080a wie Longpath (am Mac gemessen 06.12.). */
+body.nb{background:var(--app-bg)}
 body::after{content:"";flex:none;height:104px}
 .schicht{background:#060608;border:1px solid #1f1f23;box-shadow:none}
 .caps{letter-spacing:.2em}
@@ -1332,7 +1334,7 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
 @media (min-width: 900px){
   body.nb #instrumente .meter,body.nb #instrumente .instr{position:relative;padding-bottom:40px!important}
   body.nb #instrumente .kopf .chipw{position:absolute;right:12px;bottom:9px;
-    font:700 22px/1 ui-monospace,"SF Mono",Menlo,monospace;background:none!important;border:0!important;
+    font:700 22px/1 Menlo,ui-monospace,monospace;background:none!important;border:0!important;
     box-shadow:none!important;padding:0}
   body.nb #instrumente .meter::after{content:"SIGNAL AVERAGE";position:absolute;left:12px;bottom:12px;
     font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#909096}
@@ -1419,12 +1421,12 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
   body.nb .dtKopfMitte{position:absolute;left:50%;transform:translateX(-50%);gap:18px}
   body.nb .dtMarke{font:700 19px/1 -apple-system,system-ui,sans-serif!important;color:#5f8fcf}
   body.nb .dtGeraet{font:600 13px/1 -apple-system,system-ui,sans-serif!important;color:#c8ccd2}
-  body.nb .dtUhr{font:500 13px/1 ui-monospace,Menlo,monospace!important;color:#e6e6ea}
+  body.nb .dtUhr{font:500 13px/1 Menlo,ui-monospace,monospace!important;color:#e6e6ea}
   /* Verbindungsanzeige wie ConnectionSegment am Mac: kAppBg, Ecke 3 px,
      Punkt 10 px, Mono 10 pt halbfett, Raten #6fa384, „— ms" kTextGroupHead,
      10 px Abstand. Die kB/s rechts entfallen -- das sagt jetzt der ▼. */
   body.nb .dtNetz{display:inline-flex;align-items:center;gap:10px;height:22px;padding:0 10px 0 8px;
-    background:#08080a;border-radius:3px;font:600 12px/1 ui-monospace,Menlo,monospace;color:#6fa384;white-space:nowrap}
+    background:#08080a;border-radius:3px;font:600 12px/1 Menlo,ui-monospace,monospace;color:#6fa384;white-space:nowrap}
   body.nb .dtNetz i{display:block;width:10px;height:10px;border-radius:50%;background:#4a4a52;margin-right:-2px}
   body.nb .dtNetz .dtNetzMs{color:#5c5c60}
   body.nb header #rate{display:none}
@@ -1434,7 +1436,7 @@ footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text"
 /* Runde 2, Entwurf 13 — Skalenzahlen wie Longpath: gross und fett genug, dass
    man 1 / 1.5 / 2 bzw. 1 / 5 / 9 / +40 ohne Lupe liest (am Mac etwa 13 px). */
 @media (min-width: 900px){
-  body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#c4c4ca!important}
+  body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px Menlo,ui-monospace,monospace!important;fill:#c4c4ca!important}
 }
 
 /* ═══ Wie Longpath, Runde 3 (2026-12-02): Teilung der Zeigerinstrumente ═══
@@ -1463,7 +1465,7 @@ svg .tlK text{fill:#c4c4ca}
   body.nb .dtPnl .dtZeile{margin:4px 0 0}
   body.nb .dtPnl .dtZeile .caps{font:500 11px/1 -apple-system,system-ui,sans-serif;letter-spacing:0;
     text-transform:none;color:#a6a6ac}
-  body.nb .dtPnl .dtW{font:600 13px/1 ui-monospace,Menlo,monospace;color:#5f8fcf}
+  body.nb .dtPnl .dtW{font:600 13px/1 Menlo,ui-monospace,monospace;color:#5f8fcf}
   body.nb .dtPnl .chip:not(.on),body.nb .dtPnl .stationLs:not(.stumm),body.nb #dtVersatz .chip:not(.on){
     background:#050507!important;border:1px solid #4a4a52!important;color:#f0f0f4!important;
     box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important;border-radius:7px}
@@ -1494,9 +1496,9 @@ svg .tlK text{fill:#c4c4ca}
      Panel ist flach, der Radius kommt aus der Hoehe). 150 px Bild = viewBox
      328 -> 9 px Schrift sind dort 20 Einheiten. */
   body.nb #instrumente svg text,body.nb #instrumente .ring text,body.nb #instrumente svg .tlV text{
-    font:500 var(--tl,20px) ui-monospace,"SF Mono",Menlo,monospace!important;fill:#a0a0a6!important}
+    font:400 var(--tl,20px) Menlo,ui-monospace,monospace!important;fill:#7e7e85!important}
   body.nb #instrumente .meter,body.nb #instrumente .instr{padding-bottom:36px!important}
-  body.nb #instrumente .kopf .chipw{font:600 22px/1 ui-monospace,"SF Mono",Menlo,monospace!important;
+  body.nb #instrumente .kopf .chipw{font:600 22px/1 Menlo,ui-monospace,monospace!important;
     right:14px!important;bottom:8px!important}
   body.nb #instrumente .kopf .chipw.aus{color:#6b5630!important}
   body.nb #instrumente .meter::after,body.nb #swrBox::after{left:12px!important;bottom:14px!important;
@@ -1536,7 +1538,7 @@ svg .tlK text{fill:#c4c4ca}
 .pkLim{display:none}
 @media (min-width: 900px){
   body.nb #instrumente .pkLim{display:block;position:absolute;bottom:13px;
-    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630;white-space:nowrap;
+    font:400 11px/1 Menlo,ui-monospace,monospace;color:#6b5630;white-space:nowrap;
     overflow:hidden;text-overflow:clip}
   body.nb #sPkLim{left:134px}   /* hinter „SIGNAL AVERAGE“ (2026-12-04) */
   body.nb #swrPkLim{left:52px}
@@ -1558,7 +1560,7 @@ svg .tlK text{fill:#c4c4ca}
 @media (min-width: 900px){
   body.nb .vfo .panSwr{display:flex;align-items:center;gap:8px;margin:0 12px 0 auto}
   body.nb .panSwr .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#6b5630}
-  body.nb #panSwrW{font:500 22px/1 ui-monospace,"SF Mono",Menlo,monospace;min-width:62px;color:#6b5630}
+  body.nb #panSwrW{font:500 22px/1 Menlo,ui-monospace,monospace;min-width:62px;color:#6b5630}
   body.nb .panSwr .balken{width:120px;height:8px;box-sizing:border-box;background:#1a1a1e;
     border:1px solid #2c2c31;border-radius:4px;overflow:hidden;display:block}
   body.nb .panSwr .balken i{display:block;height:100%;width:0;border-radius:2px}
@@ -1568,7 +1570,7 @@ svg .tlK text{fill:#c4c4ca}
   body.nb .vfo .panS{display:flex;align-items:center;gap:8px;margin:0 12px 0 auto}
   body.nb:not(.ohneSZeile) .vfo .panS + .panSwr{margin-left:0}
   body.nb .panS .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#6b5630}
-  body.nb #panSW{font:500 22px/1 ui-monospace,"SF Mono",Menlo,monospace;min-width:92px;color:#6b5630}
+  body.nb #panSW{font:500 22px/1 Menlo,ui-monospace,monospace;min-width:92px;color:#6b5630}
   body.nb #panSDbm{min-width:64px}
   body.nb .panS .balken{width:120px;height:8px;box-sizing:border-box;background:#1a1a1e;
     border:1px solid #2c2c31;border-radius:4px;overflow:hidden;display:block}
@@ -1748,7 +1750,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtStation[data-z="verbindet"] .ring{stroke:#8a6a30}
   body.nb footer .dtStation[data-z="verbindet"] .zeichen{stroke:#8a6a30}
   body.nb footer .dtStText{display:flex;flex-direction:column;justify-content:center;line-height:1.2}
-  body.nb footer .dtStText b{font:700 13px/1.2 ui-monospace,Menlo,monospace;color:#8090a0;letter-spacing:0}
+  body.nb footer .dtStText b{font:700 13px/1.2 Menlo,ui-monospace,monospace;color:#8090a0;letter-spacing:0}
   body.nb footer .dtStation[data-z="an"] .dtStText b,body.nb footer .dtStation[data-z="verbindet"] .dtStText b{color:#c8d8e8}
   body.nb footer .dtStText small{font:400 11px/1.2 -apple-system,system-ui,sans-serif;color:#7e7e85;letter-spacing:0}
   body.nb footer .dtStation[data-z="verbindet"] .dtStText small{color:#8a6a30}
@@ -1759,7 +1761,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtTci .dtKachel{min-width:0;padding:0 4px;font-family:-apple-system,system-ui,sans-serif}
   /* StatusBadge: Grund je Art, Ecke 6, Polster 6/2, Mono 13 600, Symbol 14 px */
   body.nb footer .dtBadge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;margin-left:10px;border-radius:6px;
-    font:600 13px/1 ui-monospace,Menlo,monospace!important;letter-spacing:0!important;box-sizing:border-box}
+    font:600 13px/1 Menlo,ui-monospace,monospace!important;letter-spacing:0!important;box-sizing:border-box}
   body.nb footer .dtBadge.dtOk{background:#212b27;color:#6fa384}
   body.nb footer .dtBadge.dtAus{background:#18181a;color:#58585e}
   body.nb footer .dtPunkt{display:block;width:8px;height:8px;border-radius:50%;background:currentColor}
@@ -1767,12 +1769,12 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   /* AdcOverloadBadge: Grund wie Warn, Ecke 6, Polster 8/1; Wort 11 px 800 */
   body.nb footer .dtOvl{display:inline-flex;flex-direction:column;justify-content:center;height:24px;padding:1px 8px;margin-left:10px;
     border-radius:6px;background:rgba(255,215,0,.118);color:#c2924f;box-sizing:border-box;
-    font:800 11px/1 ui-monospace,Menlo,monospace!important;letter-spacing:.5px!important}
-  body.nb footer .dtOvl small{font:600 9px/1 ui-monospace,Menlo,monospace;letter-spacing:1px}
+    font:800 11px/1 Menlo,ui-monospace,monospace!important;letter-spacing:.5px!important}
+  body.nb footer .dtOvl small{font:600 9px/1 Menlo,ui-monospace,monospace;letter-spacing:1px}
   body.nb footer .dtOvl small:empty{display:none}
   /* ON AIR: StatusBadge Off mit Punkt; beim Senden Tx (kBadgeTxBg, kTxRed) */
   body.nb footer #onAir{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;margin-left:10px;border-radius:6px;
-    background:#18181a;color:#58585e!important;font:600 13px/1 ui-monospace,Menlo,monospace!important;letter-spacing:0!important;
+    background:#18181a;color:#58585e!important;font:600 13px/1 Menlo,ui-monospace,monospace!important;letter-spacing:0!important;
     text-transform:uppercase}
   body.nb footer #onAir.an{background:#3f2224;color:#c25a5c!important}
 }
@@ -1828,7 +1830,9 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     box-shadow:inset 0 1px 0 rgba(255,255,255,.07)!important;height:28px}
   body.nb #dtPanKopf::before{content:""!important;display:block;width:3px;height:16px;border-radius:1px;
     background:#d8a55f;flex:none}
-  body.nb #dtPanKopf .caps{color:#dcdce1;letter-spacing:1px;font-family:var(--mono)}
+  /* capsFont + setStyleHint(Monospace): die Familie bleibt die Systemschrift
+     (am Mac gemessen 06.12.), also keine Mono. */
+  body.nb #dtPanKopf .caps{color:#dcdce1;letter-spacing:1px;font:600 9px -apple-system,system-ui,sans-serif}
   body.nb .dtPanMarken{display:flex;align-items:center;gap:4px;margin-left:auto;padding:3px 4px;
     border-radius:7px;background:#0a0a0c;border:1px solid #1f1f23}
   body.nb .dtCh{display:inline-flex;align-items:center;justify-content:center;width:36px;height:14px;
@@ -1869,7 +1873,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtMTrack b{position:absolute;top:50%;width:12px;height:16px;margin:-8px 0 0 -6px;border-radius:5px;
     box-sizing:border-box;background:#0c0c0e;border:1.5px solid #4a7ba8}
   body.nb .dtMWert{display:inline-block;min-width:22px;text-align:center;padding:1px 4px;
-    font:11px/1.3 ui-monospace,Menlo,monospace;color:#dcdce1;background:#050507;
+    font:11px/1.3 Menlo,ui-monospace,monospace;color:#dcdce1;background:#050507;
     border:1px solid #232329;border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07);
     border-radius:7px}
 }
@@ -2100,12 +2104,16 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
    Abstand 3), Band 3 Fusszeile 9 px. Werte aus StyleConstants.h. */
 @media (min-width:900px){
   body.nb .dtPnl.zeigtTx #dtTx{gap:5px!important;padding:5px 6px}
+  /* Rand wie TxApplet (vbox 6,5,6,5 in einem Kombi ohne eigenen Rand): der
+     TX-Inhalt hebt den Seitenrand des Panels auf, der Kopf behaelt ihn (06.12.). */
+  body.nb .dtPnl.zeigtTx #dtTx{margin-left:-12px;margin-right:-12px}
   body.nb .dtTxBand{display:flex;gap:8px;align-items:flex-start}
   body.nb .dtTxMess{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
   body.nb .dtHg{display:flex;align-items:center;height:24px}
   body.nb .dtHg .caps,body.nb .dtTxBlind .caps,body.nb #dtTx .sliders .sl .caps{flex:0 0 62px;width:62px;
     font-size:9px;letter-spacing:.18em;color:#7e7e85;text-transform:uppercase}
-  body.nb #dtTx .sliders .sl .caps,body.nb .dtTxBlind .caps{font-size:11px;letter-spacing:0;color:#a6a6ac;text-transform:none}
+  body.nb #dtTx .sliders .sl .caps,body.nb .dtTxBlind .caps{font-size:11px;font-weight:400;letter-spacing:0;color:#a6a6ac;text-transform:none}
+  /* sliderRow: QLabel 11px kTextSecondary, normale Staerke (06.12.). */
   body.nb .dtHgRinne{flex:1 1 0;height:8px;border-radius:4px;background:#000;border:1px solid #2c2c31;
     box-shadow:inset 0 1px 0 rgba(0,0,0,.63),0 1px 0 rgba(255,255,255,.04);overflow:hidden;position:relative}
   body.nb .dtHgRinne i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:4px;
@@ -2305,10 +2313,10 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
 .ft8Z .ft8U,.ft8Z .ft8F,.ft8Spalten{display:none}
 @media (min-width: 900px){
   body.nb #ft8Feld .ft8Spalten{display:grid;grid-template-columns:7ch 5ch 1fr 3ch;gap:1ch;
-    padding:0 7px 2px;margin-top:4px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace;color:#58585e}
+    padding:0 7px 2px;margin-top:4px;font:400 11px/1.3 Menlo,ui-monospace,monospace;color:#58585e}
   body.nb #ft8Feld .ft8Liste{margin-top:0;background:#050507;border:1px solid #232329;border-radius:0;padding:2px 0}
   body.nb #ft8Feld .ft8Z{display:grid;grid-template-columns:7ch 5ch 1fr 3ch;gap:1ch;height:auto;
-    padding:0 6px;border-radius:0;font:400 11px/1.4 ui-monospace,"SF Mono",Menlo,monospace;color:#dcdce1}
+    padding:0 6px;border-radius:0;font:400 11px/1.4 Menlo,ui-monospace,monospace;color:#dcdce1}
   body.nb #ft8Feld .ft8Z + .ft8Z{border-top:0}
   body.nb #ft8Feld .ft8Z .ft8Df,body.nb #ft8Feld .ft8Z .ft8A{display:none}
   body.nb #ft8Feld .ft8Z .ft8U{display:block;order:1}
@@ -2347,7 +2355,7 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
   body.nb #ft8Feld.mitText.mitDt .ft8Z .ft8Dt{display:block;order:3;text-align:right}
 }
 @media (min-width: 900px){
-  body.nb #ft8Feld .ft8Peil{padding:3px 6px;gap:6px;font:400 11px/1.3 ui-monospace,"SF Mono",Menlo,monospace}
+  body.nb #ft8Feld .ft8Peil{padding:3px 6px;gap:6px;font:400 11px/1.3 Menlo,ui-monospace,monospace}
   body.nb #ft8Feld .ft8Peil button{height:22px;min-height:0;padding:0 10px;border-radius:7px;font:700 11px/1 -apple-system,system-ui,sans-serif;
     background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;border-top-color:#38383e;border-bottom-color:#1f1f23;color:#dcdce1}
   body.nb #ft8Feld .ft8Peil button:disabled{background:#101013;border-color:#232327;color:#58585e}
@@ -2433,7 +2441,7 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   body.nb .dtBwGr{display:flex;flex-direction:column;gap:3px;min-width:0}
   body.nb .dtBwGr > .caps{font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:1px;color:#7e7e85;text-transform:uppercase}
   body.nb .dtBwFeld{width:74px;max-width:92px;height:26px;box-sizing:border-box;padding:3px 8px;text-align:right;
-    font:11px "SF Mono",Menlo,ui-monospace,monospace;color:#dcdce1;background:#050507;
+    font:11px Menlo,ui-monospace,monospace;color:#dcdce1;background:#050507;
     border:1px solid #2c2c31;border-top-color:#000;border-radius:7px;outline:none;
     box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
   body.nb .dtBwFeld:focus{border-color:#4a7ba8}

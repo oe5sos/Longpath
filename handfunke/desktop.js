@@ -287,7 +287,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       ctx.fillStyle = 'rgba(0,0,0,' + (90 / 255).toFixed(3) + ')'; ctx.fillRect(x + 2, y + 2, w - 3, 1);
       ctx.restore();
     };
-    const MONO = '"SF Mono", Menlo, ui-monospace, monospace';
+    const MONO = 'Menlo,ui-monospace, monospace';
     const malen = () => {
       if (!pnl.isConnected || pnl.offsetParent === null) { return; }
       const dpr = window.devicePixelRatio || 1;

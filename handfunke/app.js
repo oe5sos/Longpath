@@ -2301,7 +2301,7 @@ function zeichneBild() {
     panCtx.fill();
   }
 
-  panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
+  panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px Menlo,ui-monospace,monospace';
   if (nb) {
     // S-Skala rechts wie in Longpath: S9 = -73 dBm, 6 dB je S-Stufe.
     panCtx.textAlign = 'right';
@@ -2373,7 +2373,7 @@ function zeichneBild() {
       ? marken(spotsSichtbar(), mitteSpot, bildSpanneHz(192000), W)
       : [];
     if (spotMarken.length) {
-      panCtx.font = '9px ui-monospace,Menlo,monospace';
+      panCtx.font = '9px Menlo,ui-monospace,monospace';
       panCtx.textAlign = 'center';
       // ── Wohin die Beschriftung darf ──────────────────────────────────
       //
@@ -2483,7 +2483,7 @@ function zeichneBild() {
       const anteil = (gesucht.hz - mitteSpot) / spanneH + 0.5;
       if (anteil >= 0 && anteil <= 1) {
         const x = anteil * W;
-        panCtx.font = '600 10px ui-monospace,Menlo,monospace';
+        panCtx.font = '600 10px Menlo,ui-monospace,monospace';
         panCtx.textAlign = 'center';
         const hoch = Math.ceil(panCtx.measureText('OE5SOS').actualBoundingBoxAscent || 7);
         const y = hoch + 3;
