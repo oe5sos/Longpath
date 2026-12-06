@@ -397,6 +397,11 @@ void MainWindow::syncKiwiSdrTransmitMute()
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             continue;
         }
+        // Eine Kiwi-Aufnahme laeuft: alle Kiwis bleiben ruhend (Betreiber 2026-12-06).
+        if (!m_kiwiPlayingId.isEmpty()) {
+            audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
+            continue;
+        }
 
         if (sending) {
             // Betreiber 2026-12-06: beim Druck auf MOX werden ALLE Kiwis
@@ -422,6 +427,7 @@ void MainWindow::syncKiwiSdrTransmitMute()
             if (!kiwiControllableSlice(sliceId)) { return; }
             const TransmitModel& t = m_radioModel->transmitModel();
             if (t.isMox() || t.isTune() || m_radioModel->flexSendetGerade()) { return; }
+            if (!m_kiwiPlayingId.isEmpty()) { return; }   // Aufnahme laeuft: ruhend
             if (AudioEngine* a = m_radioModel->audioEngine()) {
                 a->setKiwiSdrAudioSourceEnabled(sliceId, true);
             }
@@ -848,7 +854,9 @@ void MainWindow::wireKiwiSdr()
         if (!kiwiControllableSlice(sliceId)) { return; }
         AudioEngine* audio = m_radioModel->audioEngine();
         if (!audio) { return; }
-        if (enabled && m_kiwiUserMuted.contains(profileId)) {
+        if (enabled && (m_kiwiUserMuted.contains(profileId)
+                        || !m_kiwiPlayingId.isEmpty())) {
+            // Stumm durch den Betreiber oder waehrend einer Kiwi-Aufnahme.
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             return;
         }
