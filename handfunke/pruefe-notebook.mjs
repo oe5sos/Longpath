@@ -258,6 +258,12 @@ console.log('\nSchrift und Farbe wie Longpath\n');
     const l = [...c.querySelectorAll('*')].find(x => x.children.length === 0 && x.textContent === 'Leistung');
     o.leistung = getComputedStyle(l).fontWeight;
     c.querySelector('.dtReiter[data-reiter="rx"]').click();
+    await new Promise(z => setTimeout(z, 100));
+    o.rxRand = c.querySelector('.dtSliceZeile').getBoundingClientRect().x - c.getBoundingClientRect().x;
+    o.koepfe = ['.meter .kopf', '#ft8Kopf', '.dtBwPnl .dtKopf', '#dtCombined > .dtKopf', '.dtSpots .dtLogKopf'].map(q => {
+      const k = document.querySelector(q), t = k.querySelector('.caps') || k.querySelector('span');
+      return [Math.round(k.getBoundingClientRect().height), getComputedStyle(k).backgroundColor, getComputedStyle(t).fontSize, getComputedStyle(t).color].join(' '); });
+    o.platte = getComputedStyle(document.querySelector('#instrumente .meter')).backgroundImage;
     return o;`);
   pruefe('Mono ist Menlo (monoFont), nicht SF Mono', r.mono.startsWith('Menlo'), r.mono);
   pruefe('Fenstergrund kAppBg #08080a', r.grund === 'rgb(8, 8, 10)', r.grund);
@@ -266,6 +272,9 @@ console.log('\nSchrift und Farbe wie Longpath\n');
   pruefe('Panadapter-Kopf in der Systemschrift', !/Menlo|mono/i.test(r.pan.split(',')[0]), r.pan);
   pruefe('TX-Reiter: Rand 6 px wie TxApplet', r.txRand <= 8, String(r.txRand));
   pruefe('Leistung/Tune in normaler Staerke', r.leistung === '400', r.leistung);
+  pruefe('RX-Reiter: Rand 4 px wie RxApplet', r.rxRand <= 6, String(r.rxRand));
+  pruefe('alle Koepfe 22 px, #17171b, Titel 9 px kLabelMid', r.koepfe.every(k => k === '22 rgb(23, 23, 27) 9px rgb(130, 130, 136)'), r.koepfe.join(' / '));
+  pruefe('Instrumente auf der Platte #17171b -> #0e0e10, Griff bleibt', /rgb\(23, 23, 27\).*rgb\(14, 14, 16\)/.test(r.platte) && /M9.5 13.5/.test(r.platte), r.platte.slice(-80));
 }
 
 // ── 5. Klapptafeln, ✕ und „+" ───────────────────────────────────────────────

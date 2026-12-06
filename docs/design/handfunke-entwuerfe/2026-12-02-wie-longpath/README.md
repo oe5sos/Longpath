@@ -953,3 +953,25 @@ pixelgenau ausgelesen, Quelle StyleConstants.h / InstrumentPainter.cpp):
 - Kopf des Panadapters in der Systemschrift, 9 px halbfett, nicht in Mono.
 
 Die Gegenprobe mit der alten Fassung fällt in allen sieben Punkten um.
+
+## Runde 91 — Panelköpfe, Platten und Ränder wie am Mac (06.12.)
+
+Am Mac malt der Kopf eines Fensters keinen eigenen Verlauf. Der Selektor
+„WindowTitleBar { }“ greift wegen des Namensraums `Longpath::` nicht, wie
+es `AppletFloatingWindow.cpp` für die Platte beschreibt. Sichtbar ist
+deshalb die Fensterplatte (`paintWindowPlate`): `kGlassPanelTop` #17171b
+oben, Verlauf nach unten bis `kGlassPanelBot` #0e0e10, mit Lichtkante. Am
+Mac gemessen kommt dasselbe heraus.
+
+- Alle Köpfe sind 22 px hoch (`kBarHeight`) und flach #17171b. Der
+  Messingstrich ist 4 px breit (`kGripStripe`). Der Titel steht in 9 px
+  halbfett, Laufweite 1,62 px, in `kLabelMid` #828288. Vorher hatten FT8,
+  Spots und Combined 10 px in #a6a6ac und waren teils 24 px hoch.
+- Die Zeigerinstrumente liegen auf dem Plattenverlauf, der Größengriff
+  bleibt sichtbar. Das Panadapter-Fenster und der Combined-Körper sind
+  `kAppBg` #08080a, wie am Mac gemessen.
+- Ränder im Combined wie die Applets: RX 4 px (`RxApplet`), TX 6 px,
+  Rotor/Log 10 px. Vorher addierten sich 12 px Panelrand dazu.
+
+Die Gegenprobe mit der alten Fassung fällt um (RX-Rand 13 px, Köpfe
+24 px/10 px, keine Platte).

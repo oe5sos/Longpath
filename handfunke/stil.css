@@ -2106,7 +2106,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtPnl.zeigtTx #dtTx{gap:5px!important;padding:5px 6px}
   /* Rand wie TxApplet (vbox 6,5,6,5 in einem Kombi ohne eigenen Rand): der
      TX-Inhalt hebt den Seitenrand des Panels auf, der Kopf behaelt ihn (06.12.). */
-  body.nb .dtPnl.zeigtTx #dtTx{margin-left:-12px;margin-right:-12px}
+  body.nb .dtPnl.zeigtTx #dtTx{margin-left:-4px;margin-right:-4px}
   body.nb .dtTxBand{display:flex;gap:8px;align-items:flex-start}
   body.nb .dtTxMess{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
   body.nb .dtHg{display:flex;align-items:center;height:24px}
@@ -2459,4 +2459,33 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   body.nb .dtBwZeile.eng{gap:10px}
   body.nb .dtBwZeile.eng .dtBwGr > .caps{display:none}
   body.nb .dtBwZeile.sehrEng .dtBwMem{display:none}
+}
+
+/* ═══ Runde 91 (06.12.): Koepfe und Platten wie am Mac gemessen ═══
+   WindowTitleBar malt seinen Verlauf am Mac NICHT: der Selektor
+   „WindowTitleBar { }" greift wegen des Namensraums nicht (wie der
+   Kommentar in AppletFloatingWindow.cpp es fuer die Platte beschreibt).
+   Sichtbar ist die Fensterplatte (paintWindowPlate): kGlassPanelTop
+   #17171b -> kGlassPanelBot #0e0e10, Lichtkante oben. Kopf 22 px
+   (kBarHeight), Messingstrich 4 px (kGripStripe = kAmberText), Titel
+   capsFont 9 px in kLabelMid #828288 -- fuer ALLE Panels gleich. */
+@media (min-width: 900px){
+  body.nb .dtKopf,
+  body.nb #instrumente .kopf:not(.fuss),body.nb #ft8Kopf,body.nb .dtLogKopf,body.nb #rotorKopf{
+    height:22px!important;background:#17171b!important;
+    box-shadow:inset 4px 0 0 #d8a55f,inset 0 1px 0 rgba(255,255,255,.07)!important}
+  body.nb .dtKopf .caps,body.nb #instrumente .kopf:not(.fuss) > .caps,body.nb #ft8Kopf > .caps,body.nb #ft8Kopf,
+  body.nb .dtLogKopf > .caps,body.nb #rotorKopf > .caps,body.nb #dtCombined > .dtKopf > span:first-child{
+    font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:1.62px!important;color:#828288!important}
+  /* Die Zeigerinstrumente sind am Mac durchsichtig auf der Platte. */
+  /* Der Groessengriff (ResizeGrip) bleibt obenauf. */
+  body.nb #instrumente .meter,body.nb #instrumente #swrBox{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M9.5 13.5L13.5 9.5M5.5 13.5L13.5 5.5' stroke='%23dcdce1' stroke-width='1'/%3E%3C/svg%3E") no-repeat right 1px bottom 1px,linear-gradient(#17171b,#0e0e10)!important}
+  /* Panadapter-Fenster (PanFloatingWindow): Kopf und Grund kAppBg. */
+  body.nb #dtPanFenster{background:#08080a!important}
+  /* Combined: der Applet-Koerper ist am Mac kAppBg #08080a (gemessen). */
+  body.nb #dtCombined{background:#08080a!important}
+  /* Raender wie die Applets im Kombi (KombiApplet ohne eigenen Rand):
+     RxApplet 4 px, TxApplet 6 px (s. o.), RotorLogbookPanel 10/8 px. */
+  body.nb #dtCombined{padding-left:4px!important;padding-right:4px!important}
+  body.nb .dtPnl.zeigtRl #dtRotorLog{margin-left:-4px;margin-right:-4px}
 }
