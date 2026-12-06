@@ -1468,12 +1468,18 @@ bool MainWindow::kiwiHasPlayableRecording(const QString& profileId) const
 
 void MainWindow::startKiwiRecordingPlayback(const QString& profileId)
 {
-    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
+    qCInfo(lcKiwiSdr) << "Wiedergabe-Knopf gedrueckt:" << profileId;
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) {
+        qCWarning(lcKiwiSdr) << "Wiedergabe abgebrochen: kein Kiwi-Profil" << profileId;
+        return;
+    }
     stopKiwiRecordingPlayback();
     const QString file = KiwiRecording::latestFileFor(
         AppSettings::dataDir() + QStringLiteral("/recordings"),
         m_kiwiSdrManager->displayName(profileId));
     if (file.isEmpty()) {
+        qCWarning(lcKiwiSdr) << "Wiedergabe abgebrochen: keine Aufnahme fuer"
+                             << m_kiwiSdrManager->displayName(profileId);
         showToast(tr("No recording of this Kiwi yet."), ToastSeverity::Info, 5000);
         refreshKiwiHearingDialog();
         return;
