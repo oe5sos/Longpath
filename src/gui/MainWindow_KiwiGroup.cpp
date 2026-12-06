@@ -1050,6 +1050,11 @@ void MainWindow::addKiwiToGroupFromPicker(const QString& replaceId)
             if (soundWanted) { setKiwiSound(id, true); }
         }
     });
+    // Doppelklick (oder "Ausgewaehlte hinzufuegen") fuehrt gleich in "Wo werde
+    // ich gehoert" mit den Kiwi-Wasserfaellen. Qt ruft die Slots in der
+    // Reihenfolge der Verbindung auf: erst wird der Kiwi eingetragen, dann
+    // das Fenster geoeffnet.
+    connect(picker, &QDialog::accepted, this, [this]() { openKiwiHearingDialog(); });
     picker->show();
     picker->raise();
     picker->activateWindow();
