@@ -2651,3 +2651,7 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb.dt #dtLinks #instrumente > #swrBox{order:-2}
   body.nb.dt #dtLinks #instrumente > .meter{order:-1}
 }
+
+/* Runde 107: Spot-Zeilen wie die Spot List am Mac
+   (SpotHubDialog: verticalHeader()->setDefaultSectionSize(20)). */
+@media (min-width:900px){ body.nb .dtSpotTab td{line-height:16px;padding-top:2px;padding-bottom:2px} }
