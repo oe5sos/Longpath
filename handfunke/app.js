@@ -4113,6 +4113,32 @@ function peilungZeile(ruf) {
     : `<span>${p.grad}° · lang ${p.lang}°</span>`;
   return `<div class="ft8Peil" data-ruf="${ruf}"><span>${text}</span>${knoepfe}</div>`;
 }
+// ── Sicht wie Ft8Applet (Runde 105) ─────────────────────────────────────
+// Vier der sechs Pillen aus Ft8Applet::buildUI (sichtReihe) und dieselbe
+// Regel wie Ft8Applet::inSicht: eine Zeile an mich kommt durch jede Sicht.
+// „New grid" und „My freq" fehlen: die App kennt weder die Felder aus dem
+// Logbuch noch einen eigenen Sendeton. „Clear" leert wie m_zeilen.clear():
+// was davor kam, bleibt weg, Neues kommt wieder.
+let ft8Sicht = (() => { try { return localStorage.getItem('handfunke.ft8Sicht') || 'alles'; } catch (e) { return 'alles'; } })();
+let ft8GeleertMs = 0;
+function ft8InSicht(x) {
+  if (x.anMich) { return true; }
+  if (ft8Sicht === 'anmich') { return false; }
+  if (ft8Sicht === 'cq') { return /^CQ\b/i.test(x.nachricht || ''); }
+  if (ft8Sicht === 'land') { return x.farbe === '#d4a23c'; }
+  return true;
+}
+document.querySelectorAll('#ft8Sicht [data-sicht]').forEach((b) => {
+  b.classList.toggle('on', b.dataset.sicht === ft8Sicht);
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ft8Sicht = b.dataset.sicht;
+    try { localStorage.setItem('handfunke.ft8Sicht', ft8Sicht); } catch (err) { /* privat */ }
+    document.querySelectorAll('#ft8Sicht [data-sicht]').forEach((k) => k.classList.toggle('on', k === b));
+    zeichneFt8();
+  });
+});
+$('ft8Leeren').addEventListener('click', (e) => { e.stopPropagation(); ft8GeleertMs = Date.now(); zeichneFt8(); });
 const dfText = (df) => df === null ? '—'
   : (df > 0 ? '+' : df < 0 ? '\u2212' : '\u00b1') + Math.abs(df) + ' Hz';
 function zeichneFt8() {
@@ -4120,10 +4146,16 @@ function zeichneFt8() {
   const nachlauf = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
   // Longpaths eigene Funde zuerst; die der App nur, wo Longpath keine
   // liefert (an der Flex-Bruecke). Je Rufzeichen gewinnt der jüngste.
-  const liste = ft8Liste(alleSpots(), dial);
+  const roh = ft8Liste(alleSpots(), dial);
   const feld = $('ft8Feld');
-  feld.hidden = liste.length === 0;
-  if (!liste.length) { return; }
+  feld.hidden = roh.length === 0;
+  if (!roh.length) { return; }
+  // Sicht und Clear nur am Notebook: dort steht die Pillenreihe.
+  const jetztMs = Date.now() - nachlauf * 1000;
+  const geleert = istNb() ? roh.filter((x) => jetztMs - x.alterSek * 1000 > ft8GeleertMs) : roh;
+  const liste = istNb() ? geleert.filter(ft8InSicht) : roh;
+  const zahl = ft8Sicht === 'alles' ? geleert.length + ' decodes' : liste.length + ' of ' + geleert.length;
+  if ($('ft8Zahl').textContent !== zahl) { $('ft8Zahl').textContent = zahl; }
   const offen = ft8Offen();
   feld.classList.toggle('offen', offen);
   $('ft8Chev').textContent = offen ? '▾' : '▸';

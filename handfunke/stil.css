@@ -2590,3 +2590,22 @@ body.nb #dtBar #schritte .chip.mehrSchritt{display:flex}
 body.nb #dtBar #schritte .chip.sperre{display:none}
 /* ANT-Gruppe der Leiste (2026-12-07): ohne Antennenliste weg. */
 body.nb #dtBar .dtGruppe[hidden]{display:none!important}
+
+/* Runde 105: Sichtpillen wie Ft8Applet (sichtReihe) -- FlowLayout 3 pt
+   Abstand, Knopfhoehe 22, Mindestbreiten aus sichtKnopf(), aktiv aktivGelb
+   mit dem Messingstrich (6 vom Rand, 2 hoch, 2 ueber der Unterkante,
+   kTxKeyBorder #c2924f). Zaehler kFontMicro in kTextInactive, Clear rechts. */
+.ft8Sicht{display:none}
+@media (min-width: 900px){
+  body.nb #ft8Feld .ft8Sicht{display:flex;flex-wrap:wrap;align-items:center;gap:4px 3px;margin:4px 0 0}
+  body.nb #ft8Feld .ft8Sicht .chip{position:relative;height:22px;min-height:0;padding:0 8px;
+    font-size:11px;flex:0 0 auto;justify-content:center}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="alles"]{min-width:46px}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="anmich"]{min-width:54px}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="cq"]{min-width:38px}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="land"]{min-width:72px}
+  body.nb #ft8Feld .ft8Sicht .chip.ft8Leeren{min-width:54px}
+  body.nb #ft8Feld .ft8Sicht .chip.on::after{content:'';position:absolute;left:6px;right:6px;top:auto;bottom:2px;
+    height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
+  body.nb #ft8Feld .ft8Zahl{margin-left:auto;font:400 7px/1 Menlo,ui-monospace,monospace;color:#58585e;white-space:nowrap}
+}
