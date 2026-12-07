@@ -3,7 +3,7 @@
 // der UTC-Fenstergrenze, und werden Funde zu Zeilen wie spot_zeile:?
 //
 //     node pruefe-ft8-lokal.mjs
-import { Ft8Lokal, absender, anMich } from './ft8-lokal.js';
+import { Ft8Lokal, absender, anMich, DT_NENN_S } from './ft8-lokal.js';
 
 let fehler = 0;
 const pruefe = (name, ok, text = '') => {
@@ -135,6 +135,71 @@ console.log('\n48 kHz Ton');
   const n = lokal.ton12k(new Int16Array(4800).fill(16384), 48000, 1);
   pruefe('48 kHz auf 12 kHz (Faktor 4)', n === 1200, n);
   pruefe('Int16 skaliert', Math.abs(lokal.ton[0] - 0.5) < 1e-6, lokal.ton[0]);
+}
+
+console.log('\nLaufzeitausgleich (Runde 109)');
+{
+  let uhr = 1_800_000_000_000;
+  const lokal = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: () => {} }) });
+  const periode = (dts, modus = 'FT8', versatzMs = lokal.laufzeitMs) => lokal._ergebnis({
+    modus, dial: 14074000, grenze: uhr, versatzMs,
+    funde: dts.map((dtS, i) => ({ text: `CQ DL${i}ABC JO50`, freqHz: 500 + 100 * i, dtS, snrDb: -10 })) });
+  const L = 0.30, nenn = DT_NENN_S.FT8;
+  periode([nenn + L, nenn + L + 0.1, nenn + L - 0.1]);
+  periode([nenn + L, nenn + L]);
+  pruefe('vor drei Perioden kein Ausgleich', lokal.laufzeitMs === 0, lokal.laufzeitMs);
+  periode([nenn + L, nenn + L + 0.05, nenn + 2.4]);   // eine Station mit schiefer Uhr
+  pruefe('nach drei Perioden: 300 ms', Math.abs(lokal.laufzeitMs - 300) <= 10, lokal.laufzeitMs);
+  // Mit Ausgleich geschnitten: der Fund kommt beim Nennwert an und die
+  // Schaetzung bleibt stehen (kein Weglaufen durch Rueckkopplung).
+  for (let i = 0; i < 6; i++) { periode([nenn, nenn + 0.02, nenn - 0.02], 'FT8', 300); }
+  pruefe('mit Ausgleich gezeigt: bleibt stehen', Math.abs(lokal.laufzeitMs - 300) <= 10, lokal.laufzeitMs);
+  pruefe('angezeigtes DT = Nennwert', lokal.zeilen.every((z) => Math.abs(z.dt - Math.round(nenn * 10) / 10) <= 0.1),
+    JSON.stringify(lokal.zeilen.map((z) => z.dt)));
+  // FT4 nach FT8: die Laufzeit gehoert zur Leitung, nicht zur Betriebsart.
+  for (let i = 0; i < 8; i++) { periode([DT_NENN_S.FT4, DT_NENN_S.FT4], 'FT4', 300); }
+  pruefe('FT4 mit eigenem Nennwert: bleibt 300 ms', Math.abs(lokal.laufzeitMs - 300) <= 10, lokal.laufzeitMs);
+  // Funde FRUEHER als der Nennwert: nie negativer Ausgleich.
+  const fr = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: () => {} }) });
+  for (let i = 0; i < 4; i++) {
+    fr._ergebnis({ modus: 'FT8', dial: 1, grenze: uhr, versatzMs: 0,
+      funde: [{ text: 'CQ DL1ABC JO50', freqHz: 500, dtS: 0.2, snrDb: -5 }, { text: 'CQ DL2ABC JO50', freqHz: 900, dtS: 0.3, snrDb: -5 }] });
+  }
+  pruefe('fruehe Funde: Ausgleich 0', fr.laufzeitMs === 0, fr.laufzeitMs);
+  // Eine Periode mit nur einem Fund zaehlt nicht.
+  const ei = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: () => {} }) });
+  for (let i = 0; i < 5; i++) {
+    ei._ergebnis({ modus: 'FT8', dial: 1, grenze: uhr, versatzMs: 0,
+      funde: [{ text: 'CQ DL1ABC JO50', freqHz: 500, dtS: 1.5, snrDb: -5 }] });
+  }
+  pruefe('Einzelfunde: kein Ausgleich', ei.laufzeitMs === 0, ei.laufzeitMs);
+}
+
+console.log('\nSchnitt mit Laufzeit');
+{
+  // Wie oben, aber jede Probe kommt 300 ms nach ihrer Empfangszeit an.
+  let uhr = 1_800_000_000_000 - 3000 + 300;
+  const grenzeA = 1_800_000_000_000;
+  const gesendet = [];
+  const lokal = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: (m) => gesendet.push(m) }) });
+  lokal.stellen('FT8', 14074000); clearTimeout(lokal.uhr);
+  lokal._ergebnis({ bereit: true });
+  lokal.laufzeitMs = 300;
+  lokal._planen();
+  const wartet = lokal.naechsteGrenze;
+  clearTimeout(lokal.uhr);
+  let idx = 0;
+  for (let i = 0; i < 200; i++) {
+    const v = new Float32Array(1200);
+    for (let j = 0; j < v.length; j++) { v[j] = idx++; }
+    uhr += 100;
+    lokal.ton12k(v, 12000, 1);
+    if (uhr === grenzeA + 15000 + 400 + 300) { lokal._fensterZu(grenzeA + 15000); clearTimeout(lokal.uhr); }
+  }
+  const p = gesendet[0] && gesendet[0].proben;
+  pruefe('Fenster beginnt an der echten Grenze (±1 Probe)', p && Math.abs(p[0] - 36000) <= 1, p && p[0]);
+  pruefe('der Ausgleich reist mit', gesendet[0] && gesendet[0].versatzMs === 300);
+  pruefe('Grenze geplant', wartet === grenzeA, wartet);
 }
 
 console.log(fehler ? `\n${fehler} FEHLT` : '\nalles ok');

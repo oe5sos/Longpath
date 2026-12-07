@@ -16,6 +16,30 @@ const PUFFER_S = 40;              // so viel Ton halten wir vor
 const NACHLAUF_MS = 400;          // nach der Fenstergrenze warten (Netzlaufzeit)
 const LEBEN_S = 120;              // wie lange ein Fund in der Liste bleibt
 
+// Laufzeitausgleich (Runde 109, 2026-12-07). Der Ton bekommt hier die
+// Ankunftszeit im Browser als Zeitstempel. Am Mac ist das fast die
+// Empfangszeit; ueber die Flex-Bruecke und den Server kommt er spaeter an,
+// und genau diese Laufzeit stand live in jedem DT (80 m, 62 Funde, Median
+// +0,8 s statt um den Nennwert). Hier wird sie aus den Funden selbst
+// geschaetzt und beim Schneiden des Fensters abgezogen -- dann sitzt das
+// Fenster an der echten UTC-Grenze, DT stimmt, und FT4 (Suchfenster nur
+// bis +0,91 s) verliert keine Funde mehr.
+//
+// Nennwert gemessen, nicht angenommen: ein Signal, das genau 0,5 s nach
+// der Grenze beginnt (wie WSJT-X sendet), dekodiert ft8-dekoder.js mit
+// dtS 0,640 (FT8) bzw. 0,552 (FT4) -- das ist der Wert, den auch Longpath
+// am Mac fuer eine puenktliche Station zeigt (derselbe Dekoder).
+//
+// Wie Ft8Uhrversatz (src/core/): zweimal Median -- ueber die Funde EINER
+// Periode (ab 2 Funden), dann ueber die letzten 8 Perioden (ab 3). Eine
+// einzelne Station mit schiefer Uhr verschiebt so nichts. Abgezogen wird
+// nur, was UEBER dem Nennwert liegt: eine Laufzeit ist nie negativ.
+export const DT_NENN_S = { FT8: 0.64, FT4: 0.552, FT2: 0.552 };
+const LZ_MINDEST_FUNDE = 2;
+const LZ_MINDEST_PERIODEN = 3;
+const LZ_PERIODEN = 8;
+const LZ_HOECHSTENS_S = 2;
+
 /** Steht mein Rufzeichen als Wort in der Nachricht (auch in <...>)? Dieselbe
  *  Regel wie Longpaths TciServer fuer spot_zeile Feld 11 („an mich"). */
 export function anMich(text, meinRuf) {
@@ -68,6 +92,21 @@ export class Ft8Lokal {
     this.bereit = false;
     this.wache = null;
     this.uhr = null;
+    this.laufzeitMs = 0;          // geschaetzte Laufzeit des Tons bis hierher
+    this.lzPerioden = [];         // je Periode: Median-DT ueber Nennwert (s)
+  }
+
+  /** Geschaetzte Laufzeit neu rechnen (siehe oben). */
+  _laufzeitMerken(modus, dts, versatzMs) {
+    const gut = dts.filter((d) => Number.isFinite(d) && Math.abs(d) <= 10);
+    if (gut.length < LZ_MINDEST_FUNDE) { return; }
+    const nenn = DT_NENN_S[modus] !== undefined ? DT_NENN_S[modus] : DT_NENN_S.FT8;
+    // Was der Fund OHNE Ausgleich gezeigt haette, minus Nennwert.
+    this.lzPerioden.push(median(gut) + versatzMs / 1000 - nenn);
+    while (this.lzPerioden.length > LZ_PERIODEN) { this.lzPerioden.shift(); }
+    if (this.lzPerioden.length < LZ_MINDEST_PERIODEN) { return; }
+    const s = Math.min(LZ_HOECHSTENS_S, Math.max(0, median(this.lzPerioden)));
+    this.laufzeitMs = Math.round(s * 1000);
   }
 
   /** Betriebsart des Dekoders setzen; '' schaltet ab. */
@@ -124,7 +163,9 @@ export class Ft8Lokal {
     const t = this.jetzt();
     const grenze = Math.ceil(t / lang) * lang;
     this.naechsteGrenze = grenze;
-    this.uhr = setTimeout(() => this._fensterZu(grenze), Math.max(0, grenze + NACHLAUF_MS - t));
+    // Der Ton zur Grenze kommt erst eine Laufzeit spaeter an.
+    this.uhr = setTimeout(() => this._fensterZu(grenze),
+      Math.max(0, grenze + NACHLAUF_MS + this.laufzeitMs - t));
   }
 
   /** Das Fenster [grenze − lang, grenze) aus dem Puffer schneiden. */
@@ -132,7 +173,8 @@ export class Ft8Lokal {
     const lang = FENSTER_S[this.modus];
     const n = Math.round(lang * RATE);
     // Die letzte Probe gehoert zu letzteZeit; rueckwaerts bis zur Grenze.
-    const hinterGrenze = Math.round((this.letzteZeit - grenze) / 1000 * RATE);
+    // Die Probe, die um letzteZeit ankam, wurde eine Laufzeit frueher empfangen.
+    const hinterGrenze = Math.round((this.letzteZeit - this.laufzeitMs - grenze) / 1000 * RATE);
     const ende = this.schreib - Math.max(0, hinterGrenze);
     const anfang = ende - n;
     if (anfang < 0 || this.schreib - anfang > this.ton.length) { return null; }
@@ -157,7 +199,9 @@ export class Ft8Lokal {
     // immer sperren: nach 5 s neu anlegen.
     clearTimeout(this.wache);
     this.wache = setTimeout(() => this._arbeiterWeg(), 5000);
-    arbeiter.postMessage({ proben, modus, dial, grenze }, [proben.buffer]);
+    // Mit welchem Ausgleich geschnitten wurde, reist mit (die Schaetzung kann
+    // sich aendern, waehrend der Worker rechnet).
+    arbeiter.postMessage({ proben, modus, dial, grenze, versatzMs: this.laufzeitMs }, [proben.buffer]);
   }
 
   _arbeiterHolen() {
@@ -187,6 +231,7 @@ export class Ft8Lokal {
     this.wache = null;
     this.belegt = false;
     if (!d || !Array.isArray(d.funde)) { return; }
+    this._laufzeitMerken(d.modus, d.funde.map((f) => f.dtS), d.versatzMs || 0);
     const neu = [];
     for (const f of d.funde) {
       const ruf = absender(f.text);
@@ -210,4 +255,10 @@ export class Ft8Lokal {
     this.zeilen = alt.concat(frisch);
     this.beiFund(frisch);
   }
+}
+
+function median(werte) {
+  const w = werte.slice().sort((a, b) => a - b);
+  const m = w.length >> 1;
+  return w.length % 2 ? w[m] : (w[m - 1] + w[m]) / 2;
 }
