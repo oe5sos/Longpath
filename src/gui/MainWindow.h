@@ -2595,6 +2595,7 @@ private:
     /// Die SWR-Sperre meldet sich am Schirm. Ohne diesen Band
     /// griff sie stumm -- siehe MainWindow_Flex.cpp.
     QMetaObject::Connection m_flexSwrBand;
+    QMetaObject::Connection m_flexAnt1Band;
     /// Der Blick des Betreibers zieht den Panadapter der Maschine nach.
     QMetaObject::Connection m_flexBlickBand;
     QTimer* m_flexPanNachzug{nullptr};

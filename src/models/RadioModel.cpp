@@ -8554,6 +8554,7 @@ bool RadioModel::flexTasten(bool tasten)
             qCWarning(lcConnection)
                 << "Flex: nicht getastet — ANT1 ist auf diesem Band gesperrt";
             emit flexNichtGetastet(tr("ANT1 transmit is locked on this band (Setup, Power)"));
+            emit flexAnt1Gesperrt();
             return false;
         }
         if (m_flexSendescheibenId.isEmpty()) {
@@ -8721,6 +8722,7 @@ bool RadioModel::flexAbstimmen(bool an)
     if (an && flexAntenneSperrtSenden()) {
         qCWarning(lcConnection)
             << "Flex: nicht abgestimmt — ANT1 ist auf diesem Band gesperrt";
+        emit flexAnt1Gesperrt();
         return false;
     }
     // Dieselbe Trennung wie beim Tasten: nur ein gehoertes Nein ist
@@ -9654,6 +9656,7 @@ void RadioModel::startFlexStreams()
                         }, Qt::QueuedConnection);
                         emit flexNichtGetastet(tr("ANT1 transmit is locked on "
                                                   "this band (Setup, Power)"));
+                        emit flexAnt1Gesperrt();
                     }
                 }
 

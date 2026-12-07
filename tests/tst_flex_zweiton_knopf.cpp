@@ -714,7 +714,9 @@ private slots:
         s.radio.zustand(QStringLiteral("slice 0 RF_frequency=3.700000"));
         QTRY_VERIFY(std::abs(s.model->activeSlice()->frequency() - 3.7e6) < 10.0);
         s.model->activeSlice()->setTxAntenna(QStringLiteral("ANT1"));
+        QSignalSpy gemeldet(s.model, &RadioModel::flexAnt1Gesperrt);
         strom->ingestDatagramForTesting(messwerte({{1, 40 * 128}}));
+        QTRY_VERIFY(gemeldet.count() >= 1);
         const QString ende = art == QStringLiteral("MOX")
                                  ? QStringLiteral("xmit 0") : kAus;
         QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);

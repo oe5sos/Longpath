@@ -2663,6 +2663,15 @@ void MainWindow::verdrahteFlexSenden()
                   ToastSeverity::Error, 8000);
     });
 
+    disconnect(m_flexAnt1Band);
+    m_flexAnt1Band = connect(m_radioModel, &RadioModel::flexAnt1Gesperrt,
+                             this, [this]() {
+        if (m_shuttingDown) { return; }
+        showToast(tr("Not transmitting — ANT1 is locked on this band "
+                     "(Setup, Power)."),
+                  ToastSeverity::Error, 8000);
+    });
+
     qCInfo(lcFlexGui) << "Flex-Senden verdrahtet — es wurde nichts getastet";
 }
 
