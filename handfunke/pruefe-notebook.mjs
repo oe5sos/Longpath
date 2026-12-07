@@ -599,7 +599,10 @@ console.log('\nUmschalten Notebook ↔ Handy\n');
 // Vorlage: NeedleInstrument/InstrumentPainter am Mac, offscreen gerendert.
 console.log('\nStehwelle und S-Meter wie am Mac\n');
 {
-  await groesse(1440, 900); await warte(800);
+  // 1200 hoch: dort stehen die Instrumente in ihrer natuerlichen Groesse.
+  // Bei 900 und offener FT8-Liste schrumpfen sie wie NeedleInstrument bis
+  // 110 px (minimumSizeHint, R106) -- dann gilt das Seitenverhaeltnis nicht.
+  await groesse(1440, 1200); await warte(800);
   const z = await js(`const sv = document.getElementById('swrSvg'), gs = document.getElementById('gaugeSvg');
     const lampe = [...sv.querySelectorAll('path')].find(p => (p.getAttribute('fill') || '').includes('lampe'));
     const rot = [...sv.querySelectorAll('line')].filter(l => l.getAttribute('stroke') === '#a86b6d');
@@ -615,6 +618,27 @@ console.log('\nStehwelle und S-Meter wie am Mac\n');
   pruefe('Nabe Radius 5 (paintHub)', z.nabe === '5', z.nabe);
   pruefe('Bild im Seitenverhaeltnis der Mac-viewBox', Math.abs(z.seiten - 314.5 / 182.5) < 0.02, z.seiten.toFixed(3));
   pruefe('Wert in kAmberText #d8a55f', z.wert === 'rgb(216, 165, 95)', z.wert);
+}
+
+// ── 7c. Mindestmasse der linken Spalte wie am Mac (Runde 106) ─────────────
+// Ft8Applet m_list->setMinimumHeight(120), QTableView minimumSizeHint 90,
+// NeedleInstrument minimumSizeHint 110: bei 900 px Hoehe und offener
+// FT8-Liste behaelt jedes Panel sein Mindestmass, keines ueberlappt.
+console.log('\nMindestmasse links (FT8 offen, 900 px)\n');
+{
+  await groesse(1440, 900); await warte(800);
+  const m = await js(`const f = document.getElementById('ft8Feld');
+    const h = (q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().height) : -1; };
+    const pan = [...document.querySelectorAll('#dtLinks .schicht')].filter(e => e.offsetParent && !e.closest('#dtRotorLog'))
+      .map(e => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    let ueber = 0; for (let i = 1; i < pan.length; i++) { if (pan[i].top < pan[i - 1].bottom - 1) { ueber++; } }
+    return { offen: !f.hidden, ft8: h('#ft8Feld .ft8Liste'), spots: h('#dtLinks .dtSpotListe'),
+      swr: h('#swrSvg'), s: h('#gaugeSvg'), ueber, n: pan.length };`);
+  pruefe('FT8-Feld offen', m.offen);
+  pruefe('FT8-Liste mindestens 120 px (Ft8Applet)', m.ft8 >= 120, `${m.ft8} px`);
+  pruefe('Spot-Liste mindestens 90 px (QTableView)', m.spots >= 90, `${m.spots} px`);
+  pruefe('Instrumente mindestens 110 px (NeedleInstrument)', m.swr >= 110 && m.s >= 110, `${m.swr}/${m.s} px`);
+  pruefe('keine Panels uebereinander', m.ueber === 0 && m.n >= 4, `${m.ueber} von ${m.n}`);
 }
 
 // ── 8. Leistung bei 1024 Punkten ───────────────────────────────────────────

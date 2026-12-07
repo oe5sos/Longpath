@@ -2609,3 +2609,45 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
   body.nb #ft8Feld .ft8Zahl{margin-left:auto;font:400 7px/1 Menlo,ui-monospace,monospace;color:#58585e;white-space:nowrap}
 }
+
+/* R106 (2026-12-07): die FT8-Liste wie Ft8Applet m_list->setMinimumHeight(120)
+   (Ft8Applet.cpp). Am Mac kann das Panel darum nie so klein werden, dass
+   nur eine Zeile bleibt -- Qt haelt die Mindesthoehe auch gegen eine von
+   Hand gezogene Hoehe. Hier dasselbe: die Liste hat ihre 120 px, und das
+   Panel (auch .dtMass) schrumpft nicht unter seinen Inhalt. */
+@media (min-width:900px){
+  body.nb #ft8Feld .ft8Liste{min-height:120px}
+  body.nb #dtLinks #ft8Feld:not([hidden]),body.nb #dtLinks #ft8Feld.dtMass:not([hidden]){min-height:auto}
+}
+@media (min-width:900px){
+  /* Dafuer geben die Zeigerinstrumente nach wie am Mac: NeedleInstrument::
+     minimumSizeHint ist 150x110 -- das Gesicht darf bis 110 px schrumpfen,
+     bevor ein Nachbar-Panel weichen muss. Ohne das blieben sie starr bei
+     ihrer Seitenverhaeltnis-Hoehe, und nur die Spots wurden zerdrueckt. */
+  body.nb.dt #dtLinks > #instrumente{display:contents}
+  body.nb.dt #instrumente > .meter:not(.dtMass):not(.dtZu),body.nb.dt #instrumente > .instr:not(.dtMass):not([hidden]):not(.dtZu){
+    display:flex!important;flex-direction:column!important;flex:0 1 auto;min-height:163px;gap:0!important;align-items:stretch!important}
+  body.nb.dt #instrumente > :not(.dtMass) > .kopf:not(.fuss){flex:none!important}
+  body.nb.dt #dtLinks #instrumente > .meter:not(.dtMass) > #gaugeSvg,body.nb.dt #dtLinks #instrumente #swrBox:not(.dtMass) > #swrSvg{
+    flex:0 1 auto;min-height:110px!important;width:100%!important}
+}
+@media (min-width:900px){
+  /* Die Spot-Tabelle wie am Mac: QTableView::minimumSizeHint 90x90 (mit
+     Qt gemessen, 2026-12-07). Erst damit muessen die Instrumente weichen,
+     wenn die FT8-Liste ihre 120 px nimmt -- sonst gab nur die Tabelle nach. */
+  body.nb #dtLinks .dtSpots .dtSpotListe{min-height:90px}
+  body.nb #dtLinks .dtSpots:not(.dtMass),body.nb #dtLinks .dtSpots.dtMass{min-height:130px}
+}
+@media (min-width:900px){
+  /* Reicht die Hoehe fuer alle Mindestmasse nicht (am Mac waere das die
+     Mindesthoehe des Fensters), scrollt die linke Spalte, statt dass sich
+     Panels ueberlappen. */
+  body.nb.dt #dtLinks{overflow-y:auto;overflow-x:hidden}
+}
+@media (min-width:900px){
+  /* #instrumente ist hier display:contents (die Instrumente sind eigene
+     Glieder der Spalte, damit ihre Mindesthoehe zaehlt); die Reihenfolge
+     STEHWELLE, S-METER, dann FT8 und Spots bleibt wie am Mac. */
+  body.nb.dt #dtLinks #instrumente > #swrBox{order:-2}
+  body.nb.dt #dtLinks #instrumente > .meter{order:-1}
+}
