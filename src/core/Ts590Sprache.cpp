@@ -10,6 +10,8 @@
 //                 KI-gestuetzt ueber Anthropic Claude.
 //   2026-11-13 — Vorlauf nach TX1, Hochpass und fester Pegel je
 //                 Ansage; KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-07 — Liest den Transverter als Begleitgeraet
+//                 (fuerBegleitgeraet); KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/Ts590Sprache.h"
@@ -95,7 +97,7 @@ QString Ts590Sprache::sperrgrund() const
     if (!m_rig || !m_rig->catBetrieb() || !m_rig->istTs590() || !m_rig->verbunden()) {
         return tr("The TS-590 is not connected.");
     }
-    const TransverterSetup& tv = TransverterSetup::current();
+    const TransverterSetup& tv = TransverterSetup::fuerBegleitgeraet();
     if (!tv.active()) {
         return tr("The TS-590 sends voice memories only through the transverter — "
                   "no transverter is set (Setup → Companion rig → Transverter).");

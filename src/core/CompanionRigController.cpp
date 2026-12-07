@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-10-28 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-12-07 — Liest den Transverter als Begleitgeraet
+//                 (fuerBegleitgeraet); KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/CompanionRigController.h"
@@ -340,7 +342,7 @@ qint64 CompanionRigController::rfFrequenzHz() const
 {
     const qint64 zf = zfFrequenzHz();
     if (zf <= 0) { return 0; }
-    return TransverterSetup::current().rfFrequencyHz(zf);
+    return TransverterSetup::fuerBegleitgeraet().rfFrequencyHz(zf);
 }
 
 bool CompanionRigController::darfAbstimmen() const
@@ -378,7 +380,7 @@ void CompanionRigController::rohAntwortLesen(const QByteArray& antwort)
 // Kurzwelle ist genau dieser Stand richtig.
 void CompanionRigController::pruefeTransverterWege()
 {
-    const bool falsch = TransverterSetup::current().active()
+    const bool falsch = TransverterSetup::fuerBegleitgeraet().active()
                         && (m_catZustand.rxAnt == 0 || m_catZustand.drive == 0);
     if (falsch == m_wegeWarnung) { return; }
     m_wegeWarnung = falsch;
@@ -475,7 +477,7 @@ QString CompanionRigController::beschreibung() const
     const qint64 zf = zfFrequenzHz();
     if (zf <= 0) { return tr("Connected, waiting for a frequency."); }
 
-    const qint64 rf = TransverterSetup::current().rfFrequencyHz(zf);
+    const qint64 rf = TransverterSetup::fuerBegleitgeraet().rfFrequencyHz(zf);
     QString text = m_geraeteName.isEmpty()
                        ? mhz(zf)
                        : QStringLiteral("%1, %2").arg(m_geraeteName, mhz(zf));

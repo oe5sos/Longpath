@@ -1807,6 +1807,44 @@ private slots:
         TransverterSetup::setCurrent(TransverterSetup{});
     }
 
+    // Der Transverter gilt fuers Hauptgeraet, solange der 590 selbst das
+    // Hauptgeraet ist (CAT rig) -- und nicht mehr, wenn er getrennt ist
+    // (2026-12-07; am 30.11. sperrte er sonst die Flex).
+    void transverter_gilt_fuers_hauptgeraet_nur_als_590()
+    {
+        RigctldDoppel doppel;
+        zielAuf(doppel.port());
+        TransverterSetup t;
+        t.enabled = true;
+        t.offsetHz = 116000000;
+        t.nurEmpfang = false;
+        t.hauptgeraet = false;
+        t.save();
+
+        const auto info = CompanionRigController::radioInfoAusEinstellungen();
+        QVERIFY(info.has_value());
+        RadioModel radio;
+        // Fruehere Faelle verbinden den 590 als Hauptgeraet und trennen nie.
+        TransverterSetup::setHauptgeraetIstBegleitgeraet(false);
+        TransverterSetup::setCurrent(TransverterSetup::load());
+        QVERIFY(!TransverterSetup::current().active());
+
+        radio.setLastRadioInfoForTest(*info);
+        radio.onConnectionStateChangedForTest(ConnectionState::Connected);
+        QVERIFY(TransverterSetup::hauptgeraetIstBegleitgeraet());
+        QVERIFY(TransverterSetup::current().active());
+        QCOMPARE(TransverterSetup::displayHz(28300000), qint64(144300000));
+
+        radio.onConnectionStateChangedForTest(ConnectionState::Disconnected);
+        QVERIFY(!TransverterSetup::hauptgeraetIstBegleitgeraet());
+        QVERIFY(!TransverterSetup::current().active());
+        // Das Begleitgeraet sieht ihn weiter.
+        QVERIFY(TransverterSetup::fuerBegleitgeraet().active());
+
+        TransverterSetup{}.save();
+        TransverterSetup::setCurrent(TransverterSetup{});
+    }
+
     void verbunden_wird_MOX_abgewiesen_und_nichts_getastet()
     {
         RigctldDoppel doppel;
