@@ -2780,3 +2780,16 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
     border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07)}
   body.nb .dtBwFeld:focus{border-color:#4a7ba8}
 }
+
+/* ═══ Runde 115 (2026-12-07) — Panadapter-Kopf nach PanadapterApplet.cpp ═══
+   Der Titel stand seit dem Sammelblock „.dtKopf .caps ... !important“ in
+   #828288/1,62 px -- die eigene Regel (#dcdce1, 1 px, PA:123-125) kam nicht
+   mehr durch. Punkt kGreenText #6fa384 (PA:109). Strich 3 x 14 (margin 4 im
+   22er-Kopf, PA:100). SWR-Zahl monoFont normal; rechts nur der Zeilenrand 12. */
+@media (min-width: 900px){
+  body.nb #dtPanKopf .caps{color:#dcdce1!important;letter-spacing:1px!important}
+  body.nb #dtPanKopf .dtPunkt{background:#6fa384}
+  body.nb #dtPanKopf::before{height:14px}
+  body.nb #panSwrW{font-weight:400}
+  body.nb .vfo .panSwr{margin-right:0}
+}
