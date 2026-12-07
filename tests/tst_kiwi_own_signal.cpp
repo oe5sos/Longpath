@@ -6,7 +6,6 @@
 //     Bedingung),
 //   * KiwiHearMeMeter: hoert / hoert nichts / unbekannt / wartet, mit
 //     Gegenproben, die fehlende Daten NICHT als "hoert nichts" lesen,
-//   * der Tonhalt beim Senden (kiwiKeepsAudioDuringTx),
 //   * die Aufnahme (WAV + PNG),
 //   * der Streifen als Bild, mit Marke auf der Sendefrequenz.
 //
@@ -290,15 +289,6 @@ private slots:
         QVERIFY(!s.headerText().contains(QStringLiteral("OVERLOADED")));
         s.setSignal(QStringLiteral("S9+20"), true);
         QVERIFY(s.headerText().contains(QStringLiteral("KIWI OVERLOADED")));
-    }
-
-    void tonBleibtImModusBeimSenden()
-    {
-        KiwiSdrAntennaProfile p;
-        QVERIFY(!kiwiKeepsAudioDuringTx(p, false));   // alt: stumm
-        QVERIFY(kiwiKeepsAudioDuringTx(p, true));     // Modus: bleibt
-        p.keepAudioDuringTx = true;
-        QVERIFY(kiwiKeepsAudioDuringTx(p, false));    // Profil verlangt es
     }
 
     // ── Messung ──────────────────────────────────────────────────────

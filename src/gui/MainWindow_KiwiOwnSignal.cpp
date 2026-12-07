@@ -13,8 +13,8 @@
 //   1. Der Kiwi folgt der SENDEfrequenz (Split, XIT, FM-Ablage -- dieselbe
 //      Ableitung wie beim Senden: RadioModel::transmitFrequencyHz), nicht
 //      der Empfangsfrequenz seiner eigenen Scheibe.
-//   2. Sein Ton bleibt beim Senden an (kiwiKeepsAudioDuringTx) -- sonst
-//      waere der Modus genau dann stumm, wenn man hinhoeren will.
+//   2. Sein Ton ist beim Senden stumm wie bei jedem Kiwi (seit 2026-12-06;
+//      vorher blieb er beim Senden an).
 //   3. Ein Wasserfallstreifen mit der Frequenzachse des Panadapters
 //      darueber und einer Marke auf der Sendefrequenz.
 //   4. Eine ehrliche Antwort auf "hoert er mich?" (KiwiHearMeMeter).
@@ -477,7 +477,7 @@ void MainWindow::setKiwiOwnSignal(bool on)
     // Auch wenn die Flex selbst getastet hat (Mikrofontaste, Fussschalter).
     kiwiOwnSignalTxEdge(tx.isMox() || tx.isTune()
                         || m_radioModel->flexSendetGerade());
-    // Ton: im Modus bleibt er beim Senden (siehe kiwiKeepsAudioDuringTx).
+    // Ton: beim Senden stumm wie bei jedem Kiwi (syncKiwiSdrTransmitMute).
     syncKiwiSdrTransmitMute();
 }
 

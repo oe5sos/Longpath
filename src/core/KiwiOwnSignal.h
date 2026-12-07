@@ -83,16 +83,6 @@ bool kiwiReceiverCoversFrequency(const KiwiPublicReceiver& receiver,
 
 // ── Welche Scheibe, welche Frequenz ──────────────────────────────────
 
-// Bleibt der Ton dieses Profils beim Senden hoerbar? Das Profil selbst
-// kann es verlangen (keepAudioDuringTx); im Modus "Mein Signal" gilt es
-// zusaetzlich fuer das Profil des Modus -- ohne das waere der ganze
-// Modus stumm, genau dann, wenn man hinhoeren will.
-inline bool kiwiKeepsAudioDuringTx(const KiwiSdrAntennaProfile& profile,
-                                   bool isOwnSignalProfile)
-{
-    return profile.keepAudioDuringTx || isOwnSignalProfile;
-}
-
 // ── "Hoert der Kiwi mich?" ───────────────────────────────────────────
 //
 // Einfach und ehrlich: waehrend der Sendung wird in jeder Zeile des

@@ -71,6 +71,8 @@ public:
     // Ton dieses Kiwi in den Lautsprechern (nur Anzeige; die Arbeit macht MainWindow).
     void setSoundActive(bool on);
     bool soundActive() const;
+    // Ein/Aus-Knopf nachziehen (nur Anzeige; ob der Kiwi laeuft, sagt der Manager).
+    void setPowered(bool on);
     QToolButton* soundButtonForTest() const { return m_soundButton; }
     QToolButton* zoomInButtonForTest() const { return m_zoomIn; }
     QToolButton* zoomOutButtonForTest() const { return m_zoomOut; }

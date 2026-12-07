@@ -890,6 +890,14 @@ void MainWindow::refreshKiwiSoundButtons()
 {
     // Ton ein an einem schon laufenden Kiwi aendert keinen Zustand.
     noteKiwiHeardWhileMuted();
+    // Ein/Aus-Knopf jedes Streifens nach dem Manager richten (auch nach Trennung von aussen).
+    if (m_kiwiWaterfallPanel && m_kiwiSdrManager) {
+        for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+            if (auto* s = m_kiwiWaterfallPanel->stripForTest(pr.id)) {
+                s->setPowered(m_kiwiSdrManager->isProfilePowered(pr.id));
+            }
+        }
+    }
     if (m_kiwiStrip && m_kiwiSdrManager && !m_kiwiOwnProfileId.isEmpty()) {
         m_kiwiStrip->setSoundActive(
             m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId) >= 0

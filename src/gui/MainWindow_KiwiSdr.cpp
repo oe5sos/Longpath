@@ -405,9 +405,8 @@ void MainWindow::syncKiwiSdrTransmitMute()
 
         if (sending) {
             // Betreiber 2026-12-06: beim Druck auf MOX werden ALLE Kiwis
-            // leise, auch "Mein Signal" und die mit Ton-Schalter. Die
-            // Ausnahmen von 2026-11-24/25 (kiwiKeepsAudioDuringTx) sind
-            // damit aufgehoben; beim Ende der Sendung kommt der Ton wieder.
+            // leise, auch "Mein Signal" und die mit Ton-Schalter (frueher
+            // gab es dafuer Ausnahmen); beim Ende der Sendung kommt der Ton wieder.
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             continue;
         }

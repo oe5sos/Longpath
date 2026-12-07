@@ -453,6 +453,12 @@ void KiwiWaterfallStripWidget::setSoundActive(bool on)
 
 bool KiwiWaterfallStripWidget::soundActive() const { return m_soundButton->isChecked(); }
 
+void KiwiWaterfallStripWidget::setPowered(bool on)
+{
+    const QSignalBlocker blocker(m_powerButton);
+    m_powerButton->setChecked(on);
+}
+
 void KiwiWaterfallStripWidget::loadOptions()
 {
     AppSettings& st = AppSettings::instance();
