@@ -2572,3 +2572,14 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   body.nb.dt #instrumente #swrBox.dtMass > .kopf:not(.fuss){flex:none!important}
   body.nb.dt #instrumente #swrBox.dtMass > #swrSvg{flex:1 1 0;height:0!important;min-height:0}
 }
+
+/* Betriebsart wie Longpath (2026-12-07, CommandBar::buildModeGroup/
+   buildDigiGroup): oben drei + „…", darunter FT8 FT4 FT2 RTTY. Die
+   übrigen Betriebsarten liegen versteckt in #modes; das „…" öffnet sie
+   als Menü im Stil von Longpaths QMenu (wie .dtQMenue). */
+#modes .chip.verdeckt{display:none!important}
+#dtBar .chip.mehrModi{display:flex}
+.modusMenue{position:fixed;z-index:95;min-width:90px;padding:4px 0;background:#1a1a1e;
+  border:1px solid #2c2c31;box-shadow:0 4px 14px rgba(0,0,0,.5);font:13px -apple-system,system-ui,sans-serif;color:#dcdce1}
+.modusZeile{padding:4px 20px;line-height:16px;cursor:default;white-space:nowrap}
+.modusZeile:hover{background:#2d5885;color:#fff}

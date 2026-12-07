@@ -1284,7 +1284,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         if (p) { p.click(); }
       });
       const modeTakt = setInterval(() => {
-        const pillen = [...$('modes').children].filter((c) => !c.classList.contains('more'));
+        const pillen = [...$('modes').children].filter((c) => !c.classList.contains('more') && !c.classList.contains('mehrModi') && !c.classList.contains('digi'));
         const namen = pillen.map((c) => c.textContent.trim());
         if (modeWahl.dataset.namen !== namen.join(',')) {
           modeWahl.dataset.namen = namen.join(',');

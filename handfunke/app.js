@@ -531,6 +531,85 @@ function mehrPille(offen, umschalten) {
   return el;
 }
 
+// ── FT8 · FT4 · FT2 · RTTY wie in Longpath (2026-12-07) ─────────────────
+// Reihenfolge der Betriebsarten wie CommandBar::buildModeGroup (m_allModes);
+// „cw“ und „nfm“ sind die Namen, die andere Geräte (Flex) dafür schicken.
+const MODUS_REIHE = ['lsb', 'usb', 'cwl', 'cw', 'cwu', 'am', 'sam', 'fm', 'nfm', 'digl', 'digu', 'dsb'];
+const DIGI_PILLEN = ['FT8', 'FT4', 'FT2', 'RTTY'];
+// Anrufstellen aus src/core/DigiFrequenzen.cpp (kStellen, kFt2Weitere),
+// Hz, 0 = keine. Spalten FT8, FT4, FT2.
+const DIGI_STELLEN = {
+  '160': [1840000, 0, 1843000],          '80': [3573000, 3575000, 3578000],
+  '60': [5357000, 0, 5360000],           '40': [7074000, 7047500, 7052000],
+  '30': [10136000, 10140000, 10144000],  '20': [14074000, 14080000, 14084000],
+  '17': [18100000, 18104000, 18108000],  '15': [21074000, 21140000, 21144000],
+  '12': [24915000, 24919000, 24923000],  '10': [28074000, 28180000, 28184000],
+  '6': [50313000, 50318000, 50316000],   '2': [0, 0, 144177000],
+};
+const FT2_WEITERE = [3568000, 7062000, 70157000, 432177000, 1296177000];
+const DIGI_SPALTE = { FT8: 0, FT4: 1, FT2: 2 };
+// DigiFrequenzen::stehtSchonDort, Spielraum 500 Hz.
+function stehtSchonDort(hz, modus) {
+  if (!(hz > 0)) { return false; }
+  const ziele = Object.values(DIGI_STELLEN).map(z => z[DIGI_SPALTE[modus]]);
+  if (modus === 'FT2') { ziele.push(...FT2_WEITERE); }
+  return ziele.some(z => z > 0 && Math.abs(hz - z) <= 500);
+}
+// CommandBar::aktualisiereDigiLampe. Einen Dekoder hat die App nicht,
+// also gilt Longpaths Auskunft ohne Dekoder: DIGL = RTTY, in DIGU die
+// Anrufstelle, auf der die Skala steht — nie schon bei DIGU allein.
+function digiLampe(s) {
+  const m = (s.mode[state.trx] || '').toLowerCase();
+  if (m === 'digl') { return 'RTTY'; }
+  if (m !== 'digu') { return ''; }
+  const hz = s.vfo[state.trx] ? s.vfo[state.trx][0] : 0;
+  return ['FT8', 'FT4', 'FT2'].find(d => stehtSchonDort(hz, d)) || '';
+}
+// MainWindow::aufDigiStellen / aufRttyStellen.
+function digiDruecken(d) {
+  const t = state.trx, s = link.st;
+  const m = (s.mode[t] || '').toLowerCase();
+  if (d === 'RTTY') {
+    // DIGL, keine Anrufstelle. Den Durchlass rechnet Longpath aus Mark und
+    // Shift (SliceModel::rttyDurchlass); die kennt die App nicht, also
+    // bleibt das Filter, wie es ist.
+    if (m !== 'digl') { link.send(`modulation:${t},digl`); }
+    return;
+  }
+  if (m !== 'digu') { link.send(`modulation:${t},digu`); }
+  const hz = s.vfo[t] ? s.vfo[t][0] : 0;
+  if (!stehtSchonDort(hz, d)) {
+    const b = BAENDER.find(x => hz >= x.von && hz <= x.bis);
+    const ziel = b && DIGI_STELLEN[b.n] ? DIGI_STELLEN[b.n][DIGI_SPALTE[d]] : 0;
+    if (ziel > 0) { vfoSenden(ziel); }
+  }
+  const f = s.filter[t] || [];
+  if (f[0] !== 200 || f[1] !== 3000) { link.send(`rx_filter_band:${t},200,3000`); }
+  // Das FT8-Fenster aufklappen (wie ensureVisible am Mac).
+  try { localStorage.setItem('handfunke.ft8offen', '1'); } catch (e) {}
+  if (typeof zeichneFt8 === 'function') { zeichneFt8(); }
+}
+// Das „…" am Notebook: ein Menü mit den übrigen Betriebsarten wie am Mac.
+function modusMenue(knopf, pillen) {
+  const alt = document.querySelector('.modusMenue');
+  if (alt) { alt.remove(); if (alt.dataset.von === 'modes') { return; } }
+  const menue = document.createElement('div');
+  menue.className = 'modusMenue'; menue.dataset.von = 'modes';
+  for (const p of pillen) {
+    const z = document.createElement('div');
+    z.className = 'modusZeile';
+    z.textContent = p.textContent;
+    z.onclick = () => { menue.remove(); p.click(); };
+    menue.appendChild(z);
+  }
+  const r = knopf.getBoundingClientRect();
+  menue.style.left = Math.round(r.left) + 'px';
+  menue.style.top = Math.round(r.bottom + 4) + 'px';
+  document.body.appendChild(menue);
+  const zu = (e) => { if (!menue.contains(e.target)) { menue.remove(); document.removeEventListener('click', zu, true); } };
+  setTimeout(() => document.addEventListener('click', zu, true), 0);
+}
+
 function zeichneBedienung() {
   const s = link.st;
 
@@ -549,12 +628,31 @@ function zeichneBedienung() {
     const treffer = alleModi.find(m => m.toLowerCase() === aktivM);
     if (treffer) { modi = modi.slice(0, 4).concat(treffer); }
   }
-  const modiSchl = modi.join(',') + '|' + s.mode[state.trx] + '|' + modiOffen + breit;
+  // Notebook/Tablet wie Longpath (CommandBar::buildModeGroup/buildDigiGroup,
+  // 2026-12-07): oben drei Betriebsarten in Longpaths Reihenfolge und „…",
+  // darunter FT8 FT4 FT2 RTTY. Die übrigen Betriebsarten bleiben als
+  // versteckte Pillen in #modes: das „…"-Menü und die Mode-Auswahl im
+  // Combined (desktop.js) tippen sie an, ein zweiter Weg entsteht nicht.
+  let modiVorn = null;
+  if (breit) {
+    const rang = (m) => { const i = MODUS_REIHE.indexOf(m.toLowerCase()); return i < 0 ? 99 : i; };
+    // SPEC und DRM bleiben draußen wie am Mac (m_allModes).
+    const sortiert = alleModi.filter(m => !['drm', 'spec'].includes(m.toLowerCase()))
+      .sort((a, b) => rang(a) - rang(b));
+    modiVorn = sortiert.slice(0, 3);
+    // Wie am Mac: der eingeschaltete Modus tritt an die dritte Stelle,
+    // sonst wäre er unmodiVornbar und die Leiste würde lügen.
+    const aktiv = sortiert.find(m => m.toLowerCase() === aktivM);
+    if (aktiv && !modiVorn.includes(aktiv)) { modiVorn[2] = aktiv; }
+    modi = sortiert;
+  }
+  const digiAn = breit ? digiLampe(s) : '';
+  const modiSchl = modi.join(',') + '|' + s.mode[state.trx] + '|' + modiOffen + breit + '|' + digiAn;
   if (modiSchl !== letzteModi) {
     letzteModi = modiSchl;
     $('modes').innerHTML = '';
     $('modes').classList.toggle('alle', modiOffen && !breit);
-    modi.forEach(m => {
+    const pille = (m) => {
       const el = document.createElement('div');
       el.className = 'chip' + (m.toLowerCase() === (s.mode[state.trx] || '').toLowerCase() ? ' on' : '');
       el.textContent = m.toUpperCase();
@@ -562,8 +660,31 @@ function zeichneBedienung() {
         link.send(`modulation:${state.trx},${m.toLowerCase()}`);
         if (state.alleModi) { state.alleModi = false; letzteModi = ''; zeichneBedienung(); }
       };
-      $('modes').appendChild(el);
-    });
+      return el;
+    };
+    if (breit) {
+      const versteckt = [];
+      modiVorn.forEach(m => $('modes').appendChild(pille(m)));
+      modi.filter(m => !modiVorn.includes(m)).forEach(m => {
+        const el = pille(m); el.classList.add('verdeckt'); versteckt.push(el);
+      });
+      const mehr = document.createElement('div');
+      mehr.className = 'chip mehrModi';
+      mehr.textContent = '…';
+      mehr.setAttribute('aria-label', 'Weitere Betriebsarten');
+      mehr.onclick = (e) => { e.stopPropagation(); modusMenue(mehr, versteckt); };
+      $('modes').appendChild(mehr);
+      for (const d of DIGI_PILLEN) {
+        const el = document.createElement('div');
+        el.className = 'chip digi' + (d === digiAn ? ' on' : '');
+        el.textContent = d;
+        el.onclick = () => digiDruecken(d);
+        $('modes').appendChild(el);
+      }
+      versteckt.forEach(el => $('modes').appendChild(el));
+    } else {
+      modi.forEach(m => $('modes').appendChild(pille(m)));
+    }
     if (!breit && alleModi.length > 5) {
       $('modes').appendChild(mehrPille(state.alleModi, () => {
         state.alleModi = !state.alleModi; letzteModi = ''; zeichneBedienung();
