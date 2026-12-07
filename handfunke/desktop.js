@@ -413,7 +413,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const lsb = b.lo < 0 && b.hi <= 0;
         if (wort) {
           ctx.font = '600 8px -apple-system, system-ui, sans-serif'; ctx.fillStyle = '#7e7e85'; ctx.textBaseline = 'middle';
-          if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1px'; }
+          if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1.44px'; }   // 8 px x 0,18 (Runde 114)
           ctx.textAlign = 'left'; ctx.fillText(lsb ? 'HIGH CUT' : 'LOW CUT', xl + 5, 6);
           ctx.textAlign = 'right'; ctx.fillText(lsb ? 'LOW CUT' : 'HIGH CUT', xh - 5, 6);
           if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '0px'; }
@@ -432,7 +432,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       {
         const t = 'RX' + (b.trx + 1) + (b.mode ? ' · ' + b.mode.toUpperCase() : '');
         ctx.font = '600 8px -apple-system, system-ui, sans-serif';
-        if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1px'; }
+        if (ctx.letterSpacing !== undefined) { ctx.letterSpacing = '1.44px'; }   // 8 px x 0,18 (Runde 114)
         const tw = Math.round(ctx.measureText(t).width + 14);
         glasChip(4, 4, tw, 14, 7);
         ctx.fillStyle = '#a6a6ac'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, 4 + tw / 2, 11.5);

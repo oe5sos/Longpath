@@ -2760,3 +2760,23 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
 @media (min-width: 900px){
   body.nb .dtRlGitter b{border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07)}
 }
+
+/* ═══ Runde 114 (2026-12-07) — Bandwidth Filter nach Quelltext dock ═══
+   Knoepfe VAR/Centre/AUTO: buttonBaseStyle (StyleConstants.h:942) --
+   raisedFill(kButtonBg), Rand kBorder, oben +12, unten -14, Radius 7,
+   11 px fett, kTextPrimary; leere VAR-Plaetze am Mac NICHT grau
+   (varFilled wird gesetzt, aber nirgends gestylt, BandwidthFilterApplet.cpp:691).
+   Versalien: Laufweite = Groesse x 0,18 (9 px -> 1,62). Felder: Mulde mit
+   Glaskanten statt Innenschatten. */
+@media (min-width: 900px){
+  body.nb .dtBwGr button.dtReiter{border-radius:7px;letter-spacing:0;color:#dcdce1;
+    background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11);border:1px solid #2c2c31;
+    border-top-color:#38383e;border-bottom-color:#1f1f23}
+  body.nb .dtBwGr button.dtReiter:active{background:linear-gradient(#000000,#24242a);
+    border-top-color:#1f1f23;border-bottom-color:#38383e}
+  body.nb .dtBwGr button.dtBwVar.leer{color:#dcdce1}
+  body.nb .dtBwGr > .caps{letter-spacing:1.62px}
+  body.nb .dtBwFeld{background:linear-gradient(#000000,#08080c);box-shadow:none;
+    border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07)}
+  body.nb .dtBwFeld:focus{border-color:#4a7ba8}
+}
