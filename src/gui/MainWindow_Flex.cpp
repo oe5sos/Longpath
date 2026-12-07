@@ -2612,6 +2612,7 @@ void MainWindow::verdrahteFlexSenden()
         // Maschine: Schluessel FlexExternesTastenMitMacMikrofon = False.
         if (sendet && !m_flexSelbstGetastet && m_flexSendePumpe
             && !m_radioModel->transmitModel().isTune()
+            && !m_radioModel->flexAntenneSperrtSenden()
             && AppSettings::instance()
                    .value(QStringLiteral("FlexExternesTastenMitMacMikrofon"),
                           QStringLiteral("True"))

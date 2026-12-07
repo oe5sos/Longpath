@@ -9179,7 +9179,10 @@ void RadioModel::verarbeiteFlexVerriegelung(const QMap<QString, QString>& kv)
             // weil die Maschine ihn nicht in jedes Paket legt, wechselte
             // die Anzeige zwanzigmal je Sekunde zwischen zwei Zahlen.
             // Genau das war der unruhige Zeiger.
-            if (!sendet) { m_radioStatus.setMeasuredSwr(std::nullopt); }
+            if (!sendet) {
+                m_radioStatus.setMeasuredSwr(std::nullopt);
+                m_flexSwrGerechnet.reset();
+            }
             emit flexSendetGeaendert(sendet);
         }
     }
@@ -9617,8 +9620,42 @@ void RadioModel::startFlexStreams()
                 if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
                     const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
                     swrGeraet = (1.0 + gamma) / (1.0 - gamma);
+                    m_flexSwrGerechnet = swrGeraet;
+                } else if (swrGeraet && m_flexSwrGerechnet
+                           && *swrGeraet <= *m_flexSwrGerechnet) {
+                    // 2026-12-07: sonst wechselte die Anzeige zwischen
+                    // Rechnung und zu kleinem Geraetewert. Meldet die
+                    // Maschine MEHR als gerechnet, gilt ihr Wert.
+                    swrGeraet.reset();
                 }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
+
+                // ── ANT1-Sperre auch WAEHREND der Sendung (2026-12-07) ──
+                //
+                // `flexTasten`/`flexAbstimmen` pruefen nur beim Beginn.
+                // Ein Bandwechsel mitten im Senden oder ein Taster an
+                // der Maschine kaeme sonst durch. Fliesst Leistung auf
+                // gesperrtem Weg, wird beides geloest (hoechstens
+                // einmal je Sekunde).
+                if (fwdW && *fwdW > 0.05 && flexAntenneSperrtSenden()) {
+                    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                    if (jetzt - m_flexAnt1AbbruchMs >= 1000) {
+                        m_flexAnt1AbbruchMs = jetzt;
+                        qCWarning(lcConnection)
+                            << "Flex: SENDUNG GEBROCHEN — ANT1 ist auf diesem "
+                               "Band gesperrt";
+                        flexTasten(false);
+                        flexAbstimmen(false);
+                        QMetaObject::invokeMethod(this, [this]() {
+                            if (m_transmitModel.isTune()) { setTune(false); }
+                            if (m_moxController && m_moxController->isMox()) {
+                                m_moxController->setMox(false);
+                            }
+                        }, Qt::QueuedConnection);
+                        emit flexNichtGetastet(tr("ANT1 transmit is locked on "
+                                                  "this band (Setup, Power)"));
+                    }
+                }
 
                 // ── Der zweite Riegel: waehrend der Sendung ──────
                 //
@@ -10274,6 +10311,7 @@ void RadioModel::flexSendezustandBeenden(bool kanalSteht)
     if (m_flexSendetGerade) {
         m_flexSendetGerade = false;
         m_radioStatus.setMeasuredSwr(std::nullopt);
+        m_flexSwrGerechnet.reset();
         emit flexSendetGeaendert(false);
     }
 }

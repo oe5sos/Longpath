@@ -684,6 +684,67 @@ private slots:
         QCOMPARE(s.radio.stelle(kTaste, ab), -1);
     }
 
+    // 2026-12-07: die ANT1-Sperre pruefte nur den Beginn. Ein Bandwechsel
+    // mitten in der Sendung (oder ein Taster an der Maschine) kam durch.
+    void ant1SperreBrichtAuchEineLaufendeSendung_data()
+    {
+        QTest::addColumn<QString>("art");
+        QTest::newRow("TUNE") << QStringLiteral("TUNE");
+        QTest::newRow("MOX") << QStringLiteral("MOX");
+    }
+
+    void ant1SperreBrichtAuchEineLaufendeSendung()
+    {
+        QFETCH(QString, art);
+        RadioModel::setFlexAnt1SperrBaender({QStringLiteral("80m")});
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.model->activeSlice()->setTxAntenna(QStringLiteral("ANT1"));
+        s.radio.zustand(QStringLiteral(
+            "meter 1.src=TX-#1.num=1#1.nam=FWDPWR#1.unit=dBm#"));
+        QVERIFY(s.sende(art));
+        auto* strom = s.model->findChild<FlexVitaStream*>();
+        QVERIFY(strom);
+        const int ab = int(s.radio.befehle.size());
+        // Auf 20 m laeuft die Sendung weiter.
+        strom->ingestDatagramForTesting(messwerte({{1, 40 * 128}}));
+        QTest::qWait(200);
+        QVERIFY(s.model->moxController()->isMox());
+
+        s.radio.zustand(QStringLiteral("slice 0 RF_frequency=3.700000"));
+        QTRY_VERIFY(std::abs(s.model->activeSlice()->frequency() - 3.7e6) < 10.0);
+        s.model->activeSlice()->setTxAntenna(QStringLiteral("ANT1"));
+        strom->ingestDatagramForTesting(messwerte({{1, 40 * 128}}));
+        const QString ende = art == QStringLiteral("MOX")
+                                 ? QStringLiteral("xmit 0") : kAus;
+        QTRY_VERIFY(s.radio.stelle(ende, ab) >= 0);
+        QTRY_VERIFY(!s.model->moxController()->isMox());
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+    }
+
+    // Die Anzeige darf nicht zwischen Rechnung und zu kleinem
+    // Geraetewert wechseln.
+    void swrBleibtBeiDerRechnung()
+    {
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.zustand(QStringLiteral(
+            "meter 1.src=TX-#1.num=1#1.nam=FWDPWR#1.unit=dBm#"
+            "2.src=TX-#2.num=2#2.nam=SWR#2.unit=SWR#"
+            "3.src=TX-#3.num=3#3.nam=REFPWR#3.unit=dBm#"));
+        QVERIFY(s.sende(QStringLiteral("MOX")));
+        auto* strom = s.model->findChild<FlexVitaStream*>();
+        QVERIFY(strom);
+        // 33 dBm vor, 19 dBm zurueck: Stehwelle rund 1,50.
+        strom->ingestDatagramForTesting(
+            messwerte({{1, 33 * 128}, {3, 19 * 128}}));
+        QTRY_VERIFY(std::abs(s.model->radioStatus().swrRatio() - 1.50) < 0.02);
+        // Danach ein Paket nur mit dem Geraetewert 1,0.
+        strom->ingestDatagramForTesting(messwerte({{2, 1 * 128}}));
+        QTest::qWait(200);
+        QVERIFY(std::abs(s.model->radioStatus().swrRatio() - 1.50) < 0.02);
+    }
+
     // TUNE ging an der Flex hinaus, BEVOR die Sperren des MoxControllers
     // gefragt waren; das Nein kam erst danach.
     void eineSperreHaeltTuneVorDemSendenAuf_data()
