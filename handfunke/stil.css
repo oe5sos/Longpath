@@ -2655,3 +2655,16 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
 /* Runde 107: Spot-Zeilen wie die Spot List am Mac
    (SpotHubDialog: verticalHeader()->setDefaultSectionSize(20)). */
 @media (min-width:900px){ body.nb .dtSpotTab td{line-height:16px;padding-top:2px;padding-bottom:2px} }
+
+/* Runde 110: die letzten Kontakte hoechstens 130 px hoch wie m_recent im
+   RotorLogbookPanel (setMaximumHeight(130)); darunter scrollt die Tabelle,
+   der Kopf bleibt stehen (QHeaderView ist ein eigenes Widget). max-height
+   wirkt auf ein <table> nicht -- gemessen 238 px bei 12 Zeilen. Darum
+   tragen Rahmen, Grund und Begrenzung jetzt den Behaelter. */
+@media (min-width:900px){
+  body.nb #dtLogZeilen{max-height:130px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;
+    background:linear-gradient(#000,#08080c);border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);
+    border-bottom-color:rgba(255,255,255,.07);border-radius:7px}
+  body.nb #dtLogZeilen .dtLogTab{border:0;border-radius:0;background:none;overflow:visible;max-height:none}
+  body.nb #dtLogZeilen .dtLogTab th{position:sticky;top:0;z-index:1;background:#000}
+}
