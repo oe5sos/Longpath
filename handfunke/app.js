@@ -1384,10 +1384,16 @@ function liveKnopfZeichnen(W, y0) {
   c.beginPath(); c.roundRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1, 6);
   if (wfLive) {
     const g = c.createLinearGradient(0, r.y, 0, r.y + r.h);
-    g.addColorStop(0, '#2a2a30'); g.addColorStop(1, '#1c1c21');
-    c.fillStyle = g; c.fill(); c.strokeStyle = '#3a3a42'; c.stroke();
+    // Runde 111: Style::paintRaisedChip wie am Mac -- kGlassBtnTop #222227
+    // -> kGlassBtnBot #141417, Rand kBorder #2c2c31, Lichtkante oben
+    // (Weiss 18/255), Schattenkante unten (Schwarz 110/255).
+    g.addColorStop(0, '#222227'); g.addColorStop(1, '#141417');
+    c.fillStyle = g; c.fill(); c.strokeStyle = '#2c2c31'; c.stroke();
+    c.fillStyle = 'rgba(255,255,255,' + (18 / 255).toFixed(3) + ')'; c.fillRect(r.x + 1, r.y + 1, r.w - 2, 1);
+    c.fillStyle = 'rgba(0,0,0,' + (110 / 255).toFixed(3) + ')'; c.fillRect(r.x + 1, r.y + r.h - 2, r.w - 2, 1);
   } else {
-    c.fillStyle = '#c0392b'; c.fill(); c.strokeStyle = '#e05a4a'; c.stroke();
+    // Angehalten: kTxRed #c25a5c mit kRedBorder #a86b6d (SpectrumWidget).
+    c.fillStyle = '#c25a5c'; c.fill(); c.strokeStyle = '#a86b6d'; c.stroke();
   }
   c.font = 'bold 7px -apple-system, system-ui, sans-serif';
   c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -3950,17 +3956,28 @@ $('memListe').addEventListener('click', (e) => {
 });
 function zeichneMem() {
   const feld = $('memFeld');
+  // Leer am Telefon weg; am Notebook steht die Tabelle trotzdem (stil.css,
+  // Runde 111: #memFeld[hidden] im Reiter Mem).
   feld.hidden = mem.zeilen.length === 0;
   feld.classList.toggle('offen', memOffen());
   $('memAnzahl').textContent = mem.zeilen.length ? String(mem.zeilen.length) : '';
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('memListe').innerHTML = mem.zeilen.map((z) =>
     `<div class="memZ${z.nr === mem.gewaehlt ? ' an' : ''}" role="listitem" data-nr="${z.nr}">` +
-    `<span class="memNr">${z.nr}</span><b>${esc(z.name || '—')}</b>` +
+    `<span class="memNr">${z.nr}</span><b>${z.name ? esc(z.name) : '<i class="memOhne">—</i>'}</b>` +
     `<span class="memF">${(z.hz / 1e6).toFixed(4)}</span><span class="memM">${esc(z.mode.toUpperCase())}</span>` +
     // Notebook (Runde 38): RX Freq mit sechs Stellen wie MemoryList.
     `<span class="memF6">${(z.hz / 1e6).toFixed(6)}</span></div>`
   ).join('');
+  // Runde 111: die gewaehlte Zeile ausgeschrieben wie die Leiste unter der
+  // Tabelle im MemoryDialog (GROUP · NAME · FREQUENCY F6 · COMMENTS).
+  // Gruppe und Kommentar meldet TCI nicht: Strich, wie der Mac bei leer.
+  const w = mem.zeilen.find((z) => z.nr === mem.gewaehlt);
+  const setz = (id, t) => { const e = $(id); if (e && e.textContent !== t) { e.textContent = t; } };
+  setz('memLGruppe', '—');
+  setz('memLName', w && w.name ? w.name : '—');
+  setz('memLFreq', w ? (w.hz / 1e6).toFixed(6) : '—');
+  setz('memLKomm', '—');
 }
 
 const ft8Offen = () => { try { return localStorage.getItem('handfunke.ft8offen') === '1'; } catch (e) { return false; } };
