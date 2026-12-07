@@ -14,6 +14,7 @@
 
 #include <QtTest/QtTest>
 
+#include "core/AppSettings.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -39,6 +40,45 @@ private:
     }
 
 private slots:
+    void init()
+    {
+        RadioModel::setFlexAnt1SperrBaender({QStringLiteral("160m"),
+                                             QStringLiteral("80m"),
+                                             QStringLiteral("60m")});
+    }
+
+    void abWerkIstNichtsGesperrt()
+    {
+        auto& st = AppSettings::instance();
+        st.remove(QStringLiteral("FlexAnt1TxLockBands"));
+        st.setValue(QStringLiteral("StationCallsign"), QStringLiteral("DL1ABC"));
+        RadioModel m;
+        SliceModel* s = eineScheibe(m);
+        QVERIFY(s);
+        QVERIFY(!sperrt(m, s, 1.850, QStringLiteral("ANT1")));
+        QVERIFY(!sperrt(m, s, 3.700, QStringLiteral("ANT1")));
+    }
+
+    void oe5sosHatDieSperreOhneZutun()
+    {
+        auto& st = AppSettings::instance();
+        st.remove(QStringLiteral("FlexAnt1TxLockBands"));
+        st.setValue(QStringLiteral("StationCallsign"), QStringLiteral("OE5SOS"));
+        RadioModel m;
+        SliceModel* s = eineScheibe(m);
+        QVERIFY(s);
+        QVERIFY(sperrt(m, s, 3.700, QStringLiteral("ANT1")));
+    }
+
+    void abgehaktIstFrei()
+    {
+        RadioModel::setFlexAnt1SperrBaender({});
+        RadioModel m;
+        SliceModel* s = eineScheibe(m);
+        QVERIFY(s);
+        QVERIFY(!sperrt(m, s, 3.700, QStringLiteral("ANT1")));
+    }
+
     void ant1SperrtAufDenDrahtbaendern()
     {
         RadioModel m;

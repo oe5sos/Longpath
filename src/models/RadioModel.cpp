@@ -8464,10 +8464,11 @@ QString RadioModel::flexSwrBandKennung() const
 
 bool RadioModel::flexAntenneSperrtSenden() const
 {
-    // Martin 2026-12-06: Auf 160, 80 und 60 m koennen nur die
-    // Drahtantennen senden -- ANT1 darf dort nie tasten, gleich ob
-    // MOX, TUNE oder FT8. Quelle ist wie bei der Antennenumschaltung
-    // die Sendescheibe: ihre Frequenz und ihre Sendeantenne.
+    // Persoenliche Sperre (Martin 2026-12-06/07): auf den angehakten
+    // Baendern tastet ANT1 nie, gleich ob MOX, TUNE oder FT8. Ab Werk
+    // ist nichts angehakt -- bei allen anderen sendet ANT1 ueberall.
+    // Quelle ist wie bei der Antennenumschaltung die Sendescheibe:
+    // ihre Frequenz und ihre Sendeantenne.
     const SliceModel* tx = nullptr;
     if (!m_flexSendescheibenId.isEmpty()) {
         tx = sliceById(m_flexSendescheibenId.toInt());
@@ -8479,7 +8480,31 @@ bool RadioModel::flexAntenneSperrtSenden() const
         return false;
     }
     const Band b = bandFromFrequency(tx->frequency());
-    return b == Band::Band160m || b == Band::Band80m || b == Band::Band60m;
+    return flexAnt1SperrBaender().contains(bandKeyName(b));
+}
+
+QStringList RadioModel::flexAnt1SperrBaender()
+{
+    auto& s = AppSettings::instance();
+    const QString schluessel = QStringLiteral("FlexAnt1TxLockBands");
+    if (s.contains(schluessel)) {
+        return s.value(schluessel).toString().split(QLatin1Char(','),
+                                                    Qt::SkipEmptyParts);
+    }
+    // Noch nie eingestellt: Martins Station hat die Sperre ohne
+    // Zutun, damit der Umbau sie ihm nicht nimmt.
+    if (s.value(QStringLiteral("StationCallsign")).toString()
+            .compare(QStringLiteral("OE5SOS"), Qt::CaseInsensitive) == 0) {
+        return {bandKeyName(Band::Band160m), bandKeyName(Band::Band80m),
+                bandKeyName(Band::Band60m)};
+    }
+    return {};
+}
+
+void RadioModel::setFlexAnt1SperrBaender(const QStringList& baender)
+{
+    AppSettings::instance().setValue(QStringLiteral("FlexAnt1TxLockBands"),
+                                     baender.join(QLatin1Char(',')));
 }
 
 bool RadioModel::flexTasten(bool tasten)
@@ -8511,8 +8536,8 @@ bool RadioModel::flexTasten(bool tasten)
         }
         if (flexAntenneSperrtSenden()) {
             qCWarning(lcConnection)
-                << "Flex: nicht getastet — ANT1 sendet nicht auf 160/80/60 m";
-            emit flexNichtGetastet(tr("ANT1 must not transmit on 160, 80 or 60 m"));
+                << "Flex: nicht getastet — ANT1 ist auf diesem Band gesperrt";
+            emit flexNichtGetastet(tr("ANT1 transmit is locked on this band (Setup, Power)"));
             return false;
         }
         if (m_flexSendescheibenId.isEmpty()) {
@@ -8679,7 +8704,7 @@ bool RadioModel::flexAbstimmen(bool an)
     }
     if (an && flexAntenneSperrtSenden()) {
         qCWarning(lcConnection)
-            << "Flex: nicht abgestimmt — ANT1 sendet nicht auf 160/80/60 m";
+            << "Flex: nicht abgestimmt — ANT1 ist auf diesem Band gesperrt";
         return false;
     }
     // Dieselbe Trennung wie beim Tasten: nur ein gehoertes Nein ist

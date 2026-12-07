@@ -4092,8 +4092,12 @@ public:
     /// Beim LOESEN (false) wird NICHTS geprueft — ein Befehl, der
     /// aufhoert zu senden, geht immer hinaus.
     bool flexTasten(bool tasten);
-    /// ANT1 darf auf 160/80/60 m nie senden (nur Drahtantennen).
+    /// Steht die Sendescheibe auf ANT1 und auf einem gesperrten Band?
     bool flexAntenneSperrtSenden() const;
+    /// Persoenliche Sperre: Baender (bandKeyName), auf denen ANT1 an
+    /// der Flex nicht senden darf. Ab Werk leer.
+    static QStringList flexAnt1SperrBaender();
+    static void setFlexAnt1SperrBaender(const QStringList& baender);
 
     /// Zu welchem Antennenweg eine Stehwellenmessung gehoert
     /// (`bandKeyName`, also "20m"). Eine Messung auf einem Band sagt
