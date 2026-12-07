@@ -2057,10 +2057,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Mode · Source, Tabellenstil wie die Log-Tabelle (tableStyle). Die
       // Zeit ist aus dem Alter zurueckgerechnet, mehr liefert spot_zeile nicht.
       const neu = document.body.classList.contains('nb')
-        ? (liste.length ? '<table class="dtLogTab dtSpotTab"><thead><tr><th>Time</th><th class="r">Freq (kHz)</th><th>DX Call</th><th>Mode</th><th>Source</th></tr></thead><tbody>' +
+        // Runde 108: leer nur der Kopf wie die leere Spot List am Mac (und
+        // wie die Log-Tabelle hier), kein deutscher Ersatztext.
+        ? ('<table class="dtLogTab dtSpotTab"><thead><tr><th>Time</th><th class="r">Freq (kHz)</th><th>DX Call</th><th>Mode</th><th>Source</th></tr></thead><tbody>' +
           liste.map((z) => `<tr class="spZ${spotWahl === z.ruf + '@' + z.hz ? ' gewaehlt' : ''}" data-hz="${z.hz}" data-ruf="${esc(z.ruf)}"><td class="m">${uhr(z.alterSek)}</td><td class="m r">${(z.hz / 1000).toFixed(1)}</td>` +
-            `<td class="c">${esc(z.ruf)}</td><td>${esc(z.mode)}</td><td>${esc(z.quelle)}</td></tr>`).join('') + '</tbody></table>'
-          : '<div class="dtKlein">keine Spots im Ausschnitt</div>')
+            `<td class="c">${esc(z.ruf)}</td><td>${esc(z.mode)}</td><td>${esc(z.quelle)}</td></tr>`).join('') + '</tbody></table>')
         : liste.length ? liste.map((z) => `<div class="spZ" role="listitem" data-hz="${z.hz}"><b>${esc(z.ruf)}</b>` +
         `<span class="f">${(z.hz / 1e6).toFixed(4)}</span><span class="m">${esc(z.mode)}</span>` +
         `<span class="q">${esc(z.quelle)}</span><span class="a">${alter(z.alterSek || 0)}</span></div>`).join('')
