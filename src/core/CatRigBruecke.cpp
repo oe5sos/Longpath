@@ -44,6 +44,10 @@ CatRigBruecke::CatRigBruecke(CompanionRigController* rig, SliceModel* scheibe,
     // kurz nach einem Befehl umgeschaltet wurde (CI, langsamer Laeufer).
     m_fristEnde = new QTimer(this);
     m_fristEnde->setSingleShot(true);
+    // Genau, nicht grob (2026-11-30): ein grober Zeitgeber darf bis zu 5 %
+    // zu frueh feuern -- bei 1550 ms schon nach 1472, also VOR dem Ende einer
+    // 1500-ms-Frist. Siehe nachDerFrist().
+    m_fristEnde->setTimerType(Qt::PreciseTimer);
     connect(m_fristEnde, &QTimer::timeout, this, &CatRigBruecke::nachDerFrist);
 
     if (!rig || !scheibe) { return; }
@@ -250,6 +254,17 @@ void CatRigBruecke::starteFrist()
 void CatRigBruecke::nachDerFrist()
 {
     if (!m_rig) { return; }
+    // Kam der Zeitgeber vor dem Ende der Frist, waere die erzwungene Meldung
+    // noch in der Frist eingetroffen, verworfen worden -- und der Zwang damit
+    // verbraucht: die Scheibe blieb fuer immer auf der alten Frequenz
+    // (tst_cat_funkgeraet eine_meldung_in_der_frist_geht_nicht_verloren, in
+    // der CI etwa jeder 25. Lauf; mit absichtlich 30 ms zu fruehem Zeitgeber
+    // jeder dritte). Dann den Rest abwarten und erst danach erzwingen.
+    if (fristLaeuft()) {
+        const qint64 rest = m_fristMs - m_seitBefehl.elapsed();
+        m_fristEnde->start(static_cast<int>(std::max<qint64>(rest, 0)) + 50);
+        return;
+    }
     if (auto* client = m_rig->client()) { client->erzwingeNaechsteMeldung(); }
     vomGeraetFilter();
 }

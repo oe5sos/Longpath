@@ -1,5 +1,111 @@
 # Changelog
 
+## [0.11.1] - 2026-12-07
+
+Wöchentliche Fassung: 137 Änderungen seit der vorigen Veröffentlichung.
+
+- Revert "Windows: Messgeraete ueber OpenGL zeichnen (Pruefversuch: Panadapter steht in Profilen mit Messgeraeten still)" (#577)
+- Windows: Messgeraete ueber OpenGL zeichnen (Pruefversuch: Panadapter steht in Profilen mit Messgeraeten still) (#576)
+- ci: einmal pro Woche automatisch eine neue Fassung (#547)
+- App: Pillenleiste über die ganze Breite, LOCK unter 100 Hz
+- App: Zeigerinstrumente im Maß vom Mac — Bogen halb so breit wie das Panel
+- App: Instrumente nach NeedleInstrument — schmale Spalte, Skala 9 px, Fußzeile wie am Mac
+- Entwürfe Runde 3: Combined, Wasserfall, Instrumente — Bilder und Vergleich
+- App: Combined wie am Mac — Abschnitte LAUTSTÄRKE/FILTER/REGELUNG, AF im Panel
+- App: Stehwelle und S-Meter wie am Mac — volle Teilung, kein Rotbereich
+- App: Wasserfall mit Longpaths Rampe bis Rot, Spanne wie Longpaths Wasserfall-AGC
+- Entwürfe Runde 2: Ausschnitte, Vergleich mit Longpath, FT8-Kopf randlos
+- App: Skalenzahlen der Instrumente lesbar wie Longpath
+- App: Kopfzeile mit Marke mittig wie Longpath
+- App: Pillenleiste ohne Kasten, graue Pillen, Bänder mit m wie Longpath
+- App: Kopfleiste mit Messingstrich an jedem Panel wie Longpath
+- Entwürfe: App wie Longpath — Unterschiedsliste und Blätter
+- App: Fußzeile in Systemschrift mit Punkten wie Longpath
+- App: Abstimmmarke als cyanes Dreieck wie Longpath
+- App: Frequenz in einer Größe, MHZ versal wie Longpath
+- App: Instrumente mit Wertzeile unten wie Longpath (Notebook)
+- App: Knöpfe und Pillen in Systemschrift fett wie Longpath
+- App: Panelköpfe mit Messingstrich wie Longpath
+- App: Antennenknöpfe nur bei Änderung neu bauen
+- App: SWR bei kleiner Leistung mit ~ und Hinweis
+- App: Mikrofonpegel in dB statt linear, Spitze in dBFS
+- App: Mikrofon unter play-and-record statt playback (Safari InvalidStateError)
+- App: TUNE meldet sich jede Sekunde, solange gehalten
+- App: Mikrofon-Rückfall auf Standardwerte, Fehlerart in der Meldung
+- App: SENDEN startet das Mikrofon des Telefons mit
+- App: TON EIN baut einen stehenden Tonkontext im selben Tippen neu auf
+- tst_schwebende: Groessenvergleich mit dem wirklichen Rasterspielraum (#569)
+- App: FT8-Liste nur mit Funden im Tonfenster
+- CatRigBruecke: Meldung nach der Frist ging verloren, wenn der Zeitgeber zu frueh kam
+- App: SQL/AGC-Regler an der Flex 0..100
+- TCI: Speicherkanaele fuer die App (memory_list:/memory_recall:)
+- App: aktive Pillen gelb wie Longpath (aktivGelb), Schriften auf der Leiter
+- tst_schutzrahmen: Aufraeum-Fall wartet auf Ruhe und loest die Groessenaenderung selbst aus
+- App: Speicherkanaele (memory_list:/memory_recall:)
+- App: verlorene Klammer nach dem Zusammenfuehren (stil.css)
+- tst_tci_stumm: no-port-check -- nennt console.cs nur zur Begruendung
+- App am Notebook: Wasserfall schwarz anfangen, +10 frei, Stehwelle wie S-Meter
+- App am Notebook: Kopf- und Fusszeile wie Longpath
+- App am Notebook: links Stehwelle und S-Meter, Rotor/Log als Reiter im Combined
+- App am Notebook: Frequenz im Panadapter-Kopf, Combined-Kopf mit RX wie Longpath
+- App am Notebook: Pillenleiste zweizeilig in Gruppen wie Longpath
+- App am Notebook: Panadapter und Wasserfall wie Longpath am Mac
+- App: Wasserfall folgt der Bildmitte (dds:), nicht der Abstimmfrequenz
+- App: Drehen auch vom Home-Bildschirm, FT8 nur auf Tablet und Notebook
+- App: Handy quer -- das Bild ueber den ganzen Schirm
+- App: Lautsprecher der Station stummschalten (TCI mute: wirkt jetzt)
+- TCI band_stapel: Horcher nach stop()/start() nicht doppelt
+- App: Wischen am Wasserfall -- Bandbreite nur noch per Pillen, Zahl folgt dem Finger
+- App: Kopfzeile am iPhone bricht ab 10 MHz nicht mehr um
+- App: Bandtaste geht durch den Bandstapel wie am Mac (band:)
+- App: Bandbreite nur noch mit den Pillen, Zug im Bild stimmt immer ab
+- App: drei Fassungen (Handy, Tablet, Notebook), Rotor als Blatt mit großem Kompass
+- App: Entwurfsblätter Rotor-Bereich (Kompass größer, Eingabe als Blatt)
+- App: Entwurfsblätter drei Fassungen (Handy, Tablet, Notebook)
+- App: SQL-Schwelle und AGC-T stellbar (Regler-Blatt)
+- Antenne aus der App wechseln: TCI antenna: + Pille in der App
+- App: Abstimmen mit Mausrad und Pfeiltasten wie am Mac
+- App: alle Betriebsarten und Bänder wählbar, 60 m dazu
+- fix: Sendebild-Reihe an main angepasst
+- fix(tx): eigenes Signal reicht in der TX-Box bis oben
+- fix(tx): TX-Box bleibt auf Empfangshoehe, TUNE-Traeger sichtbar
+- fix(tx): Umschaltstoerung beim Tasten bleibt draussen, eine Linie in der Box
+- feat(combined): TX steht vorn, und jeder Start beginnt dort
+- fix(tx): neben der TX-Box laeuft die Empfangsstruktur weiter
+- fix(update): ohne neuere Fassung kein toter Download-Knopf
+- fix(tx): TX-Box liegt in LSB auf der richtigen Seite des Traegers
+- feat(spectrum): Tempo der Linie waehlbar, staerkere Glaettung schneller
+- fix(tx): kurz nachgetastet bleibt das gehaltene Empfangsbild
+- fix(tx): Bild beim Senden -- Linie unten, TX-Box lesbar, Glaettung waehlbar
+- fix(tx): Hold RX picture on TX — Checkbox und Halten der Anzeigezeile
+- Weg 1: beim Senden haelt nur die obere Linie das Empfangsbild
+- Diagnose: Skalengrenzen und Rauschboden beim Senden ins Protokoll
+- Obere Linie beim Senden wieder mit Mittelung
+- Wasserfall und Linie: beim Senden ohne Mittelung
+- Spektrum: Mittelung je Rahmen aus gemessener Zeit statt Anzeige-FPS
+- Roundtable-Prüfstand: der CI-Fall von flush() als fester Prüffall (#544)
+- Schutzrahmen-Pruefstand: vor zwei weiteren Messungen auf Ruhe warten
+- Hausstil: aktivierte Schalter sind gelb
+- Aktivierte Pillen sind gelb
+- Flex: Fenster erst nach der Ruhe nach dem Verbinden ausrichten
+- TX-Feld: 2-Tone bleibt mit APD in der Reihe lesbar
+- Flex: Fenster ueber den Daten wird ausgerichtet statt gestreckt
+- Flex: APD-Knopf im Sendefeld
+- Werksvorgabe: nicht in Pruefstaenden
+- Panadapter: Abbau mit schwebendem Fenster laeuft nicht mehr in eine Endlosschleife (#545)
+- App: TURN-Zugangsdaten vor dem ersten Angebot holen, Versuch 40 s stehen lassen (#515)
+- Fernzugriff: WebSocket-Relay an der Station, eigener Tonkanal, Entscheidung zur Kopplung per Code (#508)
+- App: Rotor per Rufzeichen oder Locator eintippen; Longpath peilt auch Locatoren (#543)
+- Leiste: Pille zeigt eine verbundene Flex und schaltet sie aus (#539)
+- Rotor/Log breit gezogen: Rufzeichen, Karte und Log neben dem Kompass (#533)
+- Flex: der Zoom geht an die Maschine (Mitte + Breite) (#541)
+- Flex: nach Trennen und Neuverbinden wieder ein Sendetonstrom (#540)
+- App: VFO-Sperre (lock), wie LOCK am Mac (#538)
+- Flex: das Wasserfall-Tempo geht als line_duration an die Maschine (#534)
+- FT8 Slots: eine Station löschen (✕ an jeder Karte und unter WAITING) (#531)
+- App: STOP-Knopf für den Rotor (rotor_stop) (#537)
+- ... und 37 weitere
+
 ## [0.11.0] - 2026-11-18
 
 55 Stände seit 0.10.0. Der größte Teil ist **FT8**: tiefer dekodiert,
