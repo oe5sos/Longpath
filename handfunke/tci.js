@@ -69,6 +69,7 @@ export class TciLink extends EventTarget {
     // jeder Wert kommt aus einer Zeile des Servers.
     this.st = {
       device: '', protocol: '',
+      meinRuf: '',               // mein_ruf: (nur die Flex-Bruecke, 2026-12-07)
       vfo: [[0, 0], [0, 0]],     // [trx][kanal]
       mode: ['', ''],
       filter: [[0, 0], [0, 0]],  // [trx][lo,hi]
@@ -254,6 +255,7 @@ export class TciLink extends EventTarget {
     switch (name) {
       case 'device':          s.device = args[0] || ''; break;
       case 'protocol':        s.protocol = args.join(','); break;
+      case 'mein_ruf':        s.meinRuf = (args[0] || '').trim().toUpperCase(); break;
       case 'modulations_list': s.modes = args.filter(Boolean); break;
       case 'ready':           this.ready = true; this._emit('ready'); break;
       // Longpath-eigen (PR #184): die Antwort auf `log_qso:`. Sie wird

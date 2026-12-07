@@ -3,7 +3,7 @@
 // der UTC-Fenstergrenze, und werden Funde zu Zeilen wie spot_zeile:?
 //
 //     node pruefe-ft8-lokal.mjs
-import { Ft8Lokal, absender } from './ft8-lokal.js';
+import { Ft8Lokal, absender, anMich } from './ft8-lokal.js';
 
 let fehler = 0;
 const pruefe = (name, ok, text = '') => {
@@ -79,6 +79,23 @@ console.log('\nEin Rufzeichen eine Zeile');
     { text: 'DL1ABC OE5SOS RR73', freqHz: 900, dtS: 0, snrDb: -20 }] });
   z = lokal.spotZeilen('LONGPATH', 14074000);
   pruefe('naechstes Fenster: der juengste ersetzt', z.length === 2 && (z.find((x) => x.ruf === 'OE5SOS') || {}).hz === 14074900);
+}
+
+console.log('\nAn mich');
+{
+  pruefe('mein Ruf vorne', anMich('OE5SOS DL1ABC JN58', 'oe5sos'));
+  pruefe('mein Ruf hinten', anMich('DL1ABC OE5SOS RR73', 'OE5SOS'));
+  pruefe('in Spitzklammern', anMich('<OE5SOS> DL1ABC 599', 'OE5SOS'));
+  pruefe('nur Teil eines Wortes: nein', !anMich('OE5SOSX DL1ABC JN58', 'OE5SOS'));
+  pruefe('ohne eigenes Rufzeichen: nein', !anMich('OE5SOS DL1ABC JN58', ''));
+  let uhr = 1_800_000_000_000;
+  const lokal = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: () => {} }) });
+  lokal._ergebnis({ modus: 'FT8', dial: 14074000, grenze: uhr - 1000, funde: [
+    { text: 'OE5SOS DL1ABC JN58', freqHz: 1000, dtS: 0, snrDb: -15 },
+    { text: 'CQ PJ4/K1ABC FK52', freqHz: 2000, dtS: 0, snrDb: -8 }] });
+  const z = lokal.spotZeilen('LONGPATH', 14074000, 'OE5SOS');
+  pruefe('Zeile traegt anMich', (z.find((x) => x.ruf === 'DL1ABC') || {}).anMich === true
+         && (z.find((x) => x.ruf === 'PJ4/K1ABC') || {}).anMich === false, JSON.stringify(z.map((x) => [x.ruf, x.anMich])));
 }
 
 console.log('\nWorker antwortet nicht');

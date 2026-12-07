@@ -16,6 +16,17 @@ const PUFFER_S = 40;              // so viel Ton halten wir vor
 const NACHLAUF_MS = 400;          // nach der Fenstergrenze warten (Netzlaufzeit)
 const LEBEN_S = 120;              // wie lange ein Fund in der Liste bleibt
 
+/** Steht mein Rufzeichen als Wort in der Nachricht (auch in <...>)? Dieselbe
+ *  Regel wie Longpaths TciServer fuer spot_zeile Feld 11 („an mich"). */
+export function anMich(text, meinRuf) {
+  const ich = String(meinRuf || '').trim().toUpperCase();
+  if (!ich) { return false; }
+  return String(text || '').toUpperCase().split(' ').filter(Boolean).some((w) => {
+    if (w.length >= 3 && w.startsWith('<') && w.endsWith('>')) { w = w.slice(1, -1); }
+    return w === ich;
+  });
+}
+
 /** Wer sendet? Wie Ft8Rufzeichen: bei „CQ [DX|NA|…] RUF …" der Ruf nach dem
  *  CQ-Zusatz, sonst das zweite Wort. Spitzklammern (Hash) weg. */
 export function absender(text) {
@@ -94,7 +105,7 @@ export class Ft8Lokal {
   }
 
   /** Zeilen in der Form von spots.js (spotLesen), Alter ab jetzt. */
-  spotZeilen(quelle, dialHz) {
+  spotZeilen(quelle, dialHz, meinRuf = '') {
     const t = this.jetzt();
     this.zeilen = this.zeilen.filter((z) => (t - z.zeit) / 1000 < LEBEN_S);
     return this.zeilen
@@ -102,7 +113,7 @@ export class Ft8Lokal {
       .map((z) => ({
         ruf: z.ruf, quelle, mode: z.mode, hz: z.hz, snr: z.snr, dt: z.dt,
         kommentar: z.mode + ' ' + z.text, alterSek: Math.round((t - z.zeit) / 1000),
-        lokal: true,
+        anMich: anMich(z.text, meinRuf), lokal: true,
       }));
   }
 

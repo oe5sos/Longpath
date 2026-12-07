@@ -894,6 +894,10 @@ class Verbindung(threading.Thread):
             return
         for zeile in INIT_BURST:
             self.sende_text(zeile)
+        if FT8_TON is not None:
+            # Wie die Flex-Bruecke (2026-12-07): sie meldet das eigene
+            # Rufzeichen, damit die App „an mich" selbst entscheiden kann.
+            self.sende_text('mein_ruf:OE5SOS;')
         threading.Thread(target=self.lesen, daemon=True).start()
 
         # Traeger, die die Handfunke zeigen soll: Versatz in Hz von der Mitte,

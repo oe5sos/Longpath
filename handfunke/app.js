@@ -3845,7 +3845,7 @@ let spotZeilen = [];      // zuletzt vollstaendig empfangene Liste
 // Funde. Schickt Longpath eigene (Quelle LONGPATH), gelten nur diese.
 function alleSpots() {
   if (spotZeilen.some((z) => z && z.quelle === FT8_QUELLE)) { return spotZeilen; }
-  const lokal = ft8Lokal.spotZeilen(FT8_QUELLE, link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0);
+  const lokal = ft8Lokal.spotZeilen(FT8_QUELLE, link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0, link.st.meinRuf);
   return lokal.length ? spotZeilen.concat(lokal) : spotZeilen;
 }
 // Runde 85: Spots je Quelle im ⚙ (PanadapterApplet::addSpotSourceMenu,
