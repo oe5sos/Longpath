@@ -11,7 +11,8 @@ import { Mikrofon, mikrofonMoeglich } from './mikrofon.js';
 import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz }
   from './logbuch.js';
 import { ABSCHNITTE as BP_ABSCHNITTE, MERKPUNKTE as BP_PUNKTE } from './bandplan.js';
-import { ft8Liste, alterText, spotLesen, marken, trefferBei, trefferAufSchrift } from './spots.js';
+import { ft8Liste, alterText, spotLesen, marken, trefferBei, trefferAufSchrift, FT8_QUELLE } from './spots.js';
+import { Ft8Lokal } from './ft8-lokal.js';
 import { Sendetasten, SENDEN, TUNE, ablehnText } from './sendetaste.js';
 import { Zeichenbremse } from './ton-vorrang.js';
 import { bildIstAlt } from './aufwachen.js';
@@ -531,6 +532,22 @@ function mehrPille(offen, umschalten) {
   return el;
 }
 
+// FT8 in der App selbst (2026-12-07): an der Flex-Bruecke kommt keine
+// FT8-Liste von Longpath; dann dekodiert die Seite den Empfangston selbst.
+const ft8Lokal = new Ft8Lokal({
+  worker: () => new Worker(new URL('./ft8-arbeiter.js', import.meta.url), { type: 'module' }),
+  beiFund: () => { if (typeof zeichneFt8 === 'function') { zeichneFt8(); } },
+});
+let letzterDigi = 'FT8';
+// Wie Ft8Applet::folgeDerSkala: in DIGU die Art der Anrufstelle, auf der die
+// Skala steht, sonst die zuletzt gedrückte; DIGL ist RTTY, dort nichts.
+function ft8LokalStellen(s) {
+  const m = (s.mode[state.trx] || '').toLowerCase();
+  const hz = s.vfo[state.trx] ? s.vfo[state.trx][0] : 0;
+  const art = m === 'digu' ? (['FT8', 'FT4', 'FT2'].find(d => stehtSchonDort(hz, d)) || letzterDigi) : '';
+  ft8Lokal.stellen(art, hz);
+}
+
 // ── FT8 · FT4 · FT2 · RTTY wie in Longpath (2026-12-07) ─────────────────
 // Reihenfolge der Betriebsarten wie CommandBar::buildModeGroup (m_allModes);
 // „cw“ und „nfm“ sind die Namen, die andere Geräte (Flex) dafür schicken.
@@ -615,6 +632,7 @@ function digiDruecken(d) {
     if (m !== 'digl') { link.send(`modulation:${t},digl`); }
     return;
   }
+  letzterDigi = d;
   if (m !== 'digu') { link.send(`modulation:${t},digu`); }
   const hz = s.vfo[t] ? s.vfo[t][0] : 0;
   if (!stehtSchonDort(hz, d)) {
@@ -689,6 +707,7 @@ function zeichneBedienung() {
     if (aktiv && !modiVorn.includes(aktiv)) { modiVorn[2] = aktiv; }
     modi = sortiert;
   }
+  ft8LokalStellen(s);
   const digiAn = breit ? digiLampe(s) : '';
   const modiSchl = modi.join(',') + '|' + s.mode[state.trx] + '|' + modiOffen + breit + '|' + digiAn;
   if (modiSchl !== letzteModi) {
@@ -3211,6 +3230,12 @@ setInterval(zeichneTonKnopf, 1000);
 zeichneTonKnopf();
 
 link.addEventListener('audio', (e) => {
+  // FT8 in der App (ft8-lokal.js): VOR der Weitergabe an das Worklet, denn
+  // die gibt den Puffer ab.
+  if (e.detail.receiver === state.trx || e.detail.receiver === undefined) {
+    const r = e.detail.rate >= 8000 && e.detail.rate <= 96000 ? e.detail.rate : state.audioRate;
+    ft8Lokal.ton12k(e.detail.vals, r, e.detail.channels || 1);
+  }
   if (!state.node) return;
   // Kanalzahl aus dem Rahmen ableiten, nicht raten: wir bitten um mono, aber
   // ein Server darf stereo schicken.
@@ -4083,7 +4108,10 @@ const dfText = (df) => df === null ? '—'
 function zeichneFt8() {
   const dial = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
   const nachlauf = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
-  const liste = ft8Liste(spotZeilen, dial);
+  // Longpaths eigene Funde zuerst; die der App nur, wo Longpath keine
+  // liefert (an der Flex-Bruecke). Je Rufzeichen gewinnt der jüngste.
+  const vonLongpath = spotZeilen.some((z) => z && z.quelle === FT8_QUELLE);
+  const liste = ft8Liste(vonLongpath ? spotZeilen : spotZeilen.concat(ft8Lokal.spotZeilen(FT8_QUELLE, dial)), dial);
   const feld = $('ft8Feld');
   feld.hidden = liste.length === 0;
   if (!liste.length) { return; }

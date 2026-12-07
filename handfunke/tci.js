@@ -476,7 +476,8 @@ export class TciLink extends EventTarget {
       // Faellt der Kopf aus, aus der ausgehandelten Rate schliessen: wir
       // bitten um mono, also ist mono die bessere Annahme als stereo.
       const channels = kopfKanaele || 1;
-      this._emit('audio', { receiver, vals, channels });
+      // Rate aus dem Kopf (Feld 1), fuer den FT8-Dekoder der App.
+      this._emit('audio', { receiver, vals, channels, rate: h[1] || 0 });
     }
     else if (streamType === 100) { // fertiges Spektrum, Longpath-eigen
                                    this.bytes.spec += buf.byteLength;

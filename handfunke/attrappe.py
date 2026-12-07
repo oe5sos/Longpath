@@ -28,6 +28,15 @@ if '--port' in sys.argv:
 # Ein Band ohne Stationen — siehe die Begruendung bei `traeger`.
 STILL = '--still' in sys.argv
 BELEGT = '--belegt' in sys.argv
+# --ft8 DATEI: statt des Zweiklangs ein FT8-Fenster abspielen (rohe float32,
+# 12 kHz, 15 s), im UTC-Takt: Probe 0 faellt auf jede volle Viertelminute.
+# Fuer den Pruefstand des FT8-Dekoders der App (ft8-lokal.js, 2026-12-07).
+FT8_TON = None
+if '--ft8' in sys.argv:
+    _i = sys.argv.index('--ft8')
+    with open(sys.argv[_i + 1], 'rb') as _f:
+        _roh = _f.read()
+    FT8_TON = struct.unpack(f'<{len(_roh) // 4}f', _roh)
 # --sendet N: alle N Sekunden den Sendezustand umschalten (trx:0,true/false).
 #
 # Warum als Schalter der Attrappe und nicht am echten Geraet geprueft: den
@@ -401,6 +410,7 @@ class Verbindung(threading.Thread):
         self.audio_typ = 3        # Float32
         self.phase = 0.0
         self.tonphase = 0.0
+        self.ton_beginn = time.time()
         # Letzter gemeldeter Sendezustand (nur fuer --sendet).
         self.sendet = False
 
@@ -645,6 +655,9 @@ class Verbindung(threading.Thread):
             halb = spanne // 2
             mitte = self.mitte_hz
             drin = [e for e in SPOT_VORRAT if abs(e[0]) <= halb]
+            if FT8_TON is not None:
+                # Wie die Flex-Bruecke: keine eigenen FT8-Funde von Longpath.
+                drin = [e for e in drin if e[3] != 'LONGPATH']
             drin.sort(key=lambda e: e[0])
             for i, (versatz, ruf, mode, quelle, alter) in enumerate(drin):
                 # Siebtes Feld seit 2026-12-04: die Farbe im Panadapter
@@ -746,6 +759,8 @@ class Verbindung(threading.Thread):
                 except ValueError: pass
         elif name == 'audio_start':
             self.audio_an = True
+            # Bezug fuer --ft8: UTC-Sekunde, zu der tonphase 0 gehoert.
+            self.ton_beginn = time.time() - self.tonphase
             print(f'  {self.addr[1]}: Ton an')
         elif name == 'audio_stop':
             self.audio_an = False
@@ -936,9 +951,13 @@ class Verbindung(threading.Thread):
                     t = self.tonphase + i / self.audio_rate
                     # Ein ruhiger Zweiklang, damit man hoert, dass es laeuft,
                     # ohne dass es nach Alarm klingt.
-                    v = 0.09 * math.sin(2 * math.pi * 620 * t) \
-                      + 0.05 * math.sin(2 * math.pi * 930 * t) \
-                      + random.gauss(0, 0.004)
+                    if FT8_TON is not None and self.audio_rate == 12000:
+                        k = int(((self.ton_beginn + t) % 15.0) * 12000)
+                        v = FT8_TON[k] if k < len(FT8_TON) else 0.0
+                    else:
+                        v = 0.09 * math.sin(2 * math.pi * 620 * t) \
+                          + 0.05 * math.sin(2 * math.pi * 930 * t) \
+                          + random.gauss(0, 0.004)
                     for _ in range(self.audio_kanaele):
                         werte.append(v)
                 self.tonphase += rahmen / self.audio_rate
