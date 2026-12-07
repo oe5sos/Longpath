@@ -536,6 +536,43 @@ function mehrPille(offen, umschalten) {
 // „cw“ und „nfm“ sind die Namen, die andere Geräte (Flex) dafür schicken.
 const MODUS_REIHE = ['lsb', 'usb', 'cwl', 'cw', 'cwu', 'am', 'sam', 'fm', 'nfm', 'digl', 'digu', 'dsb'];
 const DIGI_PILLEN = ['FT8', 'FT4', 'FT2', 'RTTY'];
+// Filter am Notebook (CommandBar::frontWidthsHz, Vorgabe ohne eigene Einstellung).
+const FILTER_VORN = [2900, 3200, 3800];
+// CommandBar::filterLabel.
+function filterName(lo, hi) {
+  const w = Math.abs(hi - lo);
+  if (w >= 1000) { return (w % 1000 === 0 ? String(w / 1000) : (w / 1000).toFixed(1)) + 'k'; }
+  return String(w);
+}
+// SliceModel::presetTable (Thetis console.cs) als [lo, hi, Name]. CW-Tonhoehe
+// 600 Hz (kCwPitchDefaultHz), die App kennt die eingestellte nicht; „cw" der
+// Flex liegt oben wie CWU. DIGU/DIGL um 1500/2210 Hz (Click-Tune-Versatz).
+function filterVorgaben(modus) {
+  const um = (m, paare) => paare.map(([b, n]) => [m - b, m + b, n]);
+  const unten = (paare) => paare.map(([b, n]) => [-b, -100, n]);
+  const oben = (paare) => paare.map(([b, n]) => [100, b, n]);
+  const ssb = [[5100, '5.0k'], [4500, '4.4k'], [3900, '3.8k'], [3400, '3.3k'], [3000, '2.9k'],
+               [2800, '2.7k'], [2500, '2.4k'], [2200, '2.1k'], [1900, '1.8k'], [1100, '1.0k']];
+  const digi = [[1500, '3.0k'], [1250, '2.5k'], [1000, '2.0k'], [750, '1.5k'], [500, '1.0k'],
+                [400, '800'], [300, '600'], [150, '300'], [75, '150'], [38, '75']];
+  const cw = [[500, '1.0k'], [400, '800'], [300, '600'], [250, '500'], [200, '400'],
+              [125, '250'], [75, '150'], [50, '100'], [25, '50'], [13, '25']];
+  const am = [[10000, '20k'], [9000, '18k'], [8000, '16k'], [6000, '12k'], [5000, '10k'],
+              [4500, '9.0k'], [4000, '8.0k'], [3500, '7.0k'], [3000, '6.0k'], [2500, '5.0k']];
+  switch (modus) {
+    case 'lsb': return unten(ssb);
+    case 'usb': return oben(ssb);
+    case 'digl': return um(-2210, digi);
+    case 'digu': return um(1500, digi);
+    case 'cwl': return um(-600, cw);
+    case 'cwu': case 'cw': return um(600, cw);
+    case 'am': case 'sam': return um(0, am);
+    case 'dsb': return um(0, [[8000, '16k'], [6000, '12k'], [5000, '10k'], [4000, '8.0k'], [3300, '6.6k'],
+                              [2600, '5.2k'], [2000, '4.0k'], [1550, '3.1k'], [1450, '2.9k'], [1200, '2.4k']]);
+    case 'fm': case 'nfm': return um(0, [[8000, '16k'], [6000, '12k'], [4000, '8.0k']]);
+    default: return [];
+  }
+}
 // Bänder in Longpaths Reihenfolge (CommandBar::buildBandGroup, m_allBands).
 const BAND_REIHE = ['160', '80', '60', '40', '20', '15', '30', '10', '6', '17', '12'];
 // Anrufstellen aus src/core/DigiFrequenzen.cpp (kStellen, kFt2Weitere),
@@ -751,8 +788,44 @@ function zeichneBedienung() {
   // Filter — die Breiten haengen an der Betriebsart.
   const art = modeArt(s.mode[state.trx]);
   const breite = Math.abs((s.filter[state.trx][1] || 0) - (s.filter[state.trx][0] || 0));
-  const fSchl = art + '|' + breite;
-  if (fSchl !== $('filters').dataset.schl) {
+  const fKanten = s.filter[state.trx] || [0, 0];
+  const fSchl = art + '|' + breite + (breit ? '|' + s.mode[state.trx] + '|' + fKanten.join(',') : '');
+  if (breit && fSchl !== $('filters').dataset.schl) {
+    // Notebook wie CommandBar::buildFilterGroup (2026-12-07): drei feste
+    // Breiten um die Mitte des laufenden Filters (frontWidthsHz, Vorgabe
+    // 2900/3200/3800), der laufende Filter mit seinem Namen an der dritten
+    // Stelle, wenn er keiner der drei ist, und „…" mit den Vorgaben der
+    // Betriebsart (SliceModel::presetTable).
+    $('filters').dataset.schl = fSchl;
+    $('filters').innerHTML = '';
+    const [lo, hi] = fKanten;
+    const mitte = (lo + hi) / 2;
+    const modus = (s.mode[state.trx] || '').toLowerCase();
+    const vorgaben = filterVorgaben(modus);
+    const laufend = (vorgaben.find(([l, h]) => l === lo && h === hi) || [0, 0, filterName(lo, hi)])[2];
+    const pillen = FILTER_VORN.map((w) => {
+      const l = Math.round(mitte - w / 2), h = Math.round(mitte + w / 2);
+      return [l, h, filterName(l, h)];
+    });
+    if (breite > 0 && !pillen.some((p) => p[2] === laufend)) { pillen[pillen.length - 1] = [lo, hi, laufend]; }
+    const setzen = (l, h) => link.send(`rx_filter_band:${state.trx},${l},${h}`);
+    for (const [l, h, name] of pillen) {
+      const el = document.createElement('div');
+      el.className = 'chip' + (breite > 0 && name === laufend ? ' on' : '');
+      el.textContent = name;
+      el.onclick = () => setzen(l, h);
+      $('filters').appendChild(el);
+    }
+    const mehr = document.createElement('div');
+    mehr.className = 'chip mehrFilter';
+    mehr.textContent = '…';
+    mehr.setAttribute('aria-label', 'Alle Breiten');
+    mehr.onclick = (e) => {
+      e.stopPropagation();
+      pillenMenue(mehr, 'filters', vorgaben.map(([l, h, name]) => [name, () => setzen(l, h)]));
+    };
+    $('filters').appendChild(mehr);
+  } else if (!breit && fSchl !== $('filters').dataset.schl) {
     $('filters').dataset.schl = fSchl;
     $('filters').innerHTML = '';
     FILTER[art].forEach(([w, name]) => {
