@@ -2555,3 +2555,20 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
 @media (min-width: 900px){
   body.nb .dtHgRinne{margin:0 4px}
 }
+
+/* ═══ Runde 96 (2026-12-07): Zeigerinstrumente nutzen die Panelhoehe wie am Mac ═══
+   Martins Bild 07.12. 11:09, daneben Longpath im gleich hohen Panel (136 px):
+   am Mac reicht das Gesicht (NeedleInstrument::paintInto, face = Hoehe minus
+   Fusszeile) vom Panelkopf bis 27 px ueber den Rand -- Bogen 68 px hoch. Hier
+   kamen 8 px Kopfabstand, 4 px Bildrand und 36 px Fussraum dazu, der Bogen
+   blieb 52 px hoch und die 9-px-Ziffern wirkten dagegen gross.
+   Ausserdem: mit von Hand gezogener Hoehe (.dtMass) galt fuer die Stehwelle
+   die 3-ID-Regel height:auto -- der Bogen lief in die Fusszeile. */
+@media (min-width: 900px){
+  body.nb #instrumente .meter > .kopf:not(.fuss),body.nb #instrumente #swrBox > .kopf:not(.fuss){margin-bottom:0!important}
+  body.nb #instrumente #gaugeSvg,body.nb #instrumente #swrBox #swrSvg{margin:2px 0 0!important}
+  body.nb #instrumente .meter,body.nb #instrumente .instr{padding-bottom:27px!important}
+  body.nb.dt #instrumente #swrBox.dtMass{display:flex!important;flex-direction:column;gap:0!important;align-items:stretch!important}
+  body.nb.dt #instrumente #swrBox.dtMass > .kopf:not(.fuss){flex:none!important}
+  body.nb.dt #instrumente #swrBox.dtMass > #swrSvg{flex:1 1 0;height:0!important;min-height:0}
+}
