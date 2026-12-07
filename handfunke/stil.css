@@ -2728,3 +2728,35 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb .dtAgc > .caps{flex:0 0 40px;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#828288;letter-spacing:0;text-transform:none}
   body.nb .dtAgc > .dtW{flex:0 0 32px;width:32px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#dcdce1}
 }
+
+/* ═══ Runde 113 (2026-12-07) — TX-Reiter nach Quelltext dock-2026-11-25 ═══
+   HGauge.cpp:279-342 (Abstaende 4 px stehen schon seit Runde 93);
+   Fuellung 1 px eingerueckt, 6 hoch, Radius 3, Lichtkante oben (Alpha 18);
+   Warnzone (SWR 2,0-2,5) voll #d8a55f, ab 2,5 #a86b6d -- als Schichten
+   UEBER der Bernstein-Pille, nicht die ganze Fuellung rot.
+   insetValueStyle: sunkenFill(#050507,8,4) = #000 -> #08080c, Kanten
+   oben rgba(0,0,0,160), unten rgba(255,255,255,18).
+   sliderHStyle (StyleConstants.h:1078): Leistung wie Tune/Mic. */
+@media (min-width: 900px){
+  body.nb .dtHgRinne{overflow:visible}
+  body.nb .dtHgRinne i{top:0;bottom:auto;height:6px;border-radius:3px;
+    background:linear-gradient(90deg,#6b5630,#d8a55f var(--gelbAb,100%));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+  body.nb .dtHg.rot .dtHgRinne i{background:linear-gradient(90deg,#6b5630,#d8a55f var(--gelbAb,100%))}
+  body.nb .dtHgRinne u,body.nb .dtHgRinne s{position:absolute;top:0;height:6px;width:0;text-decoration:none}
+  body.nb .dtHgRinne u{background:#d8a55f}
+  body.nb .dtHgRinne s{background:#a86b6d}
+  body.nb #dtTx .sliders .sl .v,body.nb .dtTxWert{background:linear-gradient(#000000,#08080c);
+    border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07);box-shadow:none}
+  body.nb #dtTx .sliders .sl .track{height:4px;border-radius:3px;background:#050507;
+    border:1px solid #2c2c31;border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07);box-sizing:content-box}
+  body.nb #dtTx .sliders .sl .track b{width:10px;height:14px;margin:-7px 0 0 -5px;border-radius:5px;box-sizing:border-box;
+    background:linear-gradient(#222227,#141417);border:1px solid #4a7ba8;border-top-color:#5e8db8}
+  body.nb .dtTxRinne{border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07)}
+  body.nb .dtTxRinne b{border-top-color:#5e8db8}
+}
+/* Runde 113: Wertfelder im Rotor-Gitter mit den insetValueStyle-Kanten
+   (oben kGlassShade rgba(0,0,0,160), unten kGlassLight rgba(255,255,255,18)). */
+@media (min-width: 900px){
+  body.nb .dtRlGitter b{border-top-color:rgba(0,0,0,.63);border-bottom-color:rgba(255,255,255,.07)}
+}

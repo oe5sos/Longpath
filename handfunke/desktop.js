@@ -1692,16 +1692,16 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       '<button type="button" class="dtTxTune" title="Wie am Mac — Senden ist in der App gesperrt">TUNE</button></div></div>');
     const mess = band1.querySelector('.dtTxMess');
     const balken = (name) => {
-      const z = mk('<div class="dtHg"><span class="caps"></span><span class="dtHgRinne"><i></i></span><span class="dtHgWert">—</span></div>');
+      const z = mk('<div class="dtHg"><span class="caps"></span><span class="dtHgRinne"><i></i><u></u><s></s></span><span class="dtHgWert">—</span></div>');
       z.querySelector('.caps').textContent = name;
       mess.append(z);
       return z;
     };
-    const fwd = balken('VORLAUF'), swr = balken('SWR');
+    const fwd = balken('FWD'), swr = balken('SWR');
     if (sl) {
       mess.append(sl);
       const pwrCaps = sl.querySelector('#pwrTrack') && sl.querySelector('#pwrTrack').parentNode.querySelector('.caps');
-      if (pwrCaps) { pwrCaps.textContent = 'Leistung'; gebaut.push({ remove: () => { pwrCaps.textContent = 'PWR'; } }); }
+      if (pwrCaps) { pwrCaps.textContent = 'Power'; gebaut.push({ remove: () => { pwrCaps.textContent = 'PWR'; } }); }
     }
     const blind = (name, wert, links) => {
       const z = mk('<div class="dtTxBlind" title="' + OHNE + '"><span class="caps"></span>' +
@@ -1733,8 +1733,19 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     if (mik) { fuss.after(mik); }
     // Messwerte: nur waehrend des Sendens und frisch, sonst „—" (wie das
     // SWR-Instrument). Leistung in W auf 100 W (Flex), SWR 1..3.
+    // HGauge (Runde 113): Pille ueber die ganze Fuellung, Verlauf bis zur
+    // Warnschwelle; Warn- und Gefahrenzone liegen als Rechtecke darueber.
+    swr.style.setProperty('--gelbAb', '50%');   // 2,0 auf 1..3
+    const zonen = (z, a, gelb, rot) => {
+      const u = z.querySelector('u'), s = z.querySelector('s');
+      const pz = (x) => (x * 100) + '%';
+      u.style.left = pz(gelb); u.style.width = a > gelb ? pz(Math.min(a, rot) - gelb) : '0';
+      s.style.left = pz(rot); s.style.width = a > rot ? pz(a - rot) : '0';
+    };
     const malen = (z, anteil, text, rot) => {
-      z.querySelector('i').style.width = (anteil === null ? 0 : Math.max(0, Math.min(1, anteil)) * 100) + '%';
+      const a = anteil === null ? 0 : Math.max(0, Math.min(1, anteil));
+      z.querySelector('i').style.width = (a * 100) + '%';
+      if (z === swr) { zonen(z, a, 0.5, 0.75); }
       z.classList.toggle('rot', !!rot);
       z.classList.toggle('leer', anteil === null);
       const w = z.querySelector('.dtHgWert');
