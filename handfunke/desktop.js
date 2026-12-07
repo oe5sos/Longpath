@@ -877,8 +877,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
             // Wie Longpath (2026-12-02): die Leiste fuellt die ganze Breite,
             // jede Pille gleich breit. Die Gruppe waechst mit ihrer
             // Spaltenzahl, die Spalten teilen sich die Gruppe.
-            c.style.gridTemplateColumns = 'repeat(' + sp + ', minmax(0, 1fr))';
-            if (c.parentElement) { c.parentElement.style.flex = sp + ' 1 0'; }
+            // Runde 112 (Martin 07.12.: „nach Quelltext"): jede Pille fest
+            // 68 px wie CommandBar::kPillBreite, die Gruppen links gepackt
+            // (verteileZeile(m_row, false)); nur vor dem Plus dehnt es sich.
+            c.style.gridTemplateColumns = 'repeat(' + sp + ', 68px)';
+            if (c.parentElement) { c.parentElement.style.flex = '0 0 auto'; }
           }
         });
       };
@@ -1266,9 +1269,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // „A" (die App hat eine Scheibe), das Schloss tippt LOCK an, rechts
       // daneben die Filterbreite. Gelesen, nie geschrieben.
       const sz = mk('<div class="dtSliceZeile"><span class="dtSlice" title="Slice A">A</span>' +
-        '<button type="button" class="dtSchloss" aria-label="Frequenz sperren">' +
-        '<svg viewBox="0 0 12 14" width="12" height="14"><rect x="1" y="6" width="10" height="7.5" rx="1.2"/>' +
-        '<path d="M3.2 6V4.2a2.8 2.8 0 0 1 5.6 0V6" fill="none"/></svg></button>' +
+        // Runde 112: das Schloss als Emoji wie m_lockBtn (🔓/🔒, 13 px).
+        '<button type="button" class="dtSchloss" aria-label="Frequenz sperren">\u{1F513}</button>' +
         '<span class="dtSliceFb dtW"></span></div>');
       comb.insertBefore(sz, ersteFb);
       gebaut.push(sz);
@@ -1276,7 +1278,10 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       schloss.addEventListener('click', () => { const l = $('sperre'); if (l) { l.click(); } });
       const szTakt = setInterval(() => {
         const l = $('sperre');
-        schloss.classList.toggle('an', !!l && l.classList.contains('on'));
+        const zu = !!l && l.classList.contains('on');
+        schloss.classList.toggle('an', zu);
+        const zeichen = zu ? '\u{1F512}' : '\u{1F513}';
+        if (schloss.textContent !== zeichen) { schloss.textContent = zeichen; }
         const fb = fbText ? fbText.textContent : '';
         if (szFb.textContent !== fb) { szFb.textContent = fb; }
       }, 250);

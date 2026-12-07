@@ -2690,3 +2690,41 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #memFeld .memLeiste span{font:400 9px/1.2 -apple-system,system-ui,sans-serif;color:#7e7e85}
   body.nb #memFeld .memLeiste b{font:400 11px/1.3 -apple-system,system-ui,sans-serif;color:#dcdce1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+
+/* Runde 112 (Martin 07.12.: „nach Quelltext"): Pillenleiste und Combined RX
+   wie dock-2026-11-25 (Quelle der installierten App) statt nach der
+   Vorlage 30.11.
+   - Pillen fest 68 px (CommandBar::kPillBreite), Gruppen links, Plus rechts.
+   - Kopfzeile RxApplet: Abstand 3; „A" 20x20 kBlueBg #3576e0 / #fff, Ecke 6,
+     fett 11; Schloss Emoji 13 px, gesperrt aktivGelb; Filterbreite #4a7ba8
+     fett 11 px Systemschrift, danach Dehnung.
+   - Knoepfe (MUTE/BIN, ANF, NB/APF, SQL): 20 hoch, buttonBaseStyle.
+   - Mode- und AGC-Auswahl: kComboStyle, 22 hoch (applyComboStyle), 11 px;
+     AGC fest 64 breit; „AGC-T" kLabelMid #828288 11 px, 40 breit; Wert
+     kTextPrimary 11 px, 32 breit, rechtsbuendig. */
+@media (min-width:900px){
+  body.nb #dtBar .chip{width:68px!important;min-width:0}
+  body.nb #dtBar .dtGruppe > .chips{width:auto}
+  body.nb #dtBar .dtPlus{margin-left:auto}
+
+  body.nb .dtSliceZeile{display:flex;align-items:center;gap:3px}
+  body.nb .dtSliceZeile > .dtSliceFb{margin-right:auto}
+  body.nb .dtSlice{width:20px;height:20px;border-radius:6px;background:#3576e0;color:#fff;font:700 11px -apple-system,system-ui,sans-serif}
+  body.nb .dtSchloss{width:20px;height:20px;padding:0;border:0;border-radius:7px;background:transparent;
+    font:13px/20px -apple-system,system-ui,sans-serif;text-align:center}
+  body.nb .dtSchloss.an{background:linear-gradient(#f0b44c,#d18f2a);border:1px solid #f5c56a;border-top-color:#fbd898}
+  body.nb .dtPnl .dtSliceFb.dtW{font:700 11px/1 -apple-system,system-ui,sans-serif;color:#4a7ba8;text-align:center}
+
+  body.nb .dtPnl .chip:not(.on),body.nb .dtPnl .stationLs:not(.stumm),body.nb #dtVersatz .chip:not(.on){
+    background:linear-gradient(#29292f,#1a1a1e 55%,#0f0f11)!important;border:1px solid #2c2c31!important;
+    border-top-color:#37373e!important;border-bottom-color:#1f1f22!important;color:#dcdce1!important;box-shadow:none!important}
+  body.nb .dtDspZeile .chip,body.nb .sl [data-spiegel],body.nb .dtPnl .stationLs{height:20px!important;border-radius:7px;font-weight:700;font-size:11px}
+
+  body.nb .dtModeWahl,body.nb .dtAgcWahl{height:22px;padding:3px 26px 3px 8px;border-radius:7px;
+    background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23c8c8ce'/%3E%3C/svg%3E"),linear-gradient(#222227,#141417);
+    background-repeat:no-repeat,no-repeat;background-position:right 8px center,0 0;background-size:auto,100% 100%;
+    border:1px solid #2c2c31;border-top-color:#38383e;border-bottom-color:#1f1f23;color:#dcdce1;font:400 11px/1 -apple-system,system-ui,sans-serif}
+  body.nb .dtAgcWahl{width:64px;min-width:64px;flex:0 0 64px}
+  body.nb .dtAgc > .caps{flex:0 0 40px;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#828288;letter-spacing:0;text-transform:none}
+  body.nb .dtAgc > .dtW{flex:0 0 32px;width:32px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#dcdce1}
+}
