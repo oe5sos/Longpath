@@ -47,6 +47,10 @@
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-07 — The transverter applies to the main radio only when it
+//                 is the TS-590 itself (CAT rig) or Transverter/MainRadio
+//                 is set. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -17200,6 +17204,18 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
     // Phase 3Q-1: route through setConnectionState() so m_connectionState
     // stays in sync and the signal carries the new state value.
     setConnectionState(state);
+
+    // Der Transverter gilt fuer das Hauptgeraet nur, wenn es der 590 selbst
+    // ist (2026-12-07; am 30.11. sperrte er sonst die Flex auf 40 m). Aendert
+    // sich das, ziehen Anzeige, Achse, Bandplan und Pegel nach.
+    {
+        const bool istBegleit = state == ConnectionState::Connected
+            && m_lastRadioInfo.protocol == ProtocolVersion::CatRig;
+        if (istBegleit != TransverterSetup::hauptgeraetIstBegleitgeraet()) {
+            TransverterSetup::setHauptgeraetIstBegleitgeraet(istBegleit);
+            if (m_companionRig) { emit m_companionRig->versatzGeaendert(); }
+        }
+    }
 
     switch (state) {
     case ConnectionState::Connected:

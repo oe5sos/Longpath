@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-11-07 — Original fuer Longpath von Martin Fischer,
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-07 — Liest den Transverter als Begleitgeraet
+//                 (fuerBegleitgeraet); KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "CatRigApplet.h"
@@ -225,7 +227,7 @@ void CatRigApplet::syncFromModel()
                             .arg(z.rxAnt == 1 ? tr("on") : tr("off"))
                             .arg(z.drive == 1 ? tr("on") : tr("off")));
     }
-    const bool falsch = TransverterSetup::current().active()
+    const bool falsch = TransverterSetup::fuerBegleitgeraet().active()
                         && (z.rxAnt == 0 || z.drive == 0);
     m_wege->setStyleSheet(falsch
         ? QStringLiteral("color: %1;").arg(QString::fromLatin1(Style::kTxRed))

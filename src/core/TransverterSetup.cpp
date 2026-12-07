@@ -8,6 +8,9 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-12-07 — Hauptgeraet-Sicht (current) und Begleitgeraet
+//                (fuerBegleitgeraet), Schluessel MainRadio;
+//                KI-gestuetzt ueber Anthropic Claude Code.
 
 #include "core/TransverterSetup.h"
 
@@ -96,6 +99,11 @@ TransverterSetup TransverterSetup::load()
                            QStringLiteral("True")).toString()
                    == QStringLiteral("True");
     t.rxGainDb = s.value(QStringLiteral("Transverter/RxGainDb"), 0.0).toDouble();
+    // Fehlt der Schluessel: nur das Begleitgeraet (2026-12-07). Sonst
+    // sperrte ein eingeschalteter Transverter die Flex auf jedem Band.
+    t.hauptgeraet = s.value(QStringLiteral("Transverter/MainRadio"),
+                            QStringLiteral("False")).toString()
+                    == QStringLiteral("True");
     t.loErrorKhz = std::clamp(
         s.value(QStringLiteral("Transverter/LoErrorKhz"), 0.0).toDouble(),
         -TransverterSetup::kLoErrorGrenzeKhz, TransverterSetup::kLoErrorGrenzeKhz);
@@ -113,6 +121,8 @@ void TransverterSetup::save() const
     s.setValue(QStringLiteral("Transverter/RxOnly"),
                nurEmpfang ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(QStringLiteral("Transverter/RxGainDb"), rxGainDb);
+    s.setValue(QStringLiteral("Transverter/MainRadio"),
+               hauptgeraet ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(QStringLiteral("Transverter/LoErrorKhz"), loErrorKhz);
 }
 
@@ -134,7 +144,50 @@ static TransverterSetup& fassung()
     return g;
 }
 
+// Die Sicht des Hauptgeraets (2026-12-07): dieselbe Fassung, oder -- wenn
+// sie fuer das Hauptgeraet nicht gilt -- dieselbe ausgeschaltet. Wird
+// bei jedem Setzen neu gebildet, damit current() eine Referenz bleibt.
+static TransverterSetup& hauptSicht()
+{
+    static TransverterSetup g;
+    return g;
+}
+
+static bool& hauptIstBegleit()
+{
+    static bool ja = false;
+    return ja;
+}
+
+static void bildeHauptSicht()
+{
+    hauptSicht() = fassung();
+    if (!fassung().giltFuerHauptgeraet()) { hauptSicht().enabled = false; }
+}
+
+bool TransverterSetup::giltFuerHauptgeraet() const
+{
+    return hauptgeraet || hauptIstBegleit();
+}
+
+void TransverterSetup::setHauptgeraetIstBegleitgeraet(bool ja)
+{
+    if (hauptIstBegleit() == ja) { return; }
+    hauptIstBegleit() = ja;
+    bildeHauptSicht();
+}
+
+bool TransverterSetup::hauptgeraetIstBegleitgeraet()
+{
+    return hauptIstBegleit();
+}
+
 const TransverterSetup& TransverterSetup::current()
+{
+    return hauptSicht();
+}
+
+const TransverterSetup& TransverterSetup::fuerBegleitgeraet()
 {
     return fassung();
 }
@@ -142,6 +195,7 @@ const TransverterSetup& TransverterSetup::current()
 void TransverterSetup::setCurrent(const TransverterSetup& t)
 {
     fassung() = t;
+    bildeHauptSicht();
 }
 
 // ── ADIF-Bandnamen ─────────────────────────────────────────────────

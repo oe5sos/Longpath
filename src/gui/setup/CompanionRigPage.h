@@ -34,6 +34,8 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-12-07 — Schalter „Also for the main radio (IFo2)“;
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include "gui/SetupPage.h"
@@ -125,6 +127,7 @@ private:
 
     // Transverter
     QCheckBox*      m_tvEin{nullptr};
+    QCheckBox*      m_tvHaupt{nullptr};       // auch Hauptgeraet (2026-12-07)
     QCheckBox*      m_tvNurEmpfang{nullptr};
     QComboBox*      m_tvVorgabe{nullptr};
     QDoubleSpinBox* m_tvVon{nullptr};

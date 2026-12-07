@@ -17,6 +17,9 @@
 // Die Flex-Wege brauchen eine Maschine; ohne sie kehren beide frueher um.
 // Darum liest der Fall dort die Quelle (dasselbe Muster wie
 // tst_swr_riegel::jederSendewegFragtDenRiegel).
+//
+// 2026-12-07: der Transverter gilt fuers Hauptgeraet nur noch als 590 selbst
+// oder mit Transverter/MainRadio (der Fall vom 30.11. steht unten).
 
 #include <QtTest>
 #include <QCheckBox>
@@ -47,8 +50,90 @@ private:
     }
 
 private slots:
-    void init()    { AppSettings::instance().clear(); TransverterSetup::setCurrent({}); }
-    void cleanup() { AppSettings::instance().clear(); TransverterSetup::setCurrent({}); }
+    void init()
+    {
+        AppSettings::instance().clear();
+        TransverterSetup::setHauptgeraetIstBegleitgeraet(false);
+        TransverterSetup::setCurrent({});
+    }
+    void cleanup() { init(); }
+
+    // ── Der Fall vom 30.11. ──────────────────────────────────────────
+    //
+    // In Martins Einstellungen stand nur Transverter/Enabled = True. RxOnly
+    // fehlte (Vorgabe: an), und die Einstellung galt fuer jedes Hauptgeraet:
+    // die Flex sendete auf 40 m nicht mehr. Seit 2026-12-07 gehoert der
+    // Transverter dem Begleitgeraet; fuer das Hauptgeraet gilt er nur als
+    // 590 selbst oder mit Transverter/MainRadio.
+    void derFall_30_11_dieFlexDarfSenden()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Transverter/Enabled"),
+                                         QStringLiteral("True"));
+        const TransverterSetup geladen = TransverterSetup::load();
+        QVERIFY(!geladen.hauptgeraet);
+        TransverterSetup::setCurrent(geladen);
+
+        // Das Hauptgeraet sieht keinen Transverter: kein Versatz, keine Sperre.
+        QVERIFY(!TransverterSetup::current().active());
+        QVERIFY(!TransverterSetup::current().sperrtSenden());
+        QCOMPARE(TransverterSetup::displayHz(28300000), qint64(28300000));
+        QCOMPARE(TransverterSetup::displayHz(7100000), qint64(7100000));
+        // Das Begleitgeraet (590) sieht ihn ganz.
+        QVERIFY(TransverterSetup::fuerBegleitgeraet().active());
+        QCOMPARE(TransverterSetup::fuerBegleitgeraet().rfFrequencyHz(28300000),
+                 qint64(144300000));
+
+        // Und die echte MOX-Pruefung weist nicht mit „nur Empfang" ab.
+        RadioModel radio;
+        radio.installBandPlanMoxCheckForTest();
+        TransverterSetup::setCurrent(geladen);   // RadioModel laedt neu
+        QSignalSpy abgewiesen(radio.moxController(), &MoxController::moxRejected);
+        radio.moxController()->setMox(true);
+        for (const QList<QVariant>& a : abgewiesen) {
+            QVERIFY2(!a.first().toString().contains(QStringLiteral("receive only")),
+                     qPrintable(a.first().toString()));
+        }
+        radio.moxController()->setMox(false);
+    }
+
+    // Ist das Hauptgeraet der 590 selbst (CAT rig), gilt der Transverter.
+    void alsHauptgeraetDer590GiltEr()
+    {
+        TransverterSetup t = zweiMeter(false);
+        t.hauptgeraet = false;
+        TransverterSetup::setCurrent(t);
+        QVERIFY(!TransverterSetup::current().active());
+        TransverterSetup::setHauptgeraetIstBegleitgeraet(true);
+        QVERIFY(TransverterSetup::current().active());
+        QCOMPARE(TransverterSetup::displayHz(28300000), qint64(144300000));
+        TransverterSetup::setHauptgeraetIstBegleitgeraet(false);
+        QVERIFY(!TransverterSetup::current().active());
+    }
+
+    // Mit dem Schalter „auch fuers Hauptgeraet" (SDR an IFo2) wie bisher.
+    void mitMainRadioWieBisher()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Transverter/Enabled"),
+                                         QStringLiteral("True"));
+        AppSettings::instance().setValue(QStringLiteral("Transverter/MainRadio"),
+                                         QStringLiteral("True"));
+        TransverterSetup::setCurrent(TransverterSetup::load());
+        QVERIFY(TransverterSetup::current().active());
+        QVERIFY(TransverterSetup::current().sperrtSenden());
+        QCOMPARE(TransverterSetup::displayHz(28300000), qint64(144300000));
+    }
+
+    void derSchalterAufDerSeite()
+    {
+        CompanionRigPage p;
+        auto* box = p.findChild<QCheckBox*>(QStringLiteral("transverterMainRadio"));
+        QVERIFY(box);
+        QVERIFY(!box->isChecked());
+        box->setChecked(true);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Transverter/MainRadio")).toString(),
+                 QStringLiteral("True"));
+        QVERIFY(TransverterSetup::load().hauptgeraet);
+    }
 
     // Ab Werk die sichere Seite -- aber nur wirksam, wenn der Transverter
     // ueberhaupt an ist. Ohne Transverter sendet Longpath wie immer.

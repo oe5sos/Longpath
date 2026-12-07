@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-12-07 — Schalter „Also for the main radio (IFo2)“;
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include "CompanionRigPage.h"
@@ -386,6 +388,24 @@ void CompanionRigPage::baueTransverterGruppe()
         "with this on and you still see 14 MHz."));
     grid->addWidget(m_tvEin, row++, 0, 1, 2);
 
+    // Auch fuers Hauptgeraet (2026-12-07): siehe TransverterSetup::hauptgeraet.
+    // Ab Werk aus -- sonst gilt der Transverter (und „nur Empfang") auch fuer
+    // eine Flex, die gar nicht daran haengt.
+    m_tvHaupt = new QCheckBox(
+        QStringLiteral("Also for the main radio — an SDR on the transverter's "
+                       "second IF output (IFo2)"), group);
+    m_tvHaupt->setObjectName(QStringLiteral("transverterMainRadio"));
+    m_tvHaupt->setStyleSheet(QString::fromLatin1(Style::kCheckBoxStyle));
+    m_tvHaupt->setChecked(m_tv.hauptgeraet);
+    m_tvHaupt->setToolTip(QStringLiteral(
+        "Off: the transverter belongs to the companion rig (TS-590) only. "
+        "The main radio (Flex, ANAN …) shows, logs and transmits on its own "
+        "frequency as always. When the TS-590 itself is the connected radio "
+        "(CAT rig), the transverter applies anyway. On: the main radio sits "
+        "on IFo2 as a panadapter — its 28 MHz are shown as 144 MHz, and "
+        "\"receive only\" below keeps it from transmitting."));
+    grid->addWidget(m_tvHaupt, row++, 0, 1, 2);
+
     // Nur Empfang (2026-11-08): siehe TransverterSetup::nurEmpfang.
     m_tvNurEmpfang = new QCheckBox(
         QStringLiteral("Receive only — this radio is on the transverter's "
@@ -521,6 +541,11 @@ void CompanionRigPage::baueTransverterGruppe()
         m_tv.enabled = on;
         speichereTransverter();
     });
+    connect(m_tvHaupt, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_fuellt) { return; }
+        m_tv.hauptgeraet = on;
+        speichereTransverter();
+    });
     connect(m_tvNurEmpfang, &QCheckBox::toggled, this, [this](bool on) {
         if (m_fuellt) { return; }
         m_tv.nurEmpfang = on;
@@ -573,6 +598,7 @@ void CompanionRigPage::zeigeTransverter()
 {
     m_fuellt = true;
     m_tvEin->setChecked(m_tv.enabled);
+    m_tvHaupt->setChecked(m_tv.hauptgeraet);
     m_tvNurEmpfang->setChecked(m_tv.nurEmpfang);
     m_tvVon->setValue(static_cast<double>(m_tv.ifLowHz) / 1e6);
     m_tvBis->setValue(static_cast<double>(m_tv.ifHighHz) / 1e6);

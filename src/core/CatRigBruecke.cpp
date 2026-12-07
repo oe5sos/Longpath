@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-11-07 — Original fuer Longpath von Martin Fischer,
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-07 — Liest den Transverter als Begleitgeraet
+//                 (fuerBegleitgeraet); KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "CatRigBruecke.h"
@@ -221,7 +223,7 @@ void CatRigBruecke::vonScheibeFrequenz(double hz)
     // Bandtaste oder Eingabe auf 2 m: das Geraet kennt nur die ZF, und die
     // Scheibe gehoert auf dieselbe Frequenz wie das Geraet. Am 590 ohne
     // Konverter gefunden: 144,300 MHz kam dort nie an.
-    const qint64 zf = TransverterSetup::current().ifFrequencyHz(ganz);
+    const qint64 zf = TransverterSetup::fuerBegleitgeraet().ifFrequencyHz(ganz);
     if (zf != ganz) {
         QTimer::singleShot(0, this, [this, zf]() {
             if (!m_scheibe) { return; }
