@@ -87,6 +87,7 @@ export class TciLink extends EventTarget {
       agcMode: [null, null], agcGain: [null, null],
       drive: null, tuneDrive: null,
       volume: null,              // dB, global
+      stationStumm: null,        // Hauptausgang am Mac stumm? null = unbekannt
       rxVolume: [null, null],
       dds: [null, null],           // Mitte des Spektrumbildes je Empfaenger
     smeter: [null, null],
@@ -281,9 +282,26 @@ export class TciLink extends EventTarget {
       // ausschliesslich ueber rotor_to.
       case 'rotor_peilung':     this._emit('peilung', { args }); break;
       case 'rotor_peilung_err': this._emit('peilungfehler', { args }); break;
+      // Die Antenne (2026-11-29, Longpath-eigen). Durchgereicht, nicht
+      // gedeutet -- das macht antenne.js.
+      case 'antenna_list':    this._emit('antliste', { args }); break;
+      case 'antenna_ist':     this._emit('antist', { args }); break;
+      case 'antenna_ok':      this._emit('antok', { args }); break;
+      case 'antenna_err':     this._emit('antfehler', { text: args.slice(1).join(',') }); break;
       // Ein abgelehnter Sendewunsch, mit Grund. Bis zum 2026-10-04 kam
       // hier gar nichts, und ein stummes Nein ist auf einer
       // Fernbedienung nicht von einem Defekt zu unterscheiden.
+      // Die Bandtaste (2026-11-30): band_ok heisst nur „angenommen", wohin es
+      // ging, sagen vfo:/modulation:. band_stapel: ist die Zeile, die der
+      // Mac als Hinweis zeigt („40m: 7.185 LSB · 5 of 6").
+      case 'band_ok':         this._emit('bandok', { args }); break;
+      case 'band_err':        this._emit('bandfehler', { text: args.slice(1).join(',') }); break;
+      case 'band_stapel':     this._emit('bandstapel', { text: args.slice(1).join(',') }); break;
+      // Speicherkanaele (2026-11-30): Zeile fuer Zeile, dann der Abschluss.
+      case 'memory_zeile':     this._emit('memzeile', { args }); break;
+      case 'memory_list_ok':   this._emit('memende', { anzahl: int(0) }); break;
+      case 'memory_recall_ok': this._emit('memok', { nr: int(0) }); break;
+      case 'memory_err':       this._emit('memfehler', { text: args.join(',') }); break;
       case 'tx_err':          this._emit('txfehler', { text: args[0] || '' }); break;
       // Der Server bestaetigt eine geglueckte Anmeldung und schickt erst
       // danach den Init-Burst. Bei falschem Token schweigt er und trennt nach
@@ -333,6 +351,9 @@ export class TciLink extends EventTarget {
       case 'tune_drive':  s.tuneDrive = int(1); break;
 
       case 'volume':      s.volume = num(0); break;
+      // Hauptausgang der Station stumm (2026-11-30): Longpath legt TCI
+      // `mute:` auf den Lautsprecherknopf am Mac (Thetis MUT).
+      case 'mute':        s.stationStumm = bool(0); break;
       case 'rx_volume':   { const t = int(0); if (t !== null) s.rxVolume[t] = num(2); break; }
 
       // Bestaetigung des Spektrum-Abonnements. Longpath schickt sie mit

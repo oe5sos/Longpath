@@ -380,6 +380,23 @@ void MainWindow::wireFlex()
             m_radioModel->setFlexSliceMode(art);
         });
 
+        // Antenne: die Pillen ANT1…ANT4 der Kopfleiste und das RX-Panel
+        // schreiben in die Scheibe; hier geht es an die Maschine.
+        disconnect(m_flexAntRx);
+        m_flexAntRx = connect(ziel, &SliceModel::rxAntennaChanged, this,
+                [this](const QString& ant) {
+            if (m_shuttingDown || m_flexApplyingRemoteState) { return; }
+            if (!flexControllableSlice()) { return; }
+            m_radioModel->setFlexSliceAntenna(ant, false);
+        });
+        disconnect(m_flexAntTx);
+        m_flexAntTx = connect(ziel, &SliceModel::txAntennaChanged, this,
+                [this](const QString& ant) {
+            if (m_shuttingDown || m_flexApplyingRemoteState) { return; }
+            if (!flexControllableSlice()) { return; }
+            m_radioModel->setFlexSliceAntenna(ant, true);
+        });
+
         disconnect(m_flexFilterBand);
         m_flexFilterBand = connect(ziel, &SliceModel::filterChanged, this,
                 [this](int tief, int hoch) {
@@ -845,6 +862,23 @@ void MainWindow::wireFlex()
             m_radioModel->setFlexSliceMode(art);
         });
 
+        // Antenne: die Pillen ANT1…ANT4 der Kopfleiste und das RX-Panel
+        // schreiben in die Scheibe; hier geht es an die Maschine.
+        disconnect(m_flexAntRx);
+        m_flexAntRx = connect(ziel, &SliceModel::rxAntennaChanged, this,
+                [this](const QString& ant) {
+            if (m_shuttingDown || m_flexApplyingRemoteState) { return; }
+            if (!flexControllableSlice()) { return; }
+            m_radioModel->setFlexSliceAntenna(ant, false);
+        });
+        disconnect(m_flexAntTx);
+        m_flexAntTx = connect(ziel, &SliceModel::txAntennaChanged, this,
+                [this](const QString& ant) {
+            if (m_shuttingDown || m_flexApplyingRemoteState) { return; }
+            if (!flexControllableSlice()) { return; }
+            m_radioModel->setFlexSliceAntenna(ant, true);
+        });
+
         disconnect(m_flexFilterBand);
         m_flexFilterBand = connect(ziel, &SliceModel::filterChanged, this,
                 [this](int tief, int hoch) {
@@ -1239,6 +1273,22 @@ void MainWindow::wireFlex()
     // `m_flexApplyingRemoteState` hält den Hinweg an, solange wir den
     // Zustand der Maschine übernehmen; sonst käme unser eigenes Echo
     // als neuer Befehl zurück.
+    // Rueckweg der Antenne (2026-11-29): was die Maschine geschaltet
+    // hat, steht danach auch in der Scheibe -- und damit in der
+    // Kopfleiste, im RX-Panel und bei `antenna_ist:` am Telefon. Unter
+    // der Wache, sonst ginge die gemeldete Antenne als Befehl zurueck.
+    // Ein leeres Feld heisst: dieser Schub nannte sie nicht.
+    connect(m_radioModel, &RadioModel::flexSliceAntenneGemeldet, this,
+            [this](const QString& rx, const QString& tx) {
+        if (m_shuttingDown) { return; }
+        SliceModel* slice = flexControllableSlice();
+        if (!slice) { return; }
+        m_flexApplyingRemoteState = true;
+        if (!rx.isEmpty()) { slice->setRxAntenna(rx); }
+        if (!tx.isEmpty()) { slice->setTxAntenna(tx); }
+        m_flexApplyingRemoteState = false;
+    });
+
     connect(m_radioModel, &RadioModel::flexSliceNoiseChanged, this,
             [this](bool nr, bool nb, bool anf) {
         if (m_shuttingDown) { return; }

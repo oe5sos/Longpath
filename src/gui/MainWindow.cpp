@@ -663,6 +663,26 @@ MainWindow::MainWindow(QWidget* parent)
 #ifdef HAVE_WEBSOCKETS
     {
         m_tciServer = new TciServer(m_radioModel, this);
+        // Die Bandtaste aus der App (`band:`, 2026-11-30) nimmt den Weg
+        // der Taste am Mac: bandUmschalten -- Bandstapel, Digi-Nachziehen,
+        // Bandplan. Gilt der Druck einer anderen als der aktiven Scheibe,
+        // bleibt die aktive, wie sie ist; dann nur der Stapel.
+        m_tciServer->setBandTaste([this](int sliceId, Longpath::Band band) {
+            if (!m_radioModel) { return; }
+            SliceModel* aktiv = m_radioModel->activeSlice();
+            if (aktiv && aktiv->sliceIndex() == sliceId) {
+                bandUmschalten(band);
+                return;
+            }
+            if (BandStackController* stapel = m_radioModel->bandStack();
+                stapel && stapel->isReady()) {
+                QString grund;
+                if (!stapel->press(sliceId, band, BandStackDirection::Next, {}, &grund)
+                    && !grund.isEmpty()) {
+                    showToast(grund, ToastSeverity::Warning, 3000);
+                }
+            }
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

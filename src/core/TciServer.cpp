@@ -42,6 +42,9 @@
 #include "TciSensorManager.h"
 #include "LogCategories.h"
 #include "models/RadioModel.h"
+#include "models/bandstack/BandStackController.h"  // band: (2026-11-30)
+#include "models/MemoryList.h"    // memory_list: (2026-11-30)
+#include "models/MemoryRecord.h"
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
@@ -938,6 +941,39 @@ void TciServer::hookAudioAndIqTaps()
 // the architectural intent and the upstream Thetis cite chain
 // (TCIServer.cs:6730-6790 [v2.10.3.15]).
 
+// ── Antennen (2026-11-29, Longpath-eigen, fuer die App) ────────────────
+//
+// Die beiden Zeilen, die sowohl als Antwort als auch als Meldung an alle
+// hinausgehen. EINE Stelle fuer das Format, damit Antwort und Meldung
+// nicht auseinanderlaufen.
+namespace {
+
+QString antennenListenZeile(RadioModel* m)
+{
+    // `|` trennt die Namen, `,` die beiden Listen: ein Name wie RX_A
+    // enthaelt kein `|`, und TciFeld::sicher nimmt `;` und `,` heraus.
+    auto liste = [m](bool senden) {
+        QStringList out;
+        if (m) {
+            for (const QString& n : m->verfuegbareAntennen(senden)) {
+                out << TciFeld::sicher(n).remove(QLatin1Char('|'));
+            }
+        }
+        return out.join(QLatin1Char('|'));
+    };
+    return QStringLiteral("antenna_list:%1,%2;").arg(liste(false), liste(true));
+}
+
+QString antennenIstZeile(const SliceModel* s, int trx)
+{
+    return QStringLiteral("antenna_ist:%1,%2,%3;")
+        .arg(trx)
+        .arg(TciFeld::sicher(s ? s->rxAntenna() : QString{}),
+             TciFeld::sicher(s ? s->txAntenna() : QString{}));
+}
+
+}  // namespace
+
 void TciServer::hookSliceBroadcasts()
 {
     if (!m_model || !m_protocol) {
@@ -959,6 +995,22 @@ void TciServer::hookSliceBroadcasts()
     connect(m_model, &RadioModel::sliceAdded, this, [this](int index) {
         if (auto* slice = m_model->sliceById(index)) {
             wireSliceForBroadcast(slice, index);
+        }
+    });
+
+    // Antennenliste (2026-11-29): die Flex nennt ihre erst nach dem
+    // Anmelden, und ein anderes Geraet hat andere Buchsen. Beides geht an
+    // alle Clients, damit die App nie eine Antenne anbietet, die es nicht
+    // gibt.
+    connect(m_model, &RadioModel::antennenListeGeaendert, this, [this]() {
+        if (m_protocol) {
+            m_protocol->enqueueLocalBroadcast(antennenListenZeile(m_model));
+        }
+    });
+    connect(m_model, &RadioModel::currentRadioChanged, this,
+            [this](const Longpath::RadioInfo&) {
+        if (m_protocol) {
+            m_protocol->enqueueLocalBroadcast(antennenListenZeile(m_model));
         }
     });
 
@@ -1098,6 +1150,19 @@ void TciServer::wireSliceForBroadcast(SliceModel* slice, int sliceId)
                        << "- tagged frames suppressed (internal slice)";
         return;
     }
+
+    // ── Antenne (antenna_ist:, Longpath-eigen, 2026-11-29) ─────────────────
+    // Gleich, wer umschaltet -- Kopfleiste, RX-Panel, Bandwechsel (die
+    // Alex-Tabelle fuehrt die Antenne je Band), die Flex selbst oder ein
+    // anderer TCI-Client: alle Clients hoeren davon.
+    connect(slice, &SliceModel::rxAntennaChanged, this,
+            [this, slice, sliceId](const QString&) {
+                m_protocol->enqueueLocalBroadcast(antennenIstZeile(slice, sliceId));
+            });
+    connect(slice, &SliceModel::txAntennaChanged, this,
+            [this, slice, sliceId](const QString&) {
+                m_protocol->enqueueLocalBroadcast(antennenIstZeile(slice, sliceId));
+            });
 
     // ── DSP mode (modulation: line) ─────────────────────────────────────────
     // Source: Thetis ModeChangedHandlers (implicit via Console.RX1DSPMode/
@@ -1438,6 +1503,42 @@ void TciServer::hookGlobalBroadcasts()
 {
     if (!m_model || !m_protocol || m_globalBroadcastsWired) {
         return;
+    }
+
+    // Bandstapel (2026-11-30): wohin ein Banddruck gefuehrt hat, etwa
+    // „40m: 7.185 LSB, 5 of 6" -- am Mac ein Hinweis, in der App dieselbe
+    // Zeile. An alle, denn auch ein Druck am Mac veraendert, was die App
+    // zeigt.
+    if (BandStackController* stapel = m_model->bandStack()) {
+        connect(stapel, &BandStackController::recalled, this,
+                [this](int sliceId, const QString& bericht) {
+            if (!m_protocol || bericht.isEmpty() || !m_model) { return; }
+            const QList<SliceModel*> sl = m_model->slices();
+            for (int i = 0; i < sl.size(); ++i) {
+                if (sl.at(i) && sl.at(i)->sliceIndex() == sliceId) {
+                    m_protocol->enqueueLocalBroadcast(
+                        QStringLiteral("band_stapel:%1,%2;")
+                            .arg(i).arg(TciFeld::sicher(
+                            // Das Komma trennt bei TCI die Felder.
+                            QString(bericht).replace(QStringLiteral(", "),
+                                                     QStringLiteral(" · ")), 120)));
+                    return;
+                }
+            }
+        });
+    }
+
+    // Hauptausgang stumm (2026-11-30): wer am Mac den Lautsprecherknopf
+    // drueckt, muss es auch in der App sehen. Thetis meldet MUT-Wechsel
+    // ueber MuteChangedHandlers -> sendMute (TCIServer.cs:2158-2162
+    // [v2.10.3.13]) an alle Clients; hier dasselbe Format. Kam der Wechsel
+    // aus einem TCI-Befehl, meldet ihn TciProtocol schon (m_imBefehl).
+    if (AudioEngine* ton = m_model->audioEngine()) {
+        connect(ton, &AudioEngine::masterMutedChanged, this, [this](bool stumm) {
+            if (!m_protocol || m_imBefehl) { return; }
+            m_protocol->enqueueLocalBroadcast(QStringLiteral("mute:%1;")
+                .arg(stumm ? QStringLiteral("true") : QStringLiteral("false")));
+        });
     }
 
     // ── MOX (trx: line) ────────────────────────────────────────────────────
@@ -1950,6 +2051,19 @@ void TciServer::stop()
     if (m_model) {
         QObject::disconnect(m_model, nullptr, this, nullptr);
         m_iqTapConnected = false;  // P2.3: reset so start() can reconnect
+        // Der Stapelhorcher (2026-11-30) haengt am BandStackController,
+        // nicht am Modell -- die Zeile darueber trennt ihn NICHT, und
+        // hookGlobalBroadcasts haengte ihn beim naechsten start() ein
+        // zweites Mal an.
+        if (BandStackController* stapel = m_model->bandStack()) {
+            QObject::disconnect(stapel, &BandStackController::recalled, this, nullptr);
+        }
+        // Der Stummhorcher (2026-11-30) haengt an der AudioEngine, nicht am
+        // Modell -- die Zeile darueber trennt ihn NICHT, und hookGlobal-
+        // Broadcasts haengte ihn beim naechsten start() ein zweites Mal an.
+        if (AudioEngine* ton = m_model->audioEngine()) {
+            QObject::disconnect(ton, &AudioEngine::masterMutedChanged, this, nullptr);
+        }
         // Review P2 #5 fix (2026-05-22): the wholesale disconnect above
         // severs hookGlobalBroadcasts' MOX / TUN / MON / volume / sample-rate
         // / connection-state subscribers (all rooted on m_model and its
@@ -3383,6 +3497,286 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Speicherkanaele (2026-11-30, Longpath-eigen, fuer die App) ─────
+        //
+        //     memory_list:;           -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
+        //                                memory_list_ok:<anzahl>;
+        //     memory_recall:<trx>,<nr>; -> memory_recall_ok:<nr>;
+        //                                oder memory_err:<grund>;
+        //
+        // Dieselben Zeilen wie die Flex-Bruecke (handfunke/flex-server), damit
+        // die App beide gleich liest. Die Liste ist RadioModel::memories()
+        // (memory.xml, Thetis MemoryList); `<nr>` ist die Zeile darin. Der
+        // Abruf geht ueber RadioModel::recallMemory -- denselben Weg wie das
+        // Speicherfenster am Mac (Thetis console.cs RecallMemory) --, auf die
+        // AKTIVE Scheibe, wie dort.
+        {
+            const QString t = trimmed;
+            const bool istListe =
+                t.compare(QStringLiteral("memory_list"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("memory_list:"), Qt::CaseInsensitive);
+            const bool istAbruf =
+                t.startsWith(QStringLiteral("memory_recall:"), Qt::CaseInsensitive);
+            if (istListe || istAbruf) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                MemoryList* liste = m_model ? m_model->memories() : nullptr;
+                if (!liste) {
+                    antwort(QStringLiteral("memory_err:keine speicher;"));
+                    return;
+                }
+                if (istListe) {
+                    int n = 0;
+                    for (int i = 0; i < liste->count(); ++i) {
+                        const MemoryRecord& r = liste->at(i);
+                        const qint64 hz = qRound64(r.rxFreqMHz * 1.0e6);
+                        if (hz <= 0) { continue; }
+                        const QString mode = TciProtocol::tciModeForWire(
+                            SliceModel::modeName(r.dspMode)).toLower();
+                        antwort(QStringLiteral("memory_zeile:%1,%2,%3,%4;")
+                                    .arg(i).arg(hz).arg(mode,
+                                         TciFeld::sicher(r.name, 32)));
+                        ++n;
+                    }
+                    antwort(QStringLiteral("memory_list_ok:%1;").arg(n));
+                    return;
+                }
+                const QStringList felder =
+                    t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = false;
+                const int nr = felder.value(1).trimmed().toInt(&ok);
+                if (!ok || nr < 0 || nr >= liste->count()) {
+                    antwort(QStringLiteral("memory_err:kein speicher %1;")
+                                .arg(TciFeld::sicher(felder.value(1).trimmed())));
+                    return;
+                }
+                SliceModel* aktiv = m_model->activeSlice();
+                if (!aktiv) {
+                    antwort(QStringLiteral("memory_err:keine aktive scheibe;"));
+                    return;
+                }
+                if (aktiv->locked()) {
+                    antwort(QStringLiteral("memory_err:gesperrt;"));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: Speicher" << nr << "von" << session->peer;
+                m_model->recallMemory(liste->at(nr));
+                antwort(QStringLiteral("memory_recall_ok:%1;").arg(nr));
+                return;
+            }
+        }
+
+        // ── Die Antenne (2026-11-29) ────────────────────────────────────────
+        //
+        //     antenna:<trx>;            -> antenna_ist:<trx>,<rx>,<tx>;
+        //     antenna_list:;            -> antenna_list:<rx1|rx2|..>,<tx1|tx2|..>;
+        //     antenna_rx:<trx>,<name>;  -> antenna_ok:rx,<trx>,<name>;
+        //     antenna_tx:<trx>,<name>;  -> antenna_ok:tx,<trx>,<name>;
+        //                               oder antenna_err:<trx>,<grund>;
+        //
+        // Fuer die App: die Antenne wechseln wie mit den Pillen ANT1..ANT4
+        // der Kopfleiste. Geschrieben wird in die SCHEIBE
+        // (SliceModel::setRxAntenna/setTxAntenna), nicht ins Geraet --
+        // dieselbe Stelle, die Kopfleiste und RX-Panel benutzen. Von dort
+        // geht es an der Flex als `slice set <n> rxant=` hinaus
+        // (MainWindow_Flex), an einem OpenHPSDR-Geraet ueber die
+        // Alex-Tabelle des Bandes (RadioModel). Ein zweiter Weg hier waere
+        // eine zweite Wahrheit.
+        //
+        // Nur Namen aus `antenna_list:` werden angenommen. Die Liste ist
+        // die des GERAETS: die Flex nennt ihre selbst (`ant_list=`), dort
+        // gibt es kein ANT3/ANT4 -- und ANT4 wuerde am Alex still auf ANT1
+        // abgebildet. Eine Antenne, die es nicht gibt, ist ein Nein mit
+        // Grund, kein stilles Ja.
+        //
+        // Die SENDEantenne wird waehrend des Sendens (MOX, TUNE) NICHT
+        // umgeschaltet: ein Relais, das unter Leistung schaltet, brennt,
+        // und die Endstufe sieht fuer einen Augenblick keine Last. Die
+        // Antwort sagt das, damit die App es zeigen kann. Die
+        // Empfangsantenne darf wechseln.
+        //
+        // Abfragen und Stellen genuegt die Anmeldung, wie bei Band und
+        // Betriebsart.
+        {
+            const QString t = trimmed;
+            const bool istAbfrage =
+                t.compare(QStringLiteral("antenna"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("antenna:"), Qt::CaseInsensitive);
+            const bool istListe =
+                t.compare(QStringLiteral("antenna_list"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("antenna_list:"), Qt::CaseInsensitive);
+            const bool istRx =
+                t.startsWith(QStringLiteral("antenna_rx:"), Qt::CaseInsensitive);
+            const bool istTx =
+                t.startsWith(QStringLiteral("antenna_tx:"), Qt::CaseInsensitive);
+
+            if (istAbfrage || istListe || istRx || istTx) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+
+                if (istListe) {
+                    antwort(antennenListenZeile(m_model));
+                    return;
+                }
+
+                const QStringList felder = t.contains(QLatin1Char(':'))
+                    ? t.section(QLatin1Char(':'), 1).split(QLatin1Char(','))
+                    : QStringList{};
+                bool ok = true;
+                const QString trxText = felder.value(0).trimmed();
+                const int trx = trxText.isEmpty() ? 0 : trxText.toInt(&ok);
+                const QList<SliceModel*> sl =
+                    m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe =
+                    (ok && trx >= 0 && trx < TciProtocol::kExposedReceiverCount
+                     && trx < sl.size()) ? sl.at(trx) : nullptr;
+                const int trxZahl = ok ? trx : 0;
+                if (!scheibe) {
+                    antwort(QStringLiteral("antenna_err:%1,kein empfaenger;").arg(trxZahl));
+                    return;
+                }
+
+                if (istAbfrage) {
+                    antwort(antennenIstZeile(scheibe, trx));
+                    return;
+                }
+
+                const bool senden = istTx;
+                const QString gewuenscht =
+                    TciFeld::sicher(felder.value(1).trimmed());
+                // Gegen die Liste des Geraets, ohne Ruecksicht auf Gross-
+                // und Kleinschreibung; gestellt wird der Name, wie das
+                // Geraet ihn schreibt.
+                QString name;
+                const QStringList moeglich =
+                    m_model ? m_model->verfuegbareAntennen(senden) : QStringList{};
+                for (const QString& n : moeglich) {
+                    if (n.compare(gewuenscht, Qt::CaseInsensitive) == 0) { name = n; break; }
+                }
+                if (name.isEmpty()) {
+                    antwort(QStringLiteral("antenna_err:%1,%2;")
+                                .arg(trx)
+                                .arg(moeglich.isEmpty()
+                                         ? QStringLiteral("keine umschaltung")
+                                         : QStringLiteral("unbekannte antenne %1")
+                                               .arg(gewuenscht)));
+                    return;
+                }
+
+                if (senden) {
+                    const bool sendetGerade = m_model
+                        && (m_model->mox() || m_model->isTune()
+                            || m_model->radioStatus().isTransmitting());
+                    if (sendetGerade) {
+                        qCInfo(lcTci) << "TciServer: Sendeantenne" << name
+                                      << "von" << session->peer
+                                      << "abgelehnt — es wird gesendet";
+                        antwort(QStringLiteral("antenna_err:%1,senden laeuft;").arg(trx));
+                        return;
+                    }
+                    scheibe->setTxAntenna(name);
+                } else {
+                    scheibe->setRxAntenna(name);
+                }
+                qCInfo(lcTci) << "TciServer:" << (senden ? "TX" : "RX")
+                              << "-Antenne" << name << "fuer Empfaenger" << trx
+                              << "von" << session->peer;
+                antwort(QStringLiteral("antenna_ok:%1,%2,%3;")
+                            .arg(senden ? QStringLiteral("tx") : QStringLiteral("rx"))
+                            .arg(trx)
+                            .arg(name));
+                return;
+            }
+        }
+
+        // ── Die Bandtaste (2026-11-30, Longpath-eigen, fuer die App) ───────
+        //
+        //     band:<trx>,<band>;   -> band_ok:<trx>,<band>;
+        //                          oder band_err:<trx>,<grund>;
+        //
+        // `<band>` wie auf der Taste: 160, 80, 60, 40 ... 6, mit oder ohne
+        // `m`. Ein Druck geht durch den BANDSTAPEL wie am Mac: auf einem
+        // anderen Band zur letzten Stelle dort (Frequenz, Betriebsart,
+        // Filter), auf demselben Band zum naechsten Eintrag. Bisher
+        // schickte die App eine feste Bandmitte als `vfo:` und ging damit
+        // an allem vorbei, was Longpath sich je Band merkt.
+        //
+        // Wohin es gefuehrt hat, sagen die `vfo:`/`modulation:`-Meldungen,
+        // die ohnehin an alle gehen, und `band_stapel:` (unten, aus
+        // BandStackController::recalled). `band_ok` heisst nur:
+        // angenommen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("band:"), Qt::CaseInsensitive)) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+
+                const QStringList felder =
+                    t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = true;
+                const QString trxText = felder.value(0).trimmed();
+                const int trx = trxText.isEmpty() ? 0 : trxText.toInt(&ok);
+                const int trxZahl = ok ? trx : 0;
+                const QList<SliceModel*> sl =
+                    m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe =
+                    (ok && trx >= 0 && trx < TciProtocol::kExposedReceiverCount
+                     && trx < sl.size()) ? sl.at(trx) : nullptr;
+                if (!scheibe) {
+                    antwort(QStringLiteral("band_err:%1,kein empfaenger;").arg(trxZahl));
+                    return;
+                }
+
+                QString name = TciFeld::sicher(felder.value(1).trimmed());
+                if (name.endsWith(QLatin1Char('m'), Qt::CaseInsensitive)) { name.chop(1); }
+                const Band band = bandFromName(name);
+                // bandFromName gibt fuer Unbekanntes GEN zurueck -- nur
+                // Amateurbaender mit Grenzen sind eine Taste.
+                double lo = 0.0, hi = 0.0;
+                if (name.isEmpty() || !bandRangeHz(band, lo, hi)) {
+                    antwort(QStringLiteral("band_err:%1,unbekanntes band %2;")
+                                .arg(trx).arg(name));
+                    return;
+                }
+                // Die Sperre sagt es hier selbst: am Mac zeigt
+                // onBandButtonClicked einen Hinweis, den die App nie sieht.
+                if (scheibe->locked()) {
+                    antwort(QStringLiteral("band_err:%1,gesperrt;").arg(trx));
+                    return;
+                }
+
+                const int sliceId = scheibe->sliceIndex();
+                qCInfo(lcTci) << "TciServer: Bandtaste" << bandLabel(band)
+                              << "Scheibe" << sliceId << "von" << session->peer;
+                if (m_bandTaste) {
+                    m_bandTaste(sliceId, band);
+                } else {
+                    BandStackController* stapel = m_model->bandStack();
+                    QString grund;
+                    if (stapel && stapel->isReady()) {
+                        if (!stapel->press(sliceId, band, BandStackDirection::Next, {}, &grund)) {
+                            antwort(QStringLiteral("band_err:%1,%2;")
+                                        .arg(trx).arg(TciFeld::sicher(grund, 120)));
+                            return;
+                        }
+                    } else if (m_model->activeSlice() == scheibe) {
+                        m_model->onBandButtonClicked(band);
+                    } else {
+                        antwort(QStringLiteral("band_err:%1,nicht die aktive scheibe;").arg(trx));
+                        return;
+                    }
+                }
+                antwort(QStringLiteral("band_ok:%1,%2;").arg(trx).arg(bandKeyName(band)));
+                return;
+            }
+        }
+
         // ── Der Rotor (2026-10-05) ──────────────────────────────────────────
         //
         //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>;
@@ -4225,7 +4619,12 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
     // sendTextMessage directly. The drain timer pumps frames from the queue
     // in priority order. Coalescing (Thetis m_outboundCoalescedFrames at
     // TCIServer.cs:769-774 [v2.10.3.13]) lands in Phase 15.
+    // Waehrend ein Befehl laeuft, meldet TciProtocol selbst, was er
+    // geaendert hat (m_pendingNotifications). Der Stummschalter-Horcher in
+    // hookGlobalBroadcasts schweigt dann, sonst kaeme `mute:` doppelt.
+    m_imBefehl = true;
     const QString response = m_protocol->handleCommand(msg);
+    m_imBefehl = false;
     if (!response.isEmpty()) {
         session->sendQueue.push(TciSendQueue::Priority::Control, response);
     }

@@ -1,0 +1,10 @@
+/* Runde 2, Entwurf 11 — Kopfzeile wie Longpath: Marke „Longpath" mittig in
+   Blau, rechts daneben Geraet und UTC; kein Kasten, keine Versalzeile links. */
+@media (min-width: 900px){
+  body.nb #dtGitter > header{background:none!important;border:0!important;position:relative}
+  body.nb #dtGitter > header .name{display:none}
+  body.nb .dtKopfMitte{position:absolute;left:50%;transform:translateX(-50%);gap:18px}
+  body.nb .dtMarke{font:700 19px/1 -apple-system,system-ui,sans-serif!important;color:#5f8fcf}
+  body.nb .dtGeraet{font:600 13px/1 -apple-system,system-ui,sans-serif!important;color:#c8ccd2}
+  body.nb .dtUhr{font:500 13px/1 ui-monospace,Menlo,monospace!important;color:#e6e6ea}
+}

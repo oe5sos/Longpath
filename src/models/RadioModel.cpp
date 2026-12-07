@@ -327,6 +327,7 @@ warren@wpratt.com
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
+#include "core/AntennaLabels.h"   // verfuegbareAntennen (TCI antenna_list, 2026-11-29)
 #include "core/wdsp_api.h"
 #include "gui/SpectrumWidget.h"
 
@@ -7700,6 +7701,13 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Der gemerkte APD-Zustand gehoert der Maschine, nicht uns.
             m_flexApd.clear();
             emit flexApdGeaendert();
+            // Die Antennenliste gehoerte dieser Maschine.
+            if (m_flexAntennenGemeldet) {
+                m_flexAntennenGemeldet = false;
+                m_flexRxAntennen.clear();
+                m_flexTxAntennen.clear();
+                emit antennenListeGeaendert();
+            }
             if (flexZweitonAktiv()) {
                 m_flexTuneAn = false;
                 m_flexTuneZweiton = false;
@@ -8651,6 +8659,57 @@ bool RadioModel::flexApdMesspunktSetzen(const QString& sendeantenne,
 void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
                                              const QMap<QString, QString>& kv)
 {
+    // ── Antennen der Scheibe (2026-11-29, TCI `antenna:` fuer die App) ──
+    //
+    // Im Scheibenschub stehen `ant_list=ANT1,ANT2,RX_A,RX_B,XVTA` (was
+    // die Maschine zum Empfang hat), `tx_ant_list=ANT1,ANT2,XVTA` (zum
+    // Senden) und `rxant=`/`txant=` (was gerade geschaltet ist). Die
+    // Listen sind Sache der Maschine, nicht der Scheibe -- jede Scheibe
+    // nennt dieselben. Die gestellte Antenne gilt nur fuer die
+    // Hauptscheibe; die Lauschscheibe ist oben schon abgefangen.
+    // Je SCHLUESSEL lesen: ein Teilschub ohne `ant_list` loescht nichts.
+    if (object.startsWith(QLatin1String("slice "))) {
+        auto liste = [](const QString& roh) {
+            QStringList out;
+            for (const QString& t : roh.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString n = t.trimmed();
+                if (!n.isEmpty() && !out.contains(n)) { out << n; }
+            }
+            return out;
+        };
+        bool listeNeu = false;
+        if (kv.contains(QStringLiteral("ant_list"))) {
+            const QStringList rx = liste(kv.value(QStringLiteral("ant_list")));
+            if (rx != m_flexRxAntennen || !m_flexAntennenGemeldet) {
+                m_flexRxAntennen = rx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (kv.contains(QStringLiteral("tx_ant_list"))) {
+            const QStringList tx = liste(kv.value(QStringLiteral("tx_ant_list")));
+            if (tx != m_flexTxAntennen || !m_flexAntennenGemeldet) {
+                m_flexTxAntennen = tx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (listeNeu) {
+            qCInfo(lcConnection).nospace()
+                << "Flex: Antennen RX " << m_flexRxAntennen.join(QLatin1Char(','))
+                << " / TX " << m_flexTxAntennen.join(QLatin1Char(','));
+            emit antennenListeGeaendert();
+        }
+        const QString nummer = object.section(QLatin1Char(' '), 1, 1);
+        if (!m_flexSliceId.isEmpty() && nummer == m_flexSliceId
+            && (kv.contains(QStringLiteral("rxant"))
+                || kv.contains(QStringLiteral("txant")))) {
+            emit flexSliceAntenneGemeldet(
+                kv.value(QStringLiteral("rxant")).trimmed(),
+                kv.value(QStringLiteral("txant")).trimmed());
+        }
+    }
+
     // ── Der Zweiton der Maschine (2026-11-01) ────────────────────────
     //
     // `transmit tune=0 tune_mode=single_tone` steht in jedem
@@ -9723,6 +9782,35 @@ void RadioModel::setFlexSliceMode(DSPMode mode)
     if (befehl.isEmpty()) { return; }
     m_flexConnection->sendCommand(befehl);
     flexAutoSqlNeuMessen("andere Betriebsart");
+}
+
+void RadioModel::setFlexSliceAntenna(const QString& antenna, bool senden)
+{
+    if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
+    if (m_flexSliceId.isEmpty()) { return; }
+    const QString befehl =
+        FlexCommandWire::setSliceAntennaCommand(m_flexSliceId, senden, antenna);
+    if (befehl.isEmpty()) { return; }
+    m_flexConnection->sendCommand(befehl,
+        [befehl](quint32 code, const QString& body) {
+            if (code != 0) {
+                qCWarning(lcConnection) << "Flex: Antenne nicht angenommen:"
+                                        << befehl << "->" << code << body;
+            }
+        });
+}
+
+QStringList RadioModel::verfuegbareAntennen(bool senden) const
+{
+    // Hat die Flex ihre Liste genannt, gilt ihre -- nicht eine eigene.
+    if (m_flexAntennenGemeldet) {
+        return senden ? m_flexTxAntennen : m_flexRxAntennen;
+    }
+    // Flex verbunden, Liste noch nicht da: nichts behaupten. ANT1..ANT3
+    // aus der Alex-Rechnung waeren hier falsch (die Flex hat kein ANT3).
+    if (istFlexVerbunden()) { return {}; }
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    return antennaLabelsFor(boardCapabilities(), sku, !senden);
 }
 
 void RadioModel::setFlexSliceFilter(int lowHz, int highHz)
@@ -18403,8 +18491,15 @@ bool RadioModel::lock(int rx) const
 }
 
 // ── Mute ────────────────────────────────────────────────────────────────────
-void RadioModel::setGlobalMute(bool on) { m_tciGlobalMute = on; }
-bool RadioModel::globalMute() const     { return m_tciGlobalMute; }
+void RadioModel::setGlobalMute(bool on)
+{
+    m_tciGlobalMute = on;
+    if (m_audioEngine) { m_audioEngine->setMasterMuted(on); }
+}
+bool RadioModel::globalMute() const
+{
+    return m_audioEngine ? m_audioEngine->masterMuted() : m_tciGlobalMute;
+}
 void RadioModel::setRxMute(int rx, bool on)
 {
     if (auto* s = sliceById(rx)) { s->setMuted(on); }

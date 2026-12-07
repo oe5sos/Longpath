@@ -53,6 +53,7 @@ in `sendetaste.js`, geprüft von `pruefe-sendetaste.mjs`.
 | `app.js`        | Anzeige und Bedienung. |
 | `rx-worklet.js` | Empfangston im Audio-Faden. Hülle um `ton-kern.js`. |
 | `ton-kern.js`   | Ringpuffer und Hochtastung. Wird von BEIDEN Tonwegen benutzt — dem Worklet und dem Ersatzweg (siehe unten), damit die Rechnung nicht zweimal dasteht und auseinanderläuft. |
+| `antenne.js`    | Antennenwahl (`antenna:`), die reinen Teile: Liste und Stand lesen, Pillentext, Ablehnungsgrund. Prüfstand `pruefe-antenne.mjs`. |
 | `attrappe.py`   | Prüfstand: ein TCI-Server aus Pappe, für Läufe ohne Funkgerät. |
 | `tls-einrichten.sh` | Legt die Zertifikate an, mit denen die Seite ein sicherer Kontext wird. Ohne sie gibt es am Telefon weder Mikrofon noch AudioWorklet. |
 | `kann-das-telefon.html` | Selbstauskunft eines Geräts: sicherer Kontext, AudioWorklet, WebCodecs, Bildschirmmaße. Meldet das Ergebnis an den Webserver, statt es abtippen zu lassen. |
