@@ -595,6 +595,28 @@ console.log('\nUmschalten Notebook ↔ Handy\n');
   pruefe('zurueck: Combined vollstaendig neu gebaut', n.comb);
 }
 
+// ── 7b. Stehwelle und S-Meter wie NeedleInstrument (Runde 94) ─────────────
+// Vorlage: NeedleInstrument/InstrumentPainter am Mac, offscreen gerendert.
+console.log('\nStehwelle und S-Meter wie am Mac\n');
+{
+  await groesse(1440, 900); await warte(800);
+  const z = await js(`const sv = document.getElementById('swrSvg'), gs = document.getElementById('gaugeSvg');
+    const lampe = [...sv.querySelectorAll('path')].find(p => (p.getAttribute('fill') || '').includes('lampe'));
+    const rot = [...sv.querySelectorAll('line')].filter(l => l.getAttribute('stroke') === '#a86b6d');
+    const zeiger = [...gs.querySelectorAll('line')].find(l => l.getAttribute('stroke-width') === '2.2');
+    const nabe = gs.querySelector('circle');
+    const r = gs.getBoundingClientRect();
+    return { lampe: lampe ? lampe.getAttribute('d') : '', rot: rot.length,
+      zeiger: !!zeiger, nabe: nabe && nabe.getAttribute('r'),
+      seiten: r.width / r.height, wert: getComputedStyle(document.getElementById('sval')).color };`);
+  pruefe('Lampe als Halbkreis mit gerader Unterkante (paintBacklight)', /Z$/.test(z.lampe) && z.lampe.includes(' A '), z.lampe);
+  pruefe('keine Schwellenmarke auf der Stehwelle (paintTrough)', z.rot === 0, String(z.rot));
+  pruefe('Zeiger 2,2 breit (paintNeedle)', z.zeiger);
+  pruefe('Nabe Radius 5 (paintHub)', z.nabe === '5', z.nabe);
+  pruefe('Bild im Seitenverhaeltnis der Mac-viewBox', Math.abs(z.seiten - 314.5 / 182.5) < 0.02, z.seiten.toFixed(3));
+  pruefe('Wert in kAmberText #d8a55f', z.wert === 'rgb(216, 165, 95)', z.wert);
+}
+
 // ── 8. Leistung bei 1024 Punkten ───────────────────────────────────────────
 console.log('\nLeistung bei 1024 Punkten (5 s)\n');
 {

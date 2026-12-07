@@ -1020,3 +1020,34 @@ Gemessen am laufenden Combined-Fenster (Zoom auf den Kopf) und gelesen in
   Die Schrift der nicht gewählten Reiter ist #9a999f statt #c8ccd2.
 
 Die Gegenprobe mit der alten Fassung fällt in allen sieben Punkten um.
+
+## Runde 94 — Stehwelle und S-Meter wie NeedleInstrument (07.12.)
+
+Martin: „S-Meter und Stehwelle sehen nach wie vor anders aus“ und „auch die
+Ziffern sehen komplett anders aus“. Vorlage war diesmal kein Foto. Ich habe
+`NeedleInstrument` selbst offscreen rendern lassen, mit einer vorübergehenden
+Sonde, die nicht committet ist. Bild: `94-instrumente-wie-mac.png`.
+
+- **Lampe hinter der Scheibe** (`paintBacklight`): Halbkreis mit Radius 1,15 R
+  und gerader Unterkante auf Höhe des Drehpunkts, 0,13 → 0,05 → 0. Ohne
+  Messwert hat sie die Stärke 0,85. Sie fehlte in der App; die Scheibe lief
+  dort spitz zum Drehpunkt.
+- **Glut** (`paintGlow`) mit 0,30 statt 0,16, nur mit Messwert.
+- **Keine Schwellenmarke** bei 2,5: Der Mac zeichnet sie nicht
+  (`paintTrough`, `Q_UNUSED`). LIM steht nur in der Fußzeile.
+- **Zeiger** 2,2 statt 3,2 breit. Die Kante ist 1,4 breit, in `lighter(135)`
+  und zur Seite der höheren Werte versetzt. **Nabe** mit Radius 5 und Strich 1.
+- **Ohne Funkgerät** steht der Zeiger matt (0,30, kTextScale) am Anschlag
+  (`setOffline`). Mit Gerät, aber ohne Messwert, bleibt er weg.
+- **Wert** in kAmberText #d8a55f statt #ee9a34. **Beschriftung** in #7e7e85
+  statt #909096.
+- **Safari:** Die Skalenziffern standen dort mit etwa 14 statt 9 px, der
+  Bogen war halb so breit. Die Schriftgröße misst jetzt die gezeichnete Box
+  (`getBoundingClientRect` statt `contentRect`). Das svg bekommt das
+  Seitenverhältnis der Mac-viewBox (314,5 : 182,5).
+- **PK im schmalen Panel:** Statt „PI“ wird PK ganz ausgeblendet, wenn es
+  nicht ganz passt.
+
+Prüfstand: neuer Abschnitt 7b in `pruefe-notebook.mjs`. Die Gegenprobe mit
+der alten Fassung fällt in 5 von 6 Punkten um. Das Seitenverhältnis stimmte
+in Chrome schon vorher, der Safari-Teil ist dort nicht prüfbar.

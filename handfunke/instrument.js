@@ -17,6 +17,9 @@ const NS = 'http://www.w3.org/2000/svg';
 // inset = kButtonBg #1a1a1e (die Rille, paintTrough) -- am Mac gemessen 06.12.
 const C = { face: '#7e7e85', arc: '#2c2c31', meas: '#d8a55f', dim: '#6b5630',
             danger: '#a86b6d', inset: '#1a1a1e' };
+// QColor::lighter(135) der Zeigerfarben (HSV: V * 1,35, ueber 255 geht es
+// von der Saettigung ab) -- die helle Kante auf der Zeigerflanke.
+const HELL = { '#d8a55f': '#ffd295', '#a86b6d': '#e39093', '#7e7e85': '#aaaab4' };
 const el = (t, a) => { const e = document.createElementNS(NS, t);
   for (const k in a) { e.setAttribute(k, a[k]); } return e; };
 
@@ -71,7 +74,12 @@ const macBeobachter = typeof ResizeObserver === 'function' ? new ResizeObserver(
     // 9 px Menlo wie monoFont(kFontCaption) am Mac. Das SVG skaliert mit
     // min(Breite, Hoehe) (preserveAspectRatio meet) -- vorher rechnete das
     // nur mit der Breite, und in der flachen Zelle wurden es 7,5 px.
-    const b = e.contentRect.width, h = e.contentRect.height;
+    // Die gezeichnete Box, nicht contentRect: Safari meldet fuer ein <svg>
+    // im ResizeObserver andere Masse als es zeichnet -- die Ziffern standen
+    // dort mit rund 14 statt 9 px auf dem Bogen (Martins Bild 07.12., Chrome
+    // war richtig).
+    const r = svg.getBoundingClientRect();
+    const b = r.width || e.contentRect.width, h = r.height || e.contentRect.height;
     const mass = h > 0 ? Math.min(b / MAC_BREITE, h / MAC_HOEHE) : b / MAC_BREITE;
     if (nb && mass > 0) { svg.style.setProperty('--tl', (9 / mass).toFixed(2) + 'px'); }
     else { svg.style.removeProperty('--tl'); }
@@ -96,21 +104,36 @@ export function zeiger(svg, cfg, kennung) {
     g.appendChild(el('stop', { offset: '0.72', 'stop-color': col, 'stop-opacity': o2 }));
     g.appendChild(el('stop', { offset: '1', 'stop-color': col, 'stop-opacity': o3 })); defs.appendChild(g); };
   grad('fade', C.meas, 0, '.10', '.26'); grad('fadeD', C.danger, 0, '.12', '.30');
-  const gg = el('radialGradient', { id: kennung + 'glow', cx: CX, cy: CY, r: R * 0.62, gradientUnits: 'userSpaceOnUse' });
-  gg.appendChild(el('stop', { offset: '0', 'stop-color': C.meas, 'stop-opacity': '.16' }));
-  gg.appendChild(el('stop', { offset: '0.55', 'stop-color': C.meas, 'stop-opacity': '.05' }));
-  gg.appendChild(el('stop', { offset: '1', 'stop-color': C.meas, 'stop-opacity': '0' })); defs.appendChild(gg);
-  const glow = el('path', { d: sector(R * 0.62, 0, D0, D1), fill: `url(#${kennung}glow)` }); svg.appendChild(glow);
+  // Die Lampe hinter der Scheibe (NeedleInstrument::paintBacklight): ein
+  // Halbkreis 0..180 Grad mit Radius 1,15 R, gerade Unterkante auf Hoehe des
+  // Drehpunkts, in der Messfarbe 0,13 -> 0,05 (bei 0,55) -> 0. Ohne Messwert
+  // Staerke 0,85. Sie fehlte in der App -- dort lag nur die kleine Glut, und
+  // die Scheibe lief spitz zum Drehpunkt statt flach (07.12., Martin:
+  // „S-Meter und Stehwelle sehen nach wie vor anders aus").
+  const lampeVerlauf = (id, col) => { const g = el('radialGradient', { id: kennung + id, cx: CX, cy: CY, r: R * 1.15, gradientUnits: 'userSpaceOnUse' });
+    g.appendChild(el('stop', { offset: '0', 'stop-color': col, 'stop-opacity': '.13' }));
+    g.appendChild(el('stop', { offset: '0.55', 'stop-color': col, 'stop-opacity': '.05' }));
+    g.appendChild(el('stop', { offset: '1', 'stop-color': col, 'stop-opacity': '0' })); defs.appendChild(g); };
+  lampeVerlauf('lampe', C.meas); lampeVerlauf('lampeD', C.danger);
+  const RL = R * 1.15;
+  const lampe = el('path', { d: `M ${CX - RL} ${CY} A ${RL} ${RL} 0 0 1 ${CX + RL} ${CY} Z`, fill: `url(#${kennung}lampe)`, opacity: '.85' });
+  svg.appendChild(lampe);
+  // Die Glut am Drehpunkt (InstrumentPainter::paintGlow, Intensitaet 0,30,
+  // Mitte 0,30 * 0,05/0,16), nur MIT Messwert.
+  const glutVerlauf = (id, col) => { const g = el('radialGradient', { id: kennung + id, cx: CX, cy: CY, r: R * 0.62, gradientUnits: 'userSpaceOnUse' });
+    g.appendChild(el('stop', { offset: '0', 'stop-color': col, 'stop-opacity': '.30' }));
+    g.appendChild(el('stop', { offset: '0.55', 'stop-color': col, 'stop-opacity': '.094' }));
+    g.appendChild(el('stop', { offset: '1', 'stop-color': col, 'stop-opacity': '0' })); defs.appendChild(g); };
+  glutVerlauf('glow', C.meas); glutVerlauf('glowD', C.danger);
+  const glow = el('path', { d: sector(R * 0.62, 0, D0, D1), fill: `url(#${kennung}glow)`, visibility: 'hidden' }); svg.appendChild(glow);
   svg.appendChild(el('path', { d: arc(R, D0, D1), fill: 'none', stroke: C.inset, 'stroke-width': W }));
   svg.appendChild(el('path', { d: arc(R + W / 2 - 1.1, D0, D1), fill: 'none', stroke: '#000', 'stroke-width': 2.2, opacity: '.75' }));
   // Kein eingefaerbter Bereich ab der Schwelle -- am Mac auf Wunsch des
   // Betreibers entfernt (InstrumentPainter.cpp, 2026-08-23: „dieses jeweilige
   // ende bitte immer weg"). Es bleibt eine duenne Schwellenmarke; was warnt,
   // ist der Zeiger, wenn er dort ankommt.
-  if (cfg.threshold != null) {
-    const a = deg(cfg.threshold), p1 = pt(R + W / 2, a), p2 = pt(R - W / 2, a);
-    svg.appendChild(el('line', { x1: p1[0].toFixed(1), y1: p1[1].toFixed(1), x2: p2[0].toFixed(1), y2: p2[1].toFixed(1), stroke: C.danger, 'stroke-width': 1.6, opacity: '.8' }));
-  }
+  // Auch die duenne Schwellenmarke zeichnet der Mac nicht (paintTrough laesst
+  // thresholdFraction ungenutzt); LIM steht nur in der Fusszeile.
   svg.appendChild(el('path', { d: arc(R, D0, D1), fill: 'none', stroke: C.arc, 'stroke-width': 1 }));
   const fill = el('path', { fill: `url(#${kennung}fade)` }); svg.appendChild(fill);
   // Zwei Teilungen, wenn es eine volle gibt: die knappe fuers Telefon
@@ -137,8 +160,11 @@ export function zeiger(svg, cfg, kennung) {
   };
   teilung(cfg.ticks, cfg.minor, cfg.voll ? 'tlK' : '');
   if (cfg.voll) { teilung(cfg.voll.ticks, cfg.voll.minor, 'tlV'); }
-  const edge = el('line', { stroke: C.meas, 'stroke-width': 1.8, opacity: '.75' });
-  const needle = el('line', { stroke: C.meas, 'stroke-width': 3.2, 'stroke-linecap': 'round' });
+  // Zeiger wie InstrumentPainter::paintNeedle: 2,2 breit, runde Enden, von
+  // 10 bis knapp unter die Rille; die Kante 1,4 breit in lighter(135) der
+  // Zeigerfarbe, um (2,2 - 1,4)/2 zur Seite der hoeheren Werte versetzt, ab 24.
+  const edge = el('line', { stroke: HELL[C.meas], 'stroke-width': 1.4, 'stroke-linecap': 'round' });
+  const needle = el('line', { stroke: C.meas, 'stroke-width': 2.2, 'stroke-linecap': 'round' });
   // Nachlaufzeiger wie am Mac (InstrumentPainter.cpp paintPeakNeedle):
   // kurzer Strich am aeusseren Rand, 13 Einheiten lang, 2 breit, matt
   // (kAmberDim, Deckkraft 0,6). Haltezeit wie PeakHold.h: 3 s, kein
@@ -146,17 +172,35 @@ export function zeiger(svg, cfg, kennung) {
   const spitzeStrich = el('line', { stroke: C.dim, 'stroke-width': 2, 'stroke-linecap': 'round', opacity: '.6', visibility: 'hidden' });
   svg.appendChild(spitzeStrich);
   svg.appendChild(edge); svg.appendChild(needle);
-  svg.appendChild(el('circle', { cx: CX, cy: CY, r: 7, fill: '#15151a', stroke: C.dim, 'stroke-width': 1.4 }));
+  // Nabe wie paintHub: Radius 5, Strich 1 in kAmberDim, Fuellung kTitleGradBot.
+  svg.appendChild(el('circle', { cx: CX, cy: CY, r: 5, fill: '#141417', stroke: C.dim, 'stroke-width': 1 }));
+  const setzeZeiger = (a, col, kante) => {
+    const n0 = pt(10, a), n1 = pt(R - W / 2 - 3, a);
+    needle.setAttribute('x1', n0[0].toFixed(2)); needle.setAttribute('y1', n0[1].toFixed(2));
+    needle.setAttribute('x2', n1[0].toFixed(2)); needle.setAttribute('y2', n1[1].toFixed(2)); needle.setAttribute('stroke', col);
+    const o = pt(0.4, a - 90), dx = o[0] - CX, dy = o[1] - CY;
+    const e0 = pt(24, a), e1 = pt(R - W / 2 - 3, a);
+    edge.setAttribute('x1', (e0[0] + dx).toFixed(2)); edge.setAttribute('y1', (e0[1] + dy).toFixed(2));
+    edge.setAttribute('x2', (e1[0] + dx).toFixed(2)); edge.setAttribute('y2', (e1[1] + dy).toFixed(2)); edge.setAttribute('stroke', kante);
+  };
   let pk = null, pkZeit = 0, letzter = null;
   // Einstellbar wie InstrumentApplet „Peak hold": Show, Hold 1/3/8 s, Reset.
   let haltenMs = SPITZE_HALTEN_MS, spitzeZeigen = true;
-  const update = (v) => {
+  const update = (v, offline = false) => {
     letzter = (v === null || v === undefined || isNaN(v)) ? null : v;
     if (v === null || v === undefined || isNaN(v)) {          // ohne Messung nur das Zifferblatt
-      fill.setAttribute('d', ''); needle.setAttribute('visibility', 'hidden'); edge.setAttribute('visibility', 'hidden');
-      spitzeStrich.setAttribute('visibility', 'hidden'); pk = null;   // wie PeakHold::forget()
-      glow.setAttribute('opacity', '.55'); return;
+      fill.setAttribute('d', ''); spitzeStrich.setAttribute('visibility', 'hidden'); pk = null;   // wie PeakHold::forget()
+      glow.setAttribute('visibility', 'hidden');
+      lampe.setAttribute('fill', `url(#${kennung}lampe)`); lampe.setAttribute('opacity', '.85');
+      // Ohne Funkgeraet ruht der Zeiger am Anschlag, matt (0,30, kTextScale);
+      // verbunden, aber ohne Messwert bleibt er weg (NeedleInstrument::paintInto).
+      if (offline) {
+        setzeZeiger(D0, C.face, HELL[C.face]);
+        for (const e of [needle, edge]) { e.removeAttribute('visibility'); e.setAttribute('opacity', '.3'); }
+      } else { needle.setAttribute('visibility', 'hidden'); edge.setAttribute('visibility', 'hidden'); }
+      return;
     }
+    needle.removeAttribute('opacity'); edge.removeAttribute('opacity');
     const jetzt = performance.now();
     if (pk === null || v >= pk || jetzt - pkZeit > haltenMs) { pk = v; pkZeit = jetzt; }
     if (spitzeZeigen && pk > v) {
@@ -169,13 +213,9 @@ export function zeiger(svg, cfg, kennung) {
     const a = deg(v), over = cfg.threshold != null && v > cfg.threshold, col = over ? C.danger : C.meas;
     fill.setAttribute('d', sector(R - W / 2 - 2, 12, D0, a));
     fill.setAttribute('fill', `url(#${kennung}${over ? 'fadeD' : 'fade'})`);
-    glow.setAttribute('opacity', over ? '.85' : '1');
-    const n0 = pt(10, a), n1 = pt(R - W / 2 - 3, a);
-    needle.setAttribute('x1', n0[0].toFixed(1)); needle.setAttribute('y1', n0[1].toFixed(1));
-    needle.setAttribute('x2', n1[0].toFixed(1)); needle.setAttribute('y2', n1[1].toFixed(1)); needle.setAttribute('stroke', col);
-    const e0 = pt(24, a), e1 = pt(R - W / 2 - 3, a);
-    edge.setAttribute('x1', e0[0].toFixed(1)); edge.setAttribute('y1', e0[1].toFixed(1));
-    edge.setAttribute('x2', e1[0].toFixed(1)); edge.setAttribute('y2', e1[1].toFixed(1)); edge.setAttribute('stroke', col);
+    glow.removeAttribute('visibility'); glow.setAttribute('fill', `url(#${kennung}${over ? 'glowD' : 'glow'})`);
+    lampe.setAttribute('fill', `url(#${kennung}${over ? 'lampeD' : 'lampe'})`); lampe.setAttribute('opacity', '1');
+    setzeZeiger(a, col, HELL[col]);
   };
   /** Die gehaltene Spitze (null ohne Messung) -- fuer „PK" in der Fusszeile. */
   update.spitze = () => (spitzeZeigen ? pk : null);

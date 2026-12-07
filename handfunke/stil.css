@@ -1492,6 +1492,10 @@ svg .tlK text{fill:#c4c4ca}
      (NeedleInstrument); die viewBox setzt instrument.js (macGroesse). */
   body.nb #instrumente #gaugeSvg,body.nb #instrumente #swrBox #swrSvg{
     width:100%!important;max-width:none!important;height:auto!important;margin:4px 0 0!important}
+  /* Festes Seitenverhaeltnis der Mac-viewBox (314,5 x 182,5, instrument.js
+     MAC_VIEWBOX): Safari gab dem svg mit height:auto eine andere Hoehe als
+     Chrome, der Bogen stand dort halb so breit (Martins Bild 07.12.). */
+  body.nb #instrumente #gaugeSvg,body.nb #instrumente #swrBox #swrSvg{aspect-ratio:314.5/182.5}
   /* Mass vom Mac: der Bogen ist knapp halb so breit wie das Panel (das
      Panel ist flach, der Radius kommt aus der Hoehe). 150 px Bild = viewBox
      328 -> 9 px Schrift sind dort 20 Einheiten. */
@@ -1500,9 +1504,12 @@ svg .tlK text{fill:#c4c4ca}
   body.nb #instrumente .meter,body.nb #instrumente .instr{padding-bottom:36px!important}
   body.nb #instrumente .kopf .chipw{font:600 22px/1 Menlo,ui-monospace,monospace!important;
     right:14px!important;bottom:8px!important}
+  /* Wert in der Messfarbe kAmberText wie InstrumentFooter (valueColour),
+     nicht im kraeftigeren --orT der Handy-Chips (am Mac gemessen 07.12.). */
+  body.nb #instrumente .kopf .chipw{color:#d8a55f}
   body.nb #instrumente .kopf .chipw.aus{color:#6b5630!important}
   body.nb #instrumente .meter::after,body.nb #swrBox::after{left:12px!important;bottom:14px!important;
-    font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.18em!important;color:#909096!important}
+    font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.18em!important;color:#7e7e85!important}
   /* PK/LIM jetzt als echtes Feld (#sPkLim, #swrPkLim), weil PK sich bewegt. */
 }
 /* Spot-Liste in der schmalen Spalte: ohne die Quellen-Spalte, sonst lief

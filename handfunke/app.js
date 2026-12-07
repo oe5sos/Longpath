@@ -1281,6 +1281,10 @@ const spec = new Float32Array(N);
 const glatt = new Float32Array(N);        // eigene FFT (Rückfall)
 let specServer = new Float32Array(0);     // fertig vom Server (Regelfall), Kurve
 let hatSpektrum = false;
+/** Kein Funkgeraet: kein I/Q seit 2 s -- dieselbe Bedingung wie „kein
+ *  Funkgerät verbunden" im Panadapter. Die Zeiger ruhen dann am Anschlag
+ *  (NeedleInstrument::setOffline, InstrumentApplet: nicht Connected). */
+const funkAus = () => !hatSpektrum || (performance.now() - letzteIq > 2000);
 // ── Mittelung wie Longpath am Mac (2026-12-04) ─────────────────────────────
 // Betreiber, zwei Bilder nebeneinander: „schön wäre es, wenn man keinen
 // unterschied zwischen longpath und app kennt". Am Mac lag das Rauschen bei
@@ -5159,6 +5163,12 @@ function pkRaum(pkId, wertId) {
   pkWertBreite[wertId] = Math.max(pkWertBreite[wertId] || 0, w.width);
   const rechts = Math.max(0, Math.round(box.right - w.right + pkWertBreite[wertId] + 14));
   if (pk.style.right !== rechts + 'px') { pk.style.right = rechts + 'px'; }
+  // Passt „PK S9+10" nicht ganz zwischen Beschriftung und Wert, lieber ganz
+  // weg als abgeschnitten -- im schmalen Panel stand sonst nur „PI" da
+  // (Martins Bild 07.12.).
+  const passt = pk.scrollWidth <= pk.clientWidth + 1;
+  const vis = passt ? '' : 'hidden';
+  if (pk.style.visibility !== vis) { pk.style.visibility = vis; }
 }
 
 function koppelGrund() {
@@ -5916,7 +5926,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     $('sval').title = (t[1] || '').trim();
     const w = parseFloat($('sbar').style.width) || 0;
     const dbmS = (link.ready && link.st.vfo[state.trx] && link.st.vfo[state.trx][0]) ? link.st.smeter[state.trx] : null;
-    zeigerS(dbmS === null || dbmS === undefined ? null : sEinheiten(dbmS));
+    zeigerS(dbmS === null || dbmS === undefined ? null : sEinheiten(dbmS), funkAus());
     // Dasselbe in der Frequenzzeile (aktualisiereAnzeigeSMeter): Text wie
     // sigFormat, Balken nach signalFraction (S9 bei 0,66), dBm daneben.
     {
@@ -5967,7 +5977,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
       zeigerW(Math.min(v, 3));
     } else {
       $('swrWert').textContent = '—';
-      zeigerW(null);
+      zeigerW(null, funkAus());
     }
     // Dasselbe SWR in der Frequenzzeile (PanadapterApplet::aktualisiereAnzeigeSwr):
     // ohne Messung „—" in kAmberDim, sonst Gruen, ab der Schwelle 2,5
