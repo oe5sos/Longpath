@@ -64,6 +64,23 @@ console.log('\nSchnitt an der Fenstergrenze');
   pruefe('nach 120 s weg', lokal.spotZeilen('LONGPATH', 14074000).length === 0);
 }
 
+console.log('\nEin Rufzeichen eine Zeile');
+{
+  let uhr = 1_800_000_000_000;
+  const lokal = new Ft8Lokal({ jetzt: () => uhr, worker: () => ({ postMessage: () => {} }) });
+  lokal._ergebnis({ modus: 'FT8', dial: 14074000, grenze: uhr - 1000, funde: [
+    { text: 'CQ OE5SOS JN78', freqHz: 1000, dtS: 0, snrDb: -15 },
+    { text: 'CQ OE5SOS JN78', freqHz: 2000, dtS: 0, snrDb: -8 },
+    { text: 'CQ DL1ABC JO50', freqHz: 1500, dtS: 0, snrDb: -12 }] });
+  let z = lokal.spotZeilen('LONGPATH', 14074000);
+  pruefe('im Fenster: je Ruf eine Zeile', z.length === 2, JSON.stringify(z.map((x) => x.ruf)));
+  pruefe('im Fenster: der staerkste', (z.find((x) => x.ruf === 'OE5SOS') || {}).hz === 14076000);
+  lokal._ergebnis({ modus: 'FT8', dial: 14074000, grenze: uhr + 14000, funde: [
+    { text: 'DL1ABC OE5SOS RR73', freqHz: 900, dtS: 0, snrDb: -20 }] });
+  z = lokal.spotZeilen('LONGPATH', 14074000);
+  pruefe('naechstes Fenster: der juengste ersetzt', z.length === 2 && (z.find((x) => x.ruf === 'OE5SOS') || {}).hz === 14074900);
+}
+
 console.log('\nWorker antwortet nicht');
 {
   let uhr = 1_800_000_000_000;

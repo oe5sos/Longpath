@@ -2726,7 +2726,7 @@ function zeichneBild() {
     // Beschriftung (marken: hoechstens drei Reihen). Die angetippte muss man
     // aber finden -- also eigene Marke, erste Reihe, ueber allen anderen.
     const gesucht = ft8Markiert && performance.now() < ft8Markiert.bis
-      ? spotZeilen.find((z) => z.ruf === ft8Markiert.ruf) : null;
+      ? alleSpots().find((z) => z.ruf === ft8Markiert.ruf) : null;
     const spanneH = bildSpanneHz(192000);
     if (gesucht && mitteSpot && spanneH > 0) {
       const anteil = (gesucht.hz - mitteSpot) / spanneH + 0.5;
@@ -3839,11 +3839,21 @@ function hzAusEingabe(roh) {
 // dann hat sich der Ausschnitt verschoben und die alten Marken sitzen falsch.
 const spotSammler = new Sammelstelle();
 let spotZeilen = [];      // zuletzt vollstaendig empfangene Liste
+// Runde 103: Am Mac legt Longpath seine FT8-Funde ins SpotModel -- sie stehen
+// als Marken im Panadapter und in der Spot List, nicht nur in der FT8-Liste.
+// Dekodiert die App selbst (Flex-Bruecke, Runde 102), gilt dasselbe fuer ihre
+// Funde. Schickt Longpath eigene (Quelle LONGPATH), gelten nur diese.
+function alleSpots() {
+  if (spotZeilen.some((z) => z && z.quelle === FT8_QUELLE)) { return spotZeilen; }
+  const lokal = ft8Lokal.spotZeilen(FT8_QUELLE, link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0);
+  return lokal.length ? spotZeilen.concat(lokal) : spotZeilen;
+}
 // Runde 85: Spots je Quelle im ⚙ (PanadapterApplet::addSpotSourceMenu,
 // SpotSourceVisible/<Quelle>) -- nur das Bild, die Spot List zeigt alle.
 const spotsSichtbar = () => {
   const aus = (anzeigeOpt.spotsAus || []);
-  return aus.length ? spotZeilen.filter((z) => !aus.includes((z.quelle || '').toUpperCase())) : spotZeilen;
+  const alle = alleSpots();
+  return aus.length ? alle.filter((z) => !aus.includes((z.quelle || '').toUpperCase())) : alle;
 };
 let spotMarken = [];
 let spotGruppen = [];     // die "+N"-Abzeichen: { kasten, spots }      // daraus gerechnet, in Canvas-Einheiten
@@ -4110,8 +4120,7 @@ function zeichneFt8() {
   const nachlauf = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
   // Longpaths eigene Funde zuerst; die der App nur, wo Longpath keine
   // liefert (an der Flex-Bruecke). Je Rufzeichen gewinnt der jüngste.
-  const vonLongpath = spotZeilen.some((z) => z && z.quelle === FT8_QUELLE);
-  const liste = ft8Liste(vonLongpath ? spotZeilen : spotZeilen.concat(ft8Lokal.spotZeilen(FT8_QUELLE, dial)), dial);
+  const liste = ft8Liste(alleSpots(), dial);
   const feld = $('ft8Feld');
   feld.hidden = liste.length === 0;
   if (!liste.length) { return; }
@@ -6197,7 +6206,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
   swrMeter: { lesen: () => Object.assign({}, wOpt), setzen: wOptSetzen, zuruecksetzen: () => wOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile, durchlass: DURCHLASS_SCHEMEN },
-  spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
+  spots: () => alleSpots(), spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); },
   spotMenue: (z, x, y) => spotMenueZeigen(z, x, y, true),
   // SQL und AGC-T als Schieber im Combined (2026-12-03): dieselben Grenzen
   // und Befehle wie das Reglerblatt -- erst beim Aufruf gelesen.

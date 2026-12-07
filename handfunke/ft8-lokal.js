@@ -186,9 +186,17 @@ export class Ft8Lokal {
         zeit: d.grenze,
       });
     }
-    // Jüngster Fund je Rufzeichen gewinnt.
-    const alt = this.zeilen.filter((z) => !neu.some((n) => n.ruf === z.ruf));
-    this.zeilen = alt.concat(neu);
-    this.beiFund(neu);
+    // Ein Rufzeichen eine Zeile: im selben Fenster der staerkste Fund, ueber
+    // die Fenster der juengste (sonst stuende es in der Spot List und im
+    // Panadapter mehrfach).
+    const jeRuf = new Map();
+    for (const n of neu) {
+      const da = jeRuf.get(n.ruf);
+      if (!da || n.snr > da.snr) { jeRuf.set(n.ruf, n); }
+    }
+    const frisch = [...jeRuf.values()];
+    const alt = this.zeilen.filter((z) => !jeRuf.has(z.ruf));
+    this.zeilen = alt.concat(frisch);
+    this.beiFund(frisch);
   }
 }
