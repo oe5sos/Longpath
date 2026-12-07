@@ -811,6 +811,23 @@ private slots:
         QCOMPARE(spy.first().at(1).toBool(), true);
     }
 
+    // Verbunden, aber noch kein Bild: die Kachel sagt es. Sobald die erste
+    // Zeile kommt, verschwindet der Hinweis.
+    void wartetAufBildHinweisBisZurErstenZeile()
+    {
+        KiwiHearingDialog d;
+        KiwiHearingRow r;
+        r.id = QStringLiteral("w.example:8073");
+        r.name = QStringLiteral("W");
+        r.connected = true;
+        d.setRows({r});
+        QVERIFY(d.subTextForTest(r.id).contains(QStringLiteral("waiting for picture")));
+
+        QVector<float> bins(64, -100.0f);
+        d.pushWaterfallRow(r.id, bins, 14.0e6, 14.1e6);
+        QVERIFY(!d.subTextForTest(r.id).contains(QStringLiteral("waiting for picture")));
+    }
+
     void gleicheZeilenZeichnenNichtNeuAberAenderungKommtAn()
     {
         KiwiHearingDialog dlg;

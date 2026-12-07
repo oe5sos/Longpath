@@ -455,8 +455,16 @@ bool KiwiWaterfallStripWidget::soundActive() const { return m_soundButton->isChe
 
 void KiwiWaterfallStripWidget::setPowered(bool on)
 {
-    const QSignalBlocker blocker(m_powerButton);
-    m_powerButton->setChecked(on);
+    {
+        const QSignalBlocker blocker(m_powerButton);
+        m_powerButton->setChecked(on);
+    }
+    // Aus: kein Ton moeglich, der Knopf ist grau (Betreiber 2026-12-07).
+    m_soundButton->setEnabled(on);
+    if (!on) {
+        const QSignalBlocker blocker(m_soundButton);
+        m_soundButton->setChecked(false);
+    }
 }
 
 void KiwiWaterfallStripWidget::loadOptions()
