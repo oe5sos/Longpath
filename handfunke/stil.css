@@ -2302,10 +2302,14 @@ body.nb #dtRechts > #dtCombined:not(.dtMass){flex:1 1 auto;min-height:0}
    volle Höhe und drückten FT8 und Spots auf 0. Die Bögen werden jetzt mit
    der Fensterhöhe kleiner (viewBox bleibt, das Bild zentriert sich), damit
    unten gut 240 px für die beiden Listen bleiben. Bei 900 px Höhe (153 px Bogen) ändert
-   sich nichts. */
+   sich nichts.
+   Runde 95 (07.12.): 594 px war zu streng -- in Martins Safari (1470 x 744)
+   blieb der Bogen 75 px hoch und halb so breit wie das Panel, am Mac fuellt
+   er die Breite. Jetzt 440 px: bei 744 px Hoehe fuellt er die Breite, die
+   Listen behalten darunter noch Platz. */
 @media (min-width: 900px){
   body.nb #instrumente #gaugeSvg,body.nb #instrumente #swrBox #swrSvg{
-    max-height:max(70px, calc((100vh - 594px) / 2))!important}
+    max-height:max(70px, calc((100vh - 440px) / 2))!important}
 }
 /* Kopfzeile des Panadapters bricht nicht um, sie kürzt mit „…“. */
 body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
