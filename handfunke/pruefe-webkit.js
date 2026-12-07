@@ -11,7 +11,10 @@ if (!localStorage.getItem('handfunke.adresse')) {
 const zeilen = [];
 const pruefe = (name, ok, text = '') => zeilen.push(`${ok ? '  ok   ' : '  FEHLT'} ${name}${text ? ': ' + text : ''}`);
 await warte(2500);
-[...document.querySelectorAll('#modes .chip')].find((c) => c.textContent === 'FT8').click();
+// FT8 steht nur im Notebook-Layout als eigener Knopf; schmal (Tablet,
+// Telefon) gibt es ihn nicht -- dann ohne Moduswechsel weiter.
+const ft8Knopf = [...document.querySelectorAll('#modes .chip')].find((c) => c.textContent === 'FT8');
+if (ft8Knopf) { ft8Knopf.click(); } else { zeilen.push('  --    kein FT8-Knopf in dieser Breite, Modus bleibt'); }
 await warte(3000);
 let n = 0; const t0 = performance.now();
 await new Promise((ok) => { const f = () => { n++; if (performance.now() - t0 < 1000) { requestAnimationFrame(f); } else { ok(); } }; requestAnimationFrame(f); setTimeout(ok, 2000); });
