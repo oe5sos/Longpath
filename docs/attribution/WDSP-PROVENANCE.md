@@ -301,6 +301,16 @@ die Dateien bleiben, wo sie waren (v1.29 bzw. der PureSignal-3-Satz vom
 | `third_party/wdsp/src/wisdom.c` | `WDSPwisdom`: NULL-Verzeichnis abgewiesen und die Pfadlaenge ueber `snprintf` gebunden (vorher `strcpy` + `strncat`). Unser Dateiname `wdspWisdom00` bleibt -- upstream schreibt `wdspWisdom01` | `wdsp 2.11/Source/wisdom.c:49` | 2026-10-31 |
 | `third_party/wdsp/src/cfcomp.c` | Sinngemaess, nicht wortgleich: upstream bindet `SetTXACFCOMPprofile` gegen `a->max_freqs`, das unser Setzer gar nicht hat (er legt jedes Feld auf `nfreqs` neu an, siehe den Teilabgleich vom 2026-04-30 oben). Geblieben ist, was auch bei uns traegt: `nfreqs < 1` liess `calc_comp` `a->G[-1]` lesen, ein Nullzeiger `memcpy` aus NULL | `wdsp 2.11/Source/cfcomp.c:599,621,639` | 2026-10-31 |
 
+Nachtrag 2026-12-07, nicht aus 2.11 (dort steht die alte Zeile noch):
+
+| File | Was uebernommen wurde | Source | Date |
+| --- | --- | --- | --- |
+| `third_party/wdsp/src/cfcomp.c` | `calc_cfcomp`: der Eingangsring war bei `incr < bsize < fsize` (TX "Buffer Size" 1024) um einen Vorschub zu klein, neue Werte ueberschrieben ungelesene. Eine Bedingung; Pruefstand `tst_wdsp_cfc_blockgroesse` | deskHPSDR (dl1bz) `2f69d0c`, `wdsp-2.11/cfcomp.c`, nach einem Hinweis von Warren Pratt NR0V | 2026-12-07 |
+
+`emnr.c` hat dieselbe Bedingung. Mit den waehlbaren Blockgroessen
+(64..1024, Rahmen 4096, Vorschub 1024) ist sie dort nicht erreichbar und
+bleibt unveraendert.
+
 **Bewusst NICHT uebernommen:**
 
 * Die **NNR-Netze fuer CW** (`nnr_model_2.c`, `nnr_model_3.c`, `nnrbypass.{c,h}`,
