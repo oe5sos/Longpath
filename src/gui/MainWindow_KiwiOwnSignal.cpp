@@ -646,8 +646,12 @@ void MainWindow::kiwiReplayTxEdge(bool sending, int delayMs, bool delayMeasured)
 void MainWindow::startKiwiReplayPlayback()
 {
     m_kiwiReplay.finish(m_kiwiReplaySkipMs);
+    // Eine laufende Kiwi-Aufnahme bleibt allein hoerbar (2026-12-07): das
+    // Nachhoeren darf dann keinen Kiwi wieder einschalten.
     if (!m_kiwiReplay.isPlaying() || !m_kiwiOwnSignalOn || !m_kiwiSdrManager
-        || !m_radioModel || m_kiwiUserMuted.contains(m_kiwiOwnProfileId)) {
+        || !m_radioModel || m_kiwiUserMuted.contains(m_kiwiOwnProfileId)
+        || !m_kiwiPlayingId.isEmpty()
+        || !m_kiwiSdrManager->isProfilePowered(m_kiwiOwnProfileId)) {
         stopKiwiReplay();
         return;
     }

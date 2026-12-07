@@ -1553,7 +1553,8 @@ void MainWindow::stopKiwiRecordingPlayback()
         if (AudioEngine* audio = m_radioModel->audioEngine()) {
             for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
                 const int slice = m_kiwiSdrManager->assignedSliceForProfile(pr.id);
-                if (slice >= 0 && !m_kiwiUserMuted.contains(pr.id)) {
+                if (slice >= 0 && !m_kiwiUserMuted.contains(pr.id)
+                    && m_kiwiSdrManager->isProfilePowered(pr.id)) {
                     audio->setKiwiSdrAudioSourceEnabled(slice, true);
                 }
             }
