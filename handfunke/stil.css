@@ -2583,3 +2583,8 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
   border:1px solid #2c2c31;box-shadow:0 4px 14px rgba(0,0,0,.5);font:13px -apple-system,system-ui,sans-serif;color:#dcdce1}
 .modusZeile{padding:4px 20px;line-height:16px;cursor:default;white-space:nowrap}
 .modusZeile:hover{background:#2d5885;color:#fff}
+/* Schritt wie Longpath (2026-12-07): 10 Hz 100 Hz 1 kHz und „…". Das „…"
+   gibt es nur am Notebook; LOCK steht dort im Combined (.dtSchloss). */
+#schritte .chip.mehrSchritt{display:none}
+body.nb #dtBar #schritte .chip.mehrSchritt{display:flex}
+body.nb #dtBar #schritte .chip.sperre{display:none}

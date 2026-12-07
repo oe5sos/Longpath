@@ -536,6 +536,8 @@ function mehrPille(offen, umschalten) {
 // „cw“ und „nfm“ sind die Namen, die andere Geräte (Flex) dafür schicken.
 const MODUS_REIHE = ['lsb', 'usb', 'cwl', 'cw', 'cwu', 'am', 'sam', 'fm', 'nfm', 'digl', 'digu', 'dsb'];
 const DIGI_PILLEN = ['FT8', 'FT4', 'FT2', 'RTTY'];
+// Bänder in Longpaths Reihenfolge (CommandBar::buildBandGroup, m_allBands).
+const BAND_REIHE = ['160', '80', '60', '40', '20', '15', '30', '10', '6', '17', '12'];
 // Anrufstellen aus src/core/DigiFrequenzen.cpp (kStellen, kFt2Weitere),
 // Hz, 0 = keine. Spalten FT8, FT4, FT2.
 const DIGI_STELLEN = {
@@ -591,15 +593,19 @@ function digiDruecken(d) {
 }
 // Das „…" am Notebook: ein Menü mit den übrigen Betriebsarten wie am Mac.
 function modusMenue(knopf, pillen) {
+  pillenMenue(knopf, 'modes', pillen.map((p) => [p.textContent, () => p.click()]));
+}
+// Ein „…"-Menü im Stil von Longpaths QMenu: eintraege = [[Text, Tun], …].
+function pillenMenue(knopf, von, eintraege) {
   const alt = document.querySelector('.modusMenue');
-  if (alt) { alt.remove(); if (alt.dataset.von === 'modes') { return; } }
+  if (alt) { alt.remove(); if (alt.dataset.von === von) { return; } }
   const menue = document.createElement('div');
-  menue.className = 'modusMenue'; menue.dataset.von = 'modes';
-  for (const p of pillen) {
+  menue.className = 'modusMenue'; menue.dataset.von = von;
+  for (const [text, tun] of eintraege) {
     const z = document.createElement('div');
     z.className = 'modusZeile';
-    z.textContent = p.textContent;
-    z.onclick = () => { menue.remove(); p.click(); };
+    z.textContent = text;
+    z.onclick = () => { menue.remove(); tun(); };
     menue.appendChild(z);
   }
   const r = knopf.getBoundingClientRect();
@@ -698,7 +704,18 @@ function zeichneBedienung() {
   const idx = Math.max(0, BAENDER.findIndex(b => hz >= b.von && hz <= b.bis));
   const baenderOffen = breit || state.alleBaender;
   const von = Math.min(Math.max(0, idx - 2), BAENDER.length - 5);
-  const sicht = baenderOffen ? BAENDER : BAENDER.slice(von, von + 5);
+  let sicht = baenderOffen ? BAENDER : BAENDER.slice(von, von + 5);
+  // Notebook wie CommandBar::buildBandGroup (2026-12-07): fünf vorne in
+  // Longpaths Reihenfolge (160 80 60 / 40 20), der Rest hinter „…"; das
+  // eingestellte Band tritt an die fünfte Stelle.
+  let baenderMehr = [];
+  if (breit) {
+    const reihe = BAND_REIHE.map((n) => BAENDER.find((b) => b.n === n)).filter(Boolean);
+    sicht = reihe.slice(0, 5);
+    const aktiv = BAENDER.find((b) => hz >= b.von && hz <= b.bis);
+    if (aktiv && !sicht.includes(aktiv)) { sicht[4] = aktiv; }
+    baenderMehr = reihe.filter((b) => !sicht.includes(b));
+  }
   const bandSchl = sicht.map(b => b.n).join(',') + '|' + idx + '|' + baenderOffen + breit;
   if (bandSchl !== $('bands').dataset.schl) {
     $('bands').dataset.schl = bandSchl;
@@ -713,6 +730,17 @@ function zeichneBedienung() {
         if (state.alleBaender) { state.alleBaender = false; $('bands').dataset.schl = ''; zeichneBedienung(); } };
       $('bands').appendChild(el);
     });
+    if (breit) {
+      const mehr = document.createElement('div');
+      mehr.className = 'chip mehrBand';
+      mehr.textContent = '…';
+      mehr.setAttribute('aria-label', 'Weitere Bänder');
+      mehr.onclick = (e) => {
+        e.stopPropagation();
+        pillenMenue(mehr, 'bands', baenderMehr.map((b) => [b.n + 'm', () => bandDruecken(b)]));
+      };
+      $('bands').appendChild(mehr);
+    }
     if (!breit) {
       $('bands').appendChild(mehrPille(state.alleBaender, () => {
         state.alleBaender = !state.alleBaender; $('bands').dataset.schl = ''; zeichneBedienung();
@@ -5798,10 +5826,19 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
 // NUR vom Server (Init-Burst und Gegenmeldung); die Seite schaltet nichts
 // lokal um, damit sie nie etwas anderes zeigt, als Longpath tut.
 const SCHRITTE = [[10, '10 Hz'], [100, '100 Hz'], [1000, '1 kHz']];
-const schrittText = (hz) => (SCHRITTE.find(([h]) => h === hz) || [0, hz + ' Hz'])[1];
+// Der Rest hinter „…" am Notebook, wie CommandBar::buildStepGroup (m_allSteps).
+const SCHRITTE_MEHR = [[50, '50 Hz'], [500, '500 Hz'], [5000, '5 kHz'], [9000, '9 kHz'], [10000, '10 kHz']];
+const SCHRITTE_ALLE = SCHRITTE.concat(SCHRITTE_MEHR);
+const schrittText = (hz) => (SCHRITTE_ALLE.find(([h]) => h === hz) || [0, hz + ' Hz'])[1];
 function schrittSetzen(hz) {
   kFeinHz = hz;
   try { localStorage.setItem('handfunke.schritt', String(hz)); } catch (e) {}
+  // Wie am Mac: ein Schritt aus dem „…" tritt an die dritte Stelle.
+  const pillen = [...$('schritte').querySelectorAll('.chip[data-hz]')];
+  if (pillen.length && !pillen.some((c) => Number(c.dataset.hz) === hz)) {
+    const letzte = pillen[pillen.length - 1];
+    letzte.dataset.hz = String(hz); letzte.textContent = schrittText(hz);
+  }
   $('schritte').querySelectorAll('.chip').forEach((c) =>
     c.classList.toggle('on', Number(c.dataset.hz) === hz));
   const sp = document.querySelector('.feinschritt span');
@@ -5812,7 +5849,18 @@ function schrittSetzen(hz) {
 for (const [hz, t] of SCHRITTE) {
   const c = document.createElement('button');
   c.type = 'button'; c.className = 'chip'; c.textContent = t; c.dataset.hz = String(hz);
-  c.addEventListener('click', () => schrittSetzen(hz));
+  c.addEventListener('click', () => schrittSetzen(Number(c.dataset.hz)));
+  $('schritte').appendChild(c);
+}
+// „…" (nur am Notebook sichtbar, stil.css): alle Schritte als Menü.
+{
+  const c = document.createElement('button');
+  c.type = 'button'; c.className = 'chip mehrSchritt'; c.textContent = '…';
+  c.setAttribute('aria-label', 'Weitere Schritte');
+  c.addEventListener('click', (e) => {
+    e.stopPropagation();
+    pillenMenue(c, 'schritte', SCHRITTE_ALLE.map(([hz, t]) => [t, () => schrittSetzen(hz)]));
+  });
   $('schritte').appendChild(c);
 }
 // LOCK sitzt bei den Schritten: beides regelt, wie die Frequenz sich
@@ -5832,7 +5880,7 @@ for (const [hz, t] of SCHRITTE) {
 {
   let gemerkt = 100;
   try { gemerkt = Number(localStorage.getItem('handfunke.schritt')) || 100; } catch (e) {}
-  schrittSetzen(SCHRITTE.some(([h]) => h === gemerkt) ? gemerkt : 100);
+  schrittSetzen(SCHRITTE_ALLE.some(([h]) => h === gemerkt) ? gemerkt : 100);
 }
 
 const VERSATZ_MAX = 10000;   // RxApplet.cpp: std::clamp(..., -10000, 10000)
