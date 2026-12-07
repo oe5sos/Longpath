@@ -34,7 +34,11 @@
 html,body{width:100%;height:100vh;height:100dvh}
 body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
      overflow-x:hidden;overflow-y:auto}
-.scope{position:relative;touch-action:none}
+/* pan-y (2026-11-30, vorher none): waagrecht gehoert der Finger dem
+   Abstimmen, senkrecht der Seite. Mit none fing das Bild -- am iPhone fast
+   ein Drittel der Hoehe -- jeden Wisch ab: wer dort zum Scrollen ansetzte,
+   stimmte stattdessen ab, und die Seite stand. */
+.scope{position:relative;touch-action:pan-y}
 .scope canvas{width:100%;height:auto}
 /* Abstimmstrich in der Mitte — dort sitzt die Empfangsfrequenz.
    Der Kopf leuchtet leise, wie alles Anfassbare in dieser Gestaltung: er
@@ -127,12 +131,9 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <!-- Der Durchlass liegt UNTER dem Abstimmstrich: er sagt, was zu hoeren
        ist, der Strich sagt, worauf abgestimmt ist. -->
   <div class="durchlass" id="durchlass"></div>
-  <!-- Filterkanten zum Ziehen (2026-11-25), wie „Bandwidth Filter" am Mac.
-       Eigene Elemente ueber dem Bild; ihre Beruehrungen halten sie von der
-       Abstimmgeste fern (app.js, filterKanten). -->
-  <div class="kante" id="kanteLo" aria-label="untere Filterkante ziehen"></div>
-  <div class="kante" id="kanteHi" aria-label="obere Filterkante ziehen"></div>
-  <div class="kantenWert" id="kantenWert"></div>
+  <!-- Bandstapel (2026-11-30): wohin ein Banddruck gefuehrt hat, wie der
+       Hinweis am Mac. Verschwindet nach zweieinhalb Sekunden. -->
+  <div class="bandStapel" id="bandStapel"></div>
   <div class="cursor"></div>
   <!-- Feinschritt: liegt IM Bild, rechts oben, und haelt seine Beruehrungen
        von der Abstimmgeste darunter fern (app.js). -->
@@ -194,6 +195,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <div class="ft8Liste" id="ft8Liste" role="list"></div>
 </div>
 
+<!-- Speicherkanaele (2026-11-30): die Speicher des Geraets (an der Flex ihre
+     eigenen, ueber die Bruecke). Unsichtbar, solange keiner gemeldet ist;
+     ein Tipp auf eine Zeile ruft ihn ab (memory_recall:). -->
+<div class="feld schicht" id="memFeld" hidden>
+  <div class="caps ft8Kopf" id="memKopf"><span>Speicher</span><b id="memAnzahl"></b><span class="chev" id="memChev">▸</span></div>
+  <div class="ft8Liste" id="memListe" role="list"></div>
+  <div class="memMeldung" id="memMeldung"></div>
+</div>
+
 <!-- Betriebsart und Band gehoeren zusammen (was hoere ich, und wo) — darum
      ein Panel. app.js fuellt unveraendert #modes und #bands. -->
 <div class="feld schicht">
@@ -201,6 +211,15 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <div class="chips" id="modes"></div>
   <div class="caps">Band</div>
   <div class="chips" id="bands"></div>
+  <!-- Antenne (2026-11-29, Entwurf A): eine Pille, RX und TX darauf; ein
+       Tipp oeffnet die Auswahl. Bleibt weg, bis Longpath eine Liste meldet
+       (`antenna_list:`); ein aelteres Longpath bekommt einen leisen Hinweis.
+       Am Desktop wandert die Zeile nach „Combined" (desktop.js). -->
+  <div class="caps" id="antCaps" hidden>Antenne</div>
+  <div class="antZeile" id="antZeile" hidden>
+    <button type="button" class="chip antPille" id="antPille" aria-haspopup="dialog">—</button>
+    <span class="antHinweis" id="antHinweis"></span>
+  </div>
 </div>
 
 <div class="sliders schicht">
@@ -208,6 +227,16 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     <span class="caps">AF</span>
     <div class="track" id="afTrack"><i id="afFill" style="width:0%"></i><b id="afKnob" style="left:0%"></b></div>
     <span class="v" id="afVal">—</span>
+    <!-- Lautsprecher der STATION (2026-11-30): AF regelt nur das Telefon;
+         dieser Knopf schaltet am Mac den Hauptausgang stumm, wie dort der
+         Lautsprecherknopf (TCI mute:). Der Ton zur App laeuft weiter. -->
+    <button class="stationLs" id="stationLs" aria-label="Lautsprecher der Station stummschalten"
+            title="Lautsprecher der Station"><svg viewBox="0 0 20 16" width="20" height="16"
+      aria-hidden="true"><path d="M2 5.5h3.2L9.5 2v12L5.2 10.5H2z" fill="currentColor"/>
+      <path class="welle" d="M12.5 5.2a3.6 3.6 0 0 1 0 5.6M14.8 3a6.6 6.6 0 0 1 0 10"
+        fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      <path class="strich" d="M12 4.5l6 7M18 4.5l-6 7" fill="none" stroke="currentColor"
+        stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </div>
   <div class="sl">
     <span class="caps">PWR</span>
@@ -265,18 +294,11 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 <div class="feld schicht rotor" id="rotorFeld" hidden>
   <div class="caps rotorKopf" id="rotorKopf"><span>Rotor</span><b id="rotorKopfGrad"></b><span class="chev" id="rotorChev">▸</span></div>
   <div class="rotorreihe">
-    <svg id="rotorScheibe" class="scheibe" viewBox="-110 -110 220 220"
-         aria-label="Rotorscheibe, antippen waehlt eine Richtung">
-      <circle class="ring" cx="0" cy="0" r="92"/>
-      <g class="striche" id="rotorStriche"></g>
-      <text class="himmel" x="0"    y="-70">N</text>
-      <text class="himmel" x="74"   y="7">O</text>
-      <text class="himmel" x="0"    y="82">S</text>
-      <text class="himmel" x="-74"  y="7">W</text>
-      <line class="nadel" id="rotorNadel" x1="0" y1="0" x2="0" y2="-82"/>
-      <line class="ziel"  id="rotorZiel"  x1="0" y1="0" x2="0" y2="-92" hidden/>
-      <circle class="nabe" cx="0" cy="0" r="5"/>
-    </svg>
+    <!-- Zifferblatt baut instrument.js kompassRund(), derselbe Kompass wie in
+         der Instrumentenzeile (Martins Wahl, 2026-11-29); app.js legt die
+         gewaehlte Richtung (rotorZiel) darueber. -->
+    <svg id="rotorScheibe" class="scheibe" viewBox="-118 -118 236 236"
+         aria-label="Rotorscheibe, antippen waehlt eine Richtung"></svg>
     <div class="rotorwerte">
       <div class="gradAn" id="rotorGrad">—</div>
       <div class="rotorMeldung" id="rotorMeldung"></div>
@@ -297,6 +319,7 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
     <button id="rotorPeilen" class="rotorPeilen" type="button">PEILEN</button>
   </div>
   <div class="ft8Peil rotorPeil" id="rotorPeil" hidden></div>
+  <button id="rotorZu" class="rotorZu" type="button">SCHLIESSEN</button>
 </div>
 
 <div class="txrow">
@@ -329,6 +352,20 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   <span id="onAir">● on air</span>
 </footer>
 
+<!-- Regler-Blatt (2026-11-30): SQL-Schwelle und AGC-T stellen. Lang
+     druecken oder Rechtsklick auf SQL, Tipp auf den AGC-Wert. -->
+<div id="regler">
+  <div class="karte">
+    <h1 id="reglerTitel">SQL</h1>
+    <div class="wert" id="reglerWert">−30 dB</div>
+    <input id="reglerSchieber" type="range" min="-140" max="0" step="1">
+    <div class="reihe">
+      <button id="reglerAb" class="still">−</button>
+      <button id="reglerAuf" class="still">+</button>
+      <button id="reglerOk">Fertig</button>
+    </div>
+  </div>
+</div>
 <div id="qsy">
   <div class="karte">
     <h1>FREQUENZ</h1>
@@ -437,5 +474,16 @@ body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
        src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA="></audio>
 <script src="ton-kern.js"></script>
 <script type="module" src="app.js"></script>
+<!-- Die Auswahl der Antenne: am Telefon ein Blatt von unten, am Desktop
+     unter der Pille. Nur Antennen, die Longpath meldet. -->
+<div class="antSchleier" id="antSchleier" hidden></div>
+<div class="antBlatt" id="antBlatt" role="dialog" aria-label="Antenne" hidden>
+  <div class="antKopf"><span class="caps">Antenne</span><b id="antGeraet"></b></div>
+  <div class="caps">Empfang · RX</div>
+  <div class="chips" id="antRx"></div>
+  <div class="caps" id="antTxCaps">Senden · TX</div>
+  <div class="chips" id="antTx"></div>
+  <div class="antSperr" id="antMeldung"></div>
+</div>
 </body>
 </html>

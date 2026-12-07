@@ -97,14 +97,9 @@ QString CommandBar::pillStyle()
         "  color: %7; font-size: %8px; font-weight: 600;"
         "  padding: 0 %9px; min-height: %10px; max-height: %10px;"
         "}"
-        "QPushButton:hover { background: %11; }"
+        "QPushButton:hover { background: %11; }")
         // Genau einer je Gruppe leuchtet. Der Rest ist fast unsichtbar —
         // das ist der Unterschied zwischen einer Leiste und einer Wand.
-        "QPushButton:checked {"
-        "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-        "               stop:0 %12, stop:1 %13);"
-        "  border: 1px solid %14; border-top-color: %15; color: %16;"
-        "}")
         .arg(QString::fromLatin1(Style::kGlassBtnTop),        // %1
              QString::fromLatin1(Style::kGlassBtnBot),        // %2
              QString::fromLatin1(Style::kBorder),             // %3
@@ -115,12 +110,9 @@ QString CommandBar::pillStyle()
              QString::number(pillSchrift()),                    // %8
              QString::number(pillPolster()))                      // %9
         .arg(QString::number(pillHoehe()))                    // %10
-        .arg(QString::fromLatin1(Style::kButtonHover),        // %11
-             QString::fromLatin1(Style::kPlusTop),            // %12
-             QString::fromLatin1(Style::kPlusBottom),         // %13
-             QString::fromLatin1(Style::kPlusBorder),         // %14
-             Style::shiftL(QColor(Style::kPlusBorder), 16),   // %15
-             QString::fromLatin1(Style::kTxKeyText));         // %16
+        .arg(QString::fromLatin1(Style::kButtonHover))        // %11
+        // Die aktive Pille: gelb wie jede aktivierte (Style::aktivGelb).
+        + Style::aktivGelb();
 }
 
 CommandBar::CommandBar(QWidget* parent) : QWidget(parent)

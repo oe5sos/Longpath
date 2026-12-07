@@ -75,6 +75,21 @@ input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:d
 #qsy{position:fixed;inset:0;z-index:10;display:none;align-items:center;
   justify-content:center;padding:22px;background:rgba(6,6,8,.72)}
 #qsy.an{display:flex}
+/* Regler-Blatt (2026-11-30) — dieselbe Karte wie #qsy */
+#regler{position:fixed;inset:0;z-index:10;display:none;align-items:center;
+  justify-content:center;padding:22px;background:rgba(6,6,8,.72)}
+#regler.an{display:flex}
+#regler .karte{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;
+  padding:18px;border-radius:15px;background:var(--panel);border:1px solid var(--line)}
+#regler h1{font-size:var(--f-sub);font-weight:600;letter-spacing:.07em;color:var(--title)}
+#regler .wert{font:600 22px/1 var(--mono);color:var(--orT);text-align:center}
+#regler input[type=range]{width:100%;height:44px;accent-color:var(--or)}
+#regler .reihe{display:flex;gap:9px}
+#regler button{flex:1;height:46px;border-radius:11px;font:600 14px/1 inherit;
+  letter-spacing:.06em;color:#14100a;background:var(--accent);border:0;cursor:pointer}
+#regler button.still{flex:0 0 56px;font-size:20px;color:var(--text2);background:transparent;
+  border:1px solid var(--line)}
+#agcWert.stellbar{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 #qsy .karte{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;
   padding:18px;border-radius:15px;background:var(--panel);border:1px solid var(--line)}
 #qsy h1{font-size:var(--f-sub);font-weight:600;letter-spacing:.07em;color:var(--title)}
@@ -169,7 +184,14 @@ header .rate{font-size:var(--f-caption);color:var(--text-inactive)}
 .vfo .hz .dez{color:var(--text-scale);font-size:var(--f-reading)}
 .vfo .unit{font-size:var(--f-small);color:var(--text3)}
 .vfo .spacer{flex:1}
-.vfo .b{font-size:var(--f-small);font-family:var(--mono);color:var(--measured)}
+.vfo .b{font-size:var(--f-small);font-family:var(--mono);color:var(--measured);
+  white-space:nowrap}
+/* Kopfzeile am iPhone (2026-11-30): ab 10 MHz („14.250.000") brachen
+   „20 m" und „48 kHz" auf zwei Zeilen. Gemessen bei 375 pt mit „192 kHz":
+   mit 8 px Abstand und 16 px Rand 13 pt zu breit, mit 5/12 bleibt 1 pt. */
+@media (max-width: 430px){
+  .vfo{gap:5px;padding-left:12px;padding-right:12px}
+}
 
 /* ── Panadapter + Wasserfall ────────────────────────────────────────────── */
 .scope{
@@ -226,6 +248,12 @@ header .rate{font-size:var(--f-caption);color:var(--text-inactive)}
   box-shadow:inset 0 2px 5px rgba(0,0,0,.85),0 0 0 1px rgba(85,85,94,.35);
 }
 .chip.more{flex:0 0 38px;color:var(--text3)}
+/* „…" aufgeklappt (2026-11-29): alle Eintraege in Zeilen zu fuenf, die
+   Pillen behalten Hoehe und Treffer; „‹" klappt wieder zu. */
+.chips.alle{flex-wrap:wrap;row-gap:8px}
+.chips.alle .chip{flex:0 0 calc((100% - 4 * 6px - 44px) / 5)}
+.chips.alle .chip.more{flex:0 0 38px;margin-left:auto}
+.chip.more.offen{color:var(--text2)}
 /* Zustandsschalter bleiben leise — quietCheckedStyle: im Feld darf genau
    EINE Stelle kraeftig sein, und das ist die Sendetaste. */
 .chip.quiet.on{background:var(--badge-info);border-color:var(--accent);
@@ -248,6 +276,17 @@ header .rate{font-size:var(--f-caption);color:var(--text-inactive)}
   box-shadow:0 2px 6px rgba(0,0,0,.75),0 0 10px rgba(74,123,168,.35)}
 .sl .v{flex:0 0 54px;text-align:right;white-space:nowrap;font-family:var(--mono);
        font-size:var(--f-small);color:var(--measured)}
+/* Lautsprecher der Station (2026-11-30). Aus = stumm, dann gelb wie jede
+   aktive Pille und durchgestrichen; laut = ruhig, mit Schallwellen. */
+.stationLs{flex:none;width:34px;height:26px;border-radius:7px;padding:0;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  background:var(--flat,#131316);border:1px solid var(--flatB,#2c2c31);color:#a8a8ae;
+  -webkit-tap-highlight-color:transparent}
+.stationLs .strich{display:none}
+.stationLs.stumm{background:var(--or,#f0a82c);border-color:#f6c25e;color:#1a1205}
+.stationLs.stumm .strich{display:inline}
+.stationLs.stumm .welle{display:none}
+.stationLs[hidden]{display:none}
 
 /* ── Sendefeld ──────────────────────────────────────────────────────────── */
 .txrow{margin:auto 12px 0;padding-top:10px;display:flex;gap:7px;align-items:stretch}
@@ -586,7 +625,12 @@ body::after{content:"";flex:none;height:104px}
 .caps{letter-spacing:.2em}
 .chip{background:var(--flat);border:1px solid var(--flatB);box-shadow:none;
   color:#c4c4ca;border-radius:8px}
-.chip.on{background:var(--or);border-color:#f6c25e;color:#1a1205;
+/* Aktiviert ist gelb wie Longpath (2026-11-30): StyleConstants aktivGelb --
+   Verlauf kPlusTop #f0b44c -> kPlusBottom #d18f2a, Rand kPlusBorder #f5c56a,
+   Oberkante shiftL(kPlusBorder, +16) = #f7d189, Schrift kTxKeyText #17130a.
+   Vorher flach #f0a82c. */
+.chip.on{background:linear-gradient(180deg,#f0b44c 0%,#d18f2a 100%);
+  border-color:#f5c56a;border-top-color:#f7d189;color:#17130a;
   font-weight:700;box-shadow:none}
 .chip.quiet.on{background:var(--badge-info);border-color:var(--accent);
   color:#cfe0f2;font-weight:400}
@@ -654,7 +698,7 @@ footer #onAir.an{color:var(--tx-border)}
 /* ═══ Desktop-Layout (ab ca. 900 px), 2026-11-21 ══════════════════════════
    Martins Blatt: docs/design/handfunke-entwuerfe/2026-11-21-desktop.
    Nur unter body.dt (desktop.js setzt die Klasse). Darunter: „Ein Schirm". */
-@media (min-width: 900px){
+@media (min-width: 700px){
   body.dt{display:block;height:100dvh;overflow:hidden}
   body.dt .feld:not(#rotorFeld){display:none}
   body.dt::after{display:none}
@@ -665,7 +709,11 @@ footer #onAir.an{color:var(--tx-border)}
   .dtGruppe{display:flex;gap:6px;align-items:center}
   .dtGruppe + .dtGruppe{border-left:1px solid #1f1f23;padding-left:12px}
   #dtBar .chips{display:flex;gap:6px;flex-wrap:nowrap}
-  #dtBar .chip{height:28px;padding:0 10px;font-size:12px;flex:none;min-width:0}
+  /* Seit alle Betriebsarten und Baender dastehen (2026-11-29), passt die
+     Leiste bei 1440 px nicht mehr in eine Zeile: sie bricht in eine zweite
+     um, wie die Kopfleiste am Mac (zwei Zeilen), statt rechts abzuschneiden. */
+  #dtBar{flex-wrap:wrap;row-gap:8px}
+  #dtBar .chip{height:28px;padding:0 10px;font-size:var(--f-small);flex:none;min-width:0}
   #dtLinks,#dtRechts{display:flex;flex-direction:column;gap:10px;min-height:0;grid-row:2}
   #dtLinks{grid-column:1}
   #dtMitte{grid-column:2;grid-row:2;min-height:0}
@@ -718,13 +766,13 @@ footer #onAir.an{color:var(--tx-border)}
 #rotorKlein .nadel.alt{stroke:var(--amber-dim)}
 #rotorKlein .nabe{fill:var(--text3)}
 
-@media (min-width: 900px){ #dtLinks #instrumente{margin:0} }
+@media (min-width: 700px){ #dtLinks #instrumente{margin:0} }
 /* etwas kompakter, damit die Zeile nicht hoeher wird als noetig */
 #instrumente .meter .gauge svg,.instr svg{max-width:88px}
 #kompassBox svg{max-width:62px;margin:2px 0 0}
 #instrumente .meter .gauge .sval,.instr .iwert{font-size:19px}
 #instrumente .meter .gauge .sdb{font-size:10px}
-@media (min-width: 900px){
+@media (min-width: 700px){
   #dtLinks #instrumente .meter .gauge svg,#dtLinks .instr svg{max-width:104px}
   #dtLinks #kompassBox svg{max-width:72px}
 }
@@ -751,7 +799,7 @@ footer #onAir.an{color:var(--tx-border)}
 #rotorKlein .striche line{stroke:#7e7e85;stroke-width:3}
 #rotorKlein .striche line.haupt{stroke:#909096;stroke-width:4}
 #kompassBox svg,#instrumente .meter .gauge svg{max-width:92px}
-@media (min-width: 900px){
+@media (min-width: 700px){
   #dtLinks #instrumente .ring,#dtLinks #kompassBox svg{max-width:112px}
 }
 #rotorKlein .bg{stroke-width:6}
@@ -763,7 +811,7 @@ footer #onAir.an{color:var(--tx-border)}
 #gaugeSvg,#swrSvg{max-width:none;width:100%;margin:2px 0 0}
 #kompassBox #rotorKlein{max-width:92px}
 .ring text{font:inherit;fill:inherit}
-@media (min-width: 900px){ #dtLinks #kompassBox #rotorKlein{max-width:112px} }
+@media (min-width: 700px){ #dtLinks #kompassBox #rotorKlein{max-width:112px} }
 
 
 /* ═══ Abstimmschritt und RIT/XIT (2026-11-25) ═══════════════════════════════
@@ -778,10 +826,10 @@ footer #onAir.an{color:var(--tx-border)}
   font:600 14px/1 var(--mono);color:#7e7e85;background:#040405;border:1px solid #1a1a1e;
   border-radius:8px;white-space:nowrap}
 .vWert.an{color:var(--orT)}
-@media (min-width: 900px){
+@media (min-width: 700px){
   #dtVersatz{margin-top:10px;display:flex;flex-direction:column;gap:6px}
   #dtVersatz .versatz + .versatz{margin-top:0}
-  #dtVersatz .chip{height:26px;font-size:12px}
+  #dtVersatz .chip{height:26px;font-size:var(--f-small)}
   #dtVersatz .vName{width:46px}
   #dtVersatz .vNull,#dtVersatz .vPfeil{width:30px}
   #dtVersatz .vWert{height:26px;font-size:13px}
@@ -796,36 +844,24 @@ footer #onAir.an{color:var(--tx-border)}
 #dsp .pWert:empty{display:none}
 .capsZeile{display:flex;justify-content:space-between;align-items:baseline}
 .capsWert{font:600 var(--f-caption)/1 var(--mono);letter-spacing:.04em;color:var(--orT)}
-@media (min-width: 900px){
-  /* Die „…"-Pillen tun nichts; am Desktop machen sie Platz fuer AGC. */
+@media (min-width: 700px){
+  /* Am Notebook gibt es kein „…": dort stehen alle Betriebsarten und
+     Baender immer da (app.js, BREIT_MQ). Ab 700 px auch die AGC-Regeln
+     fuer Tablet quer. */
   #dtBar .chip.more{display:none}
   #dtAgcW{display:flex;align-items:center;gap:8px}
   #dtAgcW .chips{gap:4px}
-  #dtAgcW .chip{height:26px;padding:0 9px;font-size:12px;flex:none}
+  #dtAgcW .chip{height:26px;padding:0 9px;font-size:var(--f-small);flex:none}
   #dtAgcW .capsWert{font-size:11px;white-space:nowrap;min-width:36px;text-align:right}
 }
 
 
-/* ═══ Filterkanten zum Ziehen (2026-11-25) ══════════════════════════════════
-   Ein Griff je Kante: schmaler orangefarbener Strich ueber die ganze Hoehe,
-   breite unsichtbare Trefferflaeche. Waehrend des Ziehens steht die Breite
-   als Schild oben am Griff. */
-.kante{position:absolute;top:0;bottom:0;width:24px;margin-left:-12px;z-index:2;
-  display:none;cursor:ew-resize;touch-action:none;-webkit-tap-highlight-color:transparent}
-.kante::before{content:"";position:absolute;left:11px;top:0;bottom:0;width:2px;
-  background:rgba(240,168,44,.55)}
-.kante::after{content:"";position:absolute;left:8px;top:52px;width:8px;height:22px;
-  border-radius:3px;background:#131316;border:1px solid rgba(240,168,44,.8)}
-.kante.zieht::before{background:var(--or)}
-.kante.zieht::after{background:var(--or)}
-.kantenWert{position:absolute;top:40px;transform:translateX(-50%);z-index:4;display:none;
-  padding:3px 7px;border-radius:7px;background:rgba(10,12,16,.82);border:1px solid #2c2c31;
-  font:600 11px/1 var(--mono);color:var(--orT);white-space:nowrap;pointer-events:none}
-.kantenWert.an{display:block}
-/* Knopf und Schild im Panadapter halten (der ist am Desktop 230 px hoch) */
-@media (min-width: 900px){
-  body.dt .kante::after{top:150px}
-}
+.bandStapel{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:4;
+  padding:4px 9px;border-radius:7px;background:rgba(10,12,16,.82);border:1px solid #2c2c31;
+  font:600 11px/1 var(--mono);color:var(--text2);white-space:nowrap;pointer-events:none;
+  opacity:0;transition:opacity .25s}
+.bandStapel.an{opacity:1}
+.bandStapel.warn{color:var(--orT)}
 
 
 /* ═══ Sendeleistung unter dem SWR (2026-11-25) ═══════════════════════════════
@@ -855,7 +891,7 @@ footer #onAir.an{color:var(--tx-border)}
 .ft8Z .ft8Df{color:var(--orT)}
 .ft8Z.an{background:var(--or)}
 .ft8Z.an,.ft8Z.an b,.ft8Z.an .ft8M,.ft8Z.an .ft8Df{color:#1a1205}
-@media (min-width: 900px){
+@media (min-width: 700px){
   body.dt #dtLinks #ft8Feld:not([hidden]){display:flex;flex-direction:column;margin:0;padding:10px 12px;
     flex:0 1 auto;max-height:46%;min-height:0}
   body.dt #ft8Feld .ft8Kopf{cursor:default}
@@ -910,3 +946,510 @@ footer #onAir.an{color:var(--tx-border)}
 .rotorPeil .pText b{font:600 var(--f-body)/1 var(--mono);color:var(--text);letter-spacing:.04em}
 .rotorPeil .pText i{font-style:normal;color:var(--orT);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis}
+
+
+/* ═══ Instrumentenzeile C und Rotor als Blatt (2026-11-29) ═══════════════════
+   Martins Wahl C aus docs/design/handfunke-entwuerfe/2026-11-29-rotor-bereich:
+   links das S-Meter ueber der Messzeile SWR · PWR · ALC, rechts der Kompass
+   ueber beide Zeilen. Der SWR-Zeiger entfaellt (er zeigt nur beim Senden
+   etwas); die Werte bleiben als Chips. Tipp auf den Kompass oeffnet die
+   Rotorsteuerung als Blatt ueber der Seite. */
+#swrSvg{display:none!important}
+#instrumente{display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:auto auto;gap:8px}
+#instrumente:has(#kompassBox[hidden]){grid-template-columns:1fr}
+#instrumente .meter{grid-column:1;grid-row:1;display:flex;flex-direction:column}
+#instrumente .meter .ring,#instrumente #gaugeSvg{margin:auto!important;max-width:160px!important}
+#instrumente #swrBox{grid-column:1;grid-row:2;display:flex;flex-direction:row;gap:10px;align-items:center;padding:8px 10px}
+#instrumente #swrBox .kopf,#instrumente #swrBox .kopf.fuss{flex:1;margin:0}
+#instrumente #swrBox .caps{letter-spacing:.12em}
+#instrumente #kompassBox{grid-column:2;grid-row:1 / 3;display:flex;flex-direction:column}
+#instrumente #kompassBox .kopf{align-self:stretch}
+#instrumente #kompassBox[hidden]{display:none}
+#instrumente #kompassBox #rotorKlein{max-width:156px!important;width:100%;margin:auto!important}
+body.dt #instrumente #kompassBox #rotorKlein{max-width:176px!important}
+body.dt #instrumente #gaugeSvg{max-width:190px!important}
+
+/* Das Blatt: das Rotorfeld selbst, fest in der Mitte, der Rest abgedunkelt. */
+#rotorFeld:not(.offen){display:none!important}
+#rotorFeld.offen{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:12;
+  margin:0!important;width:min(360px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;
+  padding:16px!important;display:flex;flex-direction:column;gap:12px;
+  background:#060608;border:1px solid #2c2c31;border-radius:14px;
+  box-shadow:0 0 0 100vmax rgba(4,4,5,.86)}
+#rotorFeld.offen .rotorKopf{margin:0!important}
+#rotorFeld .chev{display:none}
+#rotorFeld .rotorreihe{flex-direction:column;align-items:stretch;gap:10px}
+#rotorFeld .scheibe{width:240px;height:240px;margin:0 auto;display:block}
+#rotorFeld .scheibe .ziel{stroke:var(--accent);stroke-width:3;stroke-dasharray:6 5;stroke-linecap:round}
+#rotorFeld .gradAn{display:none}
+#rotorFeld .rotorwerte{gap:8px}
+#rotorFeld .rotorDreh,#rotorFeld .rotorStop{height:42px}
+#rotorFeld .rotorRuf{margin:0}
+.rotorZu{height:40px;border-radius:10px;background:transparent;border:1px solid #2c2c31;color:#7e7e85;
+  font:600 var(--f-caption)/1 inherit;letter-spacing:.14em}
+
+
+/* ═══ Drei Fassungen: Tablet hochkant, Tablet quer, Notebook (2026-11-29) ════
+   Martins Wahl aus 2026-11-29-drei-fassungen; desktop.js setzt die Klassen.
+   Grob zeigende Geraete (Finger) bekommen am Tablet 44 px hohe Tippflaechen. */
+@media (pointer: coarse){
+  body.tab .chip{height:44px}
+  body.tab .versatz .chip,body.tab .vWert{height:44px}
+  body.tab .rotorRuf input,body.tab .rotorPeilen{height:44px}
+}
+
+/* Tablet hochkant (A): Reihenfolge wie am Telefon, Bild hoeher, Felder zweispaltig */
+body.tabHoch #pan{height:190px}
+body.tabHoch #wf{height:170px}
+body.tabHoch header{height:40px}
+body.tabHoch .vfo .hz{font-size:46px}
+body.tabHoch #instrumente{gap:10px;margin:10px 12px 0}
+body.tabHoch #ft8Feld{margin-top:10px}
+#tabRaster{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 12px 0;align-items:start}
+#tabRaster .spalte{display:flex;flex-direction:column;gap:10px;min-width:0}
+#tabRaster .spalte > *{margin:0!important}
+#tabRaster .chip.more{flex:0 0 44px}
+
+/* Tablet quer (A): Bild links, darunter Instrumente und FT8; rechts Kopf,
+   Combined, alle Pillen als Block, AF/PWR, Mikrofon. Keine Leiste oben. */
+body.tabQuer #dtGitter{grid-template-columns:1fr 400px;grid-template-rows:1fr auto;inset:0 0 92px 0}
+body.tabQuer #dtMitte{grid-column:1;grid-row:1}
+body.tabQuer #dtMitte #pan{height:220px}
+body.tabQuer #dtLinks{grid-column:1;grid-row:2;flex-direction:row;height:220px}
+body.tabQuer #dtLinks #instrumente{flex:0 0 380px;margin:0}
+body.tabQuer #dtLinks #ft8Feld:not([hidden]){flex:1;max-height:none;margin:0}
+body.tabQuer .dtLogPnl{display:none}
+body.tabQuer #dtRechts{grid-column:2;grid-row:1 / 3;overflow-y:auto}
+body.tabQuer #dtRechts .vfo .hz{font-size:40px}
+body.tabQuer .dtFb{display:none}
+body.tabQuer .tabPills{display:flex;flex-direction:column;gap:8px}
+body.tabQuer .tabPills .chips{flex-wrap:wrap;gap:6px}
+body.tabQuer .tabPills .chip{flex:1 0 calc(20% - 6px);height:40px;font-size:var(--f-small)}
+body.tabQuer .tabPills .chip.more{display:none}
+body.tabQuer #dtRechts .sliders{flex-direction:row;gap:14px}
+body.tabQuer #dtRechts .sliders .sl .v{display:none}
+body.tabQuer #dtAgcW .chip,body.tabQuer #dtVersatz .chip,body.tabQuer #dtVersatz .vWert{height:40px}
+body.tabQuer .txrow{max-width:none;left:14px;right:14px}
+
+/* Notebook: Log nur so hoch wie seine Zeilen, FT8 und Spots teilen den Rest,
+   das Bild reicht bis knapp ueber die Fusszeile. */
+body.nb #dtGitter{inset:0 0 34px 0}
+body.nb #dtLinks{padding-bottom:64px}
+body.nb #dtLinks .dtLogPnl{flex:0 0 auto}
+body.nb #dtLinks #ft8Feld:not([hidden]){flex:1 1 0;max-height:none}
+body.nb .txrow{max-width:none;width:460px;left:14px;right:auto}
+.dtSpots{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.dtSpotListe{flex:1;min-height:0;overflow-y:auto}
+.spZ{display:grid;grid-template-columns:1fr 84px 42px 70px 46px;gap:6px;height:26px;align-items:center;
+  padding:0 8px;border-radius:7px;cursor:pointer;font:11px/1 var(--mono);color:#a6a6ac}
+.spZ + .spZ{border-top:1px solid #141417}
+.spZ b{color:var(--text);font-weight:600;letter-spacing:.02em}
+.spZ .f{color:var(--orT);text-align:right}
+.spZ .m,.spZ .q{color:#6b6b71;font-size:var(--f-caption)}
+.spZ .a{text-align:right}
+.spZ:active{background:var(--or)}
+
+/* ═══ Handy quer (2026-11-30) ════════════════════════════════════════════
+   Betreiber: „bei querformat der ganze bildschirm, sprich größerer
+   panadapter". Kopf und Frequenz bleiben als zwei schmale Zeilen, darunter
+   fuellt das Bild den Rest; die Bedienung ist hochkant. Links und rechts
+   der Rand der Kamerainsel (safe-area). */
+body.hq{height:100dvh;overflow:hidden;display:flex;flex-direction:column;
+  padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+body.hq > :not(header):not(.vfo):not(#scope):not(#qsy):not(#koppeln):not(#qsoBlatt):not(audio):not(script){display:none !important}
+body.hq header{height:28px;flex:none}
+body.hq .vfo{flex:none;padding:0 12px 4px}
+body.hq .vfo .hz{font-size:30px}
+body.hq #scope{flex:1;min-height:0;display:flex;flex-direction:column;margin:0 8px 6px}
+body.hq #pan{flex:0 0 40%;height:auto;min-height:0}
+body.hq #wf{flex:1;height:auto;min-height:0}
+/* Der Platzhalter fuer die feste Sendeleiste (body::after, 104 px) faellt
+   weg: die Leiste ist im Querformat ausgeblendet. */
+body.hq::after{display:none}
+
+/* FT8 nur auf Tablet und Notebook (2026-11-30, Betreiber: „ft8 usw, nur
+   tablett und mac book"). Am Handy ist die Zeile weg; die Liste selbst
+   laeuft weiter und steht auf dem groesseren Schirm. */
+body:not(.tab):not(.dt) #ft8Feld{display:none}
+
+/* Notebook wie Longpath (2026-11-30): Durchlass in kRxFilterOverlayFill
+   rgba(0,180,216,80) -- 80/255 = .31. */
+body.nb .durchlass{background:rgba(0,180,216,.31)}
+/* Spektrum groesser als Wasserfall, wie Longpath am Mac (dort etwa 55:45). */
+@media (min-width: 900px){
+  body.nb #dtMitte #pan{flex:0 0 55%;height:auto}
+}
+
+/* Pillenleiste am Notebook wie Longpath (2026-11-30): zwei Zeilen je Gruppe,
+   Pillen 67 x 19, Bernsteinstrich zwischen den Gruppen. */
+@media (min-width: 900px){
+  body.nb #dtBar{gap:10px;padding:8px 12px;align-items:center}
+  body.nb #dtBar .chips{display:grid;grid-template-rows:repeat(2,19px);gap:5px;
+    grid-auto-flow:row;flex-wrap:nowrap}
+  body.nb #dtBar .chip{height:19px;width:67px;min-width:0;padding:0 4px;font-size:10px;
+    border-radius:4px;line-height:17px}
+  body.nb .dtGruppe + .dtGruppe{border-left:1px solid rgba(240,168,44,.55);padding-left:10px}
+}
+
+/* Panadapter-Kopf und Panel-Koepfe wie Longpath (2026-11-30). */
+@media (min-width: 900px){
+  body.nb #dtMitte{display:flex;flex-direction:column;min-height:0}
+  body.nb #dtMitte .scope{flex:1;min-height:0;height:auto}
+  body.nb .dtKopf{display:flex;align-items:center;gap:8px;height:24px;padding:0 10px;
+    background:#141418;border:1px solid #232328;border-bottom:0;border-radius:6px 6px 0 0;
+    font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#c8ccd2}
+  body.nb #dtPanKopf .caps{color:#c8ccd2}
+  body.nb .dtPunkt{width:8px;height:8px;border-radius:50%;background:#4caf7a;flex:none}
+  body.nb #dtMitte .vfo{flex:none;margin:0;padding:4px 12px 6px;background:#0b0b0d;
+    border-left:1px solid #232328;border-right:1px solid #232328}
+  body.nb #dtMitte .vfo .hz{font-size:28px}
+  body.nb #dtMitte .vfo .b,body.nb #dtMitte .vfo .zoom,body.nb #dtMitte .vfo .spacer{display:none}
+  body.nb .dtPnl > .dtKopf{margin:-10px -12px 8px;border-radius:6px 6px 0 0}
+  body.nb .dtReiter{padding:1px 8px;border-radius:4px;background:#1a1a1d;border:1px solid #2c2c31;
+    color:#c8ccd2;letter-spacing:.08em}
+  body.nb .dtReiter.an{background:var(--or,#f0a82c);border-color:#f6c25e;color:#1a1205}
+}
+
+/* Linke Spalte und Reiter im Combined wie Longpath (2026-11-30). */
+@media (min-width: 900px){
+  body.nb #dtLinks #instrumente{display:flex;flex-direction:column;gap:8px}
+  body.nb #swrSvg{display:block!important}
+  body.nb #instrumente #swrBox{order:1;display:block;padding:6px 8px 7px}
+  body.nb #instrumente #swrBox .kopf.fuss{display:none}
+  body.nb #instrumente .meter{order:2}
+  body.nb button.dtReiter{font:inherit;font-size:10px;cursor:pointer}
+  body.nb .dtKopf .dtReiter:first-of-type{margin-left:auto}
+  body.nb #dtRotorLog{display:none}
+  body.nb .dtPnl.zeigtRl > :not(.dtKopf):not(#dtRotorLog){display:none}
+  body.nb .dtPnl.zeigtRl #dtRotorLog{display:flex;flex-direction:column;gap:8px}
+  body.nb #dtRotorLog #kompassBox svg{max-width:200px}
+}
+
+/* Kopf- und Fusszeile am Notebook wie Longpath (2026-11-30). */
+@media (min-width: 900px){
+  body.nb #dtGitter{grid-template-rows:auto auto 1fr}
+  body.nb #dtGitter > header{grid-column:1 / 4;height:30px;margin:0;padding:0 12px;
+    background:#0c0c0e;border:1px solid #1f1f23;border-radius:8px;display:flex;align-items:center;gap:12px}
+  body.nb .dtKopfMitte{display:flex;align-items:center;gap:16px;margin:0 auto;font-family:var(--mono)}
+  body.nb .dtMarke{font:600 14px/1 -apple-system,system-ui,sans-serif;color:#5f8fcf;letter-spacing:.02em}
+  body.nb .dtGeraet{font-size:11px;color:#c8ccd2;letter-spacing:.06em}
+  body.nb .dtUhr{font-size:var(--f-small);color:#e6e6ea}
+  body.nb footer .dtZustaende{display:flex;gap:14px;margin-right:16px}
+  body.nb footer .dtZustaende b{font:600 13px/1 var(--mono);color:#3a3a40;letter-spacing:.08em}
+  body.nb footer .dtZustaende b.an{color:var(--or,#f0a82c)}
+  body.nb footer .dtTci{margin-left:auto;margin-right:14px;font-size:10px;color:#6b6b71;letter-spacing:.1em}
+  body.nb footer .dtTci b{color:#6b6b71}
+  body.nb footer .dtTci b.an{color:#4caf7a}
+}
+@media (min-width: 900px){
+  body.nb #dtGitter > header{grid-row:1}
+  body.nb #dtBar{grid-row:2}
+  body.nb #dtLinks,body.nb #dtMitte,body.nb #dtRechts{grid-row:3}
+}
+
+/* Stehwelle so gross wie das S-Meter (2026-11-30, Bild vom MacBook). */
+@media (min-width: 900px){
+  body.nb #instrumente #swrBox #swrSvg{width:100%;max-width:190px;margin:2px auto 0}
+}
+
+/* ═══ Antenne (2026-11-29, Entwurf A) ═══════════════════════════════════════
+   Eine Pille mit RX und TX; ein Tipp oeffnet die Auswahl. Aktiv ist gelb wie
+   jede Auswahl (.chip.on), kein Rot, kein Auswahl-Blau. Gesperrt (beim
+   Senden) ist gedaempft, nicht farbig. Am Desktop eine Zeile in „Combined". */
+.antZeile{display:flex;gap:8px;align-items:center}
+.antZeile[hidden],.antBlatt[hidden],.antSchleier[hidden]{display:none}
+.antPille{flex:none;padding:0 14px;gap:8px;font-family:var(--mono)}
+.antPille small{font-size:var(--f-caption);letter-spacing:.14em;color:#7e7e85;font-family:inherit}
+.antPille.on small{color:#3a2a08}
+.antPille.tot{color:#58585e}
+.antHinweis{font-size:11px;color:#7e7e85;letter-spacing:.02em}
+.antBlatt{position:fixed;left:10px;right:10px;bottom:96px;z-index:50;padding:14px 14px 16px;
+  border-radius:14px;background:#08080a;border:1px solid #2c2c31;box-shadow:0 -10px 40px rgba(0,0,0,.7)}
+.antBlatt .chips{flex-wrap:wrap}
+.antBlatt .chip{flex:0 0 calc((100% - 16px)/3)}
+.antBlatt .caps{margin-top:10px}
+.antKopf{display:flex;justify-content:space-between;align-items:baseline}
+.antKopf .caps{margin-top:0}
+.antKopf b{font:600 11px/1 var(--mono);color:var(--orT);letter-spacing:.04em}
+.antSperr{margin-top:10px;font-size:var(--f-small);color:var(--measured)}
+.antSperr:empty{display:none}
+.antGesperrt .chip{opacity:.35;pointer-events:none}
+.antSchleier{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.45)}
+@media (min-width: 900px){
+  body.dt .antBlatt{position:absolute;left:auto;right:auto;bottom:auto;width:330px}
+  body.dt .antBlatt .chip{height:28px;font-size:var(--f-small)}
+  body.dt .antPille{height:28px;padding:0 10px;font-size:var(--f-small)}
+  body.dt .dtAnt .antHinweis{font-size:11px}
+  body.dt .dtAnt:has(#antZeile[hidden]){display:none}
+}
+
+/* Speicherkanaele (2026-11-30), gebaut wie das FT8-Feld. */
+#memFeld .ft8Kopf{display:flex;align-items:center;gap:10px;cursor:pointer;margin:0}
+#memFeld .ft8Kopf b{font:600 var(--f-small)/1 var(--mono);color:var(--orT);letter-spacing:0;white-space:nowrap}
+#memFeld .chev{margin-left:auto;color:#6b6b71}
+#memFeld:not(.offen) .ft8Liste,#memFeld:not(.offen) .memMeldung{display:none}
+#memFeld.offen .chev{transform:rotate(90deg)}
+.memZ{display:grid;grid-template-columns:30px 1fr 96px 46px;align-items:center;gap:6px;
+  height:34px;padding:0 8px;border-radius:7px;cursor:pointer;
+  font:var(--f-small)/1 var(--mono);color:#a6a6ac;-webkit-tap-highlight-color:transparent}
+.memZ + .memZ{border-top:1px solid #141417}
+.memZ .memNr{color:#6b6b71;font-size:var(--f-caption)}
+.memZ b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memZ .memF{text-align:right;color:var(--orT)}
+.memZ .memM{text-align:right;color:#6b6b71;font-size:var(--f-caption)}
+.memZ.an{background:rgba(240,168,44,.14)}
+.memMeldung{margin-top:6px;font:var(--f-caption)/1.3 var(--mono);color:var(--orT);min-height:0}
+/* Speicher am Notebook (2026-11-30): eigener Reiter im Combined-Panel,
+   offen und rollbar, ohne Auf-/Zuklappen. */
+@media (min-width: 900px){
+  body.nb #dtSpeicher{display:none}
+  body.nb .dtPnl.zeigtMem > :not(.dtKopf):not(#dtSpeicher){display:none}
+  body.nb .dtPnl.zeigtMem #dtSpeicher{display:block}
+  body.dt #dtSpeicher #memFeld:not([hidden]){display:block;margin:0;padding:0;border:0;background:none;box-shadow:none}
+  body.dt #memFeld .ft8Kopf,body.dt #memFeld .chev{display:none}
+  body.dt #memFeld .ft8Liste{display:block;max-height:320px;overflow-y:auto}
+  body.dt #memFeld .memMeldung{display:block}
+}
+/* Dieselbe gelbe Form fuer alle eingerasteten Schalter (2026-11-30). */
+body.nb .dtReiter.an,.stationLs.stumm{background:linear-gradient(180deg,#f0b44c 0%,#d18f2a 100%);
+  border-color:#f5c56a;border-top-color:#f7d189;color:#17130a}
+
+/* ═══ Wie Longpath, Entwurf 1-panelkoepfe (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 1 — Panelkoepfe wie Longpath: Messingstrich 3 px (kAmberText
+   #d8a55f, ContainerWidget m_grip) vor jedem Titel, Kopfleiste im Verlauf
+   kTitleGrad* (#26262b -> #1c1c20 -> #141417), engere Ecken, sichtbarer Rahmen. */
+@media (min-width: 900px){
+  body.nb .schicht{border-radius:5px;border-color:#2c2c31}
+  body.nb .dtKopf{background:linear-gradient(180deg,#26262b 0%,#1c1c20 50%,#141417 100%);
+    border-color:#2c2c31;border-radius:5px 5px 0 0;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+  body.nb .dtKopf::before,
+  body.nb #instrumente .kopf > .caps::before,
+  body.nb #ft8Kopf::before,
+  body.nb .dtLogKopf > .caps::before,
+  body.nb #rotorKopf::before{content:"";display:inline-block;width:3px;height:12px;margin-right:8px;
+    border-radius:1px;background:#d8a55f;vertical-align:-2px;flex:none}
+  body.nb #instrumente .kopf,body.nb #ft8Kopf,body.nb .dtLogKopf,body.nb #rotorKopf{
+    padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #1f1f23}
+  body.nb .caps{color:#a6a6ac}
+}
+/* Handy und Tablet: derselbe Strich, ohne Leiste. */
+@media all{
+  /* nicht in der SWR/PWR/ALC-Zeile: dort ist jeder Punkt Breite gezaehlt */
+  body:not(.nb) #instrumente .meter .kopf > .caps::before,body:not(.nb) #kompassBox .kopf > .caps::before,
+  body:not(.nb) #ft8Kopf::before,body:not(.nb) #rotorKopf::before,body:not(.nb) .feld > .caps::before,
+  body:not(.nb) .dtPnl > .caps::before{
+    content:"";display:inline-block;width:3px;height:10px;margin-right:6px;border-radius:1px;
+    background:#d8a55f;vertical-align:-1px}
+}
+/* Koepfe, die selbst Flex mit Luecke sind (FT8, Speicher): Strich naeher an den Titel. */
+.ft8Kopf::before{margin-right:-4px!important}
+
+/* ═══ Wie Longpath, Entwurf 2-schrift-pillen (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 2 — Schrift wie Longpath: Knoepfe und Pillen in der Systemschrift,
+   fett (Qt-Standard, STYLEGUIDE „Button text: bold"); Monospace bleibt nur
+   fuer Zahlen, die man liest (Frequenz, Werte, Listen). */
+.chip,.dtReiter,button.tonAn,.mikhalt,.rotorDreh,.rotorStop,.rotorPeilen,.ft8Dreh,.logAuf,
+footer .dtZustaende b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif!important;
+  font-weight:700!important;letter-spacing:.01em}
+.chip{color:#c8ccd2}
+.chip.on{color:#17130a}
+@media (min-width: 900px){
+  body.nb #dtBar .chip{border-radius:5px;font-size:10.5px}
+}
+
+/* ═══ Wie Longpath, Entwurf 3-instrumente-wertzeile (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 3 — Instrumente wie Longpath (SMeterWidget / SWR): Wert gross
+   unten rechts (22 px, gemessen-Orange), Bezeichnung versal unten links,
+   Skalenzahlen lesbar statt fast unsichtbar. Nur Notebook; am Handy stehen
+   drei kleine Instrumente nebeneinander, dort bleibt der Wertchip. */
+@media (min-width: 900px){
+  body.nb #instrumente .meter,body.nb #instrumente .instr{position:relative;padding-bottom:40px!important}
+  body.nb #instrumente .kopf .chipw{position:absolute;right:12px;bottom:9px;
+    font:700 22px/1 ui-monospace,"SF Mono",Menlo,monospace;background:none!important;border:0!important;
+    box-shadow:none!important;padding:0}
+  body.nb #instrumente .meter::after{content:"SIGNAL";position:absolute;left:12px;bottom:12px;
+    font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#909096}
+  body.nb #swrBox::after{content:"SWR";position:absolute;left:12px;bottom:12px;
+    font:600 9px/1 -apple-system,system-ui,sans-serif;letter-spacing:.18em;color:#909096}
+  body.nb #instrumente svg text{fill:#c4c4ca!important}
+}
+
+/* ═══ Wie Longpath, Entwurf 4-frequenz-einheitlich (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 4 — Frequenz wie Longpath (VfoWidget/Panadapterkopf): alle
+   Stellen gleich gross und im selben Orange, „MHZ" versal klein in Grau. */
+.vfo .hz .khz,.vfo .hz .dez{color:inherit!important;font-size:inherit!important;opacity:1}
+.vfo .unit{text-transform:uppercase;letter-spacing:.14em;font-size:10px;color:#7e7e85}
+/* Schmale Telefone: alle Stellen gross brauchen Platz — die Zeile darf
+   nicht ueber den Rand laufen (gemessen bei 375 pt). */
+@media (max-width: 430px){ .vfo .hz{font-size:33px} .vfo .unit{letter-spacing:.08em} }
+
+/* ═══ Wie Longpath, Entwurf 5-panadapter-marke (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 5 — Panadapter wie Longpath: Abstimmmarke als Dreieck oben statt
+   Punkt, Strich in Cyan wie kRxFilterOverlay (#00b4d8), Frequenzachse auf
+   einer eigenen, etwas helleren Leiste. Nur Gestaltung, kein Bedienweg. */
+.cursor{background:rgba(0,180,216,.85)!important}
+.cursor::before{left:-6px!important;top:0!important;width:0!important;height:0!important;border-radius:0!important;
+  background:none!important;box-shadow:none!important;
+  border-left:6.5px solid transparent;border-right:6.5px solid transparent;border-top:9px solid #00b4d8}
+
+/* ═══ Wie Longpath, Entwurf 6-fusszeile (2026-12-02) — Blatt docs/design/handfunke-entwuerfe/2026-12-02-wie-longpath ═══ */
+/* Entwurf 6 — Fusszeile wie Longpath (ChromeBar): Zustaende gross in der
+   Systemschrift mit Punkten dazwischen, TCI zweizeilig klein, ON AIR rechts. */
+@media (min-width: 900px){
+  body.nb footer{height:34px;background:#0a0a0c;border-top:1px solid #1f1f23}
+  body.nb footer .dtZustaende{gap:10px}
+  body.nb footer .dtZustaende b{font:600 15px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.06em;color:#58585e}
+  body.nb footer .dtZustaende b + b::before{content:"•";margin-right:10px;color:#3a3a40;font-size:12px;vertical-align:2px}
+  body.nb footer .dtZustaende b.an{color:#f0a82c}
+  body.nb footer #onAir{font:600 13px/1 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+}
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 9-kopfleisten (2026-12-02) ═══ */
+/* Runde 2, Entwurf 9 — Kopfleisten wie die Container in Longpath
+   (ContainerWidget.cpp): JEDES Panel bekommt eine durchgehende Leiste oben,
+   Verlauf kTitleGrad*, der Messingstrich sitzt ganz links am Rand ueber die
+   volle Leistenhoehe (m_grip 3 px kAmberText), Titel versal grau. */
+@media (min-width: 900px){
+  /* den Strich aus Runde 1 vor dem Text ersetzen */
+  body.nb .dtKopf::before,body.nb #instrumente .kopf > .caps::before,body.nb #ft8Kopf::before,
+  body.nb .dtLogKopf > .caps::before,body.nb #rotorKopf::before{content:none!important}
+  body.nb .dtKopf,
+  body.nb #instrumente .kopf,body.nb #ft8Kopf,body.nb .dtLogKopf,body.nb #rotorKopf{
+    height:24px;display:flex;align-items:center;gap:8px;padding:0 10px 0 13px!important;
+    background:linear-gradient(180deg,#26262b 0%,#1c1c20 50%,#141417 100%);
+    border:0;border-bottom:1px solid #0d0d0f!important;border-radius:4px 4px 0 0;
+    box-shadow:inset 3px 0 0 #d8a55f,inset 0 1px 0 rgba(255,255,255,.07)}
+  body.nb .dtKopf .caps,body.nb .dtKopf,body.nb #instrumente .kopf .caps,body.nb #ft8Kopf,
+  body.nb .dtLogKopf .caps,body.nb #rotorKopf{font:600 10px/1 -apple-system,system-ui,sans-serif;
+    letter-spacing:.2em;text-transform:uppercase;color:#a6a6ac}
+  /* Leiste randlos: Panel oben ohne Innenabstand, Kopf zieht nach aussen */
+  body.nb #instrumente .meter,body.nb #instrumente .instr{padding-top:0!important;padding-left:12px!important;padding-right:12px!important}
+  body.nb #instrumente .kopf{margin:0 -12px 8px!important}
+  body.nb #ft8Feld{padding-top:0!important}
+  body.nb #ft8Kopf{margin:0 -12px 6px!important}
+  body.nb .dtSpots{padding-top:0!important}
+  body.nb .dtSpots .dtLogKopf{margin:0 -12px 6px!important}
+  body.nb .dtPnl > .dtKopf{margin:0 -12px 8px!important}
+  body.nb .dtPnl:has(> .dtKopf){padding-top:0!important}
+  body.nb #dtPanKopf{border:1px solid #2c2c31;border-bottom-color:#0d0d0f!important}
+  body.nb .schicht{border-radius:4px;box-shadow:none;background:#0c0c0e}
+}
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 10-pillenleiste (2026-12-02) ═══ */
+/* Runde 2, Entwurf 10 — Pillenleiste wie Longpath: kein Kasten um die
+   Leiste, Pillen grau erhaben (kGlassBtn* etwas heller, Rand sichtbar),
+   Schrift weiss fett, Gruppenstrich Bernstein. Baender mit „m" (app.js). */
+@media (min-width: 900px){
+  body.nb #dtBar{background:none!important;border:0!important;box-shadow:none!important;padding:4px 8px}
+  body.nb #dtBar .chip:not(.on){background:linear-gradient(180deg,#2e2e33 0%,#222226 100%);
+    border:1px solid #3c3c42;color:#ececf0;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  body.nb #dtBar .chip{height:20px;width:62px;font-size:10.5px;border-radius:5px}
+  body.nb #dtBar .chips{grid-template-rows:repeat(2,20px);gap:6px 6px}
+  body.nb .dtGruppe + .dtGruppe{border-left:2px solid rgba(240,168,44,.75)}
+}
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 11-kopfzeile (2026-12-02) ═══ */
+/* Runde 2, Entwurf 11 — Kopfzeile wie Longpath: Marke „Longpath" mittig in
+   Blau, rechts daneben Geraet und UTC; kein Kasten, keine Versalzeile links. */
+@media (min-width: 900px){
+  body.nb #dtGitter > header{background:none!important;border:0!important;position:relative}
+  body.nb #dtGitter > header .name{display:none}
+  body.nb .dtKopfMitte{position:absolute;left:50%;transform:translateX(-50%);gap:18px}
+  body.nb .dtMarke{font:700 19px/1 -apple-system,system-ui,sans-serif!important;color:#5f8fcf}
+  body.nb .dtGeraet{font:600 13px/1 -apple-system,system-ui,sans-serif!important;color:#c8ccd2}
+  body.nb .dtUhr{font:500 13px/1 ui-monospace,Menlo,monospace!important;color:#e6e6ea}
+}
+
+/* ═══ Wie Longpath, Runde 2, Entwurf 13-skalenzahlen (2026-12-02) ═══ */
+/* Runde 2, Entwurf 13 — Skalenzahlen wie Longpath: gross und fett genug, dass
+   man 1 / 1.5 / 2 bzw. 1 / 5 / 9 / +40 ohne Lupe liest (am Mac etwa 13 px). */
+@media (min-width: 900px){
+  body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#c4c4ca!important}
+}
+
+/* ═══ Wie Longpath, Runde 3 (2026-12-02): Teilung der Zeigerinstrumente ═══
+   instrument.js zeichnet zwei Teilungen: knapp (tlK) fuers Telefon, voll wie
+   am Mac (tlV: 1·3·5·7·9·+20·+40·+60 bzw. 1·1.5·2·2.5·3) fuers Notebook. */
+.ring .tlV,svg .tlV{display:none}
+body.nb svg .tlV{display:inline}
+body.nb svg .tlK{display:none}
+@media (min-width: 900px){
+  body.nb #instrumente svg .tlV text{font-size:24px!important}
+}
+
+/* ═══ Wie Longpath, Runde 3, Entwurf 15-combined (2026-12-02) ═══ */
+/* Runde 3, Entwurf 15 — Combined wie am Mac (RxApplet im Combined-Panel):
+   Abschnitte mit Versalkopf (LAUTSTÄRKE, FILTER, REGELUNG), Knoepfe schwarz
+   mit hellem Rand und weisser fetter Schrift, Werte in schwarzen Mulden,
+   die AF-Zeile als erster Abschnitt mit Griff als blaue Kapsel. */
+@media (min-width: 900px){
+  body.nb .dtAbschnitt{margin:14px 0 6px;font:600 9px/1 -apple-system,system-ui,sans-serif;
+    letter-spacing:.22em;text-transform:uppercase;color:#8a8a90}
+  body.nb .dtPnl > .dtKopf + * + .dtAbschnitt,body.nb .dtPnl > .dtKopf + .dtAbschnitt{margin-top:6px}
+  body.nb .dtPnl .sl{margin:0;padding:0;gap:10px}
+  body.nb .dtPnl .dtZeile{margin:4px 0 0}
+  body.nb .dtPnl .dtZeile .caps{font:500 11px/1 -apple-system,system-ui,sans-serif;letter-spacing:0;
+    text-transform:none;color:#a6a6ac}
+  body.nb .dtPnl .dtW{font:600 13px/1 ui-monospace,Menlo,monospace;color:#5f8fcf}
+  body.nb .dtPnl .chip:not(.on),body.nb .dtPnl .stationLs:not(.stumm),body.nb #dtVersatz .chip:not(.on){
+    background:#050507!important;border:1px solid #4a4a52!important;color:#f0f0f4!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important;border-radius:7px}
+  body.nb #dtVersatz .vWert,body.nb #dtVersatz .wert,body.nb #dtVersatz output{
+    background:#000!important;border:1px solid #232329!important;border-radius:7px}
+}
+
+/* ═══ Wie Longpath, Runde 4, Entwurf 17-instrumente-wie-mac (2026-12-02) ═══ */
+/* Runde 4, Entwurf 17 — Instrumente nach NeedleInstrument.cpp / InstrumentPainter.cpp
+   statt nach Augenmass (Betreiber: „instrumente sind katastrophal").
+   - Linke Spalte schmal wie am Mac (dort ~18 % der Fensterbreite): 290 px.
+     Der Bogen fuellt die Breite; vorher war die Spalte 460 px und das
+     Zifferblatt riesig bei winziger Schrift.
+   - Skalenzahlen fest auf der Versalstufe: 9 px Monospace in kTextScale,
+     sie wachsen NICHT mit dem Bogen (paintTicks). Im SVG in Nutzer-
+     einheiten: viewBox 328 breit auf ~266 px -> 9 px = 11 Einheiten.
+   - Fusszeile wie InstrumentFooter: Versal 9 px links, Mitte Monospace
+     11 px in kAmberDim („LIM 2.5"), Wert Monospace 22 px halbfett rechts. */
+@media (min-width: 900px){
+  body.nb #dtGitter{grid-template-columns:290px 1fr 340px}
+  body.nb #instrumente svg,body.nb #instrumente .ring,body.nb #instrumente #swrBox #swrSvg{
+    width:150px!important;max-width:none!important;margin:2px auto 0!important;display:block}
+  /* Mass vom Mac: der Bogen ist knapp halb so breit wie das Panel (das
+     Panel ist flach, der Radius kommt aus der Hoehe). 150 px Bild = viewBox
+     328 -> 9 px Schrift sind dort 20 Einheiten. */
+  body.nb #instrumente svg text,body.nb #instrumente .ring text,body.nb #instrumente svg .tlV text{
+    font:500 20px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#a0a0a6!important}
+  body.nb #instrumente .meter,body.nb #instrumente .instr{padding-bottom:36px!important}
+  body.nb #instrumente .kopf .chipw{font:600 22px/1 ui-monospace,"SF Mono",Menlo,monospace!important;
+    right:14px!important;bottom:8px!important}
+  body.nb #instrumente .kopf .chipw.aus{color:#6b5630!important}
+  body.nb #instrumente .meter::after,body.nb #swrBox::after{left:12px!important;bottom:14px!important;
+    font:600 9px/1 -apple-system,system-ui,sans-serif!important;letter-spacing:.18em!important;color:#909096!important}
+  body.nb #swrBox::before{content:"LIM 2.5";position:absolute;left:58px;bottom:13px;
+    font:400 11px/1 ui-monospace,"SF Mono",Menlo,monospace;color:#6b5630}
+}
+/* Spot-Liste in der schmalen Spalte: ohne die Quellen-Spalte, sonst lief
+   das Alter 38 px ueber den Rand (gemessen bei 1440 px). */
+@media (min-width: 900px){
+  body.nb .spZ{grid-template-columns:minmax(0,1fr) 64px 34px 46px}
+  body.nb .spZ .q{display:none}
+}
+
+/* ═══ Wie Longpath, Runde 5 (2026-12-02): Pillenleiste ueber die ganze Breite ═══
+   Betreiber: „die anordnung der pillen bitte ansehen". Am Mac reicht die
+   Leiste bis an den rechten Rand, alle Pillen gleich breit, gleiche Abstaende
+   zwischen den Gruppen. desktop.js gibt jeder Gruppe flex = Spaltenzahl. */
+@media (min-width: 900px){
+  body.nb #dtBar{gap:0;padding:4px 8px}
+  body.nb .dtGruppe{min-width:0;padding:0 8px}
+  body.nb .dtGruppe:first-child{padding-left:0}
+  body.nb .dtGruppe:last-child{padding-right:0}
+  body.nb .dtGruppe > .chips{width:100%}
+  body.nb #dtBar .chip{width:auto!important;min-width:0}
+  body.nb .dtGruppe + .dtGruppe{padding-left:8px}
+}
+/* LOCK steht in der Schritt-Gruppe als vierte Pille genau unter 100 Hz und
+   ist so breit wie die anderen. Die Handy-Regel (margin-left:auto, weite
+   Laufweite) schob es im Raster nach rechts und liess es auf 44 px schrumpfen. */
+@media (min-width: 900px){
+  body.nb #schritte .chip.sperre{margin-left:0;letter-spacing:.01em}
+}

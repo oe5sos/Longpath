@@ -92,6 +92,28 @@ if '--rotorstand' in sys.argv:
         ROTOR['ist'] = ROTOR['ziel'] = float(sys.argv[_i + 1]) % 360
 
 
+# ── Die Antenne (2026-11-29) ───────────────────────────────────────────
+# Wie `antenna:` in TciServer.cpp. Die Listen sind die einer Flex 8400
+# (ant_list / tx_ant_list); --antennen-hpsdr nimmt stattdessen die eines
+# OpenHPSDR-Geraets mit Alex (ANT1-3 + Empfangsbuchsen).
+# --ohne-antenne: ein aelteres Longpath, das den Befehl nicht kennt und
+# schweigt -- so laesst sich der leise Hinweis der App pruefen.
+OHNE_ANTENNE = '--ohne-antenne' in sys.argv
+if '--antennen-hpsdr' in sys.argv:
+    ANT_RX = ['ANT1', 'ANT2', 'ANT3', 'EXT1', 'EXT2', 'XVTR']
+    ANT_TX = ['ANT1', 'ANT2', 'ANT3']
+else:
+    ANT_RX = ['ANT1', 'ANT2', 'RX_A', 'RX_B', 'XVTA', 'XVTB']
+    ANT_TX = ['ANT1', 'ANT2', 'XVTA', 'XVTB']
+ANTENNE = {'rx': 'ANT1', 'tx': 'ANT1'}
+# Alle offenen Verbindungen: eine Aenderung hoeren alle, wie am Server.
+VERBINDUNGEN = []
+
+
+def _antenne_ist():
+    return f'antenna_ist:0,{ANTENNE["rx"]},{ANTENNE["tx"]};'
+
+
 def _rotor_nachziehen():
     """Zieht die gemeldete Stellung dem Ziel nach, 6 Grad je Sekunde --
     etwa so schnell wie ein echter Rotor."""
@@ -181,6 +203,36 @@ def _grosskreis(von, nach):
     c = math.acos(max(-1, min(1, math.sin(la1) * math.sin(la2)
                               + math.cos(la1) * math.cos(la2) * math.cos(d))))
     return grad, 6371 * c
+
+
+# Fuer `band:` (2026-11-30): was die Attrappe gerade eingestellt hat, und
+# je Band die letzte Stelle. Die Mitten wie BAENDER in app.js.
+STAND = {'hz': 14074000, 'mode': 'usb'}
+PAPP_BAENDER = {
+    '160': (1840000, 'lsb'), '80': (3700000, 'lsb'), '60': (5357000, 'usb'),
+    '40': (7100000, 'lsb'), '30': (10120000, 'cw'), '20': (14200000, 'usb'),
+    '17': (18120000, 'usb'), '15': (21250000, 'usb'), '12': (24940000, 'usb'),
+    '10': (28400000, 'usb'), '6': (50150000, 'usb'),
+}
+PAPP_GRENZEN = {
+    '160': (1810000, 2000000), '80': (3500000, 3800000), '60': (5330000, 5410000),
+    '40': (7000000, 7200000), '30': (10100000, 10150000), '20': (14000000, 14350000),
+    '17': (18068000, 18168000), '15': (21000000, 21450000), '12': (24890000, 24990000),
+    '10': (28000000, 29700000), '6': (50000000, 52000000),
+}
+PAPP_STAPEL = {}
+
+
+def papp_band(hz):
+    for n, (von, bis) in PAPP_GRENZEN.items():
+        if von <= hz <= bis:
+            return n
+    return None
+
+
+STATION_STUMM = [False]
+PAPP_SPEICHER = [(3, 7155000, 'lsb', 'OE Runde'), (7, 14074000, 'digu', 'FT8'),
+                 (12, 3650000, 'lsb', 'Abendrunde 80')]
 
 
 INIT_BURST = [
@@ -460,6 +512,39 @@ class Verbindung(threading.Thread):
                     f'{band},{mode},{rs},{re_};')
             print(f'  {self.addr[1]}: log_last {n} -> {len(liste)} Zeilen')
             self.sende_text(f'log_last_ok:{len(liste)};')
+        elif name.startswith('antenna') and OHNE_ANTENNE:
+            # Ein aelteres Longpath kennt den Befehl nicht und schweigt.
+            print(f'  {self.addr[1]}: {name} (--ohne-antenne: keine Antwort)')
+        elif name == 'antenna_list':
+            self.sende_text(f'antenna_list:{"|".join(ANT_RX)},{"|".join(ANT_TX)};')
+        elif name == 'antenna':
+            trx = args[0] if args and args[0] else '0'
+            if trx != '0':
+                self.sende_text(f'antenna_err:{trx},kein empfaenger;')
+            else:
+                self.sende_text(_antenne_ist())
+        elif name in ('antenna_rx', 'antenna_tx'):
+            # NICHT gutmuetiger als der echte Server: nur Namen aus der
+            # Liste, und die Sendeantenne nicht waehrend des Sendens.
+            senden = name == 'antenna_tx'
+            trx = args[0] if args and args[0] else '0'
+            wunsch = args[1] if len(args) > 1 else ''
+            liste = ANT_TX if senden else ANT_RX
+            treffer = [n for n in liste if n.lower() == wunsch.lower()]
+            if trx != '0':
+                self.sende_text(f'antenna_err:{trx},kein empfaenger;')
+            elif not treffer:
+                print(f'  {self.addr[1]}: {name} ABGELEHNT ({wunsch!r})')
+                self.sende_text(f'antenna_err:{trx},unbekannte antenne {wunsch};')
+            elif senden and self.sendet:
+                print(f'  {self.addr[1]}: {name} ABGELEHNT (es wird gesendet)')
+                self.sende_text(f'antenna_err:{trx},senden laeuft;')
+            else:
+                ANTENNE['tx' if senden else 'rx'] = treffer[0]
+                print(f'  {self.addr[1]}: {name} -> {treffer[0]}')
+                self.sende_text(f'antenna_ok:{"tx" if senden else "rx"},{trx},{treffer[0]};')
+                for v in list(VERBINDUNGEN):
+                    v.sende_text(_antenne_ist())
         elif name in ('rotor', 'rotor_to', 'rotor_stop'):
             # Ein Rotor aus Pappe. Er dreht nicht wirklich, aber er zieht
             # seine gemeldete Stellung langsam nach -- sonst liesse sich am
@@ -657,6 +742,54 @@ class Verbindung(threading.Thread):
         elif name == 'spectrum_stop':
             self.spec_an = False
             self.sende_text(f'spectrum_stop:{args[0]};')
+        elif name == 'band':
+            # Ein Bandstapel aus Pappe (2026-11-30): je Band die letzte
+            # Stelle samt Betriebsart, wie Longpath ihn fuehrt. Ohne ihn
+            # liesse sich am Telefon nicht sehen, ob die App zurueckkommt.
+            trx = args[0] if args else '0'
+            ziel = (args[1] if len(args) > 1 else '').lower().rstrip('m')
+            if ziel not in PAPP_BAENDER:
+                self.sende_text(f'band_err:{trx},unbekanntes band {ziel};')
+                return
+            hier = papp_band(STAND['hz'])
+            if hier:
+                PAPP_STAPEL[hier] = (STAND['hz'], STAND['mode'])
+            hz, mode = PAPP_STAPEL.get(ziel, PAPP_BAENDER[ziel])
+            STAND['hz'], STAND['mode'] = hz, mode
+            self.mitte_hz = hz
+            self.sende_text(f'band_ok:{trx},{ziel}m;')
+            self.sende_text(f'vfo:{trx},0,{hz};')
+            self.sende_text(f'modulation:{trx},{mode};')
+            self.sende_text(f'dds:{trx},{hz};')
+            self.sende_text(f'band_stapel:{trx},{ziel}m: {hz/1e6:.3f} {mode.upper()} · 1 of 1;')
+            print(f'  {self.addr[1]}: band {ziel} -> {hz} {mode}')
+        elif name in ('memory_list', 'memory_recall'):
+            # Drei Speicherplaetze aus Pappe (2026-11-30), wie die Bruecke sie
+            # von der Flex weiterreicht.
+            if name == 'memory_list':
+                for nr, hz, mode, nm in PAPP_SPEICHER:
+                    self.sende_text(f'memory_zeile:{nr},{hz},{mode},{nm};')
+                self.sende_text(f'memory_list_ok:{len(PAPP_SPEICHER)};')
+            else:
+                nr = args[1] if len(args) > 1 else ''
+                treffer = [x for x in PAPP_SPEICHER if str(x[0]) == nr]
+                if not treffer:
+                    self.sende_text(f'memory_err:kein speicher {nr};')
+                else:
+                    _, hz, mode, _ = treffer[0]
+                    STAND['hz'], STAND['mode'] = hz, mode
+                    self.mitte_hz = hz
+                    self.sende_text(f'vfo:0,0,{hz};')
+                    self.sende_text(f'modulation:0,{mode};')
+                    self.sende_text(f'dds:0,{hz};')
+                    self.sende_text(f'memory_recall_ok:{nr};')
+        elif name == 'mute':
+            # Der Lautsprecher der Station (2026-11-30): Longpath legt
+            # `mute:` auf den Hauptausgang am Mac. Gesetzt und abgefragt.
+            if args and args[0].lower() in ('true', 'false'):
+                STATION_STUMM[0] = args[0].lower() == 'true'
+            self.sende_text(f'mute:{"true" if STATION_STUMM[0] else "false"};')
+            print(f'  {self.addr[1]}: Station stumm = {STATION_STUMM[0]}')
         elif name in ('drive', 'tune_drive', 'vfo', 'modulation',
                       'rx_filter_band', 'trx', 'tune',
                       'rit_enable', 'xit_enable', 'rit_offset', 'xit_offset',
@@ -666,6 +799,8 @@ class Verbindung(threading.Thread):
             # damit der Client seinen Zustand NUR vom Server bekommt.
             if len(args) >= 2:
                 self.sende_text(f'{name}:{",".join(args)};')
+            if name == 'modulation' and len(args) >= 2:
+                STAND['mode'] = args[1].lower()
             # Beim Abstimmen wandert die Bildmitte mit, solange die neue
             # Frequenz nicht mehr ins alte Fenster passt. Die Attrappe macht
             # es sich einfach und zieht die Mitte immer nach: so pruefen
@@ -677,6 +812,7 @@ class Verbindung(threading.Thread):
                 try:
                     trx = int(args[0]); kanal = int(args[1]); hz = int(args[2])
                     if kanal == 0:
+                        STAND['hz'] = hz
                         self.mitte_hz = hz
                         self.sende_text(f'dds:{trx},{hz};')
                 except ValueError:
@@ -813,6 +949,8 @@ class Verbindung(threading.Thread):
             time.sleep((IQ_BLOCK // 2) / IQ_RATE)
 
         print(f'Client {self.addr[1]} weg')
+        if self in VERBINDUNGEN:
+            VERBINDUNGEN.remove(self)
         self.sock.close()
 
 
@@ -843,7 +981,9 @@ def main():
     try:
         while True:
             sock, addr = srv.accept()
-            Verbindung(sock, addr).start()
+            v = Verbindung(sock, addr)
+            VERBINDUNGEN.append(v)
+            v.start()
     except KeyboardInterrupt:
         pass
     finally:

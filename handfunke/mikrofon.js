@@ -160,6 +160,18 @@ export class Mikrofon {
       this.fehler = 'kein sicherer Kontext — Zertifikat fehlt';
       return false;
     }
+    // Die App stellt fuer den Empfangston die Audio-Sitzung auf `playback`
+    // (app.js wiedergabeSitzungSetzen). Darin oeffnet Safari kein Mikrofon:
+    // getUserMedia scheitert mit InvalidStateError ("Failed to start the
+    // audio device") -- am iPhone UND am Mac, 02.12.2026. Fuer die Dauer der
+    // Aufnahme `play-and-record`, danach zurueck.
+    this._sitzungVorher = null;
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== 'play-and-record') {
+        this._sitzungVorher = navigator.audioSession.type;
+        navigator.audioSession.type = 'play-and-record';
+      }
+    } catch (e) { /* aeltere Browser: ohne */ }
     try {
       // Alle drei Aufbereitungen AUS. Sie sind fuer Telefonie gebaut und
       // auf einer Funkstrecke schaedlich: die Echounterdrueckung schneidet
@@ -176,10 +188,22 @@ export class Mikrofon {
         },
       });
     } catch (e) {
-      this.fehler = (e && e.name === 'NotAllowedError')
-        ? 'Mikrofon abgelehnt'
-        : ('Mikrofon nicht verfuegbar: ' + (e && e.name ? e.name : e));
-      return false;
+      if (e && e.name === 'NotAllowedError') {
+        this.fehler = 'Mikrofon abgelehnt';
+        this._sitzungZurueck();
+        return false;
+      }
+      // Rueckfall: manche Telefone (iPhone) nehmen die Wuensche oben nicht
+      // an. Lieber mit Aufbereitung senden als gar nicht.
+      try {
+        this._strom = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e2) {
+        const n = (x) => (x && x.name ? x.name : String(x));
+        this.fehler = 'Mikrofon nicht verfuegbar: ' + n(e2)
+          + (n(e2) !== n(e) ? ' (zuerst ' + n(e) + ')' : '');
+        this._sitzungZurueck();
+        return false;
+      }
     }
 
     this._ctx = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
@@ -227,6 +251,15 @@ export class Mikrofon {
     // kostet am Telefon spuerbar Zeit, und die faellt genau zwischen
     // Tastendruck und erstem Ton.
     this._knoten = null;
+    this._sitzungZurueck();
+  }
+
+  /** Audio-Sitzung wieder so, wie sie vor der Aufnahme war (Lautsprecher). */
+  _sitzungZurueck() {
+    const vorher = this._sitzungVorher;
+    this._sitzungVorher = null;
+    if (!vorher) { return; }
+    try { navigator.audioSession.type = vorher; } catch (e) { /* egal */ }
   }
 }
 

@@ -1,0 +1,7 @@
+/* Entwurf 4 — Frequenz wie Longpath (VfoWidget/Panadapterkopf): alle
+   Stellen gleich gross und im selben Orange, „MHZ" versal klein in Grau. */
+.vfo .hz .khz,.vfo .hz .dez{color:inherit!important;font-size:inherit!important;opacity:1}
+.vfo .unit{text-transform:uppercase;letter-spacing:.14em;font-size:10px;color:#7e7e85}
+/* Schmale Telefone: alle Stellen gross brauchen Platz — die Zeile darf
+   nicht ueber den Rand laufen (gemessen bei 375 pt). */
+@media (max-width: 430px){ .vfo .hz{font-size:33px} .vfo .unit{letter-spacing:.08em} }
