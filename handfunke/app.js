@@ -1716,10 +1716,14 @@ function frequenzSkala(W, y0, h) {
   const A = nbS ? W - STREIFEN_B : W;   // Runde 54: Achse wie freqRect
   const schritt = nbS ? lpFreqSchritt(spanne, A) : (schritte.find((st) => spanne / st <= 9) || 100000);
   const von = mitte - spanne / 2;
-  panCtx.font = '600 11px -apple-system,system-ui,sans-serif';
+  // Runde 97: wie drawFreqScale -- Systemschrift 11 px im NORMALEN Gewicht
+  // (QPainter-Schrift des Widgets, nur setPixelSize), Farbe m_gridTextColor
+  // = kSpectrumGridText #9aa0a8 (auch Martins DisplayGridTextColor). Vorher
+  // halbfett #a6b0ba -- gegen ein Qt-Render derselben Zeile sichtbar zu fett.
+  panCtx.font = '400 11px -apple-system,system-ui,sans-serif';
   panCtx.textAlign = 'center';
   panCtx.textBaseline = 'middle';
-  panCtx.fillStyle = '#a6b0ba';
+  panCtx.fillStyle = '#9aa0a8';
   const rechtsFrei = Math.min(A, W - (wfRing ? liveKnopfRechteck(W, y0).w + 6 : 0));   // nicht unter LIVE
   for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
     const x = Math.round((f - von) / spanne * A);
