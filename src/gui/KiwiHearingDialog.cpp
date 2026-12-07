@@ -365,7 +365,18 @@ void KiwiHearingDialog::pushWaterfallRow(const QString& id, const QVector<float>
                                          double lowHz, double highHz, qint64 nowMs)
 {
     auto it = m_tiles.find(id);
-    if (it != m_tiles.end()) { it->wf->pushRow(binsDbm, lowHz, highHz, nowMs); }
+    if (it == m_tiles.end()) { return; }
+    const bool firstRow = it->wf->rowCount() == 0;
+    it->wf->pushRow(binsDbm, lowHz, highHz, nowMs);
+    if (firstRow) {
+        // Das erste Bild ist da: den Hinweis "wartet auf Bild" aus der Kachel nehmen.
+        const QString hint = QStringLiteral(" · ") + tr("waiting for picture");
+        QString text = it->sub->text();
+        if (text.endsWith(hint)) {
+            text.chop(hint.size());
+            it->sub->setText(text);
+        }
+    }
 }
 
 // Mindestens 196 breit, breiter, wenn die drei Knoepfe es brauchen (auf
@@ -424,6 +435,12 @@ QPushButton* KiwiHearingDialog::removeButtonForTest(const QString& id) const
 {
     auto it = m_tiles.constFind(id);
     return it == m_tiles.constEnd() ? nullptr : it->remove;
+}
+
+QString KiwiHearingDialog::subTextForTest(const QString& id) const
+{
+    auto it = m_tiles.constFind(id);
+    return it == m_tiles.constEnd() ? QString() : it->sub->text();
 }
 
 int KiwiHearingDialog::miniRowsForTest(const QString& id) const
@@ -540,6 +557,11 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
         sub << r.stateText;
         if (r.result.delayMs > 0) {
             sub << tr("delay %1 s").arg(r.result.delayMs / 1000.0, 0, 'f', 1);
+        }
+        // Verbunden, aber noch kein Bild: sonst bleibt die Kachel leer, ohne Grund
+        // (Betreiber 2026-12-07). Sobald eine Zeile da ist, verschwindet der Hinweis.
+        if (r.connected && t.wf->rowCount() == 0) {
+            sub << tr("waiting for picture");
         }
         t.sub->setText(sub.join(QStringLiteral(" · ")));
         t.verdict->setText(verdictText(r.result));

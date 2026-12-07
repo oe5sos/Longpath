@@ -269,6 +269,7 @@ void KiwiWaterfallStripWidget::ordneKopf()
                          ? 0 : m_spanLabel->sizeHint().width();
     int knoepfe = m_soundButton->sizeHint().width();
     for (QWidget* k : {static_cast<QWidget*>(m_zoomOut), static_cast<QWidget*>(m_zoomIn),
+                       static_cast<QWidget*>(m_powerButton),
                        static_cast<QWidget*>(m_optionsButton),
                        static_cast<QWidget*>(m_expandButton),
                        static_cast<QWidget*>(m_closeButton)}) {
@@ -286,6 +287,7 @@ void KiwiWaterfallStripWidget::ordneKopf()
                            static_cast<QWidget*>(m_zoomOut),
                            static_cast<QWidget*>(m_zoomIn),
                            static_cast<QWidget*>(m_soundButton),
+                           static_cast<QWidget*>(m_powerButton),
                            static_cast<QWidget*>(m_optionsButton),
                            static_cast<QWidget*>(m_expandButton),
                            static_cast<QWidget*>(m_closeButton)}) {
@@ -455,8 +457,16 @@ bool KiwiWaterfallStripWidget::soundActive() const { return m_soundButton->isChe
 
 void KiwiWaterfallStripWidget::setPowered(bool on)
 {
-    const QSignalBlocker blocker(m_powerButton);
-    m_powerButton->setChecked(on);
+    {
+        const QSignalBlocker blocker(m_powerButton);
+        m_powerButton->setChecked(on);
+    }
+    // Aus: kein Ton moeglich, der Knopf ist grau (Betreiber 2026-12-07).
+    m_soundButton->setEnabled(on);
+    if (!on) {
+        const QSignalBlocker blocker(m_soundButton);
+        m_soundButton->setChecked(false);
+    }
 }
 
 void KiwiWaterfallStripWidget::loadOptions()

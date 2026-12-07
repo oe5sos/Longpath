@@ -3001,6 +3001,8 @@ signals:
     /// Betreiber am 2026-10-30: „Sollte SWR ueber 2,5 sein, bitte
     /// nicht senden!" Siehe `safety::SwrRiegel`.
     void flexSwrGesperrt(float swr, float grenze);
+    /// Die persoenliche ANT1-Sperre hat Senden verhindert oder gebrochen.
+    void flexAnt1Gesperrt();
     /// Es wurde NICHT getastet, oder eine laufende Sendung wurde
     /// gebrochen — mit dem Grund in Worten, fuer die Bedienung.
     ///

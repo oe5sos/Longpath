@@ -127,6 +127,8 @@ public:
     QPushButton* removeButtonForTest(const QString& id) const;
     QPushButton* playButtonForTest(const QString& id) const;
     int miniRowsForTest(const QString& id) const;
+    // Untertitel der Kachel (Pruefung des Hinweises "wartet auf Bild").
+    QString subTextForTest(const QString& id) const;
 
     static QString verdictText(const KiwiHearMeMeter::Result& r);
 

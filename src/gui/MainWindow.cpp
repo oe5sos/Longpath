@@ -21450,6 +21450,15 @@ void MainWindow::scheduleStartupUpdateCheck()
         }
         return;
     }
+    // Dock-Fassung (2026-12-07): eine Veroeffentlichung wuerde sie durch
+    // den aelteren Funktionsstand von main ersetzen -- nicht anbieten.
+    if (BuildIdentity::buildTag().contains(QStringLiteral("dock/"))) {
+        if (m_titleBar) {
+            m_titleBar->setUpdateState(tr("· dock build"),
+                                       TitleBar::AktualisierungsStand::Unbekannt);
+        }
+        return;
+    }
     // Ein Testbau (leere Version) hat nichts zu vergleichen.
     if (UpdateChecker::numericVersion(QCoreApplication::applicationVersion()).isEmpty()) {
         if (m_titleBar) {
