@@ -851,7 +851,11 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     if (nb) {
       // Notebook: Pillenleiste oben ueber die ganze Breite.
       const bar = mk('<div id="dtBar"></div>');
+      // ANT wie CommandBar::buildAntennaGroup (2026-12-07): app.js fuellt
+      // #antBar aus `antenna_list:`; ohne Liste bleibt die Gruppe weg.
+      const antBar = mk('<div class="chips" id="antBar"></div>');
       bar.append(gruppe('Band', $('bands')), gruppe('Betriebsart', $('modes')),
+                 gruppe('Ant', antBar),
                  gruppe('Filter', $('filters')), gruppe('Schritt', $('schritte')),
                  gruppe('NR', $('dsp')));
       // Der orange „+" am Ende wie am Mac (WidgetPicker AddWidgetButton,
@@ -983,6 +987,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       fuss.insertBefore(fr, $('onAir'));
       gebaut.push(fl, fr, station);
       gitter.append(bar);
+      document.dispatchEvent(new Event('antbar'));
       hin(logKnopf, log.querySelector('.dtLogKopf'));
       // Spot-Liste unter FT8: dieselben spot_zeile:-Meldungen, aus denen das
       // Bild seine Marken malt. Antippen stimmt ab wie ein Tipp auf die Marke.

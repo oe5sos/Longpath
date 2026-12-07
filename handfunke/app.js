@@ -5016,9 +5016,39 @@ function antZeigen() {
     } else if (t.tx) { teil('RX', t.rx); teil('TX', t.tx); } else { teil('', t.rx); }
   }
   pille.classList.toggle('on', ant.offen);
+  antLeiste();
   if (!da && ant.offen) { antZu(); }
   if (ant.offen) { antBlattFuellen(); }
 }
+
+// Die ANT-Gruppe der Leiste am Notebook wie CommandBar::buildAntennaGroup
+// (2026-12-07): vier Pillen, ein Tipp stellt Empfangs- und, wo das Gerät sie
+// als Sendeantenne kennt, auch die Sendeantenne. Angeboten wird nur, was
+// `antenna_list:` nennt; die eingestellte tritt an die vierte Stelle.
+function antLeiste(neu) {
+  const el = $('antBar');
+  if (!el) { return; }
+  const liste = ant.liste && !ant.alt ? ant.liste.rx : [];
+  const an = (ant.stand || {}).rx || '';
+  let vier = liste.slice(0, 4);
+  if (an && liste.includes(an) && !vier.includes(an)) { vier[3] = an; }
+  const schl = vier.join(',') + '|' + an;
+  if (!neu && el.dataset.schl === schl) { return; }
+  el.dataset.schl = schl;
+  el.innerHTML = '';
+  for (const n of vier) {
+    const b = document.createElement('div');
+    b.className = 'chip' + (n === an ? ' on' : '');
+    b.textContent = n;
+    b.onclick = () => {
+      antWaehlen(false, n);
+      if (ant.liste.tx.includes(n) && n !== (ant.stand || {}).tx && !antSendet()) { antWaehlen(true, n); }
+    };
+    el.append(b);
+  }
+  if (el.parentElement) { el.parentElement.hidden = !vier.length; }
+}
+document.addEventListener('antbar', () => antLeiste(true));
 
 function antBlattFuellen() {
   // Nur neu bauen, wenn sich Liste oder Auswahl geaendert hat (02.12.2026).

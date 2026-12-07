@@ -2588,3 +2588,5 @@ body.nb #memFeld .memZ .memF6{text-overflow:clip}
 #schritte .chip.mehrSchritt{display:none}
 body.nb #dtBar #schritte .chip.mehrSchritt{display:flex}
 body.nb #dtBar #schritte .chip.sperre{display:none}
+/* ANT-Gruppe der Leiste (2026-12-07): ohne Antennenliste weg. */
+body.nb #dtBar .dtGruppe[hidden]{display:none!important}
