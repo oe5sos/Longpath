@@ -47,6 +47,7 @@
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
+#include "core/PureSignal.h"
 #include "core/safety/SwrProtectionController.h"
 #include "core/StepAttenuatorController.h"
 #include "core/BoardCapabilities.h"
@@ -3603,7 +3604,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
         //
         //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
-        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>;
+        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>,<ps>;
         //
         // Dieselben drei Angaben, die TxApplet unten zeigt: die
         // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
@@ -3645,10 +3646,12 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         apd.bekannt() ? b(apd.eingeschaltet()) : QString(),
                         flex ? QString::number(m_model->flexMikGainDb()) : QString(),
                         // Feld 12: SWR Prot leuchtet (highSwrChanged, wie TxApplet).
-                        b(m_model->swrProt().highSwr())
+                        b(m_model->swrProt().highSwr()),
+                        // Feld 13: PS in der Fussleiste (TxSwitch Kind::Ps).
+                        b(m_model->pureSignal() && m_model->pureSignal()->isEnabled())
                     }.join(QLatin1Char(','));
                 }
-                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0"); }
+                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0,0"); }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
                     QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
@@ -3659,7 +3662,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
-        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>;
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>;
         //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
@@ -3691,7 +3694,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
                 QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
                 QString attName = QStringLiteral("ATT"), attWert, agcT;
+                QString tnf = b(false), kerben = QStringLiteral("0");
                 if (m_model) {
+                    // Felder 8/9: TNF der Fussleiste (MainWindow::refreshTnfIndicator):
+                    // Hauptschalter und Zahl der Kerben -- aus und Kerben da
+                    // heisst am Mac bernsteinfarben durchgestrichen.
+                    if (NotchModel* n = m_model->notchModel()) {
+                        tnf = b(n->globalEnabled());
+                        kerben = QString::number(n->notches().size());
+                    }
                     if (SliceModel* s = m_model->activeSlice()) {
                         agcT = QString::number(s->agcThreshold());
                         snb = b(s->snbEnabled());
@@ -3715,8 +3726,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7;")
-                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT));
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben));
                 return;
             }
         }

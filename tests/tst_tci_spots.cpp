@@ -32,6 +32,7 @@
 #include <QTemporaryDir>
 #include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"
+#include "models/NotchModel.h"
 #include "core/safety/SwrProtectionController.h"
 #include <QFile>
 
@@ -221,9 +222,9 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.size(), 13);
         // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne Flex leer.
-        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0"));
+        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0,0"));
         // Umschalten kommt an (VOX, EQ an; LEV aus).
         model.transmitModel().setVoxEnabled(true);
         model.transmitModel().setTxEqEnabled(true);
@@ -233,7 +234,7 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
         const QStringList f2 = zeilenMit(QStringLiteral("tx_fuss_ist:")).first()
             .mid(QStringLiteral("tx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0"));
+        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0,0"));
         // Feld 12: SWR Prot leuchtet, wenn der Schutz anspricht (nur
         // gerechnet -- ingest() mit gedachten Werten, nichts sendet).
         model.swrProt().setEnabled(true);
@@ -242,7 +243,7 @@ private slots:
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("tx_fuss:;"));
         QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
-        QCOMPARE(zeilenMit(QStringLiteral("tx_fuss_ist:")).first().chopped(1).section(QLatin1Char(','), 11), QStringLiteral("1"));
+        QCOMPARE(zeilenMit(QStringLiteral("tx_fuss_ist:")).first().section(QLatin1Char(','), 11, 11), QStringLiteral("1"));
         QCOMPARE(f.at(0), QStringLiteral("PC mic"));
         const QString profil = model.micProfileManager()
             ? model.micProfileManager()->activeProfileName() : QString();
@@ -270,7 +271,9 @@ private slots:
                 .mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
         };
         QStringList f = frage();
-        QCOMPARE(f.size(), 7);
+        QCOMPARE(f.size(), 9);
+        QCOMPARE(f.at(7), QStringLiteral("0"));   // TNF ab Werk aus (D-a)
+        QCOMPARE(f.at(8), QStringLiteral("0"));
         QCOMPARE(f.at(6), QString::number(s->agcThreshold()));
         QCOMPARE(f.at(0), QStringLiteral("0"));
         QCOMPARE(f.at(2), QString::number(s->apfTuneHz()));
@@ -278,8 +281,10 @@ private slots:
         s->setSnbEnabled(true);
         s->setApfTuneHz(120);
         s->setAutoAgcEnabled(true);
+        model.notchModel()->setGlobalEnabled(true);
         f = frage();
-        QCOMPARE(f.size(), 7);
+        QCOMPARE(f.size(), 9);
+        QCOMPARE(f.at(7), QStringLiteral("1"));
         QCOMPARE(f.at(0), QStringLiteral("1"));
         QCOMPARE(f.at(2), QStringLiteral("120"));
         QCOMPARE(f.at(5), QStringLiteral("1"));
@@ -288,7 +293,7 @@ private slots:
         client.sendTextMessage(QStringLiteral("agc_t:-55;"));
         QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
         QCOMPARE(s->agcThreshold(), -55);
-        QCOMPARE(zeilenMit(QStringLiteral("rx_fuss_ist:")).first().section(QLatin1Char(','), 6).chopped(1), QStringLiteral("-55"));
+        QCOMPARE(zeilenMit(QStringLiteral("rx_fuss_ist:")).first().section(QLatin1Char(','), 6, 6), QStringLiteral("-55"));
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("agc_t:40;"));
         QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
