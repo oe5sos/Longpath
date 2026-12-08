@@ -1423,6 +1423,8 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
         if (inp.value !== String(hz)) { inp.value = hz; }
         apfRegler.querySelector('.dtApfWert').textContent = String(hz).replace('-', '\u2212') + ' Hz';
         attZeile.querySelector('.dtAttName').textContent = a[3] || 'ATT';
+        // S-ATT / A-ATT: am Mac ein Drehfeld (QSpinBox, ▲▼), ATT eine Klappliste (▾).
+        attZeile.classList.toggle('stufe', /-ATT$/.test(a[3] || ''));
         attZeile.querySelector('.dtAttWert').textContent = a[4] || '';
         attZeile.hidden = !a[4];
         const au = comb.querySelector('.dtAgcAuto');

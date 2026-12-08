@@ -2865,6 +2865,7 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
     border:1px solid #2c2c31;border-radius:5px;background:linear-gradient(#202025,#151518);font:400 11px/1 -apple-system,system-ui,sans-serif;color:#dcdce1}
   body.nb .dtAttWert{justify-content:space-between}
   body.nb .dtAttWert::after{content:'\25BE';font-size:10px;color:#a6a6ac}
+  body.nb .dtAttZeile.stufe .dtAttWert::after{content:'\25B4\A\25BE';white-space:pre;font-size:8px;line-height:7px}
   body.nb .dtAgcAuto{display:block;flex:0 0 30px;width:30px;height:14px;padding:0 3px;border-radius:6px;
     background:#18181a;border:1px solid #445;color:#556;font:400 9px/1 -apple-system,system-ui,sans-serif;cursor:default}
   body.nb .dtAgcAuto.on{background:#1b3527;border-color:#c2924f;color:#c2924f}
