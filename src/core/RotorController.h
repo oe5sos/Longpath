@@ -38,8 +38,17 @@ namespace Longpath {
 class RotorController : public QObject {
     Q_OBJECT
 public:
-    using QObject::QObject;
+    // Merkt sich die letzte Fehlermeldung (2026-12-08) -- fuer TCI
+    // `rotor_ist` Feld 5, damit die App dieselbe Statuszeile zeigt wie das
+    // Rotor/Log-Panel („Rotator: %1").
+    explicit RotorController(QObject* parent = nullptr) : QObject(parent)
+    {
+        connect(this, &RotorController::errorOccurred, this,
+                [this](const QString& m) { m_letzterFehler = m; });
+    }
     ~RotorController() override = default;
+
+    QString letzterFehler() const { return m_letzterFehler; }
 
     enum class State {
         Disconnected,   // nothing is talking to a rotator
@@ -114,6 +123,9 @@ signals:
     // "the rotator said no" and "the rotator is not there" are the same
     // problem: the antenna did not move.
     void errorOccurred(const QString& message);
+
+private:
+    QString m_letzterFehler;
 };
 
 } // namespace Longpath
