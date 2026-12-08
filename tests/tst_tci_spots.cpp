@@ -26,6 +26,8 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include <QtTest>
+#include <QDateTime>
+#include <QTimeZone>
 #include <QColor>
 #include <QSignalSpy>
 #include <QWebSocket>
@@ -39,6 +41,7 @@
 #include "core/AppSettings.h"
 #include "core/DxSpot.h"
 #include "core/TciServer.h"
+#include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/SpotModel.h"
@@ -65,7 +68,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -207,6 +210,54 @@ private slots:
     /// Ohne Logbuch ist nichts neu -- "unbekannt" ist kein Fund.
     // tx_fuss: (2026-12-08): die Fusszeile des TX-Reiters fuer die App --
     // Mikrofonquelle, Profilname und filterDisplayText wie TxApplet.
+    // FT8-Funde wie die Fundliste am Mac (2026-12-08): jede Dekodierung
+    // eine Zeile; erst der Vorrat bei der Anmeldung, dann jede neue; ohne
+    // Anmeldung nichts.
+    void ft8FundWieDieFundliste()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        Ft8Gehoert g;
+        g.rufzeichen = QStringLiteral("JA1QRS");
+        g.locator = QStringLiteral("PM95");
+        g.snrDb = -21; g.dtSek = 1.26; g.tonHz = 1235; g.freqMHz = 14.075 + 1235 / 1.0e6;
+        g.modus = QStringLiteral("FT8");
+        g.zeit = QDateTime(QDate(2026, 12, 8), QTime(12, 35, 0), QTimeZone::UTC);
+        g.nachricht = QStringLiteral("CQ JA1QRS PM95");
+        g.land = QStringLiteral("Japan, Honshu");   // Komma muss heraus
+        g.neuesLand = true;
+        server.meldeFt8Fund(g);                       // vor der Anmeldung: Vorrat
+        QCOMPARE(server.ft8FundVorrat(), 1);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_fund:1;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_fund:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_fund:")).first(),
+                 QStringLiteral("ft8_fund:%1,FT8,-21,1.3,1235,14.076235,1,Japan Honshu,PM95,0,0,JA1QRS,CQ JA1QRS PM95;")
+                     .arg(g.zeit.toSecsSinceEpoch()));
+        // Zweite Dekodierung derselben Station: eigene Zeile, kein Ersatz.
+        // An mich wie spot_zeile Feld 11.
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QStringLiteral("OE5SOS"));
+        g.nachricht = QStringLiteral("OE5SOS JA1QRS -10"); g.neuesLand = false;
+        m_antworten.clear();
+        server.meldeFt8Fund(g);
+        QVERIFY(warteAuf(QStringLiteral("ft8_fund:")));
+        QVERIFY(zeilenMit(QStringLiteral("ft8_fund:")).first().endsWith(QStringLiteral(",0,Japan Honshu,PM95,1,0,JA1QRS,OE5SOS JA1QRS -10;")));
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
+        // Abbestellt: nichts mehr.
+        client.sendTextMessage(QStringLiteral("ft8_fund:0;"));
+        QTest::qWait(100);
+        m_antworten.clear();
+        server.meldeFt8Fund(g);
+        QTest::qWait(200);
+        QVERIFY(zeilenMit(QStringLiteral("ft8_fund:")).isEmpty());
+        // Vorrat gedeckelt.
+        for (int i = 0; i < TciServer::kFt8FundVorrat + 10; ++i) { server.meldeFt8Fund(g); }
+        QCOMPARE(server.ft8FundVorrat(), TciServer::kFt8FundVorrat);
+        TciServer::setRemoteToken(QString());
+    }
+
     void txFussWieDasTxApplet()
     {
         RadioModel model;

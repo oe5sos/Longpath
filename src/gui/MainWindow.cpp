@@ -682,6 +682,10 @@ MainWindow::MainWindow(QWidget* parent)
 #ifdef HAVE_WEBSOCKETS
     {
         m_tciServer = new TciServer(m_radioModel, this);
+        // FT8-Funde an die App (2026-12-08): jede Dekodierung, die auch die
+        // QSO-Karte bekommt, geht als ft8_fund: an angemeldete Clients.
+        connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
+                m_tciServer, &TciServer::meldeFt8Fund);
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

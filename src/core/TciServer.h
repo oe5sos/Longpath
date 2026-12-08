@@ -44,6 +44,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QVector>
 #include <array>
 #include <memory>
@@ -57,6 +58,8 @@ class QWebSocket;
 class QTimer;
 
 namespace Longpath {
+
+struct Ft8Gehoert;
 
 class RadioModel;
 class RxChannel;
@@ -104,6 +107,19 @@ public:
     // Phase 16 Task 16.3 (sub-commit b): sum of audioResamplers.size() across
     // all connected sessions.  Exposed for lifecycle test assertions.
     int totalResamplerInstances() const;
+
+    // ── FT8-Funde an die App (2026-12-08) ───────────────────────────────
+    //
+    // Jede Dekodierung des FT8-Fensters (Ft8KartenBruecke::gehoert) geht
+    // als `ft8_fund:` an die Clients, die sich mit `ft8_fund:1;`
+    // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
+    // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
+    void meldeFt8Fund(const Ft8Gehoert& g);
+    static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
+    static bool ft8AnMich(const QString& nachricht);
+    void appGridsNachlesen();
+    static constexpr int kFt8FundVorrat = 400;
+    int ft8FundVorrat() const { return m_ft8Funde.size(); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -584,6 +600,7 @@ private:
     // stop()/start() is a no-op (slice signals are also auto-disconnected
     // when the SliceModel goes away, so no manual disconnect required).
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
+    QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
