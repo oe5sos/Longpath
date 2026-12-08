@@ -13,9 +13,17 @@
 // Longpath-eigener Pruefstand, kein Port.
 #include <QtTest>
 #include <QImage>
+#include <QToolButton>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QMenu>
 #include <QTemporaryDir>
 
 #include "core/KiwiOwnSignal.h"
+#include "core/KiwiSdrClient.h"
+#include "core/KiwiReplayBuffer.h"
+#include "core/KiwiSdrManager.h"
 #include "core/KiwiRecording.h"
 #include "gui/KiwiOwnSignalStrip.h"
 #include "gui/StyleConstants.h"
@@ -136,6 +144,154 @@ private slots:
     }
 
     // ── Tonhalt ──────────────────────────────────────────────────────
+    // 2026-11-27: verbunden, aber seit 15 s kein Ton -- das meldete niemand.
+    void stehenderTonstromWirdErkannt()
+    {
+        using C = KiwiSdrClient;
+        const qint64 t = 1000000;
+        QVERIFY(!C::soundStreamStalled(C::State::Connected, t, t + 14000));
+        QVERIFY(C::soundStreamStalled(C::State::Connected, t, t + 16000));
+        // noch kein Rahmen, oder gar nicht verbunden: kein Urteil
+        QVERIFY(!C::soundStreamStalled(C::State::Connected, 0, t));
+        QVERIFY(!C::soundStreamStalled(C::State::Waiting, t, t + 60000));
+        QVERIFY(!C::soundStreamStalled(C::State::Camping, t, t + 60000));
+    }
+
+    // Nachhoeren: mitschneiden, die Laufzeit vorne weg, stueckweise abgeben.
+    void nachhoerenGibtDieSendungOhneLaufzeitZurueck()
+    {
+        KiwiReplayBuffer b;
+        const int ms = KiwiReplayBuffer::kBytesPerMs;
+        b.feed(QByteArray(100 * ms, 'x'));          // ohne begin: nichts
+        QCOMPARE(b.durationMs(), 0);
+        b.begin();
+        b.feed(QByteArray(1000 * ms, 'a'));          // Laufzeit
+        b.feed(QByteArray(2000 * ms, 'b'));          // die Sendung
+        QVERIFY(b.isRecording() && !b.isPlaying());
+        QVERIFY(b.nextChunk(100).isEmpty());
+        b.finish(1000);
+        QVERIFY(!b.isRecording() && b.isPlaying());
+        QCOMPARE(b.durationMs(), 2000);
+        const QByteArray erstes = b.nextChunk(500);
+        QCOMPARE(erstes.size(), qsizetype(500 * ms));
+        QCOMPARE(erstes.at(0), 'b');
+        QCOMPARE(b.nextChunk(5000).size(), qsizetype(1500 * ms));
+        QVERIFY(!b.isPlaying());
+        QVERIFY(b.nextChunk(100).isEmpty());
+    }
+
+    void nachhoerenBehaeltDasEndeEinerLangenSendung()
+    {
+        KiwiReplayBuffer b;
+        const int ms = KiwiReplayBuffer::kBytesPerMs;
+        b.begin();
+        for (int s = 0; s < 70; ++s) { b.feed(QByteArray(1000 * ms, char('A' + s % 20))); }
+        QCOMPARE(b.durationMs(), KiwiReplayBuffer::kMaxMs);
+        b.finish(0);
+        QCOMPARE(b.nextChunk(1).at(0), char('A' + 10));   // die ersten 10 s fehlen
+        // Laufzeit laenger als alles: nichts abzuspielen, kein Absturz
+        b.begin();
+        b.feed(QByteArray(100 * ms, 'z'));
+        b.finish(5000);
+        QVERIFY(!b.isPlaying());
+    }
+
+    // 2026-11-27: mehrere Versuche mit wachsendem Abstand, dann Schluss.
+    void neuverbindenGibtNachVierVersuchenAuf()
+    {
+        QCOMPARE(KiwiSdrManager::reconnectDelayMs(0), 3000);
+        QCOMPARE(KiwiSdrManager::reconnectDelayMs(1), 10000);
+        QCOMPARE(KiwiSdrManager::reconnectDelayMs(2), 30000);
+        QCOMPARE(KiwiSdrManager::reconnectDelayMs(3), 60000);
+        QCOMPARE(KiwiSdrManager::reconnectDelayMs(4), -1);
+    }
+
+    // 2026-11-28: riss nur die Bildverbindung ab, stand der Wasserfall ohne
+    // ein Wort fuer den Rest der Sitzung.
+    void abgerissenesBildWirdGemeldet()
+    {
+        KiwiSdrClient client;
+        QSignalSpy bild(&client, &KiwiSdrClient::waterfallAvailabilityChanged);
+        client.markWaterfallLostForTest();
+        QCOMPARE(bild.count(), 1);
+        QCOMPARE(bild.last().at(0).toBool(), false);
+        QCOMPARE(bild.last().at(1).toString(),
+                 KiwiSdrClient::waterfallLostDetail());
+        QVERIFY(!client.waterfallAvailable());
+    }
+
+    // 2026-11-28: ein Kiwi, der annimmt und gleich wieder trennt, bekam alle
+    // drei Sekunden eine neue Verbindung, ohne Ende.
+    void kurzeSitzungenWerdenSeltenerUndDannAufgegeben()
+    {
+        int n = 0;
+        QList<int> delays;
+        for (int i = 0; i < 5; ++i) {
+            n = KiwiSdrManager::shortSessionCount(n, 2000);
+            delays << KiwiSdrManager::delayAfterDropMs(n);
+        }
+        QCOMPARE(delays, (QList<int>{3000, 10000, 30000, 60000, -1}));
+        // Eine lange Sitzung setzt die Reihe zurueck.
+        QCOMPARE(KiwiSdrManager::shortSessionCount(
+                     3, KiwiSdrManager::kStableSessionMs), 0);
+        QCOMPARE(KiwiSdrManager::delayAfterDropMs(0), 3000);
+    }
+
+    // 2026-11-28 an Martins Station: Tonstrom stand, der naechste Versuch
+    // bekam die Statusseite nicht (Zeitueberschreitung) -- und dann kam kein
+    // weiterer mehr.
+    void unerreichbareStatusseiteZaehltAlsNetzfehler()
+    {
+        quint16 deadPort = 0;
+        {
+            QTcpServer probe;
+            QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+            deadPort = probe.serverPort();
+        }
+        KiwiSdrClient client;
+        client.setOperatorCallsign(QStringLiteral("OE5SOS"));
+        QSignalSpy failed(&client, &KiwiSdrClient::setupTransportFailed);
+        client.connectToEndpoint(QStringLiteral("127.0.0.1:%1").arg(deadPort));
+        QTRY_COMPARE_WITH_TIMEOUT(client.state(), KiwiSdrClient::State::Error, 20000);
+        QCOMPARE(failed.count(), 1);
+    }
+
+    // Eine Absage des Servers bleibt eine Absage: kein weiterer Versuch.
+    void abgelehnteStatusseiteIstKeinNetzfehler()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        connect(&server, &QTcpServer::newConnection, &server, [&server]() {
+            while (QTcpSocket* s = server.nextPendingConnection()) {
+                connect(s, &QTcpSocket::readyRead, s, [s]() {
+                    // TLS-Anlauf (https-Versuch) einfach schliessen.
+                    if (s->peek(3) != "GET") { s->abort(); return; }
+                    s->readAll();
+                    s->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n"
+                             "Connection: close\r\n\r\n");
+                    s->disconnectFromHost();
+                });
+            }
+        });
+        KiwiSdrClient client;
+        client.setOperatorCallsign(QStringLiteral("OE5SOS"));
+        QSignalSpy failed(&client, &KiwiSdrClient::setupTransportFailed);
+        client.connectToEndpoint(QStringLiteral("127.0.0.1:%1").arg(server.serverPort()));
+        QTRY_COMPARE_WITH_TIMEOUT(client.state(), KiwiSdrClient::State::Error, 20000);
+        QCOMPARE(failed.count(), 0);
+    }
+
+    void derStreifenZeigtSWertUndUebersteuerung()
+    {
+        KiwiOwnSignalStrip s;
+        s.setKiwiName(QStringLiteral("Linz"));
+        s.setSignal(QStringLiteral("S7"), false);
+        QVERIFY(s.headerText().contains(QStringLiteral("S7")));
+        QVERIFY(!s.headerText().contains(QStringLiteral("OVERLOADED")));
+        s.setSignal(QStringLiteral("S9+20"), true);
+        QVERIFY(s.headerText().contains(QStringLiteral("KIWI OVERLOADED")));
+    }
+
     void tonBleibtImModusBeimSenden()
     {
         KiwiSdrAntennaProfile p;
@@ -261,6 +417,63 @@ private slots:
         QCOMPARE(m.result().verdict, KiwiHearMeMeter::Verdict::Unknown);
         m.reset();
         QCOMPARE(m.result().verdict, KiwiHearMeMeter::Verdict::Waiting);
+    }
+
+    // 2026-11-27: Tempo, Hoehe, Farbe und Spektrumlinie am Zahnrad.
+    void dasZahnradStelltDieAnsicht()
+    {
+        KiwiOwnSignalStrip s;
+        KiwiOwnSignalStrip::Options leer;
+        s.setOptions(leer);
+        s.resize(900, 176);
+        s.setView(14.2e6, 20000.0);
+        s.setMarkHz(14.2e6);
+        s.setKiwiName(QStringLiteral("Linz"));
+        QVERIFY(s.optionsButtonForTest());
+        QVERIFY(s.traceRect().isEmpty());
+        QVERIFY(!s.hasOwnSpeed());
+        QSignalSpy tempo(&s, &KiwiOwnSignalStrip::speedChanged);
+
+        auto waehle = [&s](const QString& text) {
+            QWidget host;
+            QMenu* m = s.buildOptionsMenu(&host);
+            QAction* hit = nullptr;
+            for (QAction* a : m->actions()) { if (a->text() == text) { hit = a; } }
+            QVERIFY2(hit, qPrintable(text));
+            hit->trigger();
+            delete m;
+        };
+        waehle(QStringLiteral("Fast"));
+        QCOMPARE(tempo.count(), 1);
+        QCOMPARE(tempo.last().at(0).toInt(), 4);
+        waehle(QStringLiteral("Spectrum line above the waterfall"));
+        QVERIFY(!s.traceRect().isEmpty());
+        QCOMPARE(s.height(), KiwiOwnSignalStrip::kHeights[1]);   // waechst mit
+        waehle(QStringLiteral("Coloured waterfall"));
+        waehle(QStringLiteral("Large"));
+        QCOMPARE(s.height(), KiwiOwnSignalStrip::kHeights[2]);
+
+        // Gemerkt: ein neuer Streifen kommt genauso.
+        KiwiOwnSignalStrip zweiter;
+        QCOMPARE(zweiter.options().speed, 2);
+        QVERIFY(zweiter.options().colour && zweiter.options().trace);
+        QCOMPARE(zweiter.height(), KiwiOwnSignalStrip::kHeights[2]);
+
+        // Ein Bild mit Signal, zum Ansehen.
+        for (int z = 0; z < 120; ++z) {
+            QVector<float> bins(1024, -112.0f);
+            for (int i = 0; i < bins.size(); ++i) { bins[i] += float((i * 7 + z * 13) % 9); }
+            if (z > 50) {
+                for (int i = 430; i < 512; ++i) {
+                    bins[i] = -72.0f + float((i * 5 + z * 3) % 17) - float(std::abs(i - 470)) * 0.35f;
+                }
+            }
+            s.pushRow(bins, 14.19e6, 14.21e6);
+        }
+        s.resize(900, KiwiOwnSignalStrip::kHeights[2]);
+        const QByteArray ziel = qgetenv("LONGPATH_BILD");
+        if (!ziel.isEmpty()) { QVERIFY(s.grab().save(QString::fromUtf8(ziel))); }
+        s.setOptions(leer);
     }
 
     void sWerteStimmen()

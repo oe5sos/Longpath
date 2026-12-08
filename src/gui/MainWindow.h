@@ -79,6 +79,9 @@
 
 #include "core/WdspTypes.h"
 #include "core/DigiFrequenzen.h"
+#include "core/KiwiGroup.h"
+#include "core/KiwiReplayBuffer.h"
+#include "gui/KiwiHearingDialog.h"
 #include "gui/applets/PanelAutomatik.h"
 
 #include <QElapsedTimer>
@@ -269,7 +272,36 @@ public:
     class KiwiSdrApplet* kiwiSdrAppletForTest() const { return m_kiwiSdrApplet; }
     void startKiwiRecordingForTest() { startKiwiRecording(); }
     void stopKiwiRecordingForTest() { stopKiwiRecording(); }
+    void setKiwiReplayForTest(bool on) { setKiwiReplay(on); }
+    void kiwiOwnSignalTxEdgeForTest(bool on) { kiwiOwnSignalTxEdge(on); }
+    void closeKiwiForTest(const QString& id) { closeKiwi(id); }
+    const KiwiReplayBuffer& kiwiReplayForTest() const { return m_kiwiReplay; }
     class KiwiRecording* kiwiRecordingForTest() const { return m_kiwiRecording; }
+    // Wo werde ich gehoert: Mithoerer ohne Verzeichnisdialog.
+    bool addKiwiListenerForTest(const QString& id, double km = -1.0,
+                                bool hasPos = false, double lat = 0.0,
+                                double lon = 0.0)
+    { return addKiwiListener(id, km, hasPos, lat, lon); }
+    void removeKiwiListenerForTest(const QString& id) { removeKiwiListener(id); }
+    const KiwiGroup& kiwiGroupForTest() const { return m_kiwiGroup; }
+    void kiwiGroupTxEdgeForTest(bool on) { kiwiGroupTxEdge(on); }
+    void sendKiwiGroupTrackingForTest() { sendKiwiGroupTracking(); }
+    void openKiwiHearingDialogForTest() { openKiwiHearingDialog(); }
+    void setKiwiSoloForTest(bool on) { setKiwiSolo(on); }
+    void adoptPickedKiwiForTest(const QString& endpoint, const QString& name)
+    { adoptPickedKiwi(endpoint, name, 10.0, false, 0.0, 0.0); }
+    void setRadioMutedForTest(bool on) { setRadioMutedByUser(on); }
+    bool radioMutedForTest() const { return m_radioMuted; }
+    void setKiwiSoundForTest(const QString& id, bool on) { setKiwiSound(id, on); }
+    void retireKiwiForTest(const QString& id) { retireKiwi(id); }
+    int kiwiVolumeDbForTest(const QString& id) const { return kiwiVolumeDb(id); }
+    void zoomKiwiStripForTest(const QString& id, int dir) { zoomKiwiStrip(id, dir); }
+    double kiwiViewSpanForTest(const QString& id) const { return m_kiwiViewSpanHz.value(id, 0.0); }
+    void setAllKiwiSoundForTest(bool on) { setAllKiwiSound(on); }
+    class KiwiWaterfallPanel* kiwiWaterfallPanelForTest() const { return m_kiwiWaterfallPanel; }
+    bool kiwiSoloOnForTest() const { return m_kiwiSoloOn; }
+    class KiwiHearingDialog* kiwiHearingDialogForTest() const
+    { return m_kiwiHearingDialog.data(); }
     RadioModel* radioModelForTest() const { return m_radioModel; }
     class InstrumentApplet* signalInstrumentForTest() const;
     class ContestFenster* contestFensterForTest() const { return m_contestFenster; }
@@ -1473,6 +1505,9 @@ private:
     void bringAppletToFront(const QString& id);
     /// Ein Mausdruck irgendwo im Programm. Wahr heisst: geschluckt.
     bool klickHoltNachVorne(QWidget* ziel);
+    /// Den Kanalzug heben, seine Fensterebene nachsetzen und beides
+    /// protokollieren (2026-11-30).
+    void holeKanalzugNachVorne(const char* anlass);
     /// Das CAT-Feld nach dem Verbinden zeigen. Geht es dabei neu als eigenes
     /// Fenster auf, kommt es auf einen freien Platz, wenn es einen gibt.
     void zeigeCatRigFeld();
@@ -1669,11 +1704,54 @@ private:
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
     void chooseOtherKiwi();
+    void adoptPickedKiwi(const QString& endpoint, const QString& name, double km,
+                         bool hasPos, double lat, double lon);
     void syncKiwiOwnSignal();
     bool sendKiwiOwnSignalTracking();
     void kiwiOwnSignalTxEdge(bool sending);
+    // Das X an einem Wasserfall-Streifen: diesen Kiwi ganz schliessen.
+    void closeKiwi(const QString& profileId);
+    // Nachhoeren: Kiwi waehrend der Sendung still mitschneiden, danach abspielen.
+    void setKiwiReplay(bool on);
+    void kiwiReplayTxEdge(bool sending, int delayMs, bool delayMeasured);
+    void startKiwiReplayPlayback();
+    void feedKiwiReplayChunk();
+    void stopKiwiReplay();
+    bool kiwiReplayHoldsLive(const QString& profileId) const;
     void startKiwiRecording();
     void stopKiwiRecording();
+    // Wo werde ich gehoert (Entwurf B/C) -- MainWindow_KiwiGroup.cpp.
+    void wireKiwiGroup();
+    void openKiwiHearingDialog();
+    // replaceId: dieser (ausgefallene) Kiwi wird durch den gewaehlten ersetzt.
+    void addKiwiToGroupFromPicker(const QString& replaceId = QString());
+    // Warum ein Kiwi gerade weg ist (Ueberschrift der Anzeige), leer = ist da.
+    QString kiwiLostTitle(const QString& profileId) const;
+    // Einen ersetzten Kiwi still wegraeumen: Ton, Mithoeren, Wasserfall.
+    void retireKiwi(const QString& profileId);
+    // Lautstaerke je Kiwi in dB (0 = unveraendert), gespeichert.
+    int kiwiVolumeDb(const QString& profileId) const;
+    void setKiwiVolumeDb(const QString& profileId, int db);
+    bool addKiwiListener(const QString& profileId, double km, bool hasPos,
+                         double lat, double lon);
+    void removeKiwiListener(const QString& profileId);
+    void kiwiGroupTxEdge(bool sending);
+    void sendKiwiGroupTracking();
+    void refreshKiwiHearingDialog();
+    void updateKiwiGroupCapacity();
+    void setKiwiSolo(bool on);
+    void setKiwiSound(const QString& profileId, bool on);
+    void zeigeKiwiFenster(const QString& profileId = QString());   // KIWI-WASSERFAELLE erzwungen einblenden, nach vorn
+    void refreshKiwiSoundButtons();
+    void syncKiwiWindowStrips();   // offenes Fenster: Streifen je laufendem Kiwi
+    void setRadioMuted(bool on);
+    void setRadioMutedByUser(bool on);
+    bool kiwiSoundWanted(const QString& profileId) const;   // zugeordnet, Ton an
+    void noteKiwiHeardWhileMuted();
+    void zoomKiwiStrip(const QString& profileId, int direction);
+    void setAllKiwiSound(bool on);
+    void startKiwiGroupRecording(const QString& profileId);
+    void stopKiwiGroupRecording(const QString& profileId);
     class SliceModel* kiwiOwnTxSlice() const;
     qint64 kiwiOwnNowMs() const;
     // Stufe 3b (2026-09-21): der Kiwi folgt der zugeordneten Scheibe --
@@ -2286,6 +2364,47 @@ private:
     QVector<QMetaObject::Connection> m_kiwiOwnConnections;
     QPointer<class SpectrumWidget> m_kiwiOwnPan;
     QTimer* m_kiwiRecordTimer{nullptr};
+    KiwiReplayBuffer m_kiwiReplay;
+    bool m_kiwiReplayOn{false};
+    bool m_kiwiReplaySending{false};
+    int m_kiwiReplaySkipMs{0};
+    bool m_kiwiReplayRadioWasMuted{false};
+    bool m_kiwiReplayMutedRadio{false};
+    QElapsedTimer m_kiwiReplayClock;
+    int m_kiwiReplayFedMs{0};
+    QTimer* m_kiwiReplayTail{nullptr};
+    QTimer* m_kiwiReplayPlay{nullptr};
+    // Wo werde ich gehoert: Mithoerer, ohne Scheibe, ohne Ton.
+    KiwiGroup m_kiwiGroup;
+    QPointer<KiwiHearingDialog> m_kiwiHearingDialog;
+    QTimer* m_kiwiGroupTimer{nullptr};
+    QSet<QString> m_kiwiUserMuted;   // Kiwis, deren Ton der Betreiber ausgeschaltet hat
+    // Letzter Zustand je Kiwi: "Belegt" direkt nach "Verbunden" ist ein
+    // Rauswurf durch den Server (Programm-Limit).
+    QHash<QString, int> m_kiwiPrevState;
+    bool kiwiEvictsPrograms(const QString& profileId) const;
+    // Endpunkte der Kiwis, die getrennt haben (fuer die Auswahl).
+    QSet<QString> kiwiEvictingEndpoints() const;
+    // Frequenz, der die Kiwis folgen: Sendescheibe, ohne Funkgeraet die Mitte
+    // des Panadapters; 0, wenn es beides nicht gibt.
+    double kiwiDisplayFrequencyHz() const;
+    void setKiwiEvictsPrograms(const QString& profileId, bool evicts);
+    bool m_kiwiAppletRefreshBlocked{false};
+    bool m_kiwiAppletRefreshDirty{false};
+    QHash<QString, double> m_kiwiViewSpanHz;   // Bereich je Kiwi-Streifen (Hz)
+    QHash<QString, int> m_kiwiSoundSlices;   // Profil -> Scheibe, die wir fuer den Ton anlegten
+    QSet<int> m_kiwiCreatedSlices;   // weitere eigens fuer einen Kiwi angelegte Scheiben
+    // Kiwis, die der Betreiber hoeren will, ohne dass wir ihre Scheibe fuer
+    // den Ton angelegt haben (abgeloester "Mein Signal"-Kiwi, Ton-Knopf):
+    // sie bleiben auch beim Senden hoerbar.
+    QSet<QString> m_kiwiListenWanted;
+    QTimer* m_kiwiSoloTimer{nullptr};   // Solo geht nach 30 s von selbst aus
+    bool m_kiwiSoloOn{false};
+    bool m_radioMuted{false};
+    // Waehrend "Radio stumm" lief ein Kiwi: bricht er weg, kommt das Radio.
+    bool m_radioMuteReliesOnKiwi{false};
+    QHash<QString, class KiwiRecording*> m_kiwiGroupRecordings;
+    QHash<QString, QPointF> m_kiwiPositions;   // Profilkennung -> (Breite, Laenge)
     QPointer<class UpdateDialog> m_updateDialog;
 
     // ── SunSDR (TCI-Client, 2026-08-24) ──────────────────────────────
@@ -2316,6 +2435,9 @@ private:
     /// Wahr, wenn die Scheibe fuer die Flex von uns angelegt wurde —
     /// dann raeumen wir sie beim Trennen auch wieder weg.
     bool m_flexSliceWasCreated{false};
+    /// Die Sperre gegen Selbstbindung, wie sie vor der Flex auf einer
+    /// uebernommenen Scheibe stand -- beim Trennen zurueck (2026-12-01).
+    bool m_flexSperreVorher{false};
     /// Echo-Wachposten fuer die Flex, dasselbe Muster wie
     /// `m_sunSdrApplyingRemoteState`: waehrend ein Zustand VON der
     /// Maschine in die Scheibe geschrieben wird, darf die Scheibe
