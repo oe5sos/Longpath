@@ -3666,6 +3666,44 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // durch einen Berg verstellt; nach Japan geht es nur ueber den langen
         // Weg, und die App soll das zeigen, bevor jemand drueckt. Ohne Rotor
         // sind beide 0 -- es gibt dann nichts zu drehen.
+        // ── „worked"-Zeile des Rotor/Log-Panels (2026-12-08) ───────────────
+        //
+        //     log_worked:<ruf>;  -> log_worked_ist:<ruf>,<land bekannt 0/1>,
+        //                             <neues Land 0/1>,<neues Band 0/1>,
+        //                             <neuer Mode 0/1>,<anzahl>,<zuletzt
+        //                             yyyy-MM-dd>,<land>;
+        //
+        // Dieselbe Rechnung wie RotorLogbookPanel::updateWorkedLine
+        // (WorkedBefore::lookup auf Band und Betriebsart der aktiven
+        // Scheibe); die App setzt daraus denselben Satz zusammen
+        // („NEW DXCC", „new band for Japan", „worked 3×, last …"). Als
+        // Einzelfelder, weil das Komma in „worked 3×, last …" sonst ein
+        // Trennzeichen waere. Das Land kommt zuletzt. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("log_worked:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString ruf = t.mid(11).split(QLatin1Char(',')).value(0).trimmed().toUpper();
+                if (ruf.isEmpty() || ruf.size() > 20 || !m_workedQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_worked_err:%1;")
+                            .arg(m_workedQuelle ? QStringLiteral("rufzeichen fehlt")
+                                                : QStringLiteral("kein logbuch")));
+                    return;
+                }
+                const WorkedSummary w = m_workedQuelle(ruf);
+                const auto b01 = [](bool b) { return b ? QStringLiteral("1") : QStringLiteral("0"); };
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_worked_ist:%1,%2,%3,%4,%5,%6,%7,%8;")
+                        .arg(TciFeld::sicher(ruf), b01(w.knownEntity), b01(w.newEntity),
+                             b01(w.newBand), b01(w.newMode), QString::number(w.timesWorked),
+                             w.lastWorked.isValid()
+                                 ? w.lastWorked.toString(QStringLiteral("yyyy-MM-dd")) : QString(),
+                             TciFeld::sicher(w.entity, 80)));
+                return;
+            }
+        }
+
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
         //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;

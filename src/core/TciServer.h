@@ -52,6 +52,7 @@
 
 #include "TciClientSession.h"
 #include "core/GridsGearbeitet.h"
+#include "core/WorkedBefore.h"
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
@@ -128,6 +129,9 @@ public:
     // `ft8_durchgaenge:<1..3>;` stellt „Passes" (Ft8/Durchgaenge) ueber
     // dieses Ziel (MainWindow -> FT8-Fenster); ohne Ziel die Einstellung.
     void setFt8DurchgaengeZiel(std::function<void(int)> ziel) { m_ft8DurchgaengeZiel = std::move(ziel); }
+    // `log_worked:<ruf>;` (2026-12-08): die „worked"-Zeile des Rotor/Log-
+    // Panels (RotorLogbookPanel::workedSummary). Quelle setzt MainWindow.
+    void setWorkedQuelle(std::function<WorkedSummary(const QString&)> quelle) { m_workedQuelle = std::move(quelle); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -611,6 +615,7 @@ private:
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
+    std::function<WorkedSummary(const QString&)> m_workedQuelle;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
