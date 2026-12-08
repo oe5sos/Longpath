@@ -2845,7 +2845,6 @@ void AudioEngine::feedSunSdrAudioData(int sliceId, const float* interleavedStere
     if (out.isEmpty()) {
         return;   // der Wandler haelt noch zurueck; das ist normal
     }
-    const int outFrames = out.size() / int(sizeof(float) * 2);
     // Rauschminderung HIER, nicht frueher: erst hinter dem Wandler
     // liegt der Ton in den 48 kHz, die beide Verfahren erwarten
     // (2026-10-28). Ohne gewaehltes Verfahren faellt der Aufruf weg.
@@ -2995,7 +2994,6 @@ void AudioEngine::feedFlexAudioData(int sliceId, const float* interleavedStereo,
     if (out.isEmpty()) {
         return;   // der Wandler haelt noch zurueck; das ist normal
     }
-    const int outFrames = out.size() / int(sizeof(float) * 2);
     // Rauschminderung am Rechner (NR2/NR3/NR4/MNR), hinter dem Wandler auf
     // 48 kHz -- wie bei Kiwi und SunSDR. Hier fehlte der Aufruf bis
     // 2026-11-24: an der Flex rechnete Longpath nie selbst.
