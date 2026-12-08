@@ -2622,7 +2622,8 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #ft8Feld .ft8Sicht .chip.ft8Leeren{min-width:54px}
   body.nb #ft8Feld .ft8Sicht .chip.on::after{content:'';position:absolute;left:6px;right:6px;top:auto;bottom:2px;
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
-  body.nb #ft8Feld .ft8Zahl{margin-left:auto;font:400 7px/1 Menlo,ui-monospace,monospace;color:#58585e;white-space:nowrap}
+  body.nb #ft8Feld .ft8Zahl{margin-left:auto;font:400 7px/1.15 Menlo,ui-monospace,monospace;color:#58585e;
+    flex:1 1 0;min-width:0;text-align:right;white-space:normal}  /* schmal: „· N last“ bricht unter die Zahl, statt Clear wegzuschieben */
 }
 
 /* R106 (2026-12-07): die FT8-Liste wie Ft8Applet m_list->setMinimumHeight(120)

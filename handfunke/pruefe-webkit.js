@@ -48,6 +48,9 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   const rufe = () => [...document.querySelectorAll('#ft8Liste .ft8Z')].map((z) => z.dataset.ruf).sort().join(' ');
   const pille = (w) => { const b = sicht.querySelector(`[data-sicht="${w}"]`); if (b) { b.click(); } return !!b; };
   pruefe('FT8-Liste gefuellt', n0 > 0, String(n0));
+  const zahlT = (document.getElementById('ft8Zahl') || {}).textContent || '';
+  const zm = zahlT.replace(/\u00a0/g, ' ').match(/^(\d+) decodes \u00b7 (\d+) last$/);
+  pruefe('Fundzahl wie Ft8Applet („N decodes · M last")', !!zm && +zm[2] >= 1 && +zm[2] <= +zm[1], zahlT);
   pruefe('Pille New grid da', pille('grid'));
   await warte(300);
   pruefe('New grid: Grid + an mich', rufe() === 'DL3XYZ JA1QRS W1AW', rufe());

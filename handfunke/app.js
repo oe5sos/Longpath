@@ -4179,7 +4179,15 @@ function zeichneFt8() {
   const jetztMs = Date.now() - nachlauf * 1000;
   const geleert = istNb() ? roh.filter((x) => jetztMs - x.alterSek * 1000 > ft8GeleertMs) : roh;
   const liste = istNb() ? geleert.filter(ft8InSicht) : roh;
-  const zahl = ft8Sicht === 'alles' ? geleert.length + ' decodes' : liste.length + ' of ' + geleert.length;
+  // Wie Ft8Applet::zeigeFundZahl: Liste, dann „N last" = Funde der
+  // juengsten 15-s-Runde (gerechnet wie die UTC-Spalte). QSOs und
+  // Wartende gehoeren zum Senden, das die App nicht hat.
+  const runde = (x) => Math.floor((jetztMs - x.alterSek * 1000) / 15000);
+  const juengste = geleert.length ? Math.max(...geleert.map(runde)) : null;
+  const zuletzt = juengste === null ? 0 : geleert.filter((x) => runde(x) === juengste).length;
+  // Feste Leerzeichen: wird es eng, bricht die Zeile nur vor „· N last".
+  const zahl = (ft8Sicht === 'alles' ? geleert.length + '\u00a0decodes' : liste.length + '\u00a0of\u00a0' + geleert.length) +
+    (juengste === null ? '' : ' \u00b7\u00a0' + zuletzt + '\u00a0last');
   if ($('ft8Zahl').textContent !== zahl) { $('ft8Zahl').textContent = zahl; }
   const offen = ft8Offen();
   feld.classList.toggle('offen', offen);
