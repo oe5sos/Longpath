@@ -292,6 +292,9 @@ export class TciLink extends EventTarget {
       case 'rotor_peilung_err': this._emit('peilungfehler', { args }); break;
       // Die Antenne (2026-11-29, Longpath-eigen). Durchgereicht, nicht
       // gedeutet -- das macht antenne.js.
+      // tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>; (2026-12-08) -- die
+      // Fusszeile des TX-Reiters wie TxApplet. Nur gelesen.
+      case 'tx_fuss_ist':     this._emit('txfuss', { args }); break;
       case 'antenna_list':    this._emit('antliste', { args }); break;
       case 'antenna_ist':     this._emit('antist', { args }); break;
       case 'antenna_ok':      this._emit('antok', { args }); break;

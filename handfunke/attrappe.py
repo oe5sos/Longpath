@@ -588,6 +588,9 @@ class Verbindung(threading.Thread):
                 self.sende_text(f'antenna_ok:{"tx" if senden else "rx"},{trx},{treffer[0]};')
                 for v in list(VERBINDUNGEN):
                     v.sende_text(_antenne_ist())
+        elif name == 'tx_fuss':
+            # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
+            self.sende_text('tx_fuss_ist:PC mic,SSB Contest,100-2900 Hz · 2.8k BW;')
         elif name in ('rotor', 'rotor_to', 'rotor_stop'):
             # Ein Rotor aus Pappe. Er dreht nicht wirklich, aber er zieht
             # seine gemeldete Stellung langsam nach -- sonst liesse sich am

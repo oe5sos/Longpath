@@ -1726,9 +1726,29 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     band2.append(zahn);
     band1.after(band2);
     gebaut.push(band2);
-    const fuss = mk('<div class="dtTxFuss"><span>PC mic</span><i>·</i><span>Default</span>' +
+    // Fusszeile wie TxApplet: Mikrofonquelle · Profil · Sendebandbreite
+    // (kTxFilterOverlayLabel), rechts SWR Prot. Die drei Angaben fragt die
+    // App mit `tx_fuss:;` ab (Longpath seit 2026-12-08); ein aelteres
+    // Longpath antwortet nicht, dann bleibt „PC mic · Default" stehen.
+    const fuss = mk('<div class="dtTxFuss"><span class="dtTxMik">PC mic</span><i>·</i><span class="dtTxProfil">Default</span>' +
+      '<i class="dtTxBreitePunkt" hidden>·</i><span class="dtTxBreite"></span>' +
       '<span class="dtTxLuecke"></span><b title="SWR-Schutz">SWR Prot</b></div>');
     band2.after(fuss);
+    const fussSetzen = (e) => {
+      const a = (e.detail && e.detail.args) || [];
+      const mikT = (a[0] || '').trim(), profT = (a[1] || '').trim(), brT = (a[2] || '').trim();
+      const setz = (sel, t) => { const el = fuss.querySelector(sel); if (el.textContent !== t) { el.textContent = t; } };
+      if (mikT) { setz('.dtTxMik', mikT); }
+      if (profT) { setz('.dtTxProfil', profT); }
+      setz('.dtTxBreite', brT);
+      fuss.querySelector('.dtTxBreitePunkt').hidden = !brT;
+    };
+    link.addEventListener('txfuss', fussSetzen);
+    const fussFragen = () => { if (link.ready) { link.send('tx_fuss:;'); } };
+    link.addEventListener('ready', fussFragen);
+    const fussUhr = setInterval(fussFragen, 3000);
+    fussFragen();
+    gebaut.push({ remove: () => { clearInterval(fussUhr); link.removeEventListener('txfuss', fussSetzen); link.removeEventListener('ready', fussFragen); } });
     gebaut.push(fuss);
     if (mik) { fuss.after(mik); }
     // Messwerte: nur waehrend des Sendens und frisch, sonst „—" (wie das

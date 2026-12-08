@@ -61,6 +61,16 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   pruefe('Land hinter der Nachricht (Feld 15)', !!jaN && /^CQ JA1QRS PM95 {7}Japan$/.test(jaN.textContent), jaN ? JSON.stringify(jaN.textContent) : 'fehlt');
   pruefe('All zeigt wieder alle', document.querySelectorAll('#ft8Liste .ft8Z').length === n0);
 }
+// Runde 122: TX-Fusszeile aus tx_fuss_ist (Attrappe: SSB Contest, 2.8k BW).
+const fussEl = document.querySelector('.dtTxFuss');
+if (fussEl) {
+  const t3 = Date.now();
+  while (Date.now() - t3 < 8000 && !fussEl.querySelector('.dtTxBreite').textContent) { await warte(300); }
+  const ft = [...fussEl.querySelectorAll('span,b')].map((x) => x.textContent).filter(Boolean).join('|');
+  pruefe('TX-Fuss wie TxApplet', ft === 'PC mic|SSB Contest|100-2900 Hz · 2.8k BW|SWR Prot', ft);
+  const br = fussEl.querySelector('.dtTxBreite');
+  pruefe('Bandbreite in kTxFilterOverlayLabel', getComputedStyle(br).color === 'rgb(194, 146, 79)', getComputedStyle(br).color);
+}
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
   while (Date.now() - t1 < 100000 && !zahl) {
