@@ -2269,6 +2269,8 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtRlKarte #qsoDupe:empty{display:none}
   /* Runde 76: wie m_workedLine -- kTextSecondary, 11 px, normal. */
   body.nb .dtRlKarte #qsoDupe.d-mac{color:#a6a6ac;font-weight:400}
+  body.nb .dtRlKarte #qsoDupe.d-mac-neu{color:#6fa384;font-weight:400}
+  body.nb .dtRlKarte #qsoDupe.d-mac-band{color:#d8a55f;font-weight:400}
   body.nb .dtRlGitter{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
   body.nb .dtRlGitter > div{display:flex;flex-direction:column;gap:1px;min-width:0}
   body.nb .dtRlGitter .caps{font:600 8px -apple-system,system-ui,sans-serif;letter-spacing:1.44px;color:#7e7e85}

@@ -123,6 +123,37 @@ export function workedSatz(b) {
   return { text: had, art: 'mac' };
 }
 
+/**
+ * `log_worked_ist:`-Argumente -> der Satz von RotorLogbookPanel::
+ * updateWorkedLine, mit seiner Farbe: „NEW DXCC" gruen (kGreenText),
+ * „new band and mode for <Land>" bernstein (kAmberText), sonst grau
+ * (kTextSecondary). Teile mit " · " verbunden.
+ */
+export function workedZeile(args) {
+  const ruf = (args[0] || '').trim().toUpperCase();
+  if (!ruf) return null;
+  const ja = (i) => (args[i] || '').trim() === '1';
+  const bekannt = ja(1), neuLand = ja(2), neuBand = ja(3), neuMode = ja(4);
+  const anzahl = parseInt(args[5], 10) || 0;
+  const zuletzt = (args[6] || '').trim();
+  const land = args.slice(7).join(',').trim();
+  const teile = [];
+  let art = 'mac';
+  if (bekannt && neuLand) { teile.push('NEW DXCC'); art = 'mac-neu'; }
+  else if (bekannt && (neuBand || neuMode)) {
+    teile.push(`new ${[neuBand ? 'band' : '', neuMode ? 'mode' : ''].filter(Boolean).join(' and ')} for ${land}`);
+    art = 'mac-band';
+  }
+  if (anzahl > 0) {
+    let had = anzahl === 1 ? 'worked once' : `worked ${anzahl}×`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(zuletzt)) { had += `, last ${zuletzt}`; }
+    teile.push(had);
+  } else if (!teile.length) {
+    teile.push('not in your log');
+  }
+  return { ruf, text: teile.join(' · '), art };
+}
+
 export function dupeSatz(b) {
   if (!b || !b.ruf) return { text: '', art: '' };
   if (b.anzahl <= 0) return { text: 'NEU — noch nie gearbeitet', art: 'neu' };

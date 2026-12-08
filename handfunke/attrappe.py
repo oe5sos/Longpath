@@ -721,6 +721,24 @@ class Verbindung(threading.Thread):
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')
+        elif name == 'log_worked':
+            # Wie Longpath (2026-12-08): die worked-Zeile des Rotor/Log-
+            # Panels in Einzelfeldern. Land aus PREFIX_LAGE, Band/Mode wie
+            # log_dup fest 20m CW.
+            ruf = (args[0].strip().upper() if args else '')
+            land = next((v[2] for k, v in PREFIX_LAGE if ruf.startswith(k)), None)
+            alle = VORRAT + EINGETRAGEN
+            selbst = [e for e in alle if e[1] == ruf]
+            vomLand = [e for e in alle if land and next((v[2] for k, v in PREFIX_LAGE if e[1].startswith(k)), None) == land]
+            zuletzt = ''
+            if selbst:
+                d = selbst[-1][0][0]
+                zuletzt = f'{d[:4]}-{d[4:6]}-{d[6:8]}'
+            b = lambda x: '1' if x else '0'
+            self.sende_text(f'log_worked_ist:{ruf},{b(land)},{b(not vomLand)},'
+                            f'{b(not any(e[2] == "20m" for e in vomLand))},'
+                            f'{b(not any(e[3] == "CW" for e in vomLand))},'
+                            f'{len(selbst)},{zuletzt},{land or ""};')
         elif name == 'log_dup':
             ruf = (args[0].strip().upper() if args else '')
             if not ruf or len(ruf) > 20:

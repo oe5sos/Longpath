@@ -8,7 +8,7 @@
 
 import { TciLink, Fft, feld } from './tci.js';
 import { Mikrofon, mikrofonMoeglich } from './mikrofon.js';
-import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz }
+import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz, workedZeile }
   from './logbuch.js';
 import { ABSCHNITTE as BP_ABSCHNITTE, MERKPUNKTE as BP_PUNKTE } from './bandplan.js';
 import { ft8Liste, alterText, spotLesen, marken, trefferBei, trefferAufSchrift, FT8_QUELLE } from './spots.js';
@@ -4619,6 +4619,15 @@ function dupeZeigen(satz) {
   el.className = `dupe${satz.art ? ' d-' + satz.art : ''}`;
 }
 
+let workedIst = null;   // Runde 149: letzte log_worked-Antwort
+link.addEventListener('logworked', (e) => {
+  const args = (e.detail || {}).args;
+  if (!args) { return; }   // altes Longpath: bleibt bei log_dup
+  const w = workedZeile(args);
+  if (!w || w.ruf !== dupeOffen || !istNb()) { return; }
+  workedIst = w;
+  dupeZeigen({ text: w.text, art: w.art });
+});
 let dupeBefund = null;   // Runde 145: letzte log_dup-Antwort, fuer die Rueckfrage
 function dupeFragen() {
   const ruf = ($('qsoRuf').value || '').trim().toUpperCase();
@@ -4634,6 +4643,8 @@ function dupeFragen() {
     if (!link.ready) { return; }
     dupeOffen = ruf;
     link.send(`log_dup:${feld(ruf)}`);
+    // Runde 149: im Notebook die worked-Zeile von Longpath selbst.
+    if (istNb()) { link.send(`log_worked:${feld(ruf)}`); }
   }, 350);
 }
 
@@ -4671,6 +4682,9 @@ link.addEventListener('logdupe', (e) => {
   if (!b || b.ruf !== dupeOffen) { return; }
   dupeBefund = b;
   // Notebook: der Wortlaut des Mac-Panels; am Telefon der deutsche Satz.
+  // Hat Longpath die worked-Zeile schon geliefert, gilt die (sie kennt
+  // NEW DXCC und neue Baender); log_dup ist dann nur fuer die Rueckfrage.
+  if (istNb() && workedIst && workedIst.ruf === b.ruf) { return; }
   dupeZeigen(istNb() ? workedSatz(b) : dupeSatz(b));
 });
 

@@ -306,6 +306,8 @@ export class TciLink extends EventTarget {
       case 'log_last_ok':     this._emit('logende', { anzahl: int(0) }); break;
       case 'log_last_err':    this._emit('logende', { anzahl: null, text: args[0] || '' }); break;
       case 'log_dup_ok':      this._emit('logdupe', { args }); break;
+      case 'log_worked_ist':  this._emit('logworked', { args }); break;
+      case 'log_worked_err':  this._emit('logworked', { args: null }); break;
       case 'log_dup_err':     this._emit('logdupe', { args: null, text: args[0] || '' }); break;
       // Spots im Bild (2026-10-05). Gleiche Form wie log_last: je Spot eine
       // Zeile, dann der Abschluss mit der Anzahl. Auch hier wird hier nichts

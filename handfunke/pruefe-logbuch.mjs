@@ -14,7 +14,7 @@
 //
 //     node pruefe-logbuch.mjs
 
-import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz }
+import { Sammelstelle, zeileLesen, befundLesen, zeitKurz, dupeSatz, workedSatz, workedZeile }
   from './logbuch.js';
 import { feld } from './tci.js';
 
@@ -200,6 +200,18 @@ console.log('\nWorked-Zeile (Notebook)');
   pruefe('mehrmals', workedSatz(bef({ anzahl: 3, datum: '20261002', dupe: true })).text === 'worked 3×, last 2026-10-02');
   pruefe('ohne Datum kein last', workedSatz(bef({ anzahl: 2 })).text === 'worked 2×');
   pruefe('leer bleibt leer', workedSatz(null).text === '');
+}
+
+console.log('\nlog_worked (RotorLogbookPanel::updateWorkedLine)');
+{
+  const w = (a) => workedZeile(a.split(','));
+  const fall = (name, args, text, art) => { const r = w(args); pruefe(name, r.text === text && r.art === art, JSON.stringify(r)); };
+  fall('NEW DXCC gruen, nie gearbeitet', 'JA1A,1,1,1,1,0,,Japan', 'NEW DXCC', 'mac-neu');
+  fall('neues Band bernstein', 'JA1A,1,0,1,0,2,2026-11-30,Japan', 'new band for Japan · worked 2×, last 2026-11-30', 'mac-band');
+  fall('Band und Mode', 'JA1A,1,0,1,1,0,,Japan', 'new band and mode for Japan', 'mac-band');
+  fall('nur Mode', 'JA1A,1,0,0,1,1,2026-01-02,Japan', 'new mode for Japan · worked once, last 2026-01-02', 'mac-band');
+  fall('alles bekannt grau', 'JA1A,1,0,0,0,3,2026-01-02,Japan', 'worked 3×, last 2026-01-02', 'mac');
+  fall('Land unbekannt', 'XX1A,0,1,1,1,0,,', 'not in your log', 'mac');
 }
 
 console.log(fehler === 0 ? '\nAlles gut.' : `\n${fehler} Punkt(e) offen.`);
