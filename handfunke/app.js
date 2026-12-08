@@ -4192,8 +4192,16 @@ function zeichneFt8() {
   // liefert (an der Flex-Bruecke). Je Rufzeichen gewinnt der jüngste.
   const roh = strom ? ft8AusStrom() : ft8Liste(alleSpots(), dial);
   const feld = $('ft8Feld');
-  feld.hidden = roh.length === 0;
-  if (!roh.length) { return; }
+  // Am Notebook steht das Panel in DIGU/DIGL auch ohne Funde da, mit
+  // Spaltenkopf -- wie Ft8Applet, das an der Betriebsart haengt, nicht an
+  // der Liste. Sonst (und am Telefon) nur, wenn es etwas zu zeigen gibt.
+  const digi = /^dig[ul]$/i.test(link.st.mode[state.trx] || '');
+  feld.hidden = roh.length === 0 && !(istNb() && digi);
+  if (!roh.length) {
+    if ($('ft8Liste').dataset.bau) { $('ft8Liste').dataset.bau = ''; $('ft8Liste').innerHTML = ''; }
+    if ($('ft8Zahl').textContent !== '') { $('ft8Zahl').textContent = ''; }
+    return;
+  }
   // Sicht und Clear nur am Notebook: dort steht die Pillenreihe.
   const jetztMs = Date.now() - nachlauf * 1000;
   const geleert = istNb() ? roh.filter((x) => jetztMs - x.alterSek * 1000 > ft8GeleertMs) : roh;
