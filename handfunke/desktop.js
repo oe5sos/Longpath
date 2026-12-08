@@ -1407,6 +1407,16 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
         const a = (e.detail && e.detail.args) || [];
         if (a.length < 6) { return; }
         rxlZeile.querySelector('.dtRxl').classList.toggle('on', a[1] === '1');
+        // Feld 10: was RXL gerade tut (refreshRxlReadout): „+6 dB" in
+        // kAmberText, „0 dB" in kTextSecondary, leer = „——".
+        {
+          const w = rxlZeile.querySelector('.dtRxlWert');
+          const g = a.length >= 10 && a[9] !== '' ? parseInt(a[9], 10) : NaN;
+          const t = Number.isFinite(g) ? (g > 0 ? '+' : g < 0 ? '\u2212' : '') + Math.abs(g) + ' dB' : '\u2014\u2014';
+          if (w.textContent !== t) { w.textContent = t; }
+          w.classList.toggle('misst', Number.isFinite(g) && g !== 0);
+          w.classList.toggle('null', g === 0);
+        }
         snbKnopf.classList.toggle('on', a[0] === '1');
         const hz = parseInt(a[2], 10) || 0;
         const inp = apfRegler.querySelector('input');

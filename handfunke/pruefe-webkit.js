@@ -91,7 +91,9 @@ if (document.querySelector('.dtSnb')) {
   const t4 = Date.now();
   while (Date.now() - t4 < 8000 && !document.querySelector('.dtSnb.on')) { await warte(300); }
   pruefe('SNB an wie Longpath', !!document.querySelector('.dtSnb.on'));
-  pruefe('RXL aus', !document.querySelector('.dtRxl.on'));
+  pruefe('RXL an', !!document.querySelector('.dtRxl.on'));
+  const rxlW = document.querySelector('.dtRxlWert');
+  pruefe('RXL-Messwert +6 dB bernstein', !!rxlW && rxlW.textContent === '+6 dB' && getComputedStyle(rxlW).color === 'rgb(216, 165, 95)', rxlW ? rxlW.textContent + ' ' + getComputedStyle(rxlW).color : 'fehlt');
   const apfT = (document.querySelector('.dtApfWert') || {}).textContent;
   pruefe('APF-Versatz 120 Hz', apfT === '120 Hz', apfT);
   const attT = [...document.querySelectorAll('.dtAttZeile span')].map((x) => x.textContent).join('|');

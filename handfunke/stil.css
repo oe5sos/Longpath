@@ -2852,7 +2852,9 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb .dtRxlZeile{display:flex;align-items:center;gap:4px}
   body.nb .dtRxlZeile .chip,body.nb .dtNbZeile .chip{flex:0 0 46px;width:46px;height:20px}
   body.nb .dtNbZeile{gap:4px;align-items:center}
-  body.nb .dtRxlWert{min-width:52px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#58585e}
+  body.nb .dtRxlWert{min-width:52px;text-align:right;font:400 11px/1 var(--mono);color:#58585e}
+  body.nb .dtRxlWert.misst{color:#d8a55f}   /* kAmberText */
+  body.nb .dtRxlWert.null{color:#a6a6ac}    /* kTextSecondary */
   body.nb .dtApfRegler{flex:1;gap:4px}
   body.nb .dtApfRegler input{opacity:1}
   body.nb .dtApfWert{flex:0 0 44px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#a6a6ac}
