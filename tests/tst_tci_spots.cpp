@@ -298,6 +298,25 @@ private slots:
         client.sendTextMessage(QStringLiteral("agc_t:40;"));
         QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
         QCOMPARE(s->agcThreshold(), 0);
+        // Mit Empfaengernummer: agc_t:<rx>,<wert>; trifft die genannte
+        // Scheibe, auch wenn sie nicht die aktive ist.
+        model.addSlice();
+        SliceModel* zweite = nullptr;
+        for (SliceModel* x : model.slices()) { if (x != s) { zweite = x; } }
+        QVERIFY(zweite);
+        SliceModel* aktiv = model.activeSlice();
+        SliceModel* ziel = (aktiv == zweite) ? s : zweite;
+        const int aktivVorher = aktiv->agcThreshold();
+        const int id = ziel->sliceIndex();
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("agc_t:%1,-70;").arg(id));
+        QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
+        QCOMPARE(ziel->agcThreshold(), -70);
+        QCOMPARE(aktiv->agcThreshold(), aktivVorher);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("rx_fuss:%1;").arg(id));
+        QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("rx_fuss_ist:")).first().section(QLatin1Char(','), 6, 6), QStringLiteral("-70"));
         TciServer::setRemoteToken(QString());
     }
 

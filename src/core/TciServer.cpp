@@ -3682,14 +3682,27 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 // (MainWindow_Flex, sendeFlexAgcSchwelle). TCI `agc_gain`
                 // ist etwas anderes (WDSP-Top, rfGain) und wirkt am Flex
                 // nicht. Geantwortet wird mit rx_fuss_ist.
-                if (setzeAgcT && m_model) {
-                    bool ok = false;
-                    const int v = t.mid(6).trimmed().toInt(&ok);
-                    if (ok) {
-                        if (SliceModel* s = m_model->activeSlice()) {
-                            s->setAgcThreshold(std::clamp(v, -160, 0));
-                        }
+                //
+                // Mit Empfaengernummer wie die TCI-Befehle sonst:
+                // rx_fuss:<rx>; und agc_t:<rx>,<schwelle>; -- ohne sie
+                // (rx_fuss:; / agc_t:<schwelle>;) gilt die aktive Scheibe.
+                const int dp = t.indexOf(QLatin1Char(':'));
+                const QStringList teile = dp < 0 ? QStringList()
+                    : t.mid(dp + 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                SliceModel* scheibe = nullptr;
+                if (m_model) {
+                    const bool mitRx = setzeAgcT ? teile.size() >= 2 : teile.size() >= 1;
+                    if (mitRx) {
+                        bool okRx = false;
+                        const int rx = teile.at(0).trimmed().toInt(&okRx);
+                        if (okRx) { scheibe = m_model->sliceById(rx); }
                     }
+                    if (!scheibe) { scheibe = m_model->activeSlice(); }
+                }
+                if (setzeAgcT && scheibe && !teile.isEmpty()) {
+                    bool ok = false;
+                    const int v = teile.last().trimmed().toInt(&ok);
+                    if (ok) { scheibe->setAgcThreshold(std::clamp(v, -160, 0)); }
                 }
                 const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
                 QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
@@ -3703,7 +3716,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         tnf = b(n->globalEnabled());
                         kerben = QString::number(n->notches().size());
                     }
-                    if (SliceModel* s = m_model->activeSlice()) {
+                    if (SliceModel* s = scheibe) {
                         agcT = QString::number(s->agcThreshold());
                         snb = b(s->snbEnabled());
                         rxl = b(s->rxLevelerMode() != RxLevelerMode::Off);
