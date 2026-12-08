@@ -811,6 +811,43 @@ private slots:
         QCOMPARE(spy.first().at(1).toBool(), true);
     }
 
+    // Solo am Streifen: dieser Kiwi allein auf Ton, der andere stumm. Ein
+    // ausgeschalteter Kiwi nimmt kein Solo an.
+    void soloAmStreifenLaesstNurDenEinenHoeren()
+    {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Could not parse stylesheet")));
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+
+        const QString a = profile(mgr, "Linz", 80);
+        const QString b = profile(mgr, "Graz", 120);
+        mgr->setWaterfallPreviewEnabled(a, true);
+        mgr->setWaterfallPreviewEnabled(b, true);
+        KiwiWaterfallPanel* panel = mw->kiwiWaterfallPanelForTest();
+        QVERIFY(panel && panel->stripForTest(a) && panel->stripForTest(b));
+        auto* sa = panel->stripForTest(a);
+        auto* sb = panel->stripForTest(b);
+
+        mw->setKiwiSoundForTest(a, true);
+        QVERIFY(sa->soundActive());
+        QVERIFY(!sb->soundActive());
+
+        QTest::mouseClick(sb->soloButtonForTest(), Qt::LeftButton);   // Solo an b
+        QVERIFY(!sa->soundActive());                                  // a stumm
+        QVERIFY(sb->soundActive());                                   // nur b hoerbar
+        QVERIFY(mgr->assignedSliceForProfile(a) < 0);
+
+        // Ausgeschaltet: Solo geht nicht.
+        mgr->setProfilePowered(a, false);
+        QTest::mouseClick(sa->soloButtonForTest(), Qt::LeftButton);
+        QVERIFY(!sa->soundActive());
+        QVERIFY(sb->soundActive());
+    }
+
     // Verbunden, aber noch kein Bild: die Kachel sagt es. Sobald die erste
     // Zeile kommt, verschwindet der Hinweis.
     void wartetAufBildHinweisBisZurErstenZeile()

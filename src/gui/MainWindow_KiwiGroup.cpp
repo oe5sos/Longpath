@@ -234,6 +234,8 @@ void MainWindow::wireKiwiGroup()
         });
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::soundToggled, this,
                 [this](const QString& id, bool on) { setKiwiSound(id, on); });
+        connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::soloRequested, this,
+                [this](const QString& id) { soloKiwiStrip(id); });
         // Ein/Aus je Kiwi (Betreiber 2026-12-06): Aus trennt ihn und nimmt den Ton
         // weg; der Streifen bleibt. Ein verbindet wieder, der Ton kommt nicht von selbst.
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::powerToggled, this,
@@ -548,6 +550,23 @@ void MainWindow::zeigeKiwiFenster(const QString& profileId)
         }
     }
     kiwiFensterNachVorn(m_kiwiWaterfallPanel, this);
+}
+
+// Solo am Streifen: dieser Kiwi allein auf Ton, alle anderen Streifen stumm.
+// Nutzt nur setKiwiSound, damit alle Sperren (Senden, Aufnahme-Wiedergabe,
+// Stummschaltung je Kiwi) dort greifen. Ohne Strom kein Solo.
+void MainWindow::soloKiwiStrip(const QString& profileId)
+{
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
+    if (!m_kiwiSdrManager->isProfilePowered(profileId)) {
+        showToast(tr("Switch this Kiwi on first."), ToastSeverity::Info, 4000);
+        return;
+    }
+    for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+        if (pr.id != profileId) { setKiwiSound(pr.id, false); }
+    }
+    setKiwiSound(profileId, true);
+    refreshKiwiSoundButtons();
 }
 
 void MainWindow::setKiwiSound(const QString& profileId, bool on)

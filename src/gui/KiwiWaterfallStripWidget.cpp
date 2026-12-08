@@ -147,6 +147,25 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
             [this](bool on) { emit soundToggled(m_profileId, on); });
     header->addWidget(m_soundButton, 0);
 
+    // Solo: dieser Kiwi allein auf Ton, alle anderen stumm (Betreiber 2026-12-08).
+    m_soloButton = new QToolButton(this);
+    m_soloButton->setText(tr("Solo"));
+    m_soloButton->setObjectName(QStringLiteral("kiwiStripSolo"));
+    m_soloButton->setCursor(Qt::PointingHandCursor);
+    m_soloButton->setToolTip(tr("Only this Kiwi is audible, all others are muted"));
+    m_soloButton->setAccessibleName(tr("Kiwi solo"));
+    m_soloButton->setFixedHeight(18);
+    m_soloButton->setStyleSheet(QStringLiteral(
+        "QToolButton { color: %1; background: transparent; border: 1px solid %2; "
+        "border-radius: 6px; padding: 0 8px; font-size: 9px; }"
+        "QToolButton:hover { color: %3; border-color: %4; }")
+            .arg(QString::fromLatin1(Style::kTextSecondary),
+                 QString::fromLatin1(Style::kBorderMuted), ink(),
+                 QString::fromLatin1(Style::kBlueBorder)));
+    connect(m_soloButton, &QToolButton::clicked, this,
+            [this]() { emit soloRequested(m_profileId); });
+    header->addWidget(m_soloButton, 0);
+
     // Ein/Aus: trennt diesen Kiwi (kein Bild, kein Ton, kein Wiederverbinden),
     // der Streifen bleibt stehen. Betreiber 2026-12-06: nur einen Kiwi hoeren.
     m_powerButton = new QToolButton(this);
@@ -267,7 +286,7 @@ void KiwiWaterfallStripWidget::ordneKopf()
     const int peak = zahlBreite(m_peakLabel, QStringLiteral("-188 dBm"));
     const int span = m_spanLabel->text().isEmpty()
                          ? 0 : m_spanLabel->sizeHint().width();
-    int knoepfe = m_soundButton->sizeHint().width();
+    int knoepfe = m_soundButton->sizeHint().width() + m_soloButton->sizeHint().width() + luft;
     for (QWidget* k : {static_cast<QWidget*>(m_zoomOut), static_cast<QWidget*>(m_zoomIn),
                        static_cast<QWidget*>(m_powerButton),
                        static_cast<QWidget*>(m_optionsButton),
@@ -287,6 +306,7 @@ void KiwiWaterfallStripWidget::ordneKopf()
                            static_cast<QWidget*>(m_zoomOut),
                            static_cast<QWidget*>(m_zoomIn),
                            static_cast<QWidget*>(m_soundButton),
+                           static_cast<QWidget*>(m_soloButton),
                            static_cast<QWidget*>(m_powerButton),
                            static_cast<QWidget*>(m_optionsButton),
                            static_cast<QWidget*>(m_expandButton),
@@ -463,6 +483,7 @@ void KiwiWaterfallStripWidget::setPowered(bool on)
     }
     // Aus: kein Ton moeglich, der Knopf ist grau (Betreiber 2026-12-07).
     m_soundButton->setEnabled(on);
+    m_soloButton->setEnabled(on);
     if (!on) {
         const QSignalBlocker blocker(m_soundButton);
         m_soundButton->setChecked(false);
