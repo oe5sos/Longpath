@@ -1213,9 +1213,14 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
             // Runde 144: Beschriftung wie RotorLogbookPanel::aktualisiereDrehknoepfe
             // ("Rotate %1°" / "%1° — blocked", "LP %1°" / "LP %1° — blocked").
             const rb = kn.querySelector('.dtRlRotate'), lb = kn.querySelector('.dtRlLp');
-            if (lage.ziel !== null) {
-              const zg = Math.round(lage.ziel);
-              const zu = gut && zg === Math.round(p.grad) && p.kurzFrei === false;
+            // Am Mac setzt das Rufzeichen das Rosenziel auf die kurze Peilung
+            // (RotorLogbookPanel.cpp:2574, setTargetBearing); ohne Station
+            // gilt das im Rotorblatt gewaehlte Ziel.
+            const rz = gut ? p.grad : lage.ziel;
+            if (window.__kompassZiel) { window.__kompassZiel(rz); }
+            if (rz !== null) {
+              const zg = Math.round(rz);
+              const zu = gut && p.kurzFrei === false;
               setz(rb, zu ? zg + '° — blocked' : 'Rotate ' + zg + '°');
               rb.title = zu ? zg + "° is outside the rotor's allowed range (Rotor setup)" : 'Turn the antenna to ' + zg + '°';
               rb.disabled = zu || !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
@@ -1231,7 +1236,7 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
             } else { setz(lb, 'LP'); lb.disabled = true; }
           }
         }, 250);
-        gebaut.push({ remove: () => clearInterval(rlTakt) });
+        gebaut.push({ remove: () => { clearInterval(rlTakt); if (window.__kompassZiel) { window.__kompassZiel(null); } } });
       }
       rl.append(log);
       const titel = comb.querySelector('.dtKopf');

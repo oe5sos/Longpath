@@ -261,9 +261,31 @@ export function kompassRund(svg, kennung) {
   }
   const edge = el('line', { stroke: C.meas, 'stroke-width': 1.8, opacity: '.75' });
   const needle = el('line', { stroke: C.meas, 'stroke-width': 3.6, 'stroke-linecap': 'round', x1: 0, y1: 0 });
+  // Runde 144: Ziel wie RotorDialWidget (kTarget = kAccent #4a7ba8,
+  // gestrichelt, 0,90 lang, 2,4 breit; Dreieck am Ring 9 tief, 4,5 breit;
+  // am Ziel -- innerhalb 3° -- nur das Dreieck, gruen kArrived #6fa384).
+  const zStrich = el('line', { stroke: '#4a7ba8', 'stroke-width': 2.4, 'stroke-dasharray': '6 4', x1: 0, y1: 0, visibility: 'hidden' });
+  const zMarke = el('path', { fill: '#4a7ba8', d: 'M0 0', visibility: 'hidden' });
+  svg.appendChild(zMarke); svg.appendChild(zStrich);
   svg.appendChild(edge); svg.appendChild(needle);
   svg.appendChild(el('circle', { cx: 0, cy: 0, r: 7, fill: '#15151a', stroke: C.dim, 'stroke-width': 1.4 }));
-  return (grad, alt) => {
+  let stand = null, ziel = null;
+  const zielZeichnen = () => {
+    if (ziel === null) { zStrich.setAttribute('visibility', 'hidden'); zMarke.setAttribute('visibility', 'hidden'); return; }
+    const d = ((ziel - (stand === null ? ziel + 180 : stand)) % 360 + 540) % 360 - 180;
+    const amZiel = Math.abs(d) <= 3;
+    const r = KR - KW / 2, rand = pt(r, ziel), a1 = pt(r - 9, ziel - 4.5 / (r - 9) * 180 / Math.PI),
+      a2 = pt(r - 9, ziel + 4.5 / (r - 9) * 180 / Math.PI);
+    zMarke.setAttribute('d', `M${rand[0].toFixed(1)} ${rand[1].toFixed(1)}L${a1[0].toFixed(1)} ${a1[1].toFixed(1)}L${a2[0].toFixed(1)} ${a2[1].toFixed(1)}Z`);
+    zMarke.setAttribute('fill', amZiel ? '#6fa384' : '#4a7ba8');
+    zMarke.removeAttribute('visibility');
+    const e = pt(r * 0.90, ziel);
+    zStrich.setAttribute('x2', e[0].toFixed(1)); zStrich.setAttribute('y2', e[1].toFixed(1));
+    zStrich.setAttribute('visibility', amZiel ? 'hidden' : 'visible');
+  };
+  const zeichne = (grad, alt) => {
+    stand = (grad === null || grad === undefined || isNaN(grad)) ? null : grad;
+    zielZeichnen();
     if (grad === null || grad === undefined || isNaN(grad)) {
       needle.setAttribute('visibility', 'hidden'); edge.setAttribute('visibility', 'hidden');
       glow.setAttribute('opacity', '.55'); return;
@@ -276,4 +298,10 @@ export function kompassRund(svg, kennung) {
     edge.setAttribute('x1', e0[0].toFixed(1)); edge.setAttribute('y1', e0[1].toFixed(1));
     edge.setAttribute('x2', n1[0].toFixed(1)); edge.setAttribute('y2', n1[1].toFixed(1)); edge.setAttribute('stroke', col);
   };
+  zeichne.ziel = (z) => {
+    const neu = (z === null || z === undefined || isNaN(z)) ? null : ((z % 360) + 360) % 360;
+    if (neu === ziel) { return; }
+    ziel = neu; zielZeichnen();
+  };
+  return zeichne;
 }

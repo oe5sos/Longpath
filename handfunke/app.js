@@ -4735,7 +4735,10 @@ link.addEventListener('qso', (e) => {
   const d = e.detail || {};
   $('qsoOk').disabled = false;
   if (d.ok) {
-    $('qsoMeldung').textContent = `${d.text} eingetragen`;
+    // Runde 144: im Notebook wie RotorLogbookPanel::logContact
+    // ("Logged %1" + " on %2"), am Telefon bleibt der deutsche Satz.
+    const bnd = bandFuer(((link.st.vfo || [])[state.trx] || [])[0] || 0).replace(' ', '');
+    $('qsoMeldung').textContent = istNb() ? `Logged ${d.text}${bnd ? ' on ' + bnd : ''}` : `${d.text} eingetragen`;
     $('qsoMeldung').className = 'ok';
     $('qsoRuf').value = '';
     if ($('qsoKommentar')) { $('qsoKommentar').value = ''; }
@@ -5315,6 +5318,7 @@ function rotorHolen() { if (link.ready) { link.send(`rotor:${state.trx}`); } }
 // Fuer das Notebook-Panel Rotor / Log (desktop.js, Runde 34): nur lesen.
 window.__rotorLage = () => ({ stand: rotorStand, an: rotorFeldAn,
   ziel: rotorSicherung.gilt(performance.now()) ? rotorSicherung.ziel : null });
+window.__kompassZiel = (z) => kompassK.ziel(z);   // Runde 144, nur fuers Notebook
 window.__peilung = () => (rotorRufGefragt
   ? Object.assign({ ruf: rotorRufGefragt }, ft8Peilungen.get(rotorRufGefragt) || {}) : null);
 window.__peilen = (text) => rotorPeilen(text);
