@@ -13,6 +13,10 @@
 //                 Claude Code.
 //                 Structural pattern follows AetherSDR (ten9876/AetherSDR,
 //                 GPLv3).
+//   2026-12-04 — setQrzLookup / requestQrzLookup: Lookup on QRZ asks the
+//                 window's QRZ panel (from NereusSDR v2026.12.0, Brian
+//                 Sutton W4KZO). Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -618,7 +622,8 @@ const WfGradientStop* wfSchemeStops(WfColorScheme scheme, int& count)
 SpectrumWidget::SpectrumWidget(QWidget* parent)
     : SpectrumBaseClass(parent)
 {
-    setMinimumSize(400, 200);
+    // Kleiner ziehbar (Betreiber 2026-11-26): vorher 400 x 200 Mindestgröße.
+    setMinimumSize(160, 60);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(false);
 
@@ -1779,6 +1784,7 @@ void SpectrumWidget::setFrequencyRange(double centerHz, double bandwidthHz)
 
     m_centerHz = centerHz;
     m_bandwidthHz = bandwidthHz;
+    passeHaltebildAn();
     updateVfoPositions();
 #ifdef LONGPATH_GPU_SPECTRUM
     // Band-plan strip depends on m_centerHz/m_bandwidthHz — invalidate the
@@ -2566,6 +2572,7 @@ void SpectrumWidget::setPassbandMagnifier(int modus)
     m_overlayDynamicDirty = true;
 #endif
     update();
+    emit passbandMagnifierChanged(m_lupenModus != 0);
 }
 
 void SpectrumWidget::setHeatmapEnabled(bool on)
@@ -3309,6 +3316,110 @@ QVector<float> SpectrumWidget::spitzenFuerBild() const
     return spitzen;
 }
 
+namespace {
+
+// Rechnet eine Bildzeile (Spektrumlinie oder Wasserfallstufen) von einem
+// Ausschnitt in einen anderen um. Was die Quelle nicht abdeckt, liegt auf
+// ihrem Grund (unteres Fuenftel), demselben, auf dem die TX-Box steht.
+template <typename T>
+QVector<T> aufAusschnitt(const QVector<T>& quelle,
+                         double quelleMitteHz, double quelleBreiteHz,
+                         double mitteHz, double breiteHz, int punkte)
+{
+    const int q = static_cast<int>(quelle.size());
+    if (q == 0 || punkte <= 0 || quelleBreiteHz <= 0.0 || breiteHz <= 0.0
+        || (punkte == q && mitteHz == quelleMitteHz
+            && breiteHz == quelleBreiteHz)) {
+        return quelle;
+    }
+    QVector<T> sortiert = quelle;
+    const auto fuenftel = sortiert.begin() + sortiert.size() / 5;
+    std::nth_element(sortiert.begin(), fuenftel, sortiert.end());
+    QVector<T> ziel(punkte, *fuenftel);
+
+    const double jeQuelle = quelleBreiteHz / q;
+    const double schritt = breiteHz / punkte / jeQuelle;
+    const double anfang = ((mitteHz - breiteHz * 0.5)
+        - (quelleMitteHz - quelleBreiteHz * 0.5)) / jeQuelle;
+    constexpr double kRand = 1e-6;
+    for (int x = 0; x < punkte; ++x) {
+        const double a = anfang + x * schritt;
+        const double b = a + schritt;
+        if (b <= kRand || a >= q - kRand) { continue; }
+        if (schritt <= 1.0 + kRand) {
+            // Hinein gezoomt oder geschwenkt: die naechste Stelle. Zwischen
+            // zweien gemittelt verloere ein schmales Signal in dB bis zur
+            // halben Hoehe.
+            ziel[x] = quelle[qBound(0, static_cast<int>((a + b) * 0.5), q - 1)];
+        } else {
+            // Heraus gezoomt: die staerkste Stelle bleibt sichtbar.
+            const int von = qMax(0, static_cast<int>(std::floor(a + kRand)));
+            const int bis = qMin(q - 1,
+                static_cast<int>(std::ceil(b - kRand)) - 1);
+            T hoechster = quelle[von];
+            for (int i = von + 1; i <= bis; ++i) {
+                hoechster = qMax(hoechster, quelle[i]);
+            }
+            ziel[x] = hoechster;
+        }
+    }
+    return ziel;
+}
+
+}  // namespace
+
+// ── Gehaltenes Bild und neuer Ausschnitt (2026-11-30) ────────────────
+//
+// Gerechnet wird immer vom Urbild aus, damit mehrfaches Zoomen nichts
+// verschleift und der alte Ausschnitt wieder genau das alte Bild gibt.
+void SpectrumWidget::passeHaltebildAn(int punkte)
+{
+    if (!haeltEmpfangsbild() || m_renderedPixels.isEmpty()
+        || m_bildBreiteHz <= 0.0 || m_bandwidthHz <= 0.0) {
+        return;
+    }
+    const int n = punkte > 0 ? punkte
+                             : static_cast<int>(m_renderedPixels.size());
+    if (n == m_renderedPixels.size() && m_bildMitteHz == m_centerHz
+        && m_bildBreiteHz == m_bandwidthHz) {
+        return;
+    }
+    if (m_haltUrbild.isEmpty()) {
+        m_haltUrbild = (m_halteSpur.size() == m_renderedPixels.size())
+            ? m_halteSpur : m_renderedPixels;
+        m_haltUrSpitzen = m_pxPeakHold;
+        m_haltUrMitteHz = m_bildMitteHz;
+        m_haltUrBreiteHz = m_bildBreiteHz;
+    }
+    m_renderedPixels = aufAusschnitt(m_haltUrbild, m_haltUrMitteHz,
+                                     m_haltUrBreiteHz, m_centerHz,
+                                     m_bandwidthHz, n);
+    if (!m_haltUrSpitzen.isEmpty()) {
+        m_pxPeakHold = aufAusschnitt(m_haltUrSpitzen, m_haltUrMitteHz,
+                                     m_haltUrBreiteHz, m_centerHz,
+                                     m_bandwidthHz, n);
+    }
+    m_bildMitteHz = m_centerHz;
+    m_bildBreiteHz = m_bandwidthHz;
+    // Die TX-Box und alles, was in Bildpunkten gemerkt ist, beginnt neu.
+    m_halteSpur.clear();
+    m_boxVon = -1;
+    m_boxBis = -1;
+    m_postReplanFrozenDb.clear();
+    m_undentedPixels.clear();
+    m_activePeakHold.clear();
+    m_peakBlobs.clear();
+}
+
+void SpectrumWidget::nimmGehaltenesBild(const QVector<float>& bild)
+{
+    m_renderedPixels = bild;
+    m_haltUrbild.clear();
+    m_haltUrSpitzen.clear();
+    m_bildMitteHz = m_centerHz;
+    m_bildBreiteHz = m_bandwidthHz;
+}
+
 void SpectrumWidget::merkeEmpfangsbild()
 {
     if (m_moxOverlay || m_sendenAngekuendigt) { return; }
@@ -3342,7 +3453,7 @@ void SpectrumWidget::nimmEmpfangVonVorDemTasten()
         if (stand.bild.size() == m_renderedPixels.size()
             && stand.mitteHz == m_centerHz
             && stand.breiteHz == m_bandwidthHz) {
-            m_renderedPixels = stand.bild;
+            nimmGehaltenesBild(stand.bild);
             if (m_pxPeakHold.size() == stand.bild.size()) {
                 m_pxPeakHold = stand.bild;
             }
@@ -4002,6 +4113,9 @@ void SpectrumWidget::setBandEdgeColor(const QColor& c)
 void SpectrumWidget::setKiwiDisplaySource(bool kiwi)
 {
     if (m_kiwiDisplaySource == kiwi) { return; }
+    // An der Flex waere "aus" kein Umschalten, sondern ein stehender
+    // Panadapter (Betreiber 2026-10-29 und wieder 2026-11-27).
+    if (!kiwi && m_fremdbildVomGeraet) { return; }
     m_kiwiDisplaySource = kiwi;
 
     // Beim Wechsel wird der Wasserfall geleert. Sonst stuenden im Bild
@@ -4019,8 +4133,23 @@ void SpectrumWidget::setKiwiDisplaySource(bool kiwi)
     if (!m_persistKey.isEmpty()) {
         AppSettings::instance().setValue(
             m_persistKey + QStringLiteral("_KiwiDisplay"),
-            kiwi ? QStringLiteral("True") : QStringLiteral("False"));
+            kiwi && !m_fremdbildVomGeraet ? QStringLiteral("True")
+                                          : QStringLiteral("False"));
     }
+}
+
+void SpectrumWidget::setFremdbildVomGeraet(bool vomGeraet)
+{
+    if (m_fremdbildVomGeraet == vomGeraet) { return; }
+    m_fremdbildVomGeraet = vomGeraet;
+    // Ein frueher gemerktes "True" braechte beim naechsten Start die
+    // KIWI-Pille zurueck, obwohl nie ein KiwiSDR gewaehlt war.
+    if (vomGeraet && !m_persistKey.isEmpty()) {
+        AppSettings::instance().setValue(
+            m_persistKey + QStringLiteral("_KiwiDisplay"),
+            QStringLiteral("False"));
+    }
+    emit fremdbildVomGeraetChanged(vomGeraet);
 }
 
 void SpectrumWidget::updateKiwiSpectrumDbm(const QVector<float>& binsDbm,
@@ -4123,7 +4252,9 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         // against this snapshot so the new trace dissolves in instead of
         // snapping into place.  No fade if m_renderedPixels was empty
         // (cold start — no prior frame to blend against).
-        if (!m_renderedPixels.isEmpty()) {
+        // Nicht beim Halten: die Ueberblendung mischte sonst das alte Bild,
+        // nach einem Zoom bei falschen Frequenzen, in das gehaltene.
+        if (!m_renderedPixels.isEmpty() && !spurHalten) {
             m_postReplanFrozenDb = m_renderedPixels;
             m_postReplanFrameCount = 0;
         } else {
@@ -4247,9 +4378,15 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                 std::exp(-dtSek / qMin(tauSek, kSendeBoxZeitSek))), 1.0f);
     }
     m_spectrumAlphaFrameMs = jetztRahmenMs;
-    // Gehaltene Linie: die letzte Empfangsspur bleibt stehen.
+    // Gehaltene Linie: die letzte Empfangsspur bleibt stehen. Neue
+    // Fensterbreite: sie wird wie bei Zoom und Schwenk umgerechnet.
+    passeHaltebildAn(displayWidth);
     if (!spurHalten) {
         m_halteSpur.clear();
+        m_haltUrbild.clear();
+        m_haltUrSpitzen.clear();
+        m_bildMitteHz = m_centerHz;
+        m_bildBreiteHz = m_bandwidthHz;
         m_spectrumAvenger.apply(m_displayLinearPixels,
                                 avengerMode(m_spectrumAveraging),
                                 static_cast<double>(alphaRahmen),
@@ -4258,7 +4395,6 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                 false,
                                 0.0,
                                 m_renderedPixels);
-        merkeEmpfangsbild();
     } else if (!m_halteSpur.isEmpty()
                && m_halteSpur.size() == m_renderedPixels.size()) {
         // Die live gezeichnete TX-Box vom letzten Rahmen wieder
@@ -4353,11 +4489,17 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // the dent (display.cs:5269, :5280, :5337 [v2.10.3.15]) and so are still
     // fed from m_renderedPixels below.  Do NOT "protect" them: that would be
     // a divergence, not a fix.
-    if (visualNotchWillDent()) {
-        m_undentedPixels = m_renderedPixels;
-        applyVisualNotchDent(m_renderedPixels);
-    } else if (!m_undentedPixels.isEmpty()) {
-        m_undentedPixels.clear();
+    // Beim Halten nicht: die Delle steckt schon im gehaltenen Bild und
+    // wuerde sonst bei jedem Rahmen tiefer.
+    if (!spurHalten) {
+        if (visualNotchWillDent()) {
+            m_undentedPixels = m_renderedPixels;
+            applyVisualNotchDent(m_renderedPixels);
+        } else if (!m_undentedPixels.isEmpty()) {
+            m_undentedPixels.clear();
+        }
+        // Erst hier: das gemerkte Bild ist das, das zu sehen war.
+        merkeEmpfangsbild();
     }
 
     // --- Waterfall plane: own detector + avenger -> m_wfRenderedPixels ---
@@ -7755,6 +7897,45 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     m_fremdeWasserfallZuletztMs = jetzt;
     m_wfLastPushMs              = jetzt;
 
+    // ── Gleich nach dem Senden ist der Empfaenger noch nicht erholt ──
+    //
+    // Betreiber 2026-12-01, FLEX-8400, MOX in kurzen Stoessen: schwarze
+    // Zeilen ueber die ganze Breite. Die ersten Kacheln nach dem Loesen
+    // liegen weit unter dem Empfangsboden. Sie landen auf Stufe 0 (schwarz)
+    // und zogen obendrein den Rauschteppich nach unten -- danach standen
+    // die normalen Kacheln zu hell, bis er wieder oben war. Wie schon beim
+    // Vorrat (merkeEmpfangszeile) gilt darum in dieser Zeit die Kachel
+    // nicht: das Bild laeuft mit dem Empfang von VOR der Aussendung weiter,
+    // Teppich und Mittelung bleiben, wie sie waren.
+    if (haltEmpfangVonVorDemSenden(jetzt)) {
+        if (m_fremdeZeilenGebremst
+            && jetzt - m_fremdeZeileGeschriebenMs < m_wfUpdatePeriodMs - 5) {
+            return;
+        }
+        const int breite = m_waterfall.width();
+        const int h = m_waterfall.height();
+        if (breite <= 0 || h <= 0) { return; }
+        m_fremdeZeileGeschriebenMs = jetzt;
+        m_wfWriteRow = (m_wfWriteRow - 1 + h) % h;
+#ifdef LONGPATH_GPU_SPECTRUM
+        ++m_wfRowsSinceUpload;
+#endif
+        QRgb* zeilenPunkte = reinterpret_cast<QRgb*>(
+            m_waterfall.scanLine(m_wfWriteRow));
+        m_wfRowIntensity = naechsteVorratzeile(breite);
+        for (int x = 0; x < breite; ++x) {
+            zeilenPunkte[x] = waterfallColorForIntensityF(
+                m_wfRowIntensity[x] / 255.0f, effectiveWfColorScheme(),
+                m_wfLowColor);
+        }
+        appendHistoryRow(m_wfRowIntensity.data(), jetzt);
+        if (!m_wfLive) {
+            rebuildWaterfallViewport();
+            markOverlayDirty();
+        }
+        return;
+    }
+
     // ── Zeitliche Mittelung (2026-10-23) ────────────────────────────
     //
     // Der Betreiber im Vergleich mit der Anvelina: „oben schaut es
@@ -7868,6 +8049,14 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // Betreiber darf zoomen.
     const int breite = m_waterfall.width();
     if (breite <= 0) { return; }
+    // Das eingestellte Tempo gilt auch hier (Betreiber 2026-11-25: "alle
+    // Wasserfaelle laufen zu schnell"): sonst liefe der Flex-Wasserfall mit
+    // jeder Kachel, und die Zeitskala daneben (Zeilenabstand) stimmte nicht.
+    if (m_fremdeZeilenGebremst
+        && jetzt - m_fremdeZeileGeschriebenMs < m_wfUpdatePeriodMs - 5) {
+        return;
+    }
+    m_fremdeZeileGeschriebenMs = jetzt;
     const int h = m_waterfall.height();
     m_wfWriteRow = (m_wfWriteRow - 1 + h) % h;
 #ifdef LONGPATH_GPU_SPECTRUM
@@ -8333,15 +8522,10 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm)
     if (!m_moxOverlay) {
         merkeEmpfangszeile(m_wfRowIntensity);
     } else if (haeltEmpfangsbild() && !m_wfRxVorrat.isEmpty()
-               && m_wfRxVorrat.constLast().size() == w
                && m_vfoHz > 0.0 && m_bandwidthHz > 0.0) {
         // Von der neuesten Zeile rueckwaerts, dann wieder vorwaerts: so
         // gibt es nie einen Sprung zwischen zwei fremden Zeilen.
-        const int n = m_wfRxVorrat.size();
-        const int runde = n > 1 ? 2 * n - 2 : 1;
-        const int schritt = m_wfVorratLauf++ % runde;
-        const int zurueck = schritt < n ? schritt : runde - schritt;
-        const QVector<quint8>& zeile = m_wfRxVorrat.at(n - 1 - zurueck);
+        const QVector<quint8> zeile = naechsteVorratzeile(w);
         const auto [tiefHz, hochHz] = sendeBereichHz();
         const double traeger = m_vfoHz + m_txVfoOffsetHz;
         const double linksHz = m_centerHz - m_bandwidthHz * 0.5;
@@ -9633,6 +9817,29 @@ void SpectrumWidget::onMoxChanging(int, bool, bool newMox)
     m_sendenAngekuendigt = newMox;
 }
 
+// Die naechste Zeile des Vorrats: von der neuesten rueckwaerts, dann wieder
+// vorwaerts, damit es nie einen Sprung zwischen zwei fremden Zeilen gibt.
+// Beim Senden verstellt: die Zeile kommt aus dem Ausschnitt des Vorrats und
+// wird auf den jetzigen umgerechnet.
+QVector<quint8> SpectrumWidget::naechsteVorratzeile(int punkte)
+{
+    const int n = m_wfRxVorrat.size();
+    const int runde = n > 1 ? 2 * n - 2 : 1;
+    const int schritt = m_wfVorratLauf++ % runde;
+    const int zurueck = schritt < n ? schritt : runde - schritt;
+    return aufAusschnitt(m_wfRxVorrat.at(n - 1 - zurueck),
+                         m_wfVorratMitteHz, m_wfVorratBreiteHz,
+                         m_centerHz, m_bandwidthHz, punkte);
+}
+
+// Die Ruhezeit nach dem Senden (siehe merkeEmpfangszeile), solange es einen
+// Vorrat gibt, der sie ueberbruecken kann.
+bool SpectrumWidget::haltEmpfangVonVorDemSenden(qint64 jetzt) const
+{
+    return m_haltBildBeimSenden && !m_testingIMD && !m_wfRxVorrat.isEmpty()
+        && m_sendeEndeMs > 0 && jetzt - m_sendeEndeMs < kWfVorratRuheMs;
+}
+
 void SpectrumWidget::merkeEmpfangszeile(const QVector<quint8>& zeile)
 {
     if (m_moxOverlay || m_sendenAngekuendigt) { return; }
@@ -9707,8 +9914,10 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         && !m_vorigesBild.isEmpty()
         && m_vorigeMitteHz == m_centerHz
         && m_vorigeBreiteHz == m_bandwidthHz) {
-        m_renderedPixels = m_vorigesBild;
+        nimmGehaltenesBild(m_vorigesBild);
     }
+    // Seit dem letzten Empfangsrahmen verstellt: erst umrechnen.
+    if (isTx) { passeHaltebildAn(); }
     if (isTx) { m_wfVorratLauf = 0; }
     if (!isTx) {
         const bool gehalten = m_haltBildBeimSenden && !m_testingIMD;
@@ -10024,7 +10233,8 @@ std::pair<int,int> SpectrumWidget::txAudioToIq(int audioLow, int audioHigh,
 {
     // LSB family: bandpass sits below the carrier — negate and swap.
     auto isLsbFamily = [](DSPMode m) {
-        return m == DSPMode::LSB || m == DSPMode::DIGL || m == DSPMode::CWL;
+        return m == DSPMode::LSB || m == DSPMode::DIGL || m == DSPMode::CWL
+            || m == DSPMode::RADE_L;
     };
     // Symmetric modes: equal sidebands around the carrier.
     auto isSymmetric = [](DSPMode m) {
@@ -12079,7 +12289,8 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
         // Menu actions (non-Memory source):
         //   - Tune to <call>         -> frequencyClicked(hz)
         //   - Copy Callsign          -> clipboard
-        //   - Lookup on QRZ          -> https://www.qrz.com/db/<call>
+        //   - Lookup on QRZ          -> the window's QRZ panel, else
+        //                               https://www.qrz.com/db/<call>
         //   - Remove Spot            -> spotRemoveRequested(index)
         // Memory source replaces the menu with a single action that
         // applies the memory (different verb: "Apply <call>"), matching
@@ -12147,11 +12358,7 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
                             QApplication::clipboard()->setText(call);
                         });
                     menu->addAction(QStringLiteral("Lookup on QRZ"), this,
-                        [call]() {
-                            QDesktopServices::openUrl(
-                                QUrl(QStringLiteral("https://www.qrz.com/db/")
-                                     + call));
-                        });
+                        [this, call]() { requestQrzLookup(call); });
                     menu->addSeparator();
                     menu->addAction(QStringLiteral("Remove Spot"), this,
                         [this, spotIndex]() {
@@ -12796,6 +13003,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
             emit centerChanged(m_centerHz);
             m_mitteFolgtDemVfo = false;
         }
+        passeHaltebildAn();
         updateVfoPositions();
 #ifdef LONGPATH_GPU_SPECTRUM
         markOverlayDirty();
@@ -13428,6 +13636,18 @@ void SpectrumWidget::leaveEvent(QEvent* event)
 
 void SpectrumWidget::wheelEvent(QWheelEvent* event)
 {
+    // Diagnose (2026-11-22): welche Radereignisse ein Logitech schickt.
+    // Nur die ersten zwanzig, nur zum Lesen, ohne Wirkung auf die Frequenz.
+    static int diagZaehler = 0;
+    if (diagZaehler++ < 20) {
+        qCInfo(lcSpectrum).nospace()
+            << "Mausrad: winkel=(" << event->angleDelta().x() << "," << event->angleDelta().y()
+            << ") pixel=(" << event->pixelDelta().x() << "," << event->pixelDelta().y()
+            << ") invertiert=" << event->inverted()
+            << " quelle=" << static_cast<int>(event->source())
+            << " phase=" << static_cast<int>(event->phase())
+            << " modifikatoren=" << static_cast<int>(event->modifiers());
+    }
     // MW0LGE before all, handle the notch size change
     //   [original inline comment from console.cs:31140]
     // From Thetis console.cs:31133-31145 [v2.10.3.15] — the wheel resizes
@@ -13564,7 +13784,11 @@ double SpectrumWidget::snapTuneHz(double freqHz, int stepHz, int numSteps)
 int SpectrumWidget::wheelStepsFor(QWheelEvent* ev)
 {
     int steps = 0;
-    if (!ev->pixelDelta().isNull()) {
+    // Nur ein Trackpad hat Phasen. Ein Mausrad (auch Logitech) schickt
+    // zusaetzlich ein kleines pixelDelta (2 px je Raste), das sonst den
+    // Trackpad-Weg mit 15 px je Schritt nahm -- dort kam nie ein Schritt
+    // heraus. Ohne Phase: Raststufen (angleDelta), wie bei jeder Maus.
+    if (!ev->pixelDelta().isNull() && ev->phase() != Qt::NoScrollPhase) {
         if (ev->phase() == Qt::ScrollMomentum) { return 0; }
         if (qAbs(ev->pixelDelta().x()) > qAbs(ev->pixelDelta().y())) { return 0; }
         m_wheelPixelAccum += ev->pixelDelta().y();
@@ -15407,15 +15631,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
 void SpectrumWidget::render(QRhiCommandBuffer* cb)
 {
-    if (!m_rhiInitialized) {
-        // 2026-12-07 (Windows, Panadapter steht): resetGpuResources() gibt
-        // beim Ab-/Andocken frei; ruft Qt initialize() nicht neu, blieb das
-        // letzte Bild fuer immer stehen. Dann hier selbst neu aufbauen.
-        if (m_shutdownPrepared) { return; }
-        qWarning() << "SpectrumWidget: re-init in render()";
-        initialize(cb);
-        if (!m_rhiInitialized) { return; }
-    }
+    if (!m_rhiInitialized) { return; }
     renderGpuFrame(cb);
 }
 
@@ -15545,6 +15761,7 @@ void SpectrumWidget::setVfoFrequency(double hz)
         }
 
         if (needsScroll) {
+            passeHaltebildAn();
             // ── Dieses Nachscrollen ist KEIN Zug (2026-10-30) ───────
             //
             // Die neue Mitte liegt um Breite/2 − Rand neben dem VFO —
@@ -15591,6 +15808,7 @@ void SpectrumWidget::setVfoFrequency(double hz)
 void SpectrumWidget::recenterOnVfo()
 {
     m_centerHz = m_vfoHz;
+    passeHaltebildAn();
     m_vfoOffScreen = VfoOffScreen::None;
     // Der Name sagt es schon: das Fenster stellt sich auf den VFO. Kein
     // Zug. Siehe core/FensterRandScroll.h, mitteIstDdcBefehl (2026-11-02).
@@ -15736,6 +15954,18 @@ void SpectrumWidget::setConnectionState(ConnectionState s)
         }
     }
     update();
+}
+
+// Lookup on QRZ from a spot label (2026-12-04, from NereusSDR
+// v2026.12.0 SpectrumWidget.cpp [@5948bb241]): the window's QRZ panel
+// when it set one, otherwise the call's QRZ page as before.
+void SpectrumWidget::requestQrzLookup(const QString& call)
+{
+    if (m_qrzLookup) {
+        m_qrzLookup(call);
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/") + call));
 }
 
 } // namespace Longpath

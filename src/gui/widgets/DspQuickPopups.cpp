@@ -26,6 +26,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-23 — Als sieben private Methoden in VfoWidget.cpp
 //                 entstanden (Sub-epic C-1 Task 15), J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -450,6 +452,21 @@ void showFlexNrPopup(QWidget* parent, SliceModel* slice, NrSlot slot,
 {
     if (!slice) { return; }
     auto* p = new DspParamPopup(parent);
+    // NR3 rechnet auch an der Flex Longpath selbst -- der Regler der
+    // Maschine tat dort nichts (bis 2026-11-30).
+    if (slot == NrSlot::NR3) {
+        p->addSlider(QStringLiteral("Strength (NR3)"),
+                     0, 100, slice->nr3Strength(),
+                     [](int v) { return QString::number(v) + QStringLiteral("%"); },
+                     [slice](int v) { if (slice) { slice->setNr3Strength(v); } },
+                     QStringLiteral("Share of the noise-reduced audio. "
+                                    "Below 100 % some of the input stays "
+                                    "audible, so weak signals do not vanish."),
+                     SliceModel::kNr3StaerkeVorgabe);
+        p->finalize(onMore, nullptr);
+        p->showAt(globalPos);
+        return;
+    }
     p->addSlider(QStringLiteral("Strength (%1)").arg(nameDerMaschine),
                  0, 100, slice->flexNrLevel(),
                  [](int v) { return QString::number(v); },

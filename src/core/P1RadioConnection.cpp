@@ -17,6 +17,14 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-04 -- selectCodec hands the Hermes codec what discovery reported
+//                 (firmware code and board byte), so a HERMES / ANAN-10 /
+//                 ANAN-100 that runs two receivers gets the two-receiver
+//                 PureSignal map. From upstream NereusSDR v2026.12.0,
+//                 @9a62720e8 (2026-11-19, Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok) and @0be988032 (2026-12-02, J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code). Martin
+//                 Fischer (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*
@@ -2338,6 +2346,18 @@ void P1RadioConnection::selectCodec()
         case HPM::ANVELINAPRO3: m_codec = std::make_unique<P1CodecAnvelinaPro3>(); break;
         case HPM::REDPITAYA:    m_codec = std::make_unique<P1CodecRedPitaya>();    break;
         default:                m_codec = std::make_unique<P1CodecStandard>();     break;
+    }
+    // The receiver map needs what discovery reported as well as the model
+    // (P1CodecStandard::hermesHasTwoReceivers). m_radioInfo is set at the top
+    // of connectToRadio, before applyBoardQuirks calls this.
+    if (auto* standard = dynamic_cast<P1CodecStandard*>(m_codec.get())) {
+        standard->setProtocol1FirmwareVersion(m_radioInfo.firmwareVersion);
+        standard->setDiscoveredBoard(m_radioInfo.boardType);
+        if (standard->hermesHasTwoReceivers(m_hardwareProfile.model)) {
+            qCInfo(lcConnection) << "P1: board" << int(m_radioInfo.boardType)
+                                 << "firmware" << m_radioInfo.firmwareVersion
+                                 << "has two receivers; using the two-receiver map";
+        }
     }
     // RadioModel calls setIoBoard() BEFORE the connection thread starts (and
     // therefore before applyBoardQuirks() runs selectCodec()), so the cached

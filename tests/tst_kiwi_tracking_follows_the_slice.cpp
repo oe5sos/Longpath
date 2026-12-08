@@ -20,6 +20,9 @@
 
 #include "core/KiwiSdrManager.h"
 #include "gui/MainWindow.h"
+#include "gui/KiwiWaterfallPanel.h"
+#include "gui/applets/BandwidthFilterApplet.h"
+#include "gui/widgets/BandwidthFilterPane.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -131,6 +134,114 @@ private slots:
         model->setCwPitch(SliceModel::kCwPitchDefaultHz + 10);
         QCOMPARE(tracked.count(), 0);
         model->setCwPitch(SliceModel::kCwPitchDefaultHz);
+    }
+
+    // 2026-11-27: der zweite Kiwi nahm dem ersten die Scheibe weg.
+    void einZweiterKiwiNimmtDemErstenNichtDieScheibe()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        QVERIFY(mgr);
+        clearProfiles(mgr);
+
+        mw->addKiwiSdrReceiverForTest(QStringLiteral("Erster"),
+                                      QStringLiteral("kiwi-a.example.at:8073"));
+        const QString a = mgr->profileIdForEndpoint(
+            QStringLiteral("kiwi-a.example.at:8073"));
+        QVERIFY(!a.isEmpty());
+        const int sliceA = mgr->assignedSliceForProfile(a);
+        QVERIFY(sliceA >= 0);
+
+        mw->addKiwiSdrReceiverForTest(QStringLiteral("Zweiter"),
+                                      QStringLiteral("kiwi-b.example.at:8073"));
+        const QString b = mgr->profileIdForEndpoint(
+            QStringLiteral("kiwi-b.example.at:8073"));
+        QVERIFY(!b.isEmpty());
+        QCOMPARE(mgr->assignedSliceForProfile(a), sliceA);
+        QVERIFY(mgr->assignedSliceForProfile(b) >= 0);
+        QVERIFY(mgr->assignedSliceForProfile(b) != sliceA);
+        clearProfiles(mgr);
+    }
+
+    // 2026-11-27, Betreiber: "kiwis gehen mit X nicht zu".
+    void dasXAmStreifenSchliesstDenKiwi()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        QVERIFY(mgr);
+        clearProfiles(mgr);
+        KiwiWaterfallPanel* panel = mw->kiwiWaterfallPanelForTest();
+        QVERIFY(panel);
+
+        // Nur "Ton an": die Vorschau war nie eingeschaltet.
+        const QString a = mgr->addProfile(QStringLiteral("Ton"),
+                                          QStringLiteral("kiwi-c.example.at:8073"));
+        mw->setKiwiSoundForTest(a, true);
+        QVERIFY(panel->stripForTest(a));
+        QVERIFY(mgr->assignedSliceForProfile(a) >= 0);
+        emit panel->removeRequested(a);
+        QVERIFY2(!panel->stripForTest(a), "der Streifen ist weg");
+        QCOMPARE(mgr->assignedSliceForProfile(a), -1);
+
+        // Der Kiwi von "Mein Signal": der Modus geht mit aus, und der
+        // Sekundentakt holt den Streifen nicht zurueck.
+        const QString b = mgr->addProfile(QStringLiteral("Mein"),
+                                          QStringLiteral("kiwi-d.example.at:8073"));
+        mw->setKiwiOwnSignalProfileForTest(b, 38.0);
+        mw->setKiwiOwnSignalForTest(true);
+        QVERIFY(mw->kiwiOwnSignalOnForTest());
+        QTRY_VERIFY_WITH_TIMEOUT(panel->stripForTest(b), 4000);
+        emit panel->removeRequested(b);
+        QVERIFY(!mw->kiwiOwnSignalOnForTest());
+        QTest::qWait(1500);
+        QVERIFY(!panel->stripForTest(b));
+        QCOMPARE(mgr->assignedSliceForProfile(b), -1);
+        clearProfiles(mgr);
+    }
+
+    // 2026-11-27: "oben in der Bandwidth soll nichts angezeigt werden".
+    void kiwiScheibenStehenNichtImBandfilter()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        RadioModel* model = mw->radioModelForTest();
+        QVERIFY(mgr && model);
+        clearProfiles(mgr);
+        BandwidthFilterApplet filter(model);
+        const int eigene = model->addSlice();
+        QVERIFY(eigene >= 0);
+        const auto flaechen = [&filter]() {
+            return filter.findChildren<BandwidthFilterPane*>(
+                QString(), Qt::FindChildrenRecursively).size();
+        };
+        const int vorher = int(model->slices().size());
+        QTRY_COMPARE(flaechen(), vorher);
+
+        const QString a = mgr->addProfile(QStringLiteral("Eins"),
+                                          QStringLiteral("kiwi-e.example.at:8073"));
+        const QString b = mgr->addProfile(QStringLiteral("Zwei"),
+                                          QStringLiteral("kiwi-f.example.at:8073"));
+        mw->setKiwiSoundForTest(a, true);
+        mw->setKiwiSoundForTest(b, true);
+        QCOMPARE(int(model->slices().size()), vorher + 2);
+        QTest::qWait(50);
+        QCOMPARE(flaechen(), vorher);        // keine Flaeche je Kiwi
+        mw->closeKiwiForTest(a);
+        mw->closeKiwiForTest(b);
+        QCOMPARE(int(model->slices().size()), vorher);
+        clearProfiles(mgr);
     }
 
     void eineUebernommeneScheibeSteuertDenKiwiNichtMehr()

@@ -14,12 +14,16 @@
 // Modification history (Longpath):
 //   2026-10-18 — Ported to Longpath by Martin Fischer, AI-assisted via
 //                 Anthropic Claude (Cowork).
+//   2026-11-30 — Fremde Scheiben/Panadapter nach `client_handle`;
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 #include "FlexRadioConnection.h"
 #include "core/WaterfallRate.h"
 
 #include <QLoggingCategory>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QUuid>
 
@@ -573,10 +577,16 @@ QString panIdFromCreateReply(const QString& body)
     return parts.isEmpty() ? QString() : normalizedFlexId(parts.constFirst());
 }
 
+// Trenner: Komma ODER Leerzeichen. AetherSDR liest die Antwort mit
+// Leerzeichen (RadioModel.cpp:6807 [@d58e2b8a]: `split(' ')`), hier
+// stand bis 2026-11-30 nur das Komma -- „0 1" ergab dann eine LEERE
+// Liste. Vermutlich der Befund vom 19.11. („slice list antwortete leer,
+// obwohl slice 0 und 1 gemeldet waren").
 QList<int> sliceListFromReply(const QString& body)
 {
     QList<int> ids;
-    for (const QString& token : body.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    static const QRegularExpression trenner(QStringLiteral("[,\\s]+"));
+    for (const QString& token : body.split(trenner, Qt::SkipEmptyParts)) {
         bool ok = false;
         const int id = token.trimmed().toInt(&ok);
         if (ok) {
@@ -655,6 +665,7 @@ void FlexRadioConnection::connectToRadio(const QHostAddress& address, quint16 po
     m_nextSeq = 1;
     m_version.clear();
     m_sliceFreqHz.clear();
+    m_besitzer.clear();
     m_pending.clear();
     m_guiRegistered = false;
 
@@ -685,6 +696,9 @@ void FlexRadioConnection::disconnectFromRadio()
     // abzuraeumen. AetherSDRs gracefulDisconnect (RadioConnection.cpp:295
     // [@d58e2b8a]) nimmt vorher Stroeme zurueck; das gehoert in die
     // Stufe, die Stroeme oeffnet.
+    // Was zuletzt geschickt wurde (tune 0, xmit 0), geht jetzt hinaus:
+    // beim Beenden laeuft die Ereignisschleife nicht mehr (2026-11-30).
+    m_socket.flush();
     m_socket.disconnectFromHost();
 }
 
@@ -928,10 +942,16 @@ void FlexRadioConnection::processLine(const QString& line)
     }
 
     case FlexLineType::Status: {
+        // Zuerst den Besitzer: wer statusReceived hoert, fragt danach.
+        merkeBesitzer(msg.object, msg.kvs);
         emit statusReceived(msg.object, msg.kvs);
 
         const int sliceId = FlexCommandWire::sliceIdFromObject(msg.object);
-        if (sliceId >= 0) {
+        if (sliceId >= 0 && istFremdeScheibe(sliceId)) {
+            // Die Scheibe eines anderen Bedieners stellt keinen VFO.
+            // Stand sie schon hier (Meldung vor dem Besitzer), raus.
+            m_sliceFreqHz.remove(sliceId);
+        } else if (sliceId >= 0) {
             if (const auto hz = FlexCommandWire::frequencyHzFromSliceKvs(msg.kvs)) {
                 // Nur melden, wenn sich wirklich etwas aendert: die
                 // Maschine schiebt denselben Zustand mehrfach, und ein
@@ -1097,11 +1117,11 @@ void FlexRadioConnection::queryAndRecoverSlices()
         emit sliceListRead(ids);
 
         if (!ids.isEmpty()) {
-            // Die Maschine hat uns Scheiben zurueckgelegt. Ihre
-            // Zustaende kommen ueber `sub slice all` von selbst; es
-            // gibt nichts anzulegen. Eine zweite Vorgabescheibe hier
-            // waere genau der Doppelfehler, den AetherSDRs
-            // SliceRecreatePolicy verhindert.
+            // Die Maschine hat Scheiben -- aber `slice list` nennt die
+            // ALLER Bediener. Eigene (oder noch unbekannte): nichts
+            // anlegen, sonst entsteht der Doppelfehler, den AetherSDRs
+            // SliceRecreatePolicy verhindert. Nur fremde: eine eigene.
+            entscheideUeberFremdeScheiben(ids);
             return;
         }
 
@@ -1122,6 +1142,122 @@ void FlexRadioConnection::queryAndRecoverSlices()
                               << "Scheibe(n) schon gemeldet — nichts angelegt";
             return;
         }
+        createDefaultSlice();
+    });
+}
+
+// ── Fremde Scheiben (2026-11-30) ──────────────────────────────────────
+
+namespace {
+
+// „slice 0" → „slice 0"; „display pan 0x40000000 …" → „display pan
+// 0x40000000". Andere Objekte haben keinen Besitzer, der uns kuemmert.
+QString besitzSchluessel(const QString& object)
+{
+    const QStringList teile = object.simplified().split(QLatin1Char(' '));
+    if (teile.size() >= 2 && teile.at(0) == QLatin1String("slice")) {
+        return QStringLiteral("slice ") + teile.at(1);
+    }
+    if (teile.size() >= 3 && teile.at(0) == QLatin1String("display")
+        && (teile.at(1) == QLatin1String("pan") || teile.at(1) == QLatin1String("waterfall"))) {
+        return QStringLiteral("display %1 %2").arg(teile.at(1), teile.at(2).toLower());
+    }
+    return {};
+}
+
+} // namespace
+
+// From AetherSDR RadioModel::handleSliceStatus, RadioModel.cpp:10705-10740
+// [@d58e2b8a] — „Track slice ownership via client_handle (only present
+// in some messages)". AetherSDR loescht dort fremde SliceModels; hier
+// gibt es keine, also wird nur gemerkt und gefragt.
+void FlexRadioConnection::merkeBesitzer(const QString& object,
+                                       const QMap<QString, QString>& kvs)
+{
+    const QString schluessel = besitzSchluessel(object);
+    if (schluessel.isEmpty()) {
+        return;
+    }
+    // Weg ist weg: „slice 0 in_use=0", „display pan 0x… removed".
+    if (kvs.value(QStringLiteral("in_use")) == QLatin1String("0")
+        || object.simplified().endsWith(QLatin1String(" removed"))) {
+        m_besitzer.remove(schluessel);
+        return;
+    }
+    if (!kvs.contains(QStringLiteral("client_handle"))) {
+        return;
+    }
+    QString roh = kvs.value(QStringLiteral("client_handle")).trimmed();
+    if (roh.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) {
+        roh = roh.mid(2);
+    }
+    bool ok = false;
+    const quint32 besitzer = roh.toUInt(&ok, 16);
+    if (!ok) {
+        return;
+    }
+    if (besitzer == 0) {
+        m_besitzer.remove(schluessel);   // niemandes
+        return;
+    }
+    const bool warFremd = gehoertAnderem(schluessel);
+    m_besitzer.insert(schluessel, besitzer);
+    if (gehoertAnderem(schluessel) && !warFremd) {
+        qCInfo(lcFlexCmd).noquote()
+            << schluessel << "gehoert einem anderen Bediener"
+            << QStringLiteral("(0x%1)").arg(besitzer, 8, 16, QLatin1Char('0'))
+            << "— Longpath laesst sie liegen";
+    }
+}
+
+bool FlexRadioConnection::gehoertAnderem(const QString& object) const
+{
+    const QString schluessel = besitzSchluessel(object);
+    if (schluessel.isEmpty() || m_handle == 0) {
+        return false;
+    }
+    const quint32 besitzer = m_besitzer.value(schluessel, 0);
+    return besitzer != 0 && besitzer != m_handle;
+}
+
+bool FlexRadioConnection::istFremdeScheibe(int sliceId) const
+{
+    return sliceId >= 0 && gehoertAnderem(QStringLiteral("slice %1").arg(sliceId));
+}
+
+// From AetherSDR RadioModel.cpp:6810-6828 [@d58e2b8a] — „Radio has
+// slices but we haven't matched any to our client_handle yet (status
+// messages still in flight). Defer the decision ..." AetherSDR wartet
+// 500 ms und legt an, wenn dann keine eigene da ist. Hier strenger:
+// angelegt wird nur, wenn die Maschine fuer JEDE Scheibe einen anderen
+// Besitzer genannt hat. Unbekannt gilt als eigen -- eine Maschine, die
+// keinen Besitzer nennt, bekam auch bisher keine zweite Scheibe.
+void FlexRadioConnection::entscheideUeberFremdeScheiben(const QList<int>& ids)
+{
+    auto alleFremd = [this, ids]() {
+        for (const int id : ids) {
+            if (!istFremdeScheibe(id)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!alleFremd()) {
+        return;
+    }
+    QTimer::singleShot(500, this, [this, ids, alleFremd]() {
+        if (!isConnected() || !alleFremd()) {
+            return;
+        }
+        if (!m_mayCreateSlice) {
+            qCInfo(lcFlexCmd) << "alle" << ids.size()
+                              << "Scheibe(n) gehoeren anderen Bedienern, "
+                                 "und Anlegen ist aus — nichts zu lesen";
+            return;
+        }
+        qCInfo(lcFlexCmd) << "alle" << ids.size()
+                          << "Scheibe(n) gehoeren anderen Bedienern — "
+                             "Longpath legt eine eigene an";
         createDefaultSlice();
     });
 }

@@ -111,6 +111,21 @@
 //                 the headphones ring like the speakers ring (#201).
 //                 By Martin Fischer, AI-assisted via Anthropic Claude
 //                 (Cowork).
+//   2026-11-29 — One log line per computer-NR change and a 5 s
+//                 measurement line. Martin Fischer, AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-04 — Receive leveler (RXL): rxBlockReady levels a copy of each
+//                 slice's block for the speakers mix and anti-VOX; VAX and
+//                 the receiver taps keep the plain block. The transmitting
+//                 slice's leveler goes to unity keeping its hiss
+//                 (resetForTransmit); a new reset count starts it over.
+//                 Uebernommen aus dem Upstream NereusSDR @ 9f67ed048 (PR #786;
+//                 RX Leveler feature by Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok; engine and placement by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Longpath: der Block
+//                 traegt den AF-Pegel schon und wird fuer den Leveler durch
+//                 ihn geteilt. Martin Fischer (OE5SOS), KI-gestuetzt ueber
+//                 Anthropic Claude.
 // =================================================================
 
 #include "AudioEngine.h"
@@ -140,9 +155,11 @@
 #include "core/audio/PipeWireThreadLoop.h"
 #endif
 
+#include <cmath>
 #include <portaudio.h>
 
 #include <QDateTime>
+#include <QThread>
 #include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QTimer>
@@ -371,7 +388,80 @@ AudioEngine::~AudioEngine()
 
 void AudioEngine::setRadioModel(RadioModel* radio)
 {
+    if (m_radio != nullptr) {
+        disconnect(m_radio, nullptr, this, nullptr);
+    }
+    for (auto& state : m_sliceState) {
+        state.store(0, std::memory_order_release);
+    }
     m_radio = radio;
+    if (radio == nullptr) {
+        return;
+    }
+    connect(radio, &RadioModel::sliceAdded, this,
+            [this](int sliceId) { watchSlice(sliceId); });
+    connect(radio, &RadioModel::sliceRemoved, this, [this](int sliceId) {
+        if (sliceId >= 0 && sliceId < kMinMixSlots) {
+            m_sliceState[static_cast<std::size_t>(sliceId)].store(
+                0, std::memory_order_release);
+        }
+    });
+    const QList<SliceModel*> slices = radio->slices();
+    for (SliceModel* slice : slices) {
+        watchSlice(slice->sliceIndex());
+    }
+}
+
+void AudioEngine::watchSlice(int sliceId)
+{
+    if (m_radio == nullptr || sliceId < 0 || sliceId >= kMinMixSlots) {
+        return;
+    }
+    SliceModel* const slice = m_radio->sliceById(sliceId);
+    if (slice == nullptr) {
+        return;
+    }
+    const auto publish = [this, slice, sliceId]() {
+        // Eine schon entfernte Scheibe meldet nichts mehr an.
+        if (m_radio == nullptr || m_radio->sliceById(sliceId) != slice) {
+            return;
+        }
+        const auto vax = static_cast<std::uint32_t>(
+            std::clamp(slice->vaxChannel(), 0, 255));
+        m_sliceState[static_cast<std::size_t>(sliceId)].store(
+            kSlicePresent | (slice->muted() ? kSliceMutedBit : 0u)
+                | (vax << kSliceVaxShift),
+            std::memory_order_release);
+    };
+    connect(slice, &SliceModel::mutedChanged, this, publish);
+    connect(slice, &SliceModel::vaxChannelChanged, this, publish);
+    publish();
+}
+
+void AudioEngine::takeMonitorBlocks()
+{
+    const int frames = m_monitorBlockFrames.load(std::memory_order_acquire);
+    if (frames <= 0) {
+        return;
+    }
+    const int floats = frames * 2;
+    if (static_cast<int>(m_monitorTake.size()) < floats) {
+        m_monitorTake.resize(static_cast<std::size_t>(floats));
+    }
+    // Lief der Ring ueber, ist alles darin alt (niemand hat abgeholt):
+    // wegwerfen statt nachspielen.
+    const long long dropped = m_monitorRing.dropped();
+    const bool stale = dropped != m_monitorDroppedSeen;
+    m_monitorDroppedSeen = dropped;
+    while (m_monitorRing.available() >= floats) {
+        if (m_monitorRing.read(m_monitorTake.data(), floats) != floats) {
+            break;
+        }
+        if (!stale) {
+            m_masterMix.accumulate(kTxMonitorSlotId, m_monitorTake.data(),
+                                   frames);
+        }
+    }
 }
 
 #if defined(Q_OS_LINUX)
@@ -436,6 +526,42 @@ void AudioEngine::preregisterSlices(int count)
     if (wanted > m_preregisteredSlices) {
         m_preregisteredSlices = wanted;
     }
+    for (int id = 0; id < kMinMixSlots; ++id) {
+        m_masterMix.ensureSlice(id);
+        m_antiVoxMix.ensureSlice(id);
+    }
+}
+
+void AudioEngine::setMixThreadContext(QObject* context)
+{
+    m_mixThreadContext = context;
+}
+
+void AudioEngine::submitRxBlock(int sliceId, const QByteArray& interleavedStereo,
+                                bool opportunisticOnly)
+{
+    const int frames =
+        static_cast<int>(interleavedStereo.size() / (2 * sizeof(float)));
+    if (frames <= 0) {
+        return;
+    }
+    QObject* context = m_mixThreadContext.data();
+    if (context != nullptr && context->thread() != QThread::currentThread()
+        && context->thread()->isRunning()) {
+        QMetaObject::invokeMethod(
+            context,
+            [this, sliceId, interleavedStereo, frames, opportunisticOnly]() {
+                mixRxBlock(sliceId,
+                           reinterpret_cast<const float*>(
+                               interleavedStereo.constData()),
+                           frames, opportunisticOnly);
+            },
+            Qt::QueuedConnection);
+        return;
+    }
+    mixRxBlock(sliceId,
+               reinterpret_cast<const float*>(interleavedStereo.constData()),
+               frames, opportunisticOnly);
 }
 
 void AudioEngine::setSliceStreaming(int sliceId, bool streaming)
@@ -793,6 +919,12 @@ std::unique_ptr<IAudioBus> AudioEngine::makeBus(const AudioDeviceConfig& cfg,
     auto geoeffnet = Audio::oeffneMitFrist(std::move(bus), fmt, wofuer);
     if (!geoeffnet) {
         return nullptr;   // oeffneMitFrist hat den Grund schon gemeldet
+    }
+    if (!capture) {
+        const auto* pa = dynamic_cast<const PortAudioBus*>(geoeffnet.get());
+        if (pa && !pa->fallbackFrom().isEmpty()) {
+            emit outputDeviceFellBack(pa->fallbackFrom());
+        }
     }
     return geoeffnet;
 }
@@ -1469,6 +1601,12 @@ void AudioEngine::feedFt8LauschAudio(int platz, const float* interleavedStereo,
 
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
+    mixRxBlock(sliceId, samples, frames, false);
+}
+
+void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
+                             bool opportunisticOnly)
+{
     if (m_mixAdmissionClosed.load(std::memory_order_acquire)) {
         return;
     }
@@ -1492,15 +1630,28 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
         return;
     }
 
+    // Mithoerton zuerst, auch wenn der Block unten gesperrt wird: waehrend
+    // des Sendens ist oft nur die gesperrte Scheibe da.
+    takeMonitorBlocks();
+
     // SliceModel exposes muted() / setMuted() plus vaxChannel(). The
     // design spec uses audioMuted() as shorthand for the same property;
     // the alias is intentionally not introduced here (design-decision D5,
     // plan §Sub-Phase 4 Task 4.1). A formal rename (if chosen) happens in
     // Sub-Phase 9 alongside per-slice volume / pan control surfaces.
-    SliceModel* slice = m_radio->sliceById(sliceId);
-    if (slice == nullptr) {
+    //
+    // 2026-11-30: gelesen wird der veroeffentlichte Stand, nicht die
+    // Scheibe selbst (siehe m_sliceState).
+    if (sliceId < 0 || sliceId >= kMinMixSlots) {
         return;
     }
+    const std::uint32_t sliceState =
+        m_sliceState[static_cast<std::size_t>(sliceId)].load(
+            std::memory_order_acquire);
+    if ((sliceState & kSlicePresent) == 0u) {
+        return;
+    }
+    const bool sliceMuted = (sliceState & kSliceMutedBit) != 0u;
 
     // 3M-1b E.4 fold: silence the TX-bound slice's RX audio during MOX.
     // Listening focus can move independently, so the gate follows the stable
@@ -1533,6 +1684,14 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // it.
     if (m_moxActive.load(std::memory_order_acquire)
         && sliceId == m_moxWithdrawnSlice.load(std::memory_order_acquire)) {
+        // Receive leveler: the gain it had at key-down would lift the hiss
+        // for about a second after the over, so it goes to unity while this
+        // slice transmits, keeping the hiss it learned (cheap: a few
+        // stores, no lock). From NereusSDR AudioEngine::rxBlockReady
+        // [@9f67ed048].
+        if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+            m_rxLevelers[static_cast<size_t>(sliceId)].resetForTransmit();
+        }
         return;  // silenced — TX-bound slice's RX audio gated during MOX
     }
 
@@ -1547,10 +1706,76 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // Muted at the accumulate rather than at the push, so the monitor —
     // which is a different slot in the same mix — still reaches the
     // speakers. See setRxMutedForMonitor().
-    m_masterMix.accumulate(sliceId, samples, frames,
-                           slice->muted()
+    //
+    // Receive leveler (dsp/RxLeveler.h, from NereusSDR [@9f67ed048]): the
+    // speakers and anti-VOX hear the leveled copy; VAX and the receiver
+    // taps below read `samples`, the plain block, in every mode. Off passes
+    // `samples` itself, untouched (bit-identical to a build without it).
+    const float* toMix = samples;
+    if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+        const auto idx = static_cast<size_t>(sliceId);
+        RxLevelerParams leveler = RxLevelerParams::unpack(
+            m_sliceRxLeveler[idx].load(std::memory_order_acquire));
+        RxLevelerParams::unpackBand(
+            m_sliceRxLevelerBand[idx].load(std::memory_order_acquire), leveler);
+        RxLeveler& rxLeveler = m_rxLevelers[idx];
+        // A retune, a band, mode or filter change, or a new receiver on
+        // this id (RadioModel bumps the count): nothing learned before
+        // carries on.
+        int& resetSeen = m_rxLevelerResetSeen[idx];
+        if (leveler.resetCount != resetSeen) {
+            rxLeveler.startOver();      // the gain lets go at its rates, no step
+            resetSeen = leveler.resetCount;
+        }
+        // Longpath: the slice's AF level is already in the block (WDSP
+        // PanelGain1, RxChannel::setAfGain; WDSP channel id == slice id).
+        // The leveler reads and works on the block before it, as upstream,
+        // where AF is applied in the mix after the leveler: the target means
+        // the same and the slider stays the volume. Near zero AF the block
+        // is passed on as it is (nothing to hear, nothing to learn).
+        double af = 1.0;
+        if (WdspEngine* wdsp = m_radio->wdspEngine()) {
+            if (RxChannel* rx = wdsp->rxChannel(sliceId)) {
+                af = rx->afGain();
+            }
+        }
+        if (const float forTest = m_rxLevelerAfForTest[idx].load(std::memory_order_acquire);
+            forTest > 0.0f) {
+            af = forTest;
+        }
+        if (!leveler.on) {
+            rxLeveler.process(nullptr, 0, kRxLevelerSampleRateHz,
+                              RxLevelerParams{});  // resets once
+        } else if (af > 0.001) {
+            static thread_local std::vector<float> leveled;
+            const size_t floats = static_cast<size_t>(frames) * 2;
+            if (leveled.size() < floats) {
+                leveled.resize(floats);
+            }
+            const float toPlain = static_cast<float>(1.0 / af);
+            for (size_t i = 0; i < floats; ++i) {
+                leveled[i] = samples[i] * toPlain;
+            }
+            rxLeveler.process(leveled.data(), frames, kRxLevelerSampleRateHz,
+                              leveler);
+            const float back = static_cast<float>(af);
+            for (size_t i = 0; i < floats; ++i) {
+                leveled[i] *= back;
+            }
+            toMix = leveled.data();
+        }
+    }
+    const int solo = m_soloSliceId.load(std::memory_order_acquire);
+    const bool nonKiwiMuted = m_muteNonKiwi.load(std::memory_order_acquire)
+        && !(sliceId >= 0 && sliceId < 64
+             && (m_kiwiSliceMask.load(std::memory_order_acquire) >> sliceId) & 1u);
+    m_masterMix.accumulate(sliceId, toMix, frames,
+                           sliceMuted
                                || m_rxMutedForMonitor.load(
-                                      std::memory_order_acquire));
+                                      std::memory_order_acquire)
+                               || (solo >= 0 && sliceId != solo)
+                               || nonKiwiMuted,
+                           opportunisticOnly);
 
     // Anti-VOX hears exactly what the speakers hear. From Thetis
     // cmaster.c:370-372 [v2.10.3.15], every sub-receiver's audio is handed
@@ -1569,7 +1794,9 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // in the room for the microphone to pick up, and counting it would have
     // DEXP subtract audio that was never there. Following the stated intent
     // rather than the mask.
-    m_antiVoxMix.accumulate(sliceId, samples, frames, slice->muted());
+    // Receive leveler: anti-VOX hears the leveled copy, as the speakers do.
+    m_antiVoxMix.accumulate(sliceId, toMix, frames, sliceMuted,
+                            opportunisticOnly);
 
     // VAX tap receives raw demodulated audio — pre-MasterMixer gain/pan,
     // pre-master-volume — matching Thetis VAC behavior and the spec §3.4
@@ -1578,7 +1805,7 @@ void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
     // the master-mix `mix` scratch below) so the unity-gain fast path
     // stays zero-copy. See docs/architecture/2026-04-19-vax-design.md
     // §3.4 and §6.4.
-    const int vaxCh = slice->vaxChannel();
+    const int vaxCh = static_cast<int>(sliceState >> kSliceVaxShift);
     if (vaxCh >= 1 && vaxCh <= 4) {
         const int vaxIdx = vaxCh - 1;
 
@@ -2079,6 +2306,39 @@ void AudioEngine::setMasterMuted(bool muted)
     emit masterMutedChanged(muted);
 }
 
+// ── Receive leveler (RXL) ────────────────────────────────────────────
+// From NereusSDR AudioEngine.cpp [@9f67ed048] (NereusSDR-original).
+void AudioEngine::setSliceRxLeveler(int sliceId, const RxLevelerParams& params) noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return;
+    }
+    m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].store(params.packBand(),
+                                                             std::memory_order_release);
+    m_sliceRxLeveler[static_cast<size_t>(sliceId)].store(params.pack(),
+                                                         std::memory_order_release);
+}
+
+double AudioEngine::sliceRxLevelerGainDb(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return 0.0;
+    }
+    return m_rxLevelers[static_cast<size_t>(sliceId)].gainDb();
+}
+
+RxLevelerParams AudioEngine::sliceRxLeveler(int sliceId) const noexcept
+{
+    if (sliceId < 0 || sliceId >= kMaxRxLevelerSlices) {
+        return RxLevelerParams{};
+    }
+    RxLevelerParams p = RxLevelerParams::unpack(
+        m_sliceRxLeveler[static_cast<size_t>(sliceId)].load(std::memory_order_acquire));
+    RxLevelerParams::unpackBand(
+        m_sliceRxLevelerBand[static_cast<size_t>(sliceId)].load(std::memory_order_acquire), p);
+    return p;
+}
+
 // Plan: 3M-1b E.4. Pre-code review §10.3 + §10.4.
 void AudioEngine::setMoxState(bool active)
 {
@@ -2281,10 +2541,12 @@ void AudioEngine::txMonitorBlockReady(const float* samples, int frames)
         }
     }
 
-    // Accumulate into MasterMixer. The slot's gain (= m_txMonitorVolume)
-    // was written by setTxMonitorVolume via setSliceGain and is read
-    // atomically inside accumulate(). No separate multiply needed here.
-    m_masterMix.accumulate(kTxMonitorSlotId, stereoScratch.data(), frames);
+    // Nicht selbst in den Mischer: das ist der Sende-Faden, und der
+    // Mischer vertraegt nur einen (takeMonitorBlocks). Ohne Warten, ohne
+    // Speicher. Die Lautstaerke des Mithoerens setzt weiterhin der Platz im
+    // Mischer.
+    m_monitorBlockFrames.store(frames, std::memory_order_release);
+    m_monitorRing.write(stereoScratch.data(), stereoFloats);
 }
 
 void AudioEngine::setVaxRxGain(int channel, float gain)
@@ -2414,6 +2676,9 @@ void AudioEngine::setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled)
 {
     if (enabled) {
         if (m_kiwiEnabledSlices.insert(sliceId).second) {
+            if (sliceId >= 0 && sliceId < 64) {
+                m_kiwiSliceMask.fetch_or(quint64(1) << sliceId, std::memory_order_acq_rel);
+            }
             // Opportunistisch: die Scheibe wird eingemischt, wann immer
             // sie Ton hat, ist aber KEIN Mitglied der Bereitschafts-
             // schranke. Ohne das wuerde ein Netzaussetzer beim KiwiSDR
@@ -2421,15 +2686,28 @@ void AudioEngine::setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled)
             // stumm schalten, das damit nichts zu tun hat.
             m_masterMix.setSliceOpportunistic(sliceId, true);
             m_antiVoxMix.setSliceOpportunistic(sliceId, true);
+            // Internet-Ton kommt in Schueben: 0,17 s Startpolster, bis 1,2 s.
+            m_masterMix.setSliceCushion(sliceId, 8192, 57600);
+            m_masterMix.restartSliceCushion(sliceId);
             qCInfo(lcAudio) << "KiwiSDR-Ton eingeschaltet fuer Scheibe"
                             << sliceId << "(opportunistisch im Mix)";
         }
         return;
     }
     if (m_kiwiEnabledSlices.erase(sliceId) > 0) {
+        if (sliceId >= 0 && sliceId < 64) {
+            m_kiwiSliceMask.fetch_and(~(quint64(1) << sliceId), std::memory_order_acq_rel);
+        }
         m_masterMix.setSliceOpportunistic(sliceId, false);
         m_antiVoxMix.setSliceOpportunistic(sliceId, false);
         qCInfo(lcAudio) << "KiwiSDR-Ton abgeschaltet fuer Scheibe" << sliceId;
+    }
+}
+
+void AudioEngine::resumeKiwiSdrAudio(int sliceId)
+{
+    if (kiwiSdrAudioEnabled(sliceId)) {
+        m_masterMix.restartSliceCushion(sliceId);
     }
 }
 
@@ -2441,6 +2719,10 @@ bool AudioEngine::kiwiSdrAudioEnabled(int sliceId) const
 void AudioEngine::removeKiwiSdrAudioSource(int sliceId)
 {
     setKiwiSdrAudioSourceEnabled(sliceId, false);
+    // Eine spaetere Quelle auf dieser Kennung (etwa Flex) soll weder das
+    // grosse Netzpolster erben noch dessen Verzug.
+    m_masterMix.resetSliceCushion(sliceId);
+    m_antiVoxMix.resetSliceCushion(sliceId);
     // Den Wandler mit wegwerfen: er traegt einen Filterzustand, und ein
     // alter Zustand auf einem neuen Empfaenger gibt beim ersten Block
     // ein Knacken.
@@ -2448,7 +2730,8 @@ void AudioEngine::removeKiwiSdrAudioSource(int sliceId)
 }
 
 void AudioEngine::feedKiwiSdrAudioData(int sliceId,
-                                       const QByteArray& pcm24kStereoFloat)
+                                       const QByteArray& pcm24kStereoFloat,
+                                       float gain)
 {
     if (!kiwiSdrAudioEnabled(sliceId)) {
         return;
@@ -2477,9 +2760,22 @@ void AudioEngine::feedKiwiSdrAudioData(int sliceId,
     // Derselbe Rauschzweig wie beim Flex-Ton (2026-10-28): fremde
     // Demodulation, also kein WDSP, also hier.
     wendeFremdtonRauschenAn(sliceId, out);
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    if (gain != 1.0f) {
+        // Lautstaerke je Kiwi. Der Mischer kann nur leiser (Gain 0..1), und
+        // ein leiser Kiwi braucht mehr: oberhalb 0,8 weich begrenzt.
+        constexpr float kKnee = 0.8f;
+        auto* s = reinterpret_cast<float*>(out.data());
+        for (int i = 0; i < outFrames * 2; ++i) {
+            float v = s[i] * gain;
+            const float a = std::fabs(v);
+            if (a > kKnee) {
+                v = std::copysign(
+                    kKnee + (1.0f - kKnee) * std::tanh((a - kKnee) / (1.0f - kKnee)), v);
+            }
+            s[i] = v;
+        }
+    }
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 void AudioEngine::setSunSdrAudioSourceEnabled(int sliceId, bool enabled)
@@ -2549,14 +2845,11 @@ void AudioEngine::feedSunSdrAudioData(int sliceId, const float* interleavedStere
     if (out.isEmpty()) {
         return;   // der Wandler haelt noch zurueck; das ist normal
     }
-    const int outFrames = out.size() / int(sizeof(float) * 2);
     // Rauschminderung HIER, nicht frueher: erst hinter dem Wandler
     // liegt der Ton in den 48 kHz, die beide Verfahren erwarten
     // (2026-10-28). Ohne gewaehltes Verfahren faellt der Aufruf weg.
     wendeFremdtonRauschenAn(sliceId, out);
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 // Gemeinsam fuer jede fremde Quelle — Flex wie Kiwi. Ein zweiter Weg
@@ -2569,6 +2862,24 @@ void AudioEngine::wendeFremdtonRauschenAn(int sliceId, QByteArray& block)
     const int frames = block.size() / int(sizeof(float) * 2);
     if (frames <= 0) { return; }
     nr->second->process(reinterpret_cast<float*>(block.data()), frames);
+
+    // Alle 5 s am laufenden Ton: was ging hinein, was kam heraus.
+    if (const auto m = nr->second->nimmMessung()) {
+        auto db = [](double v) { return QString::number(v, 'f', 1); };
+        QString zeile = QStringLiteral(
+            "Rechner-NR Scheibe %1 %2: leise Stellen %3 -> %4 dBFS "
+            "(%5 dB leiser), gesamt %6 -> %7 dBFS")
+            .arg(sliceId)
+            .arg(QString::fromLatin1(ExternalAudioNr::name(nr->second->slot())),
+                 db(m->leiseEinDb), db(m->leiseAusDb),
+                 db(m->leiseEinDb - m->leiseAusDb),
+                 db(m->einDb), db(m->ausDb));
+        if (m->stimme >= 0.0f) {
+            zeile += QStringLiteral(", Stimme erkannt %1")
+                         .arg(QString::number(double(m->stimme), 'f', 2));
+        }
+        qCInfo(lcAudio).noquote() << zeile;
+    }
 }
 
 // ─── Flex-Ton ────────────────────────────────────────────────────────
@@ -2619,7 +2930,18 @@ void AudioEngine::setExternalAudioNr(int sliceId, NrSlot slot, float amount)
                  .first;
     }
     it->second->setAmount(amount);
+    const NrSlot vorher = it->second->slot();
     it->second->setSlot(slot);
+    if (slot == vorher) { return; }
+    // Eine Zeile je Wechsel (2026-11-29): bis dahin stand im Protokoll
+    // nirgends, ob und womit der Rechner gerade entrauscht.
+    const bool eigenes = slot == NrSlot::NR2 || slot == NrSlot::NR3
+                      || slot == NrSlot::NR4 || slot == NrSlot::MNR;
+    qCInfo(lcAudio).nospace()
+        << "Rechner-NR Scheibe " << sliceId << ": "
+        << ExternalAudioNr::name(slot)
+        << (!eigenes ? "" : it->second->isActive()
+                ? " rechnet" : " gewaehlt, rechnet NICHT");
 }
 
 void AudioEngine::setExternalAudioNrTuning(int sliceId, int nr2Gain, int nr2Npe,
@@ -2633,6 +2955,12 @@ void AudioEngine::setExternalAudioNrTuning(int sliceId, int nr2Gain, int nr2Npe,
     it->second->setNr2(nr2Gain, nr2Npe, nr2Ae);
     it->second->setNr4(nr4Reduction, nr4Smoothing, nr4Whitening,
                        nr4Rescale, nr4PostThresh, nr4Scaling);
+}
+
+float AudioEngine::externalAudioNrAmountForTest(int sliceId) const
+{
+    const auto it = m_externalAudioNr.find(sliceId);
+    return it == m_externalAudioNr.end() ? -1.0f : it->second->amount();
 }
 
 void AudioEngine::removeExternalAudioNr(int sliceId)
@@ -2666,14 +2994,11 @@ void AudioEngine::feedFlexAudioData(int sliceId, const float* interleavedStereo,
     if (out.isEmpty()) {
         return;   // der Wandler haelt noch zurueck; das ist normal
     }
-    const int outFrames = out.size() / int(sizeof(float) * 2);
     // Rauschminderung am Rechner (NR2/NR3/NR4/MNR), hinter dem Wandler auf
     // 48 kHz -- wie bei Kiwi und SunSDR. Hier fehlte der Aufruf bis
     // 2026-11-24: an der Flex rechnete Longpath nie selbst.
     wendeFremdtonRauschenAn(sliceId, out);
-    rxBlockReady(sliceId,
-                 reinterpret_cast<const float*>(out.constData()),
-                 outFrames);
+    submitRxBlock(sliceId, out, /*opportunisticOnly=*/true);
 }
 
 void AudioEngine::setDspSampleRate(int rate)

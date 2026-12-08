@@ -49,6 +49,9 @@
 // ==========================================================================
 //
 // Modification history (Longpath):
+//   2026-12-04: setQrzLookup (QRZ panel, from NereusSDR v2026.12.0, Brian
+//               Sutton W4KZO). Martin Fischer (OE5SOS), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task G1. Initial shell
 //                                    port. Constructor wires the
 //                                    FreeDVStationModel pointer that
@@ -164,6 +167,7 @@
 
 #pragma once
 
+#include <functional>
 #include <QColor>
 #include <QHash>
 #include <QPair>
@@ -289,6 +293,10 @@ public:
     QMenu* buildRowContextMenuForTest(int proxyRow);
     QString qrzUrlForCallsignForTest(const QString& callsign) const;
 
+    // Lookup on QRZ (2026-12-04, from NereusSDR v2026.12.0): the window's
+    // QRZ panel. Without one, "Look up on QRZ.com" opens the call's page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
+
 protected:
     // 2026-08-31: this window never saved or restored its own
     // position/size at all -- it always reopened at whatever default
@@ -348,6 +356,7 @@ private slots:
     void onIdleSweepTick();
 
 private:
+    std::function<void(const QString&)> m_qrzLookup;   // Lookup on QRZ, 2026-12-04
     void buildUi();
     void buildBottomBar();
     void buildMenuBar();

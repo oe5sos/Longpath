@@ -1590,6 +1590,9 @@ longpath_add_test(tst_audio_engine_multi_slice_mix)
 # for, which the retired slice-0 gate used to guarantee).
 longpath_add_test(tst_audio_engine_antivox_mix)
 
+# ── 2026-11-28: Kiwi-/Flex-/RADE-Ton wird dem Misch-Thread nachgereicht ──
+longpath_add_test(tst_audio_engine_one_mix_thread)
+
 # ── Phase 3O Sub-Phase 3: PortAudioBus ────────────────────────────────────
 longpath_add_test(tst_port_audio_bus)
 
@@ -2393,29 +2396,6 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
-# ── Die Bandtaste aus der App (2026-11-30) ──────────────────────────────────
-# tst_tci_band: `band:<trx>,<band>;` geht den Weg der Bandtaste am Mac
-#   (Bandstapel) statt einer festen Bandmitte; nur echte Baender, Sperre
-#   meldet sich, ohne Oberflaeche steht die Scheibe danach WIRKLICH auf dem
-#   Band, `band_stapel:` an alle.
-longpath_add_test(tst_tci_band)
-# ── Die Antenne aus der App wechseln (2026-11-29) ───────────────────────────
-# tst_tci_antenne: `antenna:`/`antenna_list:`/`antenna_rx:`/`antenna_tx:`.
-#   Nur Antennen, die das Geraet hat (Flex: ihre eigene `ant_list=`), die
-#   Sendeantenne schaltet beim Senden NICHT um, jede Aenderung hoeren alle
-#   Clients, ohne Anmeldung nichts, und die OpenHPSDR-Liste ist die des
-#   Panadapter-Aufklappfelds.
-longpath_add_test(tst_tci_antenne)
-# ── Den Lautsprecher der Station aus der App stummschalten (2026-11-30) ─────
-# tst_tci_stumm: `mute:` schaltet AudioEngine::setMasterMuted (Thetis MUT =
-#   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
-#   an alle, nach stop()/start() nicht doppelt.
-longpath_add_test(tst_tci_stumm)
-# ── Speicherkanaele fuer die App (2026-11-30) ────────────────────────────────
-# tst_tci_speicher: `memory_list:` aus RadioModel::memories() (Hz, Name ohne
-#   Komma), `memory_recall:` stellt die aktive Scheibe um, Sperre und
-#   unbekannter Platz abgelehnt, ohne Anmeldung kein Wort.
-longpath_add_test(tst_tci_speicher)
 # ── Uhrendrift zwischen Funkgeraet und Tonkarte (#131, 2026-10-05) ──────────
 # tst_audio_rate_matcher: das Regelgesetz aus Thetis' rmatch, auf die
 #   Erzeugerseite geholt (CLAUDE.md verbietet eine Sperre im Tonrueckruf;
@@ -2903,6 +2883,15 @@ if(TEST tst_kombi_feld)
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
 
+longpath_add_test(tst_kombi_blaetter_rx_phone)
+# 2026-12-01 -- Pillen, Kiwi-Hinweis und Kiwi-Panel passen in jede Breite.
+longpath_add_test(tst_kombi_breite)
+longpath_add_test(tst_kombi_ausrichtung_rx_phone)
+if(TEST tst_kombi_ausrichtung_rx_phone)
+    set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
+        ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+endif()
+
 longpath_add_test(tst_flex_socketmeldung)
 
 longpath_add_test(tst_flex_leistung_je_band)
@@ -2937,6 +2926,8 @@ if(TEST tst_swr_riegel)
     set_tests_properties(tst_swr_riegel PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+
+longpath_add_test(tst_ant1_sperre)
 
 # ── 2026-10-28: Freigabe bei jedem Unkey + Riegel nach offener Antenne ─────
 # Zwei Luecken gegen Thetis geschlossen. Erstens: onMoxOff() loeschte den
@@ -3234,6 +3225,17 @@ longpath_add_test(tst_tx_applet_rf_power_per_band)
 # APD-Knopf im Sendefeld (Flex, 2026-11-28): nur sichtbar, wenn die Maschine
 # eine Vorverzerrung meldet; die Stellung kommt aus ihrer Meldung.
 longpath_add_test(tst_tx_applet_apd)
+
+# 2-Tone-Knopf an der Flex (2026-11-29): stellt den Zweiton der Maschine
+# und sendet ueber TUNE; jedes Ende des Traegers stellt den Modus zurueck.
+longpath_add_test(tst_flex_zweiton_knopf)
+# Jeder Fall baut ein Hauptfenster samt falscher Flex auf: knapp eine
+# Minute, auf einem belasteten Rechner mehr.
+set_tests_properties(tst_flex_zweiton_knopf PROPERTIES TIMEOUT 300)
+
+# NR3 am Rechner an der Flex (2026-11-30): eigener Anteil, erreicht den
+# Rechenzweig; die Maschine bekommt dafuer keinen Befehl.
+longpath_add_test(tst_flex_nr3_staerke)
 
 # ── Phase 3M-1b (relocated): PhoneCwApplet Mic Gain slider ──────────────────
 # Verifies the model-layer contracts that PhoneCwApplet's Mic Gain slider depends on
@@ -4680,6 +4682,15 @@ target_compile_definitions(tst_audio_engine_tx_monitor_block PRIVATE LONGPATH_BU
 longpath_add_test(tst_audio_engine_rx_leak_during_mox)
 target_compile_definitions(tst_audio_engine_rx_leak_during_mox PRIVATE LONGPATH_BUILD_TESTS)
 
+# ── 2026-12-04 Receive leveler (RXL), uebernommen aus NereusSDR @9f67ed048 ──
+# tst_rx_leveler: der Leveler, die Sendercheck-Stufe und die Durchlass-
+# Stimme allein (synthetische Signale, Matrix per LONGPATH_RXL_MATRIX).
+# tst_audio_engine_rx_leveler: sein Platz in AudioEngine::rxBlockReady
+# und RadioModels Haelfte (Veroeffentlichen, Ruecksetzzaehler, MOX).
+longpath_add_test(tst_rx_leveler)
+longpath_add_test(tst_audio_engine_rx_leveler)
+target_compile_definitions(tst_audio_engine_rx_leveler PRIVATE LONGPATH_BUILD_TESTS)
+
 # ── 2026-07-28 ANAN-G2E bench regression: the MOX gate never released ────────
 # Drives the real MoxController -> AudioEngine::setMoxState wire that
 # RadioModel's constructor makes, across the walk-interruption and
@@ -5273,6 +5284,16 @@ longpath_add_test(tst_metric_label)
 # CPU survives PA updates, clearing both hides row one, PA label override.
 longpath_add_test(tst_system_tile)
 
+# ── Temperaturen der Geraete im Kopf (2026-11-18) ─────────────────────────
+# DeviceTemperatureStrip + DeviceTemperatureFeed + ihr Platz in TitleBar:
+# ohne Messwert steht nichts da, mit Messwert erscheint der Eintrag, ohne
+# verschwindet er, mehrere Geraete stehen in fester Reihenfolge
+# nebeneinander, eine Warnstufe nur auf Meldung des Geraets (SPE). Dazu
+# ein Zeichenwerkzeug (`blaetter`), das den Kopf mit Beispielwerten als
+# PNG ablegt; es braucht LONGPATH_GRAB_DIR UND LONGPATH_ENTWURF=1 (die CI
+# setzt den ersten global) und ueberspringt sich sonst.
+longpath_add_test(tst_device_temperature_strip)
+
 # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
 # 5 tests: default/setRadioName/empty-name appearance switching, click +
 # right-click signal emission gated on appearance.
@@ -5670,6 +5691,9 @@ longpath_add_test(tst_profil_loeschen_laesst_andere_stehen)
 target_compile_definitions(tst_profil_loeschen_laesst_andere_stehen PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_profil_loeschen_laesst_andere_stehen)
+# 2026-12-01: im Vollbild skalierten die schwebenden Fenster ungleich.
+longpath_add_test(tst_schwebende_vollbildwechsel)
+list(APPEND _longpath_grosser_schirm tst_schwebende_vollbildwechsel)
 # 2026-11-17: das TX-Fenster verschwand in FT8 bei jedem Profilwechsel --
 # sein Profil fuehrte TX doppelt (eigenes Fenster UND Kombi-Feld), und
 # die Kombi-Fuellung zog es am Ende in ein Feld, das dort niemand sieht.
@@ -5683,6 +5707,9 @@ longpath_add_test(tst_real_kombi_beginnt_mit_tx)
 target_compile_definitions(tst_real_kombi_beginnt_mit_tx PRIVATE
     LONGPATH_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 list(APPEND _longpath_grosser_schirm tst_real_kombi_beginnt_mit_tx)
+# 2026-12-01 -- Was ins Combined geht, geht an der Pille auch wieder heraus.
+longpath_add_test(tst_real_kombi_herausziehen)
+list(APPEND _longpath_grosser_schirm tst_real_kombi_herausziehen)
 # 2026-11-17, am selben Abend: „schon wieder erscheint hier der rotor
 # mitten im bild". #473 schloss den einen Weg (detachRotorPanel); dieser
 # Stand haelt die Nachbarstellen fest -- RotorPanelBelow im Startblock,
@@ -5734,6 +5761,11 @@ target_link_libraries(tst_whisper_server_launcher PRIVATE Qt6::Network)
 #    an einer festen Schwelle (im Pileup lief jeder Abschnitt bis zum
 #    20-s-Deckel), und die Sprache hinter dem Zahnrad der Mitschrift. --
 longpath_add_test(tst_asr_rauschboden)
+# -- Rufzeichen aus der Mitschrift (2026-12-02): SparkGaps Regeln
+#    (voice/voice_spot.py) nach C++ uebertragen. Die Erwartungswerte sind
+#    die Ausgabe des Originals auf denselben Saetzen.
+longpath_add_test(tst_rufzeichen_leser)
+longpath_add_test(tst_asr_rufzeichenzeile)
 # ── Roundtable (2026-11-14): Draht und Stationsschluessel gegen Upstreams
 #    Pruefdaten (roundtable/conformance/v1, byte fuer byte uebernommen).
 longpath_add_test(tst_roundtable_wire)
@@ -5923,6 +5955,22 @@ longpath_add_test(tst_kiwi_tracking_follows_the_slice)
 # mich"-Messung, Tonhalt, Aufnahme, Streifenbild -- ohne Hauptfenster.
 longpath_add_test(tst_kiwi_own_signal)
 longpath_add_test(tst_kiwi_own_signal_window)
+# 2026-12-01: lehnt ein Kiwi ab (Tageslimit, Passwort, gesperrt ...), nennt
+# das Panel den Grund -- gefahren ueber einen Fake-Kiwi auf 127.0.0.1.
+if(Qt6WebSockets_FOUND)
+    longpath_add_test(tst_kiwi_absage_grund)
+    target_link_libraries(tst_kiwi_absage_grund PRIVATE Qt6::WebSockets)
+    # Alte Kiwi-Fassungen kennen /ws/kiwi nicht (2026-12-06, Feuerkogel v1.665).
+    longpath_add_test(tst_kiwi_alter_pfad)
+    target_link_libraries(tst_kiwi_alter_pfad PRIVATE Qt6::WebSockets)
+endif()
+longpath_add_test(tst_kiwi_world_map)
+longpath_add_test(tst_kiwi_group)
+longpath_add_test(tst_kiwi_group_window)
+# 2026-12-06: Verzeichnis "hat mich gehoert" und seine Anzeige.
+longpath_add_test(tst_kiwi_heard_log)
+longpath_add_test(tst_kiwi_waterfall_strips)
+longpath_add_test(tst_kiwi_profile_dedup)
 # 2026-09-21: Nebenfenster (Channel Strip, Logbuch, Setup, Meldungen) auf
 # die Ebene der schwebenden Paletten -- welche Fenster der Filter anfasst.
 longpath_add_test(tst_auxiliary_window_leveler)
@@ -5962,6 +6010,10 @@ longpath_add_test(tst_dxcluster_wiederanlauf)
 # toter Schalter, die echte Auswahl lag acht Klicks tief, und die Wahl
 # wirkt erst beim Start. Dieser Lauf haelt beides nach.
 longpath_add_test(tst_palette_im_menue)
+# 2026-11-24: Blau-Gold steht auch auf der Seite Setup > Colors & Theme.
+longpath_add_test(tst_palette_im_setup)
+target_compile_definitions(tst_palette_im_setup PRIVATE
+    LONGPATH_SRC_DIR="${CMAKE_SOURCE_DIR}")
 # 2026-10-15: „zwischen windows ... ein minimaler automatischer
 # Abstand ... dann sieht es besser aus und gleich." Dieser Lauf misst
 # die Luecken am echten Hauptfenster.
@@ -5988,6 +6040,9 @@ longpath_add_test(tst_skala_enden_lesbar)
 # 2026-10-15: ein Eintrag fuer das Feldbetrieb-Bild — und der Nachweis,
 # dass er in ein EIGENES Profil schreibt.
 longpath_add_test(tst_feldbetrieb)
+# 2026-11-24: Containers → „RX + TX in einem Fenster“: RX und TX aufgeklappt in
+# Combined 2, und das Feld ist wirklich zu sehen (ensureVisible statt setVisible).
+longpath_add_test(tst_rx_tx_ein_fenster)
 # 2026-11-12: beim Start IMMER Profil 1 („bei mir N muss immer das
 # Startprofil sein") -- im echten MainWindow, zwei Starts hintereinander.
 longpath_add_test(tst_startprofil)
@@ -6028,6 +6083,9 @@ longpath_add_test(tst_scheibenflagge)
 # 2026-10-15: FT8/FT4 nativ — Nachricht hin, Nachricht zurueck, ohne
 # Tondatei und ohne Funkgeraet.
 longpath_add_test(tst_ft8_dekodiert)
+# 2026-11-17: FT2 -- FT4 im doppelten Tempo. Gegen MSHVs eigene
+# Tonfolgen und dessen GFSK-Rechnung, dazu Takt, Sendeplan, Anrufstellen.
+longpath_add_test(tst_ft2)
 # ── 2026-10-31: die dB-Spalte war der Sync-Score ────────────────────
 # Gegen Signale mit BEKANNTEM Stoerabstand gefahren (0 bis −19 dB),
 # damit eine neue Rechnung nicht wieder bloss plausibel aussieht.
@@ -6059,6 +6117,30 @@ longpath_add_test(tst_digi_frequenzen)
 # herrichtet -- Modus, Anrufstelle, Filter, Fenster. Mit Fenster,
 # darum nicht APPLESS.
 longpath_add_test(tst_digi_in_einem_griff)
+# 2026-11-30: RTTY in einem Griff -- die Pille neben FT8/FT4/FT2
+# fahren (DIGL, Durchlass, Fenster), die Polaritaet in DIGL, und der
+# Flex-Sendeweg (Quelle angelegt, Pumpe holt RTTY, kein Router noetig).
+longpath_add_test(tst_rtty_knopf)
+# 2026-12-01: Rauschen schreibt nichts ins RTTY-Fenster (Betreiber an der
+# Flex: Zeichensalat bei NO LOCK), ein Signal bei ~6 dB kommt vollstaendig.
+longpath_add_test(tst_rtty_rauschsperre)
+# Zwanzig Rauschsaaten je Fall (2026-12-01) -- lokal ~46 s, auf langsamen
+# CI-Laeufern mehr als die 120 s der Vorgabe.
+if(TEST tst_rtty_rauschsperre)
+    set_tests_properties(tst_rtty_rauschsperre PROPERTIES TIMEOUT 300)
+endif()
+# 2026-12-01: der Flex-Ton kommt beim RTTY-Dekoder an, auch wenn die
+# Verbindung erst nach dem Fenster entsteht (Betreiber: Statistik stand still).
+longpath_add_test(tst_rtty_flex_ton)
+# 2026-12-01: das RTTY-Fenster im schmalen Feld bricht um statt
+# abgeschnitten zu werden (Betreiber: Combined 2, „Send/Empf. halb weg").
+longpath_add_test(tst_rtty_schmal)
+# 2026-12-01: Flex-Ton erreicht den Lautsprecher auch nach einem
+# gescheiterten OpenHPSDR-Versuch (Betreiber: gar kein Ton an der Flex).
+longpath_add_test(tst_flex_ton_nach_fremdversuch)
+# 2026-12-01: ein schwebendes Fenster geht nicht als Briefmarke auf, wenn
+# das Profil ein winziges Rechteck traegt (Betreiber: RTTY-Fenster 160x80).
+longpath_add_test(tst_schwebend_keine_briefmarke)
 # 2026-10-31: und dass ein BANDWECHSEL den Digi-Betrieb nicht
 # verliert -- das Bandgedaechtnis brachte USB mit, und das
 # Verfuegbarkeitstor nahm daraufhin den Dekoder weg. Mit Fenster.
@@ -6281,6 +6363,12 @@ longpath_add_test(tst_cty_latlon)
 #    failures (QRZDatabase root, half a coordinate pair) --
 longpath_add_test(tst_qrz_client)
 target_link_libraries(tst_qrz_client PRIVATE Qt6::Network)
+
+# -- QRZ lookup panel (from NereusSDR v2026.12.0): session, encoded
+#    password, shared cache, keychain, card, beam. Fake transport and a
+#    local QTcpServer only; never xmldata.qrz.com --
+longpath_add_test(tst_qrz_lookup)
+target_link_libraries(tst_qrz_lookup PRIVATE Qt6::Network)
 
 # -- LogEntry ADIF output + QRZ logbook upload response parsing --
 longpath_add_test(tst_log_entry)
@@ -6742,6 +6830,19 @@ longpath_add_test(tst_hot_key_bindings)
 longpath_add_test(tst_hot_key_dispatcher)
 longpath_add_test(tst_hot_key_window)
 longpath_add_test(tst_fkey_priority)
+# HaliKey MIDI: Fusstaster und Morsetaste (2026-11-17).
+longpath_add_test(tst_midi_key_input)
+longpath_add_test(tst_cw_mithoerton)
+longpath_add_test(tst_iambic_keyer)
+# Echtzeit auf einem eigenen Faden: nebeneinander mit Hunderten anderer
+# Pruefstaende misst er den Laeufer, nicht den Geber (macOS-CI,
+# 2026-11-17: ein Punkt von 40 ms mass 88). Siehe den Kopf des Laufs.
+if(TEST tst_iambic_keyer)
+    set_tests_properties(tst_iambic_keyer PROPERTIES RUN_SERIAL TRUE)
+endif()
+longpath_add_test(tst_cw_tastung)
+longpath_add_test(tst_cw_tastweg_freigabe)
+longpath_add_test(tst_cw_key_setup_page)
 longpath_add_test(tst_qso_recorder)
 longpath_add_test(tst_wav_recorder)
 longpath_add_test(tst_wav_recorder_controller)
@@ -8732,6 +8833,14 @@ if(TEST tst_flex_fensterzug)
     set_tests_properties(tst_flex_fensterzug PROPERTIES
         ENVIRONMENT "LONGPATH_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
 endif()
+
+# -- Nach dem Bandwechsel steht der VFO in der Mitte (2026-12-01) ---------
+# Flex 20 m -> 80 m ueber die Band-Pille: die Ausrichtung zog den
+# Panadapter auf das an den Rand nachgescrollte Fenster, waehrend
+# RadioModel ihn gerade auf die Scheibe zentrierte, und ihre spaetere
+# Quittung gewann. Echtes Hauptfenster, falsche Maschine mit
+# verzoegerter Quittung, Klick auf den 80m-Knopf.
+longpath_add_test(tst_flex_bandwechsel_mitte)
 
 # -- Der Zoom geht an die Flex (2026-11-27) ------------------------------
 # Zoomt der Betreiber, bekommt die FLEX-8400 Mitte UND Breite in einem

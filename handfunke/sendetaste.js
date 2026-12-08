@@ -29,7 +29,6 @@
 
 export const ENTSICHERT_MS = 15000;   // Entsicherung verfaellt
 export const HALTE_MAX_MS  = 60000;   // laengstes Halten, dann wird geloest
-export const HERZ_MS       = 1000;    // TUNE: so oft das `true` erneuern
 
 export const SENDEN = 'trx', TUNE = 'tune';
 
@@ -99,18 +98,6 @@ export class Sendetasten {
   verbindungWeg() {
     this.halten = null;
     this.entsichertBis = 0;
-  }
-
-  /** TUNE ist ein Traeger: die Flex-Bruecke loest, wenn sich das Telefon
-   *  2,5 s nicht meldet. Solange TUNE gehalten wird, hoechstens einmal je
-   *  HERZ_MS das `true` erneut (02.12.2026). SENDEN braucht das nicht, dort
-   *  ist der Ton selbst der Herzschlag. */
-  herzschlag(jetzt) {
-    const h = this.halten;
-    if (!h || h.art !== TUNE) { return false; }
-    if (jetzt - (h.herz || h.seit) < HERZ_MS) { return false; }
-    h.herz = jetzt;
-    return this.sende(`${TUNE}:${h.rx},true`);
   }
 
   /** Regelmaessig aufrufen (alle ~250 ms). */

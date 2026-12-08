@@ -53,12 +53,6 @@ private:
     // `warteBisDerRahmenSteht()` in tst_side_area_integration.cpp
     // (#451): auf Ruhe, nicht auf die Uhr.
     //
-    // Die Ruhe muss laenger dauern als die 250 ms von
-    // m_schutzrahmenTimer (2026-11-29): jede Groessenaenderung des
-    // Hauptfensters stellt ihn neu, und wenn er ablaeuft, zieht er die
-    // schwebenden Fenster mit. Drei Messungen (180 ms) reichten dafuer
-    // nicht, sechs (360 ms) tun es.
-    //
     // Die Mindestfrist ist kein Schmuck. Nach dem Aufbau setzt
     // MainWindow ZWEI Nachlaeufe an (MainWindow.cpp, "Zwei
     // Nachlaeufe"): `singleShot(0)` und `singleShot(500)`, beide rufen
@@ -77,7 +71,7 @@ private:
             QTest::qWait(60);
             const QRect jetzt = w->frameGeometry();
             if (jetzt == vorher) {
-                if (++ruhig >= 6) { return true; }
+                if (++ruhig >= 3) { return true; }
             } else {
                 ruhig  = 0;
                 vorher = jetzt;
@@ -297,25 +291,13 @@ private slots:
     // Fenster wird gleich nach show() auf die Leiste gesetzt, und
     // niemand ruft etwas -- der Nachlauf des Aufbaus muss es von selbst
     // herunterholen.
-    // Umbenannt und festgezogen am 2026-11-30 (hiess
-    // nachDemAufbauRaeumtErVonSelbstAb). Er fiel in der CI immer wieder um
-    // (#553, #561): was den Schweber herausholte, war laut dem Kommentar
-    // unten ein ZUFAELLIG ins Wartefenster fallender Nachlauf nach einer
-    // Groessenaenderung beim Start. Kam der vor dem Schweber, holte ihn
-    // nichts mehr heraus. Jetzt wartet der Lauf auf Ruhe (wie der Nachbar
-    // einSchwebendesFensterAufDerLeisteWirdHERUNTERGEHOLT) und loest die
-    // Groessenaenderung selbst aus -- er prueft damit immer, was er laut
-    // eigenem Kommentar ohnehin nur pruefte: das Nachziehen.
-    void nachEinerGroessenaenderungRaeumtErAuf()
+    void nachDemAufbauRaeumtErVonSelbstAb()
     {
         QStandardPaths::setTestModeEnabled(true);
         MainWindow mw;
         mw.resize(1600, 1000);
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw, 20000));
-        QVERIFY2(warteBisDasHauptfensterSteht(&mw),
-                 "das Hauptfenster kam nicht zur Ruhe");
-        QTRY_VERIFY_WITH_TIMEOUT(!eigeneBewegungLebt(), 20000);
 
         const QList<QRect> sperren = mw.schutzrahmen();
         QCOMPARE(sperren.size(), 2);
@@ -330,9 +312,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             schweber->frameGeometry().intersects(oben), 5000);
 
-        // Der Ausloeser, der bisher nur zufaellig kam: eine Groessenaenderung
-        // des Hauptfensters (resizeEvent -> schutzrahmenNachziehen).
-        mw.resize(mw.width(), mw.height() - 1);
+        // Ab hier NICHTS mehr aufrufen -- das ist der ganze Punkt.
         QTRY_VERIFY_WITH_TIMEOUT(
             !schweber->frameGeometry().intersects(oben), 8000);
 
@@ -366,12 +346,6 @@ private slots:
         mw.resize(1600, 1000);
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw, 20000));
-        // Erst auf Ruhe warten (2026-11-29): sonst holt der
-        // 500-ms-Nachlauf des Aufbaus den Schweber selbst von der
-        // Leiste, und der Aufruf unten zaehlt 0 statt 1.
-        QVERIFY2(warteBisDasHauptfensterSteht(&mw),
-                 "das Hauptfenster kam nicht zur Ruhe");
-        QTRY_VERIFY_WITH_TIMEOUT(!eigeneBewegungLebt(), 20000);
 
         const QList<QRect> sperren = mw.schutzrahmen();
         QCOMPARE(sperren.size(), 2);
@@ -426,14 +400,6 @@ private slots:
         mw.resize(1600, 1000);
         mw.show();
         QVERIFY(QTest::qWaitForWindowExposed(&mw, 20000));
-        // Erst auf Ruhe warten (2026-11-29, Linux-Shard 3/4 an #546):
-        // der Start maximiert das Fenster (offscreen 1604x1004 ->
-        // 800x800), und 250 ms danach zieht das Programm schwebende
-        // Fenster mit. Auf dem lastigen Laeufer fiel das mitten in die
-        // Messung: 304x124 an (42,365) wurde zu 154x95 an (21,302).
-        QVERIFY2(warteBisDasHauptfensterSteht(&mw),
-                 "das Hauptfenster kam nicht zur Ruhe");
-        QTRY_VERIFY_WITH_TIMEOUT(!eigeneBewegungLebt(), 20000);
         const QList<QRect> sperren = mw.schutzrahmen();
         QCOMPARE(sperren.size(), 2);
 

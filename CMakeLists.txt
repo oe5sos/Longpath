@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Longpath VERSION 0.11.1 LANGUAGES C CXX)
+project(Longpath VERSION 0.11.0 LANGUAGES C CXX)
 
 # ── ccache compiler launcher (2026-07-25) ──────────────────────────────
 # CI has always configured ccache explicitly; local dev machines never
@@ -638,7 +638,10 @@ set(CORE_SOURCES
     src/core/KiwiSdrCredentialStore.cpp
     src/core/KiwiSdrManager.cpp
     src/core/KiwiOwnSignal.cpp
+    src/core/KiwiGroup.cpp
+    src/core/KiwiHeardLog.cpp
     src/core/KiwiRecording.cpp
+    src/core/KiwiReplayBuffer.cpp
     src/core/ReceivePresentationSync.cpp
     src/core/WdspEngine.cpp
     src/core/RxChannel.cpp
@@ -648,6 +651,14 @@ set(CORE_SOURCES
     # MNR (Apple) schon.
     src/core/ExternalAudioNr.cpp
     src/core/dsp/FftwPlannerLock.cpp
+    # Receive leveler (RXL), uebernommen aus NereusSDR @ 9f67ed048 (PR #786):
+    # der Leveler selbst, seine Senderpruefung und das Lesen der Bins.
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxLeveler.h
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxPassbandVoice.h
+    src/core/dsp/RxStationGate.cpp
+    src/core/dsp/RxStationGate.h
     src/core/TxChannel.cpp
     src/core/RadeChannel.cpp
     src/core/RadeText.cpp
@@ -737,6 +748,10 @@ set(CORE_SOURCES
     src/core/audio/AnsageAufbereitung.cpp
     src/core/hotkeys/HotKeyActionList.cpp
     src/core/hotkeys/HotKeyBindings.cpp
+    src/core/cw/IambicKeyer.cpp
+    src/core/cw/CwMithoerton.cpp
+    src/core/cw/CwTastung.cpp
+    src/core/midi/MidiKeyInput.cpp
     src/core/roundtable/RoundtableWire.cpp
     src/core/roundtable/RoundtableKey.cpp
     src/core/roundtable/RoundtableClient.cpp
@@ -857,6 +872,7 @@ set(MODEL_SOURCES
     src/models/NotchModel.cpp
     src/models/SpotModel.cpp
     src/models/RoundtableHub.cpp
+    src/models/FlexCwTastziel.cpp
     src/models/SpotTableModel.cpp
     src/models/BandFilterProxy.cpp
     src/models/AlertsTableModel.cpp
@@ -909,6 +925,7 @@ set(GUI_SOURCES
     src/gui/PsaIndicatorWidget.h
     src/gui/PsForm.cpp
     src/gui/TitleBar.cpp
+    src/gui/DeviceTemperatureFeed.cpp
     src/gui/RelayBar.cpp
     src/gui/WaterfallHistoryBuffer.cpp
     src/gui/WaterfallHistoryBuffer.h
@@ -1011,6 +1028,7 @@ set(GUI_SOURCES
     src/gui/widgets/MetricLabel.cpp
     src/gui/widgets/MetricLabel.h
     src/gui/widgets/SystemTile.cpp
+    src/gui/widgets/DeviceTemperatureStrip.cpp
     src/gui/chrome/ChromeFoldPlan.cpp
     src/gui/chrome/ChromeBarController.cpp
     src/gui/chrome/ChromeBarItems.cpp
@@ -1062,9 +1080,11 @@ set(GUI_SOURCES
     src/asr/AsrSegmenter.cpp
     src/asr/AsrService.cpp
     src/asr/RemoteAsrBackend.cpp
+    src/asr/RufzeichenLeser.cpp
     src/asr/WhisperServerLauncher.cpp
     src/gui/MainWindow_KiwiSdr.cpp
     src/gui/MainWindow_KiwiOwnSignal.cpp
+    src/gui/MainWindow_KiwiGroup.cpp
     # Flex-Treiber Stufe 2: Ton und Bild einer FlexRadio-Maschine
     src/gui/MainWindow_Flex.cpp
     src/gui/MainWindow_Asr.cpp
@@ -1076,6 +1096,11 @@ set(GUI_SOURCES
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
     src/gui/KiwiPublicReceiverPicker.cpp
+    src/gui/widgets/KiwiWorldMap.cpp
+    src/gui/widgets/KiwiLostOverlay.cpp
+    src/gui/KiwiHearingDialog.cpp
+    src/gui/widgets/KiwiWorldCoast.cpp
+    src/gui/widgets/KiwiWorldBorders.cpp
     src/gui/LanScanDialog.cpp
     src/gui/LanScanDialog.h
     src/gui/PgxlSaveRebootDialog.cpp
@@ -1213,6 +1238,7 @@ set(GUI_SOURCES
     src/gui/setup/FlexApdPage.cpp
     src/gui/setup/TciLogWindow.cpp
     src/gui/setup/KeyboardSetupPages.cpp
+    src/gui/setup/HaliKeyGroup.cpp
     src/gui/setup/DiagnosticsSetupPages.cpp
     src/gui/diagnostics/RadioStatusPage.cpp
     src/gui/diagnostics/DiagnosticsPhaseHPages.cpp
@@ -1265,6 +1291,7 @@ set(GUI_SOURCES
     src/core/CredentialStore.cpp
     src/core/GoogleMapTiles.cpp
     src/core/QrzClient.cpp
+    src/core/QrzBeam.cpp
     src/core/QrzLogbookUploader.cpp
     src/core/QrzLogbookFetcher.cpp
     src/core/sat/SatelliteTracker.cpp
@@ -1366,6 +1393,7 @@ set(GUI_SOURCES
     src/gui/applets/PureSignalApplet.cpp
     src/gui/applets/DiversityApplet.cpp
     src/gui/applets/CatRigApplet.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/CwxApplet.cpp
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
@@ -1529,6 +1557,7 @@ add_custom_command(TARGET Longpath POST_BUILD
             "${CMAKE_SOURCE_DIR}/resources/themes/flach.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/tief.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/moos.json"
+            "${CMAKE_SOURCE_DIR}/resources/themes/blau-gold.json"
             "${_longpath_theme_dest}/"
     COMMENT "Paletten mitliefern")
 if(LONGPATH_LTO_AVAILABLE)
@@ -1994,6 +2023,11 @@ target_link_libraries(LongpathObjs PUBLIC sgp4)
 add_subdirectory(third_party/ggmorse)
 target_link_libraries(LongpathObjs PUBLIC ggmorse)
 
+# RtMidi (MIT-style) -- MIDI input for the CW key (HaliKey MIDI, 2026-11-17).
+# Taken as AetherSDR carries it; see third_party/rtmidi/README-LONGPATH.md.
+add_subdirectory(third_party/rtmidi)
+target_link_libraries(LongpathObjs PUBLIC rtmidi)
+
 # --------------------------------------------------------------------------
 # Mbed TLS 3.6.7, nur ECDSA P-256 + SHA-256 (Apache-2.0) -- die Anmeldung
 # bei Roundtable (src/core/roundtable/RoundtableKey, 2026-11-14). Byte fuer
@@ -2448,6 +2482,10 @@ endif()
 # EXCLUDE_FROM_ALL: sie wird nicht mitgebaut und nicht ausgeliefert.
 #   cmake --build build --target tci_probe
 #   ./build/tci_probe ws://127.0.0.1:40001 12
+# Live-Messung der Mithoerer-Verbindung (2026-11-25), siehe tools/kiwi_live_probe.cpp.
+add_executable(kiwi_live_probe EXCLUDE_FROM_ALL tools/kiwi_live_probe.cpp)
+target_link_libraries(kiwi_live_probe PRIVATE LongpathObjs Qt6::Core)
+target_include_directories(kiwi_live_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(tci_probe EXCLUDE_FROM_ALL tools/tci_probe.cpp)
 target_link_libraries(tci_probe PRIVATE Qt6::Core Qt6::WebSockets)
 

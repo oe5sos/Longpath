@@ -44,13 +44,14 @@
 #include <QObject>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QVector>
 #include <array>
 #include <functional>
 #include <memory>
 
 #include "TciClientSession.h"
-#include "models/Band.h"
+#include "core/GridsGearbeitet.h"
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
@@ -58,6 +59,8 @@ class QWebSocket;
 class QTimer;
 
 namespace Longpath {
+
+struct Ft8Gehoert;
 
 class RadioModel;
 class RxChannel;
@@ -105,6 +108,26 @@ public:
     // Phase 16 Task 16.3 (sub-commit b): sum of audioResamplers.size() across
     // all connected sessions.  Exposed for lifecycle test assertions.
     int totalResamplerInstances() const;
+
+    // ── FT8-Funde an die App (2026-12-08) ───────────────────────────────
+    //
+    // Jede Dekodierung des FT8-Fensters (Ft8KartenBruecke::gehoert) geht
+    // als `ft8_fund:` an die Clients, die sich mit `ft8_fund:1;`
+    // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
+    // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
+    void meldeFt8Fund(const Ft8Gehoert& g);
+    static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
+    static bool ft8AnMich(const QString& nachricht);
+    void appGridsNachlesen();
+    static constexpr int kFt8FundVorrat = 400;
+    int ft8FundVorrat() const { return m_ft8Funde.size(); }
+    // Die Statuszeile des FT8-Fensters (2026-12-08): `ft8_status:;` ->
+    // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
+    // kennt die Oberflaeche nicht); ohne Quelle ist der Text leer.
+    void setFt8StatusQuelle(std::function<QString()> quelle) { m_ft8StatusQuelle = std::move(quelle); }
+    // `ft8_durchgaenge:<1..3>;` stellt „Passes" (Ft8/Durchgaenge) ueber
+    // dieses Ziel (MainWindow -> FT8-Fenster); ohne Ziel die Einstellung.
+    void setFt8DurchgaengeZiel(std::function<void(int)> ziel) { m_ft8DurchgaengeZiel = std::move(ziel); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -230,15 +253,6 @@ public:
     // remoteTxAllowed(). An Martins Station hängt eine Antenne; die Naht, die
     // den Sender schützt, gehört unter Beobachtung.
     void setTreatAllClientsAsRemoteForTest(bool on) { m_alleAlsNetzFuerTest = on; }
-
-    // Die Bandtaste aus der Ferne (`band:`, 2026-11-30). MainWindow setzt
-    // hier seinen eigenen Weg ein (bandUmschalten -- Bandstapel, Digi,
-    // Bandplan), damit ein Druck in der App GENAU das tut, was die Taste am
-    // Mac tut. Ohne Oberflaeche (Pruefstand, Station ohne Fenster) faellt
-    // der Server auf den Bandstapel und RadioModel::onBandButtonClicked
-    // zurueck.
-    using BandTaste = std::function<void(int sliceId, Longpath::Band band)>;
-    void setBandTaste(BandTaste taste) { m_bandTaste = std::move(taste); }
 
 signals:
     // Emitted after the server begins listening.  port is the actual bound port
@@ -462,6 +476,17 @@ private:
     QPointer<RadioModel> m_model;
     QWebSocketServer*  m_server{nullptr};
 
+    // ── Gearbeitete Grossfelder fuer die App (2026-12-08) ───────────────────
+    //
+    // spot_zeile Feld 13 sagt der App, ob ein FT8-Locator noch nicht im
+    // Logbuch steht -- dieselbe Frage wie Ft8Applet::m_grids. Gelesen wird
+    // beim ersten spots:-Abruf und wieder, sobald sich logbook.adi aendert
+    // (Groesse oder Zeitstempel); ein neues QSO ist damit beim naechsten
+    // Abruf drin, ohne die Datei je Abruf zu lesen.
+    GridsGearbeitet m_appGrids;
+    qint64          m_appGridsGroesse{-1};
+    qint64          m_appGridsZeit{-1};
+
     // ── Wiederversuch nach gescheitertem listen() ───────────────────────────
     //
     // Ein Bind kann aus Gruenden scheitern, die von selbst vergehen: die
@@ -583,6 +608,9 @@ private:
     // stop()/start() is a no-op (slice signals are also auto-disconnected
     // when the SliceModel goes away, so no manual disconnect required).
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
+    QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
+    std::function<QString()> m_ft8StatusQuelle;
+    std::function<void(int)> m_ft8DurchgaengeZiel;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
@@ -717,8 +745,6 @@ private:
     // Siehe setTreatAllClientsAsRemoteForTest(). Ab Werk false; im laufenden
     // Programm wird das nie gesetzt.
     bool m_alleAlsNetzFuerTest{false};
-    BandTaste m_bandTaste;  // siehe setBandTaste()
-    bool m_imBefehl{false};  // siehe onTextMessageReceived, Stummmeldung
 
     // ── Sperre gegen Durchprobieren (2026-10-01) ────────────────────────────
     //

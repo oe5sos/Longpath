@@ -83,6 +83,12 @@ void fuettern(SpectrumWidget& w, const QVector<float>& bins)
     w.updateSpectrumLinear(0, bins, 2.0, 0.0);
 }
 
+// Bildpunkt der staerksten Stelle.
+int spitze(const QVector<float>& bild)
+{
+    return int(std::max_element(bild.begin(), bild.end()) - bild.begin());
+}
+
 }  // namespace
 
 class TestPanadapterBeimSenden : public QObject {
@@ -619,12 +625,95 @@ private slots:
         w.setMoxOverlay(false);
         const QVector<float> taub(600, 5.0f);
         w.zeigeFremdeWasserfallzeile(taub, tief, hoch);
+        // Die taube Kachel steht nicht im Bild (2026-12-01): es laeuft der
+        // Empfang von vorher weiter, und ihr Wert kommt nie in den Vorrat.
         const QVector<quint8> taubeZeile = neben(w.wfZeilenstufenForTest());
-        QVERIFY(!rx.contains(taubeZeile));
+        QVERIFY(rx.contains(taubeZeile));
         w.setMoxOverlay(true);
         const QList<QVector<quint8>> nochmal = senden();
         QVERIFY(!nochmal.isEmpty());
-        QVERIFY(!nochmal.contains(taubeZeile));
+        for (const QVector<quint8>& z : nochmal) {
+            QVERIFY2(rx.contains(z), "die taube Kachel kam in den Vorrat");
+        }
+    }
+
+    // 3e2 ────────────────────────────────────────────────────────────────
+    // 2026-12-01, FLEX-8400, MOX in kurzen Stoessen (0,6 bis 4,4 s): ueber
+    // die ganze Breite laufen schwarze Zeilen im Wasserfall. Eine Zeile, die
+    // bis auf die Box schwarz ist, gibt es im Empfang dieser Kacheln nicht.
+    void kurzeStoesseGebenKeineSchwarzenZeilen()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setForeignRowThrottle(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        const double tief = kMitteHz - kSpanneHz / 2.0;
+        const double hoch = kMitteHz + kSpanneHz / 2.0;
+        int zaehler = 0;
+        auto kachel = [&zaehler]() {
+            QVector<float> k(600, 100.0f);
+            for (int x = 0; x < k.size(); ++x) {
+                k[x] += float((x * 7 + zaehler * 13) % 9) - 4.0f;
+            }
+            for (int x = 300; x < 306; ++x) { k[x] = 200.0f; }
+            ++zaehler;
+            return k;
+        };
+        int schwarz = 0, geschrieben = 0;
+        quint64 stand = w.waterfallRowsWrittenForTest();
+        auto beobachten = [&]() {
+            const quint64 jetzt = w.waterfallRowsWrittenForTest();
+            if (jetzt == stand) { return; }
+            stand = jetzt;
+            ++geschrieben;
+            const QVector<quint8> z = w.wfZeilenstufenForTest();
+            const int n = z.size();
+            int hell = 0;
+            for (int x = 0; x < n; ++x) {
+                if (x >= n * 5 / 100 && x <= n * 33 / 100) { continue; }
+                if (z[x] > 10) { ++hell; }
+            }
+            if (hell < n / 10) { ++schwarz; }
+        };
+        // Gleich nach dem Senden ist der Empfaenger noch taub: die Kacheln
+        // der ersten 400 ms liegen weit unter dem Empfangsboden.
+        auto empfangen = [&](int ms, int taubMs = 0) {
+            for (int t = 0; t < ms; t += 5) {
+                if (t % 20 == 0) {
+                    fuettern(w, empfang(300));
+                    if (t < taubMs) {
+                        w.zeigeFremdeWasserfallzeile(
+                            QVector<float>(600, 5.0f), tief, hoch);
+                    } else {
+                        w.zeigeFremdeWasserfallzeile(kachel(), tief, hoch);
+                    }
+                }
+                QTest::qWait(5);
+                beobachten();
+            }
+        };
+        auto senden = [&](int ms) {
+            w.setMoxOverlay(true);
+            for (int t = 0; t < ms; t += 5) {
+                if (t % 20 == 0) { fuettern(w, sendeflaeche()); }
+                QTest::qWait(5);
+                beobachten();
+            }
+            w.setMoxOverlay(false);
+        };
+        empfangen(1500);
+        for (int ms : {600, 300, 1100, 150}) {
+            senden(ms);
+            empfangen(1200, 400);
+        }
+        QVERIFY(geschrieben > 100);
+        QVERIFY2(schwarz == 0,
+                 qPrintable(QStringLiteral("%1 von %2 Zeilen schwarz")
+                                .arg(schwarz).arg(geschrieben)));
     }
 
     // 3f ─────────────────────────────────────────────────────────────────
@@ -1022,6 +1111,227 @@ private slots:
         tempo = tempoMenue(m2.get());
         QVERIFY(tempo);
         QVERIFY(!tempo->menuAction()->isEnabled());
+    }
+
+    // 5a ─────────────────────────────────────────────────────────────────
+    // 2026-11-30: Zoomen und Schwenken beim Senden. Das gehaltene Bild lag
+    // in Bildpunkten; neben der TX-Box standen danach falsche Frequenzen.
+    // Hier ohne neue Rahmen, wie an der Flex ohne Empfangsdaten.
+    void zoomBeimSendenZeigtDieRichtigenFrequenzen()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        // Box -1400 bis -600 Hz: in den Ausschnitten unten ausserhalb.
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        fuettern(w, empfang(900));          // Signal bei +1214 Hz
+        const QVector<float> empfangsbild = w.renderedPixels();
+        const float grund = empfangsbild[0];
+        QVERIFY(qAbs(spitze(empfangsbild) - 703) <= 1);
+        w.setMoxOverlay(true);
+
+        // Hineingezoomt: 0 bis 1600 Hz, 2 Hz je Punkt.
+        w.setFrequencyRange(kMitteHz + 800.0, 1600.0);
+        QVERIFY2(qAbs(spitze(w.renderedPixels()) - 606) <= 1,
+                 qPrintable(QString::number(spitze(w.renderedPixels()))));
+
+        // Herausgezoomt: -3200 bis +3200 Hz. Ausserhalb des gehaltenen
+        // Bildes liegt die Linie auf dem Grund.
+        w.setFrequencyRange(kMitteHz, 6400.0);
+        QVERIFY(qAbs(spitze(w.renderedPixels()) - 551) <= 1);
+        for (int x : {0, 100, 198, 601, 799}) {
+            QCOMPARE(w.renderedPixels()[x], grund);
+        }
+
+        // Zurueck: wieder genau das Empfangsbild.
+        w.setFrequencyRange(kMitteHz, kSpanneHz);
+        QCOMPARE(w.renderedPixels(), empfangsbild);
+
+        // Geschwenkt, mit Sendedaten danach: 0 bis 3200 Hz.
+        w.setFrequencyRange(kMitteHz + 1600.0, kSpanneHz);
+        fuettern(w, sendeflaeche());
+        const QVector<float> nach = w.renderedPixels();
+        QVERIFY(qAbs(nach[303] - empfangsbild[703]) < 0.5f
+                || qAbs(nach[302] - empfangsbild[703]) < 0.5f
+                || qAbs(nach[304] - empfangsbild[703]) < 0.5f);
+        QCOMPARE(nach[500], grund);
+        QCOMPARE(nach[703], grund);
+
+        // Nachlauf: dasselbe Bild, dieselben Frequenzen.
+        w.setMoxOverlay(false);
+        fuettern(w, sendeflaeche());
+        QVERIFY(qAbs(spitze(w.renderedPixels()) - 303) <= 1);
+    }
+
+    // Zwischen dem letzten Empfangsrahmen und dem Tasten verstellt.
+    void zoomKurzVorDemTastenStimmtAuch()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        fuettern(w, empfang(900));
+        w.setFrequencyRange(kMitteHz + 800.0, 1600.0);
+        w.setMoxOverlay(true);
+        QVERIFY(qAbs(spitze(w.renderedPixels()) - 606) <= 1);
+    }
+
+    // Neue Fensterbreite oder neue FFT-Groesse mitten im Senden.
+    void breiteUndFftWechselBeimSenden()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        // Box -1400 bis -600 Hz: in den Ausschnitten unten ausserhalb.
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        fuettern(w, empfang(900));
+        const float grund = w.renderedPixels()[0];
+        const float oben = w.renderedPixels()[spitze(w.renderedPixels())];
+        w.setMoxOverlay(true);
+        const QVector<float> doppelt(2 * kBins, 1e-6f);
+        fuettern(w, doppelt);               // FFT neu geplant
+        w.setFrequencyRange(kMitteHz + 800.0, 1600.0);
+        for (int i = 0; i < 3; ++i) { fuettern(w, doppelt); }
+        QVERIFY(qAbs(spitze(w.renderedPixels()) - 606) <= 1);
+        QCOMPARE(w.renderedPixels()[703], grund);
+
+        w.setDisplayWidthOverrideForTest(600);
+        fuettern(w, doppelt);
+        QCOMPARE(w.renderedPixels().size(), 600);
+        const int x = spitze(w.renderedPixels());
+        QVERIFY2(qAbs(x - 455) <= 1, qPrintable(QString::number(x)));
+        QVERIFY(w.renderedPixels()[x] > oben - 6.0f);
+    }
+
+    // Der Fusz der TX-Box bleibt auf dem Grund der gehaltenen Linie, auch
+    // wenn drei Viertel davon nach dem Herauszoomen aufgefuellt sind.
+    void fuszDerTxBoxBleibtNachDemZoomAufDemGrund()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setSampleRate(4.0 * kSpanneHz);
+        w.setHoldReceivePictureOnTx(true);
+        w.setDbmRange(-140.0f, -40.0f);
+        fuettern(w, empfang(540));
+        const float grund = w.renderedPixels()[0];
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        w.setMoxOverlay(true);
+        w.setFrequencyRange(kMitteHz, 4.0 * kSpanneHz);
+        // Box -1400..-600 Hz, 16 Hz je Punkt: Punkte 312 bis 362. Nur die
+        // linke Haelfte bekommt Sendesignal.
+        QVector<float> tx(kBins, 1e-12f);
+        for (int b = 400; b < 432; ++b) { tx[b] = 1e-6f; }
+        fuettern(w, tx);
+        const QVector<float> bild = w.renderedPixels();
+        QVERIFY(bild[320] > grund + 20.0f);
+        QVERIFY2(qAbs(bild[355] - grund) < 0.5f,
+                 qPrintable(QStringLiteral("%1 statt %2")
+                                .arg(bild[355]).arg(grund)));
+    }
+
+    // Wasserfall: die Empfangszeilen neben der Box wandern mit.
+    void wasserfallNebenDerTxBoxFolgtDemAusschnitt()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.resize(900, 500);
+        w.setWfUpdatePeriodMs(20);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);
+        for (int i = 0; i < 15; ++i) {
+            fuettern(w, empfang(900));
+            QTest::qWait(20);
+        }
+        auto hellste = [](const QVector<quint8>& z, int ab) {
+            return int(std::max_element(z.begin() + ab, z.end()) - z.begin());
+        };
+        auto zeileNach = [&](double mitte, double breite) {
+            w.setFrequencyRange(mitte, breite);
+            const quint64 vorher = w.waterfallRowsWrittenForTest();
+            for (int i = 0; i < 40
+                 && w.waterfallRowsWrittenForTest() < vorher + 3; ++i) {
+                fuettern(w, sendeflaeche());
+                QTest::qWait(25);
+            }
+            return w.wfZeilenstufenForTest();
+        };
+        w.setMoxOverlay(true);
+
+        // 0 bis 1600 Hz: die Box liegt links ausserhalb.
+        const QVector<quint8> nah = zeileNach(kMitteHz + 800.0, 1600.0);
+        const int n = nah.size();
+        QVERIFY(n > 100);
+        const int x1 = hellste(nah, 0);
+        QVERIFY2(qAbs(x1 - n * 1214 / 1600) <= n / 50,
+                 qPrintable(QStringLiteral("%1 von %2").arg(x1).arg(n)));
+
+        // -3200 bis +3200 Hz: rechts neben dem alten Bild liegt Grund.
+        const QVector<quint8> weit = zeileNach(kMitteHz, 6400.0);
+        const int x2 = hellste(weit, n / 2);
+        QVERIFY(qAbs(x2 - n * (1214 + 3200) / 6400) <= n / 50);
+        QCOMPARE(weit[n * 9 / 10], weit[n * 95 / 100]);
+        QVERIFY(weit[n * 9 / 10] < weit[x2]);
+    }
+
+    // RADE hat wie SSB ein oberes und ein unteres Seitenband; die TX-Box
+    // lag bei RADE_L ueber dem Traeger (2026-11-30).
+    void radeUntenLiegtUnterDemTraeger()
+    {
+        for (const auto& [mode, unten] :
+             {std::pair{DSPMode::RADE_L, true}, {DSPMode::RADE_U, false}}) {
+            SpectrumWidget w;
+            einrichten(w);
+            w.setVfoFrequency(kMitteHz);
+            w.setHoldReceivePictureOnTx(true);
+            w.setDbmRange(-140.0f, -40.0f);
+            fuettern(w, empfang(900));
+            const float grund = w.renderedPixels()[0];
+            w.setTxMode(mode);
+            w.setTxFilterRange(650, 1450);
+            w.setMoxOverlay(true);
+            fuettern(w, sendeflaeche());
+            // 4 Hz je Punkt, Traeger bei Punkt 400: unten 38..237,
+            // oben 562..761.
+            const QVector<float> bild = w.renderedPixels();
+            QCOMPARE(bild[140] > grund + 20.0f, unten);
+            QCOMPARE(bild[660] > grund + 20.0f, !unten);
+        }
+    }
+
+    // Die Delle eines Notch steckt schon im gehaltenen Bild. Im Nachlauf
+    // wurde sie bei jedem Rahmen noch einmal hineingerechnet, und beim
+    // Tasten galt ein Bild ganz ohne Delle (2026-11-30).
+    void notchDelleBleibtBeimHaltenEinfach()
+    {
+        SpectrumWidget w;
+        einrichten(w);
+        w.setHoldReceivePictureOnTx(true);
+        w.setTxMode(DSPMode::DIGU);
+        w.setTxFilterRange(100, 900);       // Notch ausserhalb der Box
+        SpectrumWidget::NotchMarker n;
+        n.id = 1;
+        n.freqMhz = (kMitteHz + 800.0) / 1e6;
+        n.widthHz = 200.0;
+        w.setNotchMarkers({n});
+        w.setNotchGlobalEnabled(true);
+        w.setVisualNotchEnabled(true);
+        fuettern(w, empfang(900));
+        QTest::qWait(600);
+        fuettern(w, empfang(900));
+        const QVector<float> mitDelle = w.renderedPixels();
+        QVERIFY(mitDelle[600] < mitDelle[100] - 3.0f);
+
+        w.setMoxOverlay(true);
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
+        fuettern(w, sendeflaeche());
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
+        w.setMoxOverlay(false);
+        for (int i = 0; i < 3; ++i) { fuettern(w, sendeflaeche()); }
+        QVERIFY(w.haeltEmpfangsbild());
+        QCOMPARE(w.renderedPixels()[600], mitDelle[600]);
     }
 
     // 5 ──────────────────────────────────────────────────────────────────

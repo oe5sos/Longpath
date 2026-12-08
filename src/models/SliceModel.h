@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -29,6 +31,16 @@
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-04 -- Receive leveler (RXL): sechs Einstellungen je Empfaenger
+//                 und die laufende Verstaerkung rxLevelerGainDb, uebernommen
+//                 aus dem Upstream NereusSDR @ 9f67ed048 (PR #786; dort
+//                 2026-11-14, RX Leveler settings per receiver by Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok; maximum cut,
+//                 Auto preset defaults and the live gain reading by J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code). Ohne
+//                 Spiegel-/Fernzugriff (holdsListenerWrite gibt es in
+//                 Longpath nicht). Martin Fischer (OE5SOS), KI-gestuetzt
+//                 ueber Anthropic Claude.
 // =================================================================
 
 //=================================================================
@@ -133,6 +145,7 @@
 #include "core/NbFamily.h"
 #include "core/SampleRateCatalog.h"
 #include "core/WdspTypes.h"
+#include "core/dsp/RxLeveler.h"
 
 #include <QHash>
 #include <QList>
@@ -456,6 +469,25 @@ class SliceModel : public QObject {
     // SNR row label.
     Q_PROPERTY(QString lastRadeRxCallsign READ lastRadeRxCallsign
                WRITE setLastRadeRxCallsign NOTIFY lastRadeRxCallsignChanged)
+    // Receive loudness rider. Per receiver, off until the operator turns
+    // it on. Separate from the transmit leveler.
+    // From NereusSDR src/models/SliceModel.h [@9f67ed048].
+    Q_PROPERTY(Longpath::RxLevelerMode rxLevelerMode READ rxLevelerMode
+               WRITE setRxLevelerMode NOTIFY rxLevelerModeChanged)
+    Q_PROPERTY(int rxLevelerTargetDb READ rxLevelerTargetDb
+               WRITE setRxLevelerTargetDb NOTIFY rxLevelerTargetDbChanged)
+    Q_PROPERTY(int rxLevelerMaxBoostDb READ rxLevelerMaxBoostDb
+               WRITE setRxLevelerMaxBoostDb NOTIFY rxLevelerMaxBoostDbChanged)
+    Q_PROPERTY(int rxLevelerAttackMs READ rxLevelerAttackMs
+               WRITE setRxLevelerAttackMs NOTIFY rxLevelerAttackMsChanged)
+    Q_PROPERTY(int rxLevelerReleaseMs READ rxLevelerReleaseMs
+               WRITE setRxLevelerReleaseMs NOTIFY rxLevelerReleaseMsChanged)
+    Q_PROPERTY(int rxLevelerMaxCutDb READ rxLevelerMaxCutDb
+               WRITE setRxLevelerMaxCutDb NOTIFY rxLevelerMaxCutDbChanged)
+    // Receive leveler: the gain it applies now (dB, + lift, - cut; 0 when
+    // off). RadioModel writes it from AudioEngine on each leveler tick; the
+    // RX applet and the setup page read it. No WRITE.
+    Q_PROPERTY(double rxLevelerGainDb READ rxLevelerGainDb NOTIFY rxLevelerGainDbChanged)
 
 public:
     /// Type alias so RxChannelState/TxChannelState can reference SliceModel::Mode
@@ -713,6 +745,27 @@ public:
     AGCMode agcMode() const { return m_agcMode; }
     void setAgcMode(AGCMode mode);
 
+    // ---- Receive leveler (RXL, core/dsp/RxLeveler.h) ----
+
+    RxLevelerMode rxLevelerMode() const { return m_rxLevelerMode; }
+    void setRxLevelerMode(RxLevelerMode mode);
+    int rxLevelerTargetDb() const { return m_rxLevelerTargetDb; }
+    void setRxLevelerTargetDb(int dB);
+    int rxLevelerMaxBoostDb() const { return m_rxLevelerMaxBoostDb; }
+    void setRxLevelerMaxBoostDb(int dB);
+    int rxLevelerAttackMs() const { return m_rxLevelerAttackMs; }
+    void setRxLevelerAttackMs(int ms);
+    int rxLevelerReleaseMs() const { return m_rxLevelerReleaseMs; }
+    void setRxLevelerReleaseMs(int ms);
+    int rxLevelerMaxCutDb() const { return m_rxLevelerMaxCutDb; }
+    void setRxLevelerMaxCutDb(int dB);
+    /// The gain the receive leveler applies now (dB, + lift, - cut; 0 when
+    /// off). RadioModel writes it from AudioEngine on each leveler tick.
+    double rxLevelerGainDb() const { return m_rxLevelerGainDb; }
+    void setRxLevelerGainDb(double dB);
+    /// Writes the six RXL settings under this slice's key (Slice<N>/...).
+    void saveRxLevelerSettings() const;
+
     // ---- Tuning step ----
 
     int stepHz() const { return m_stepHz; }
@@ -823,6 +876,16 @@ public:
     // needs to observe or bind to it.
     bool suppressAutoStreamBinding() const { return m_suppressAutoStreamBinding; }
     void setSuppressAutoStreamBinding(bool v) { m_suppressAutoStreamBinding = v; }
+    // Eine Scheibe, die nur einen fremden Mithoer-Empfaenger traegt
+    // (KiwiSDR): kein Empfaenger des Betreibers, Ansichten wie der
+    // Bandfilter zeigen sie nicht.
+    bool listenOnly() const { return m_listenOnly; }
+    void setListenOnly(bool v)
+    {
+        if (m_listenOnly == v) { return; }
+        m_listenOnly = v;
+        emit listenOnlyChanged(v);
+    }
     double shiftOffsetHz() const { return m_shiftOffsetHz; }
     void setShiftOffsetHz(double hz);
 
@@ -887,6 +950,12 @@ public:
     int    flexNrLevel()     const { return m_flexNrLevel; }
     void   setAgcThreshold(int dBu);
     void   setFlexNrLevel(int stufe);
+    // NR3, wo Longpath selbst auf fertigem Ton rechnet (Flex): Anteil
+    // des entrauschten Tons in Prozent. Unter 100 bleibt ein Rest des
+    // Eingangs hoerbar, schwache Signale verschwinden nicht ganz.
+    static constexpr int kNr3StaerkeVorgabe = 70;
+    int    nr3Strength()     const { return m_nr3Strength; }
+    void   setNr3Strength(int prozent);
 
     int    flexAnfLevel()    const { return m_flexAnfLevel; }
     void   setFlexAnfLevel(int stufe);
@@ -1180,6 +1249,30 @@ public:
     int    rttyShiftHz()     const { return m_rttyShiftHz; }
     void   setRttyShiftHz(int hz);
 
+    // ---- RTTY: welcher Ton Mark ist, und wo das Filter steht (2026-11-30) ----
+    //
+    // Die beiden Toene stehen fest bei `rttyMarkHz` (2295, Thetis nennt
+    // ihn „MARK") und `rttyMarkHz - rttyShiftHz` (2125). WELCHER davon
+    // Mark ist, haengt am Seitenband: Mark ist nach Amateurbrauch die
+    // HOEHERE Sendefrequenz. Im oberen Seitenband (DIGU) liegt sie beim
+    // hoeheren Ton -- 2295. Im unteren (DIGL) spiegelt sich das: dort
+    // ist der TIEFERE Ton (2125) die hoehere Frequenz, also Mark. So
+    // fahren es MMTTY und fldigi (LSB, Mark 2125, Shift 170).
+    //
+    // Bis heute nahmen Dekoder und Sender in DIGL 2295 als Mark -- beide
+    // gleich falsch, darum dekodierte der Rundlauf sich selbst und kein
+    // fremdes Signal. Thetis rechnet mit den Toenen nichts (nur das
+    // Spitzenfilter), dort ist die Benennung ohne Folgen.
+    struct RttyToene { int markHz; int spaceHz; };
+    static RttyToene rttyToene(DSPMode mode, int markEinstellungHz, int shiftHz);
+
+    /// Der Durchlass um beide Toene, je 100 Hz Rand, mit dem Vorzeichen
+    /// des Seitenbands (DIGL negativ, wie jeder LSB-Durchlass). Nur fuer
+    /// DIGL und DIGU sinnvoll; sonst {0, 0}.
+    static std::pair<int, int> rttyDurchlass(DSPMode mode,
+                                             int markEinstellungHz,
+                                             int shiftHz);
+
     // ---- RIT helper ----
     // Effective receive frequency = base frequency + RIT offset (when enabled).
     // This is the frequency fed to the WDSP shift path for demodulation.
@@ -1352,6 +1445,7 @@ public slots:
 
 signals:
     void frequencyChanged(double freq);
+    void listenOnlyChanged(bool listenOnly);
     // Phase 3P-II Task 64: emitted when frequency crosses a ham-band boundary.
     // Uses Band::bandFromFrequency(freq) to detect crossings; emits once per
     // distinct Band change. Consumed by MainWindow to notify PgxlConnection.
@@ -1359,6 +1453,13 @@ signals:
     void dspModeChanged(Longpath::DSPMode mode);
     void filterChanged(int low, int high);
     void agcModeChanged(Longpath::AGCMode mode);
+    void rxLevelerModeChanged(Longpath::RxLevelerMode mode);
+    void rxLevelerTargetDbChanged(int dB);
+    void rxLevelerMaxBoostDbChanged(int dB);
+    void rxLevelerAttackMsChanged(int ms);
+    void rxLevelerReleaseMsChanged(int ms);
+    void rxLevelerMaxCutDbChanged(int dB);
+    void rxLevelerGainDbChanged(double dB);
     void stepHzChanged(int hz);
     void afGainChanged(int gain);
     void rfGainChanged(int gain);
@@ -1394,6 +1495,7 @@ signals:
     void fmsqThreshChanged(double dB);
     void agcThresholdChanged(int dBu);
     void flexNrLevelChanged(int stufe);
+    void nr3StrengthChanged(int prozent);
     void flexAnfLevelChanged(int stufe);
     void agcHangChanged(int ms);
     void agcSlopeChanged(int dB);
@@ -1531,6 +1633,15 @@ private:
     int     m_filterLow{100};            // USB default from Thetis F5
     int     m_filterHigh{3000};
     AGCMode m_agcMode{AGCMode::Med};
+    // Receive leveler. Off, so an existing receiver sounds as it did.
+    // The custom numbers start at the Auto preset (RxLeveler.h).
+    RxLevelerMode m_rxLevelerMode{RxLevelerMode::Off};
+    int m_rxLevelerTargetDb{RxLeveler::kAutoTargetDb};
+    int m_rxLevelerMaxBoostDb{RxLeveler::kAutoMaxBoostDb};
+    int m_rxLevelerAttackMs{RxLeveler::kAutoAttackMs};
+    int m_rxLevelerReleaseMs{RxLeveler::kAutoReleaseMs};
+    int m_rxLevelerMaxCutDb{RxLeveler::kAutoMaxCutDb};
+    double m_rxLevelerGainDb{0.0};
     int     m_stepHz{100};               // From Thetis tune_step_list[5] = 100 Hz
     int     m_afGain{50};                // 0-100, maps to 0.0-1.0 volume
     int     m_rfGain{80};                // -20..120, WDSP AGC top (Thetis AGC-T / ptbRF, console.designer.cs:3708-3709 [v2.10.3.15])
@@ -1562,6 +1673,7 @@ private:
     // parameter); cleared the moment bindUnboundSlices() places a real
     // radio there, so a genuine later takeover resumes normal placement.
     bool   m_suppressAutoStreamBinding{false};
+    bool   m_listenOnly{false};
     double m_shiftOffsetHz{0.0};  // offset from stream centre
     int     m_sampleRateHz{kDefaultSampleRate};  // Phase 3F: per-slice DDC sample rate; default 192 kHz (Longpath::kDefaultSampleRate)
     bool    m_diversityEnabled{false};  // Phase 3F: Slice-A-only diversity mode; gated on BoardCapabilities.hasDiversityReceiver
@@ -1586,6 +1698,7 @@ private:
     double m_fmsqThresh{-40.0};       // Daempfung 0 .. -40 (SQL-Regler 0..100 mal -0,4, siehe RxChannel::fmsqThresholdForWdsp). -40 ist das dichteste Ende und entspricht Thetis' Vorgabe: rx1_fm_squelch_threshold_scroll = 0 (console.cs:171 [v2.10.3.15]) bzw. ptbSquelch.Value = 0 (console.designer.cs:7578) => n = 100 => Schwelle 0,01. Die alte Vorgabe -150 lag ausserhalb dieser Skala und schickte 3,16e-8, also 7,5 Punkte HINTER dem dichtesten Ende, waehrend der Regler 100 anzeigte.
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_flexNrLevel{50};         ///< Staerke der Maschinen-Minderung (Flex)
+    int    m_nr3Strength{kNr3StaerkeVorgabe};  ///< NR3 am Rechner, Anteil in %
     int    m_flexAnfLevel{50};        ///< Staerke der Maschinen-Kerbe (Flex, anf_level)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB

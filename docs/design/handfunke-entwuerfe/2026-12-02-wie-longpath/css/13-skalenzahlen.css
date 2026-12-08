@@ -1,5 +1,0 @@
-/* Runde 2, Entwurf 13 — Skalenzahlen wie Longpath: gross und fett genug, dass
-   man 1 / 1.5 / 2 bzw. 1 / 5 / 9 / +40 ohne Lupe liest (am Mac etwa 13 px). */
-@media (min-width: 900px){
-  body.nb #instrumente .ring text,body.nb #instrumente svg text{font:600 28px ui-monospace,"SF Mono",Menlo,monospace!important;fill:#c4c4ca!important}
-}

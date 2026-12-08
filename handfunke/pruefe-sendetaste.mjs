@@ -81,23 +81,6 @@ console.log('\nTUNE: gleiche Haltetaste, eigener Befehl\n');
          gesendet.join('|') === 'tune:1,true|tune:1,false');
 }
 
-console.log('\nTUNE: Herzschlag solange gehalten\n');
-{
-  const { t, gesendet } = neu(true);
-  t.entsichern(0);
-  t.druecken(TUNE, 0, 100);
-  pruefe('vor 1 s kein zweites true', t.herzschlag(900) === false && gesendet.length === 1);
-  pruefe('nach 1 s erneut', t.herzschlag(1100) === true && gesendet[1] === 'tune:0,true');
-  pruefe('nicht oefter als je 1 s', t.herzschlag(1500) === false);
-  t.loslassen(1600);
-  pruefe('nach Loslassen kein Herzschlag', t.herzschlag(5000) === false
-         && gesendet[gesendet.length - 1] === 'tune:0,false');
-  const b = neu(true);
-  b.t.entsichern(0);
-  b.t.druecken(SENDEN, 0, 100);
-  pruefe('SENDEN hat keinen Herzschlag', b.t.herzschlag(5000) === false && b.gesendet.length === 1);
-}
-
 console.log('\nKein Sendezustand ohne Finger\n');
 {
   // Jeder Weg, auf dem der Finger weg ist, ruft loslassen(): Seite im

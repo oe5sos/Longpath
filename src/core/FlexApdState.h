@@ -56,13 +56,23 @@
 //                 Anthropic Claude (Cowork). Struktur nach AetherSDRs
 //                 APD-Feldern in TransmitModel/RadioModel [@d58e2b8a];
 //                 die Schluessel und Werte sind am Geraet gemessen.
+//   2026-11-30 — `state` (SmartSDR 4.3) gelesen; er geht
+//                 `equalizer_active` vor. Nach AetherSDR [@4944fe5cd];
+//                 am Geraet NICHT gemessen (dort lief 4.2.20).
 // =================================================================
 
 #include <QMap>
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace Longpath {
+
+/// Der Lauf der Vorverzerrung, wie ihn SmartSDR ab 4.3 meldet
+/// (`state=OFF|IDLE|TRAINING|ACTIVE|HOLD|FAULT`). Aeltere Firmware —
+/// auch die 4.2.20 des Betreibers vom 2026-11-01 — meldet ihn nicht.
+enum class FlexApdLauf { Aus, Bereit, Lernt, Aktiv, Haelt, Stoerung };
 
 /// Ein Messpunkt je Sendeantenne: was die Maschine anbietet und was
 /// davon gewaehlt ist.
@@ -99,8 +109,30 @@ public:
     /// 8000er-Reihe ab SmartSDR 4.2.18 meldet hier 1.
     bool einstellbar() const { return m_einstellbar; }
 
-    /// `equalizer_active` — traegt die gelernte Kurve gerade?
-    bool kurveTraegt() const { return m_kurveTraegt; }
+    /// Traegt die gelernte Kurve gerade?
+    ///
+    /// Bis SmartSDR 4.2 sagt das `equalizer_active`. Ab 4.3 setzt JEDE
+    /// hinterlegte Tabelle dieses Feld, auch wenn sie gerade nicht im
+    /// Sendeweg liegt — sobald die Maschine einen Lauf meldet, gilt
+    /// darum nur noch er: im Sendeweg ist die Korrektur in ACTIVE und
+    /// HOLD (AetherSDR TransmitModel.cpp [@4944fe5cd], #6659; FlexLib
+    /// APD.cs). Nicht uebernommen ist Aethers Abgleich der Zeile mit der
+    /// Sendescheibe: Longpath zeigt Antenne und Frequenz der Zeile
+    /// daneben an, statt sie zu filtern.
+    bool kurveTraegt() const
+    {
+        if (m_lauf) {
+            return *m_lauf == FlexApdLauf::Aktiv || *m_lauf == FlexApdLauf::Haelt;
+        }
+        return m_kurveTraegt;
+    }
+
+    /// `state` — leer, solange die Maschine keinen Lauf gemeldet hat.
+    std::optional<FlexApdLauf> lauf() const { return m_lauf; }
+
+    /// Der Lauf als Wort fuer Anzeige und Protokoll (englisch, wie am
+    /// Draht, klein geschrieben); leer ohne Meldung.
+    QString laufName() const;
 
     /// `ant` / `freq` / `rfpower` aus der Scheibenzeile. Sie sagen,
     /// WOFUER die Maschine zuletzt gelernt hat: die Kurve gilt je
@@ -126,6 +158,7 @@ private:
     bool    m_eingeschaltet{false};
     bool    m_einstellbar{false};
     bool    m_kurveTraegt{false};
+    std::optional<FlexApdLauf> m_lauf;
     QString m_antenne;
     double  m_frequenzMhz{0.0};
     int     m_leistungProzent{0};

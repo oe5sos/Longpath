@@ -393,6 +393,7 @@ bool PortAudioBus::open(const AudioFormat& format) {
     if (m_stream) {
         close();
     }
+    m_fallbackFrom.clear();
 
     const bool wantOutput = (m_cfg.direction == AudioDirection::Output);
 
@@ -411,6 +412,15 @@ bool PortAudioBus::open(const AudioFormat& format) {
     if (di == nullptr) {
         m_err = QStringLiteral("Pa_GetDeviceInfo returned null for resolved device");
         return false;
+    }
+    // Gewaehltes Ausgabegeraet nicht gefunden -> Standardgeraet (siehe
+    // resolveDevice). Das merken, damit es sichtbar gemeldet werden kann.
+    if (wantOutput && !m_cfg.deviceName.trimmed().isEmpty()) {
+        const QString wanted = m_cfg.deviceName.trimmed();
+        const QString used = QString::fromUtf8(di->name);
+        if (!used.contains(wanted, Qt::CaseInsensitive)) {
+            m_fallbackFrom = wanted;
+        }
     }
     // Clamp channelCount to what the device actually supports. Mono mics
     // (e.g. "MacBook Pro Microphone") would otherwise fail Pa_OpenStream

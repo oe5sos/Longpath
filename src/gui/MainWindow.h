@@ -18,6 +18,9 @@
 //                 src/gui/TitleBar.{h,cpp}. AetherSDR has no per-file
 //                 headers; project-level citation per docs/attribution/
 //                 HOW-TO-PORT.md rule 6.
+//   2026-12-04 -- m_qrzApplet, showQrzLookup(), showQrzPanelLookup() (QRZ
+//                 panel from NereusSDR v2026.12.0). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -69,6 +72,8 @@
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <optional>
+#include <QDeadlineTimer>
 #include <memory>
 #include <QMainWindow>
 #include <QLabel>
@@ -77,8 +82,13 @@
 #include <QKeySequence>
 #include <QPointer>
 
+#include "gui/WindowPlacement.h"
 #include "core/WdspTypes.h"
 #include "core/DigiFrequenzen.h"
+#include "core/KiwiGroup.h"
+#include "core/KiwiHeardLog.h"
+#include "core/KiwiReplayBuffer.h"
+#include "gui/KiwiHearingDialog.h"
 #include "gui/applets/PanelAutomatik.h"
 
 #include <QElapsedTimer>
@@ -93,6 +103,8 @@ class QThread;
 class QSplitter;
 class QMenu;
 class QAudioSource;
+class QAudioOutput;
+class QMediaPlayer;
 class QIODevice;
 
 namespace Longpath {
@@ -105,6 +117,13 @@ class RadioModel;
 /// Defined in core/strip/StripChain.h; der Sendeton-Kanalzug sitzt seit
 /// dem 2026-10-31 auch im Flex-Weg und wird hier nur als Zeiger gehalten.
 class StripChain;
+/// Die erzeugten Sendequellen (core/Ft8Tx.h, core/RttyTx.h,
+/// core/audio/VoiceKeyerPlayer.h) und AudioEngine -- nur als Zeiger in
+/// `flexSendetonHolen`.
+class Ft8TxSource;
+class RttyTxSource;
+class VoiceKeyerPlayer;
+class AudioEngine;
 /// Defined in gui/WindowPlacement.h; nur als Zeiger gehalten
 /// (m_aufbauBewegung), damit dieser Kopf keinen weiteren Kopf zieht.
 class EigeneBewegung;
@@ -269,7 +288,42 @@ public:
     class KiwiSdrApplet* kiwiSdrAppletForTest() const { return m_kiwiSdrApplet; }
     void startKiwiRecordingForTest() { startKiwiRecording(); }
     void stopKiwiRecordingForTest() { stopKiwiRecording(); }
+    void setKiwiReplayForTest(bool on) { setKiwiReplay(on); }
+    void kiwiOwnSignalTxEdgeForTest(bool on) { kiwiOwnSignalTxEdge(on); }
+    void closeKiwiForTest(const QString& id) { closeKiwi(id); }
+    const KiwiReplayBuffer& kiwiReplayForTest() const { return m_kiwiReplay; }
     class KiwiRecording* kiwiRecordingForTest() const { return m_kiwiRecording; }
+    // Wo werde ich gehoert: Mithoerer ohne Verzeichnisdialog.
+    bool addKiwiListenerForTest(const QString& id, double km = -1.0,
+                                bool hasPos = false, double lat = 0.0,
+                                double lon = 0.0)
+    { return addKiwiListener(id, km, hasPos, lat, lon); }
+    void removeKiwiListenerForTest(const QString& id) { removeKiwiListener(id); }
+    const KiwiGroup& kiwiGroupForTest() const { return m_kiwiGroup; }
+    KiwiHeardLog* kiwiHeardLogForTest() const { return m_kiwiHeardLog.get(); }
+    void noteKiwiHeardForTest() { noteKiwiHeard(); }
+    void addHeardKiwiForTest(const QString& endpoint) { addHeardKiwi(endpoint); }
+    KiwiGroup& kiwiGroupMutableForTest() { return m_kiwiGroup; }
+    void kiwiGroupTxEdgeForTest(bool on) { kiwiGroupTxEdge(on); }
+    void sendKiwiGroupTrackingForTest() { sendKiwiGroupTracking(); }
+    void openKiwiHearingDialogForTest() { openKiwiHearingDialog(); }
+    void restoreKiwiGroupForTest() { restoreKiwiGroup(); }
+    void setKiwiSoloForTest(bool on) { setKiwiSolo(on); }
+    void adoptPickedKiwiForTest(const QString& endpoint, const QString& name)
+    { adoptPickedKiwi(endpoint, name, 10.0, false, 0.0, 0.0); }
+    void setRadioMutedForTest(bool on) { setRadioMutedByUser(on); }
+    bool radioMutedForTest() const { return m_radioMuted; }
+    void setKiwiSoundForTest(const QString& id, bool on) { setKiwiSound(id, on); }
+    bool kiwiMayBeAudibleForTest(const QString& id) const { return kiwiMayBeAudible(id); }
+    void retireKiwiForTest(const QString& id) { retireKiwi(id); }
+    int kiwiVolumeDbForTest(const QString& id) const { return kiwiVolumeDb(id); }
+    void zoomKiwiStripForTest(const QString& id, int dir) { zoomKiwiStrip(id, dir); }
+    double kiwiViewSpanForTest(const QString& id) const { return m_kiwiViewSpanHz.value(id, 0.0); }
+    void setAllKiwiSoundForTest(bool on) { setAllKiwiSound(on); }
+    class KiwiWaterfallPanel* kiwiWaterfallPanelForTest() const { return m_kiwiWaterfallPanel; }
+    bool kiwiSoloOnForTest() const { return m_kiwiSoloOn; }
+    class KiwiHearingDialog* kiwiHearingDialogForTest() const
+    { return m_kiwiHearingDialog.data(); }
     RadioModel* radioModelForTest() const { return m_radioModel; }
     class InstrumentApplet* signalInstrumentForTest() const;
     class ContestFenster* contestFensterForTest() const { return m_contestFenster; }
@@ -277,6 +331,8 @@ public:
     void holeContestInsKombiFeldForTest(const QString& id, bool zweites = false)
     { holeContestInsKombiFeld(zweites ? m_kombiApplet2 : m_kombiApplet, id); }
     void detachAppletForTest(class AppletWidget* applet);
+    /// Wie aus dem Layoutprofil, mit einem gespeicherten Rechteck (2026-12-01).
+    void detachAppletMitRechteckForTest(class AppletWidget* applet, const QRect& rect);
     class KombiApplet* kombiFeldForTest(int nr) const { return nr == 2 ? m_kombiApplet2 : m_kombiApplet; }
     QStringList kombiListeForTest(class KombiApplet* feld);
     bool waehleKombiEintragForTest(class KombiApplet* feld, const QString& text);
@@ -324,6 +380,41 @@ public:
                                           float faktor,
                                           StripChain* kette,
                                           float grenze);
+
+    /// Woher die Flex-Sendepumpe ihren Ton holt (2026-11-30).
+    ///
+    /// Herausgezogen aus demselben Grund wie `flexMikrofonblock`: bis
+    /// heute kannte die Pumpe FT8, Sprachspeicher und Mikrofon. Der
+    /// RTTY-Ton entsteht in `RttyTxSource` und lief beim eigenen
+    /// Funkgeraet ueber den Mikrofon-Router -- den die Flex nicht hat.
+    /// An der Flex ging bei RTTY-Senden also das MIKROFON hinaus.
+    ///
+    /// Vorrang: was gerade erzeugt wird, vor dem Mikrofon -- FT8, dann
+    /// RTTY, dann eine laufende Ansage, sonst die Buchse. Ohne
+    /// AudioEngine kommt fuer das Mikrofon nichts (Prueffall).
+    enum class FlexSendeQuelle { Ft8, Rtty, Ansage, Mikrofon };
+    struct FlexSendeton {
+        int proben{0};
+        FlexSendeQuelle quelle{FlexSendeQuelle::Mikrofon};
+        /// Ein fertig moduliertes Datensignal mit konstanter
+        /// Huellkurve: kein Kanalzug, fester Pegel (siehe Pumpe).
+        bool datenSignal() const
+        {
+            return quelle == FlexSendeQuelle::Ft8
+                || quelle == FlexSendeQuelle::Rtty;
+        }
+    };
+    static FlexSendeton flexSendetonHolen(Ft8TxSource* ft8,
+                                          RttyTxSource* rtty,
+                                          VoiceKeyerPlayer* ansage,
+                                          AudioEngine* ae,
+                                          float* ziel, int anzahl);
+
+    /// Der Faktor, mit dem ein Datensignal vor die Flex geht: so, dass
+    /// seine Spitze bei −3 dBFS liegt (gemessen am 2026-10-30, siehe
+    /// die Pumpe). FT8 kommt mit Vollaussteuerung, RTTY mit 0,5
+    /// (RttyTx.cpp) -- derselbe Endpegel braucht also zwei Faktoren.
+    static float flexDatenFaktor(FlexSendeQuelle quelle);
     /// Die Kommandoleiste, damit ein Lauf ihre Knoepfe wirklich
     /// druecken kann statt die Wirkung nachzubauen.
     class CommandBar* commandBarForTest() const { return m_commandBar; }
@@ -336,6 +427,8 @@ public:
     /// schon oeffentlich, und ein Paar darum kippte am 2026-10-21
     /// alles dahinter auf privat (sieben rote CI-Laeufe).
     class Ft8Applet* ft8AppletForTest() const { return m_ft8Applet; }
+    /// Das RTTY-Fenster, fuer den Pruefstand (2026-11-30).
+    class RttyDecoderApplet* rttyAppletForTest() const { return m_rttyDecoderApplet; }
     class Ft8PlaetzeApplet* ft8PlaetzeAppletForTest() const
     { return m_ft8PlaetzeApplet; }
     /// Ein Durchgang der Plaetze-Automatik, ohne das Prueflauf-Tor
@@ -425,6 +518,16 @@ public:
     /// kippte am 2026-10-21 alles DAHINTER auf privat und brach sieben
     /// CI-Laeufe (`appletIsRegisteredForTest` war ploetzlich privat).
     void aufDigiStellen(Longpath::DigiFrequenzen::Digimodus modus);
+
+    /// Das Geraet auf RTTY herrichten -- derselbe Griff (2026-11-30).
+    ///
+    /// Betriebsart DIGL (RTTY ist die DIGL-Unterart, daran haengt das
+    /// RTTY-Fenster), Durchlass um Mark und Space mit dem Vorzeichen
+    /// des Seitenbands (SliceModel::rttyDurchlass), RTTY-Fenster auf
+    /// und nach vorne, PureSignal aus wie bei FT8 (konstante
+    /// Huellkurve). Die Skala bleibt stehen: RTTY hat keine
+    /// Anrufstelle wie FT8, sondern wird im Bandsegment gesucht.
+    void aufRttyStellen();
 
     /// Band umschalten -- und den Digi-Betrieb dabei nicht verlieren.
     ///
@@ -522,13 +625,30 @@ public:
     /// gemessen. So kommen nach Klein- und wieder Grossziehen alle
     /// Fenster genau zurueck, auch wenn eines unterwegs an seiner
     /// Untergrenze hing oder aus einer Leiste geschoben wurde.
-    struct MitziehBasis { double x{0}, y{0}, w{0}, h{0}; QRect gesetzt; };
+    struct MitziehBasis { Flaechenanteile anteile; QRect gesetzt; };
     QHash<const QWidget*, MitziehBasis> m_mitziehBasis;
     QRect m_hauptrahmenBasis;
     // Die Rechnung selbst: Lagen und Groessen von `alt` auf `neu`
-    // (beide Hauptfenster-Rahmen). basisFrisch: die Anteile neu messen,
-    // auch wenn eine Grundlage da waere.
-    int schwebendeUmrechnen(const QRect& alt, const QRect& neu, bool basisFrisch);
+    // (beide Hauptfenster-Rahmen). `altLeisten` sind die Leistenraender,
+    // die zum ALTEN Rahmen gehoerten. basisFrisch: die Anteile neu
+    // messen, auch wenn eine Grundlage da waere.
+    int schwebendeUmrechnen(const QRect& alt, const QRect& neu,
+                            const QMargins& altLeisten, bool basisFrisch);
+    // ── Die Raender gehoeren zu ihrem Rahmen (2026-12-01) ────────────
+    // Betreiber: „wenn ich auf formatfüllend gehe verändern sich nciht
+    // alle fenster gleich". Im Vollbild faellt die Titelleiste weg, der
+    // obere Rand ist dort 28 Punkte kleiner. Gerechnet wurde bis dahin
+    // mit den Raendern des NEUEN Zustands auch fuer den alten Rahmen.
+    // Gemerkt werden sie, wenn das Hauptfenster ruht; die Befehlsleiste
+    // kann sie auch ohne Groessenwechsel aendern (Splitter-Ereignis).
+    std::optional<QMargins> m_leistenBasis;
+    QTimer* m_leistenTimer{nullptr};
+    void leistenBasisBaldNachfuehren();
+    void leistenBasisMerken();
+    /// Worin ein schwebendes Fenster auf `schirm` stehen darf: der freie
+    /// Platz samt dem, was das Hauptfenster selbst dort belegt.
+    QRect platzFuerSchwebende(const QScreen* schirm) const;
+    QRect m_freierPlatzForTest;   // sonst availableGeometry()
 
     // ── Die Lage gehoert zu ihrem Hauptfenster (2026-11-12) ──────────
     // Betreiber: „ich habe alles gespeichert und wieder ist alles
@@ -542,7 +662,16 @@ public:
     // 6,7 % mit -- und genau das wurde beim Beenden gespeichert. Jeder
     // Start schob weiter.
     QRect m_profilRahmen;
+    std::optional<QMargins> m_profilLeisten;   // fehlt in aelteren Profilen
     bool  m_profilRahmenOffen{false};
+    // ── Die Titelleiste kommt beim Start spaeter (2026-12-01) ────────
+    // Am Geraet: umgerechnet mit oberem Rand 91, danach waren es 123 --
+    // Panadapter und „Combined" lagen auf der Befehlsleiste. Eine kurze
+    // Frist lang wird nachgerechnet, wenn sich die Arbeitsflaeche nach
+    // dem Umrechnen noch aendert.
+    QRect m_profilFlaeche;
+    QDeadlineTimer m_profilNachfrist{0};
+    void profilFlaecheNachpruefen();
     /// Rechnet um, sobald Hauptfenster und schwebende Fenster stehen.
     /// true, wenn es getan ist (dann ist nichts mehr offen).
     bool schwebendeNachProfilrahmen();
@@ -597,14 +726,27 @@ public:
         const auto bi = m_mitziehBasis.constFind(w);
         if (bi == m_mitziehBasis.constEnd()) { return QStringLiteral("none"); }
         return QStringLiteral("ratios x=%1 y=%2 w=%3 h=%4, set %5,%6 %7x%8")
-            .arg(bi->x, 0, 'f', 4).arg(bi->y, 0, 'f', 4)
-            .arg(bi->w, 0, 'f', 4).arg(bi->h, 0, 'f', 4)
+            .arg(bi->anteile.links, 0, 'f', 4).arg(bi->anteile.oben, 0, 'f', 4)
+            .arg(bi->anteile.rechts - bi->anteile.links, 0, 'f', 4)
+            .arg(bi->anteile.unten - bi->anteile.oben, 0, 'f', 4)
             .arg(bi->gesetzt.x()).arg(bi->gesetzt.y())
             .arg(bi->gesetzt.width()).arg(bi->gesetzt.height());
     }
-    void setProfilRahmenForTest(const QRect& r) { m_profilRahmen = r; m_profilRahmenOffen = r.isValid(); }
+    void setProfilRahmenForTest(const QRect& r)
+    {
+        m_profilRahmen = r;
+        m_profilLeisten.reset();
+        m_profilRahmenOffen = r.isValid();
+    }
+    void setProfilRahmenForTest(const QRect& r, const QMargins& leisten)
+    {
+        setProfilRahmenForTest(r);
+        m_profilLeisten = leisten;
+    }
     bool schwebendeNachProfilrahmenForTest() { return schwebendeNachProfilrahmen(); }
     QMargins leistenRaenderForTest() const { return leistenRaender(); }
+    /// Offscreen gibt es kein Dock; der Pruefstand stellt eines nach.
+    void setFreierPlatzForTest(const QRect& r) { m_freierPlatzForTest = r; }
     void rememberFloatingWindowBehindConnectMaskForTest(QWidget* w)
     {
         if (!w) { return; }
@@ -1473,6 +1615,9 @@ private:
     void bringAppletToFront(const QString& id);
     /// Ein Mausdruck irgendwo im Programm. Wahr heisst: geschluckt.
     bool klickHoltNachVorne(QWidget* ziel);
+    /// Den Kanalzug heben, seine Fensterebene nachsetzen und beides
+    /// protokollieren (2026-11-30).
+    void holeKanalzugNachVorne(const char* anlass);
     /// Das CAT-Feld nach dem Verbinden zeigen. Geht es dabei neu als eigenes
     /// Fenster auf, kommt es auf einen freien Platz, wenn es einen gibt.
     void zeigeCatRigFeld();
@@ -1668,12 +1813,70 @@ private:
     void wireKiwiOwnSignal();
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
+    void setKiwiProfileRate(const QString& profileId, int rate);
     void chooseOtherKiwi();
+    void adoptPickedKiwi(const QString& endpoint, const QString& name, double km,
+                         bool hasPos, double lat, double lon);
     void syncKiwiOwnSignal();
     bool sendKiwiOwnSignalTracking();
     void kiwiOwnSignalTxEdge(bool sending);
+    // Das X an einem Wasserfall-Streifen: diesen Kiwi ganz schliessen.
+    void closeKiwi(const QString& profileId);
+    // Nachhoeren: Kiwi waehrend der Sendung still mitschneiden, danach abspielen.
+    void setKiwiReplay(bool on);
+    void kiwiReplayTxEdge(bool sending, int delayMs, bool delayMeasured);
+    void startKiwiReplayPlayback();
+    void feedKiwiReplayChunk();
+    void stopKiwiReplay();
+    bool kiwiReplayHoldsLive(const QString& profileId) const;
     void startKiwiRecording();
     void stopKiwiRecording();
+    // Wo werde ich gehoert (Entwurf B/C) -- MainWindow_KiwiGroup.cpp.
+    void wireKiwiGroup();
+    void openKiwiHearingDialog();
+    // replaceId: dieser (ausgefallene) Kiwi wird durch den gewaehlten ersetzt.
+    void addKiwiToGroupFromPicker(const QString& replaceId = QString());
+    // Auswahl nach Band und Entfernung aus der geladenen Liste; gemerkte Gruppe.
+    void pickKiwisForListening();
+    void restoreKiwiGroup();
+    void saveKiwiGroup();
+    // Warum ein Kiwi gerade weg ist (Ueberschrift der Anzeige), leer = ist da.
+    QString kiwiLostTitle(const QString& profileId) const;
+    // Einen ersetzten Kiwi still wegraeumen: Ton, Mithoeren, Wasserfall.
+    void retireKiwi(const QString& profileId);
+    // Lautstaerke je Kiwi in dB (0 = unveraendert), gespeichert.
+    int kiwiVolumeDb(const QString& profileId) const;
+    void setKiwiVolumeDb(const QString& profileId, int db);
+    bool addKiwiListener(const QString& profileId, double km, bool hasPos,
+                         double lat, double lon);
+    void removeKiwiListener(const QString& profileId);
+    void kiwiGroupTxEdge(bool sending);
+    // Jedes "hoert mich" der offenen Kiwis ins Verzeichnis (einmal je Sendung).
+    void noteKiwiHeard();
+    // Einen Kiwi aus dem Verzeichnis wieder als Mithoerer oeffnen.
+    void addHeardKiwi(const QString& endpoint);
+    void sendKiwiGroupTracking();
+    void refreshKiwiHearingDialog();
+    void updateKiwiGroupCapacity();
+    void setKiwiSolo(bool on);
+    void setKiwiSound(const QString& profileId, bool on);
+    void soloKiwiStrip(const QString& profileId);
+    bool kiwiMayBeAudible(const QString& profileId) const;
+    void zeigeKiwiFenster(const QString& profileId = QString());   // KIWI-WASSERFAELLE erzwungen einblenden, nach vorn
+    void refreshKiwiSoundButtons();
+    void syncKiwiWindowStrips();   // offenes Fenster: Streifen je laufendem Kiwi
+    void setRadioMuted(bool on);
+    void setRadioMutedByUser(bool on);
+    bool kiwiSoundWanted(const QString& profileId) const;   // zugeordnet, Ton an
+    void noteKiwiHeardWhileMuted();
+    void zoomKiwiStrip(const QString& profileId, int direction);
+    void setAllKiwiSound(bool on);
+    void startKiwiGroupRecording(const QString& profileId);
+    // Play in der Kachel: die letzte Aufnahme dieses Kiwi, alles andere leise.
+    void startKiwiRecordingPlayback(const QString& profileId);
+    void stopKiwiRecordingPlayback();
+    bool kiwiHasPlayableRecording(const QString& profileId) const;
+    void stopKiwiGroupRecording(const QString& profileId);
     class SliceModel* kiwiOwnTxSlice() const;
     qint64 kiwiOwnNowMs() const;
     // Stufe 3b (2026-09-21): der Kiwi folgt der zugeordneten Scheibe --
@@ -1704,6 +1907,9 @@ private:
     // Neue Sprache aus dem ⚙ der Mitschrift: laeuft sie, mit der neuen
     // Sprache neu aufsetzen (MainWindow_Asr.cpp, 2026-11-11).
     void uebernehmeAsrSprache();
+    // Der CQ-Rufer aus der Mitschrift als Spot auf der gehoerten
+    // Frequenz (MainWindow_Asr.cpp, 2026-12-02).
+    void meldeMitschriftSpot(const QString& call, double khz);
 
     // SunSDR — siehe MainWindow_SunSdr.cpp.
     void wireSunSdr();
@@ -2180,6 +2386,7 @@ private:
     /// (2026-11-17: ein Panel liegt an EINEM Ort).
     class KombiApplet* kombiFeldMit(const QWidget* panel) const;
     void verdrahteKombiFeld(class KombiApplet* feld);
+    void verdrahteRotorFenster();
     class RxApplet* m_rxApplet{nullptr};
     // Phase 3M-3a-ii Batch 6: cached so SetupDialog instances can route
     // CfcSetupPage's [Configure CFC bands…] button to the same modeless
@@ -2283,9 +2490,62 @@ private:
     bool m_kiwiOwnSignalOn{false};
     QString m_kiwiOwnProfileId;
     double m_kiwiOwnKm{-1.0};
+    // Im Hoerfenster geschlossen: die Kachel von "Mein Signal" bleibt weg,
+    // bis der Kiwi wieder gewaehlt oder eingeschaltet wird.
+    bool m_kiwiOwnClosedInHearing{false};
     QVector<QMetaObject::Connection> m_kiwiOwnConnections;
     QPointer<class SpectrumWidget> m_kiwiOwnPan;
     QTimer* m_kiwiRecordTimer{nullptr};
+    KiwiReplayBuffer m_kiwiReplay;
+    bool m_kiwiReplayOn{false};
+    bool m_kiwiReplaySending{false};
+    int m_kiwiReplaySkipMs{0};
+    bool m_kiwiReplayRadioWasMuted{false};
+    bool m_kiwiReplayMutedRadio{false};
+    QElapsedTimer m_kiwiReplayClock;
+    int m_kiwiReplayFedMs{0};
+    QTimer* m_kiwiReplayTail{nullptr};
+    QTimer* m_kiwiReplayPlay{nullptr};
+    // Wo werde ich gehoert: Mithoerer, ohne Scheibe, ohne Ton.
+    KiwiGroup m_kiwiGroup;
+    // Wer mich schon gehoert hat (kiwi-gehoert.json neben den Einstellungen).
+    std::unique_ptr<KiwiHeardLog> m_kiwiHeardLog;
+    quint64 m_kiwiTxSerial{0};
+    bool m_kiwiLastSending{false};
+    QPointer<KiwiHearingDialog> m_kiwiHearingDialog;
+    QTimer* m_kiwiGroupTimer{nullptr};
+    QSet<QString> m_kiwiUserMuted;   // Kiwis, deren Ton der Betreiber ausgeschaltet hat
+    // Letzter Zustand je Kiwi: "Belegt" direkt nach "Verbunden" ist ein
+    // Rauswurf durch den Server (Programm-Limit).
+    QHash<QString, int> m_kiwiPrevState;
+    bool kiwiEvictsPrograms(const QString& profileId) const;
+    // Endpunkte der Kiwis, die getrennt haben (fuer die Auswahl).
+    QSet<QString> kiwiEvictingEndpoints() const;
+    // Frequenz, der die Kiwis folgen: Sendescheibe, ohne Funkgeraet die Mitte
+    // des Panadapters; 0, wenn es beides nicht gibt.
+    double kiwiDisplayFrequencyHz() const;
+    void setKiwiEvictsPrograms(const QString& profileId, bool evicts);
+    bool m_kiwiAppletRefreshBlocked{false};
+    bool m_kiwiAppletRefreshDirty{false};
+    QHash<QString, double> m_kiwiViewSpanHz;   // Bereich je Kiwi-Streifen (Hz)
+    QHash<QString, int> m_kiwiSoundSlices;   // Profil -> Scheibe, die wir fuer den Ton anlegten
+    QSet<int> m_kiwiCreatedSlices;   // weitere eigens fuer einen Kiwi angelegte Scheiben
+    // Kiwis, die der Betreiber hoeren will, ohne dass wir ihre Scheibe fuer
+    // den Ton angelegt haben (abgeloester "Mein Signal"-Kiwi, Ton-Knopf):
+    // sie bleiben auch beim Senden hoerbar.
+    QSet<QString> m_kiwiListenWanted;
+    QTimer* m_kiwiSoloTimer{nullptr};   // Solo geht nach 30 s von selbst aus
+    bool m_kiwiSoloOn{false};
+    bool m_radioMuted{false};
+    // Waehrend "Radio stumm" lief ein Kiwi: bricht er weg, kommt das Radio.
+    bool m_radioMuteReliesOnKiwi{false};
+    QHash<QString, class KiwiRecording*> m_kiwiGroupRecordings;
+    // Wiedergabe der Aufnahme aus einer Kachel (Qt Multimedia, eigener Ausgang).
+    QMediaPlayer* m_kiwiPlayer{nullptr};
+    QAudioOutput* m_kiwiPlayerOut{nullptr};
+    QString       m_kiwiPlayingId;              // leer = nichts laeuft
+    bool          m_kiwiPlaySavedRadioMuted{false};
+    QHash<QString, QPointF> m_kiwiPositions;   // Profilkennung -> (Breite, Laenge)
     QPointer<class UpdateDialog> m_updateDialog;
 
     // ── SunSDR (TCI-Client, 2026-08-24) ──────────────────────────────
@@ -2316,6 +2576,9 @@ private:
     /// Wahr, wenn die Scheibe fuer die Flex von uns angelegt wurde —
     /// dann raeumen wir sie beim Trennen auch wieder weg.
     bool m_flexSliceWasCreated{false};
+    /// Die Sperre gegen Selbstbindung, wie sie vor der Flex auf einer
+    /// uebernommenen Scheibe stand -- beim Trennen zurueck (2026-12-01).
+    bool m_flexSperreVorher{false};
     /// Echo-Wachposten fuer die Flex, dasselbe Muster wie
     /// `m_sunSdrApplyingRemoteState`: waehrend ein Zustand VON der
     /// Maschine in die Scheibe geschrieben wird, darf die Scheibe
@@ -2335,6 +2598,7 @@ private:
     /// Die SWR-Sperre meldet sich am Schirm. Ohne diesen Band
     /// griff sie stumm -- siehe MainWindow_Flex.cpp.
     QMetaObject::Connection m_flexSwrBand;
+    QMetaObject::Connection m_flexAnt1Band;
     /// Der Blick des Betreibers zieht den Panadapter der Maschine nach.
     QMetaObject::Connection m_flexBlickBand;
     QTimer* m_flexPanNachzug{nullptr};
@@ -2588,6 +2852,12 @@ private:
     class AsrService*     m_asrService{nullptr};
     class AsrApplet*      m_asrApplet{nullptr};
     class CatRigApplet*   m_catRigApplet{nullptr};
+    // QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0, PR #824): Lookup
+    // on QRZ aus den Spot-Menues und dem Panadapter zeigt die Karte hier,
+    // wenn ein QRZ-Zugang da ist, sonst die QRZ-Seite im Browser.
+    class QrzApplet*      m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
+    void showQrzPanelLookup(const QString& call);
     int                   m_asrTapSlice{-1};
     class BandwidthFilterApplet* m_bwFilterApplet{nullptr};
     class CatApplet*        m_catApplet{nullptr};

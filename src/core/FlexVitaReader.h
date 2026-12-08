@@ -315,12 +315,17 @@ QVector<FlexMeterSample> meterSamples(const QByteArray& datagram);
 // 27,3 V (ausserhalb von 10,5…15,0) und mit /256 13,65 V. Das ist
 // genau das, was eine 13,8-V-Schiene liest.
 //
-// Fuer degC, RPM und Amps ist NICHTS belegt: dort liegen beide
-// Teiler im erklaerten Bereich, der Bereich entscheidet also nichts.
-// Belegen wuerde das erst eine herbeigefuehrte Aenderung (senden,
-// bis die Endstufe warm wird) — nicht geschehen. Deshalb gibt
-// `meterScaled` fuer diese Einheiten `std::nullopt` zurueck statt
+// Fuer RPM und Amps ist NICHTS belegt: dort liegen mehrere Teiler
+// im erklaerten Bereich, der Bereich entscheidet also nichts. Deshalb
+// gibt `meterScaled` fuer diese Einheiten `std::nullopt` zurueck statt
 // einer Zahl, die gut aussieht und geraten ist (HAUSSTIL Regel 7).
+//
+// degC stand bis 2026-11-18 in derselben Reihe. „Belegen wuerde das
+// erst eine herbeigefuehrte Aenderung (senden, bis die Endstufe warm
+// wird)" hiess es hier — genau die liegt seit dem FT8-Betrieb jenes
+// Tages im Protokoll: roh 1405 in Ruhe, roh 2479 warm. Nur /64 ergibt
+// dafuer eine Maschine, die nicht kaelter ist als ihr Zimmer (22,0 und
+// 38,7 Grad). Einzelheiten an der Funktion.
 std::optional<double> meterScaled(qint16 raw, const QString& unit);
 
 }  // namespace FlexVita
@@ -411,6 +416,31 @@ private:
     int m_unique{0};
 };
 
+namespace FlexVita {
+
+// Ein Paket, dessen Zaehler 1 bis 8 HINTER dem laufenden Rahmen liegt,
+// ist ein Nachzuegler: UDP hat es ueberholen lassen. Ohne diese Pruefung
+// begann der Zusammenbau mit ihm von vorn, der halbfertige Rahmen N war
+// weg, und das naechste Paket von N warf wiederum den Nachzuegler
+// hinaus — zwei verlorene Bilder fuer ein vertauschtes Paket.
+//
+// Der Abstand ist vorzeichenlos und nach hinten begrenzt: ein Ueberlauf
+// bei 2^32 oder ein Zaehler, der weiter als acht zurueck neu beginnt,
+// gilt als neuer Rahmen und laesst das Bild nicht stehen.
+//
+// From AetherSDR src/core/VitaBinCoverage.h isLateVitaFrame [@adc4e4a9f]
+// (#6886); FlexLib Panadapter.cs:805 verwirft aeltere Rahmen ohne
+// Grenze.
+inline constexpr quint32 kNachzueglerRueckblick = 8;
+
+inline constexpr bool istNachzuegler(quint32 paket, quint32 laufend)
+{
+    const quint32 zurueck = laufend - paket;   // modulo 2^32
+    return zurueck >= 1 && zurueck <= kNachzueglerRueckblick;
+}
+
+}  // namespace FlexVita
+
 // Baut die FFT-Rahmen je Strom zusammen. `feed()` gibt den fertigen
 // Rahmen zurueck, sobald er vollstaendig ist — sonst nichts.
 class FlexFftAssembler
@@ -428,6 +458,7 @@ public:
     int framesStarted() const { return m_framesStarted; }
     int framesRestarted() const { return m_framesRestarted; }
     int framesCompleted() const { return m_framesCompleted; }
+    int packetsLate() const { return m_packetsLate; }
 
 private:
     struct Partial {
@@ -441,6 +472,7 @@ private:
     int m_framesStarted{0};
     int m_framesRestarted{0};
     int m_framesCompleted{0};
+    int m_packetsLate{0};
 };
 
 // Baut die Wasserfall-Zeilen je Strom zusammen. Ein neuer Rahmen
@@ -467,6 +499,7 @@ public:
     int rowsStarted() const { return m_rowsStarted; }
     int rowsRestarted() const { return m_rowsRestarted; }
     int rowsCompleted() const { return m_rowsCompleted; }
+    int packetsLate() const { return m_packetsLate; }
 
 private:
     struct Partial {
@@ -483,6 +516,7 @@ private:
     int m_rowsStarted{0};
     int m_rowsRestarted{0};
     int m_rowsCompleted{0};
+    int m_packetsLate{0};
 };
 
 }  // namespace Longpath

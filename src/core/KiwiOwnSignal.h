@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <QSet>
 #include "core/KiwiPublicDirectory.h"
 #include "core/KiwiSdrManager.h"
 
@@ -51,26 +52,36 @@ QVector<KiwiCandidate> kiwiPreselect(
     const QVector<KiwiPublicReceiver>& receivers,
     const QString& ownGrid, double frequencyHz, int maxCount = 0);
 
+// Endpunkt "host[:port]" aus der URL eines Verzeichniseintrags.
+QString kiwiEndpointOf(const QString& url);
+
+// Wie kiwiPreselect, aber fuer die Gruppe: hoechstens `count` Kiwis, ohne die
+// Endpunkte in `excluded` (schon gehoert, eigener Kiwi, hinausgeworfen).
+// Verteilt ueber die Entfernungen: naechster, fernster und dazwischen
+// gleichmaessig (bei count == 1 der naechste). Nur Lesen, keine Verbindung.
+QVector<KiwiCandidate> kiwiPickForGroup(
+    const QVector<KiwiPublicReceiver>& receivers,
+    const QString& ownGrid, double frequencyHz, int count,
+    const QSet<QString>& excluded);
+
 // Entfernung zum Empfaenger in km aus dessen Locator, ersatzweise aus
 // "gps" ("(lat, lon)"). -1, wenn beides nicht lesbar.
 double kiwiReceiverDistanceKm(const KiwiPublicReceiver& receiver,
                               const QString& ownGrid);
+
+// Breite/Laenge des Empfaengers: "gps" ("(lat, lon)"), ersatzweise der
+// Locator (Feldmitte). false, wenn beides nicht lesbar. (2026-11-25, Karte)
+bool kiwiReceiverLatLon(const KiwiPublicReceiver& receiver,
+                        double& lat, double& lon);
+
+// Grosskreisentfernung in km zwischen zwei Punkten (Grad).
+double kiwiGreatCircleKm(double lat1, double lon1, double lat2, double lon2);
 
 // Deckt "bands" ("0-30000000", Hz) die Frequenz ab? Nicht lesbar: true.
 bool kiwiReceiverCoversFrequency(const KiwiPublicReceiver& receiver,
                                  double frequencyHz);
 
 // ── Welche Scheibe, welche Frequenz ──────────────────────────────────
-
-// Bleibt der Ton dieses Profils beim Senden hoerbar? Das Profil selbst
-// kann es verlangen (keepAudioDuringTx); im Modus "Mein Signal" gilt es
-// zusaetzlich fuer das Profil des Modus -- ohne das waere der ganze
-// Modus stumm, genau dann, wenn man hinhoeren will.
-inline bool kiwiKeepsAudioDuringTx(const KiwiSdrAntennaProfile& profile,
-                                   bool isOwnSignalProfile)
-{
-    return profile.keepAudioDuringTx || isOwnSignalProfile;
-}
 
 // ── "Hoert der Kiwi mich?" ───────────────────────────────────────────
 //

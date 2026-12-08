@@ -167,6 +167,67 @@ private slots:
         QVERIFY(!zustand.kurveTraegt());
     }
 
+    // ── SmartSDR 4.3: der Lauf geht `equalizer_active` vor ───────────
+    // (AetherSDR 4944fe5cd, #6659)
+
+    void ohneLaufGiltWeiterEqualizerActive()
+    {
+        // Firmware bis 4.2 — auch die 4.2.20 am Geraet des Betreibers.
+        FlexApdState zustand;
+        fuettere(zustand, QStringLiteral(
+            "apd slice=0 ant=ANT1 freq=14.100000 rfpower=5 equalizer_active=1"));
+        QVERIFY(!zustand.lauf().has_value());
+        QVERIFY(zustand.laufName().isEmpty());
+        QVERIFY(zustand.kurveTraegt());
+    }
+
+    void eineHinterlegteTabelleIstNochKeineKorrektur()
+    {
+        // Ab 4.3 setzt jede hinterlegte Tabelle `equalizer_active`.
+        // Im Sendeweg liegt sie nur in ACTIVE und HOLD.
+        FlexApdState zustand;
+        fuettere(zustand, QStringLiteral(
+            "apd slice=0 ant=ANT1 freq=14.100000 rfpower=5 "
+            "equalizer_active=1 state=IDLE"));
+        QCOMPARE(zustand.lauf().value(), FlexApdLauf::Bereit);
+        QVERIFY(!zustand.kurveTraegt());           // <- die alte Fassung sagt true
+
+        fuettere(zustand, QStringLiteral("apd state=TRAINING"));
+        QVERIFY(!zustand.kurveTraegt());
+        QCOMPARE(zustand.laufName(), QStringLiteral("training"));
+
+        fuettere(zustand, QStringLiteral("apd state=ACTIVE equalizer_active=0"));
+        QVERIFY(zustand.kurveTraegt());
+        fuettere(zustand, QStringLiteral("apd state=HOLD"));
+        QVERIFY(zustand.kurveTraegt());
+        fuettere(zustand, QStringLiteral("apd state=FAULT"));
+        QVERIFY(!zustand.kurveTraegt());
+        fuettere(zustand, QStringLiteral("apd state=OFF"));
+        QVERIFY(!zustand.kurveTraegt());
+    }
+
+    void einUnbekanntesWortLaesstDenLaufStehen()
+    {
+        FlexApdState zustand;
+        fuettere(zustand, QStringLiteral("apd state=active"));   // klein geht auch
+        QCOMPARE(zustand.lauf().value(), FlexApdLauf::Aktiv);
+        fuettere(zustand, QStringLiteral("apd state=WARMUP"));
+        QCOMPARE(zustand.lauf().value(), FlexApdLauf::Aktiv);
+        // Eine Zeile ohne `state` ebenso (Teilmeldung).
+        fuettere(zustand, QStringLiteral("apd enable=1"));
+        QCOMPARE(zustand.lauf().value(), FlexApdLauf::Aktiv);
+    }
+
+    void nachDemTrennenIstDerLaufVergessen()
+    {
+        // Die naechste Maschine meldet vielleicht gar keinen.
+        FlexApdState zustand;
+        fuettere(zustand, QStringLiteral("apd state=ACTIVE"));
+        zustand.clear();
+        QVERIFY(!zustand.lauf().has_value());
+        QVERIFY(!zustand.kurveTraegt());
+    }
+
     // ── Falle 2: die Maschine schickt Teilmeldungen ──────────────────
     //
     // Nach einem `apd sampler`-Befehl kam

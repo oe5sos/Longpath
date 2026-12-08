@@ -53,6 +53,15 @@
 //                 those live instead of owning a second, divergent copy.
 //                 Baud rate and reverse-polarity have no Thetis/SliceModel
 //                 equivalent and remain decoder-local settings.
+//   2026-12-01 -- Rauschsperre (Longpath-eigen, OE5SOS, KI-gestuetzt):
+//                 Zuversicht und Lock hingen an EINER Momentaufnahme von
+//                 max(mark,space)/(mark+space) -- Rauschen streute damit
+//                 ueber 3 dB, und es erschien Zeichensalat. Jetzt ein
+//                 geglaettetes Mass dafuer, wie sehr EIN Ton herrscht
+//                 (m_guete, 250 ms): bei RTTY ist stets einer an und der
+//                 andere aus, bei Rauschen sind beide gleich. Dieselbe
+//                 Idee wie die Rauschsperre von fldigi (Signal gegen den
+//                 Boden des gerade stillen Tons).
 // =================================================================
 
 #pragma once
@@ -87,6 +96,18 @@ public:
     int   shiftHz()         const { return m_shiftHz; }
     float baudRate()        const { return m_baudRate; }
     bool  reversePolarity() const { return m_reverse; }
+    /// Wie viele Proben noch auf den Arbeitsfaden warten (2026-12-01).
+    /// Fuer Pruefstaende: sie fuettern schneller als Echtzeit und duerfen
+    /// den Ring (vier Sekunden) nicht ueberlaufen lassen -- sonst setzt
+    /// der Dekoder zurueck und liest an der Naht ein Zeichen Salat.
+    int   ausstehendeProben() const;
+
+    /// Ab hier gilt ein Signal als „LOCK" (geglaettetes Mass, dB).
+    /// Gemessen in tst_rtty_rauschsperre: Rauschen allein bleibt unter
+    /// 1 dB (Zuversicht <= 0,55), RTTY ab 0 dB liegt bei >= 0,58, im
+    /// Mittel 0,66 (2,9 dB). 1,76 dB = Zuversicht 0,60, dieselbe Grenze
+    /// wie die Vorgabe der Rauschsperre im Fenster.
+    static constexpr float kLockSchwelleDb = 1.76f;
 
 public slots:
     void feedAudio(const float* interleavedStereo, int frames);
@@ -142,7 +163,7 @@ private:
     static constexpr int    kRingCapacity = static_cast<int>(kSampleRate) * sizeof(float) * 4;
 
     QThread*   m_workerThread{nullptr};
-    QMutex     m_bufMutex;
+    mutable QMutex m_bufMutex;
     QByteArray m_ringBuf;
 
     std::atomic<bool>  m_running{false};
@@ -160,6 +181,9 @@ private:
     BiquadState  m_spaceState;
     double       m_markEnv{};
     double       m_spaceEnv{};
+    // Geglaettete Ton-Herrschaft |m-s|/(m+s), 0 = Rauschen, 1 = reiner
+    // Ton (2026-12-01). Siehe die Historie oben.
+    double       m_guete{};
 };
 
 } // namespace Longpath

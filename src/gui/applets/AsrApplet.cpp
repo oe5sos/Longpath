@@ -18,6 +18,10 @@
 #include "asr/AsrService.h"
 #include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+
+#include <QDir>
 
 #include <QActionGroup>
 #include <QPointer>
@@ -29,6 +33,8 @@
 #include <QScrollBar>
 #include <QTime>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace Longpath {
 
@@ -54,6 +60,24 @@ AsrApplet::AsrApplet(RadioModel* model, QWidget* parent)
     m_status->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     head->addWidget(m_status, 1);
     root->addLayout(head);
+
+    // Die gelesenen Rufzeichen, zum Anklicken. Ein Label mit Umbruch
+    // statt einer Knopfreihe: es passt sich jeder Breite an und ragt
+    // nie hinaus (Grundregel vom 2026-12-01).
+    m_calls = new QLabel(this);
+    m_calls->setObjectName(QStringLiteral("asrCalls"));
+    m_calls->setTextFormat(Qt::RichText);
+    m_calls->setWordWrap(true);
+    m_calls->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    m_calls->setFont([this] { QFont f = font(); f.setPixelSize(Style::kFontSmall); return f; }());
+    m_calls->setStyleSheet(QStringLiteral("QLabel { background: transparent; color: %1; }")
+                               .arg(Style::role("text-scale", Style::kTextScale)));
+    connect(m_calls, &QLabel::linkActivated, this, [this](const QString& link) {
+        emit callsignPicked(link);
+    });
+    root->addWidget(m_calls);
+    m_uhr.start();
+    setBekannteRufzeichen(RufzeichenLeser::ladeScp(scpPfad()));
 
     m_text = new QPlainTextEdit(this);
     m_text->setReadOnly(true);
@@ -187,7 +211,153 @@ QMenu* AsrApplet::baueOptionsMenue(QWidget* parent)
             emit languageChanged(code);
         });
     }
+
+    // ── Rufzeichen (2026-12-02) ─────────────────────────────────────
+    menu->addSection(tr("Callsigns"));
+    const struct {
+        const char* schluessel;
+        QString label;
+    } schalterZeilen[] = {
+        {"AsrCallsigns", tr("Show callsigns read from the transcript")},
+        {"AsrSpotRunner", tr("Spot the station calling CQ")},
+    };
+    for (const auto& z : schalterZeilen) {
+        const QString key = QString::fromLatin1(z.schluessel);
+        QAction* a = menu->addAction(z.label);
+        a->setCheckable(true);
+        a->setChecked(schalter(z.schluessel));
+        a->setData(key);
+        connect(a, &QAction::toggled, this, [this, key](bool on) {
+            AppSettings::instance().setValue(key, on ? QStringLiteral("True")
+                                                     : QStringLiteral("False"));
+            zeichneRufzeichenZeile();
+        });
+    }
     return menu;
+}
+
+bool AsrApplet::schalter(const char* schluessel)
+{
+    return AppSettings::instance()
+               .value(QString::fromLatin1(schluessel), QStringLiteral("True"))
+               .toString().compare(QStringLiteral("True"), Qt::CaseInsensitive) == 0;
+}
+
+QString AsrApplet::scpPfad()
+{
+    const QString eigen = AppSettings::instance()
+                              .value(QStringLiteral("AsrScpPath"), QString())
+                              .toString().trimmed();
+    if (!eigen.isEmpty()) { return eigen; }
+    return QDir(AppSettings::dataDir()).filePath(QStringLiteral("MASTER.SCP"));
+}
+
+void AsrApplet::setBekannteRufzeichen(const QSet<QString>& calls)
+{
+    m_regel.setBekannte(calls);
+    m_bekannteAnzahl = static_cast<int>(calls.size());
+    zeichneRufzeichenZeile();
+}
+
+double AsrApplet::hoerFrequenzKhz() const
+{
+    // Die aktive Scheibe: MainWindow greift den Ton an ihr ab
+    // (setAsrEnabled). Ohne Geraet bleibt es bei 0 — die Regeln zaehlen
+    // dann trotzdem, nur eine Meldung gibt es ohne Frequenz nicht.
+    if (!m_model) { return 0.0; }
+    const SliceModel* slice = m_model->activeSlice();
+    return slice ? slice->frequency() / 1000.0 : 0.0;
+}
+
+namespace {
+QString zeilenText(const RufzeichenLeser::Mitschrift::Gehoert& g)
+{
+    QString t = g.cqRufer ? QStringLiteral("CQ %1").arg(g.call) : g.call;
+    if (g.bekannt) { t += QStringLiteral(" ✓"); }
+    if (g.cqRufer && g.lesungen > 1) { t += QStringLiteral(" ×%1").arg(g.lesungen); }
+    return t;
+}
+}  // namespace
+
+QString AsrApplet::rufzeichenZeile() const
+{
+    QStringList teile;
+    for (const auto& g : m_zuletzt) { teile << zeilenText(g); }
+    return teile.join(QStringLiteral(" · "));
+}
+
+void AsrApplet::zeichneRufzeichenZeile()
+{
+    if (!m_calls) { return; }
+    const bool an = schalter("AsrCallsigns");
+    m_calls->setVisible(an);
+    if (!an) { return; }
+
+    m_calls->setToolTip(
+        m_bekannteAnzahl > 0
+            ? tr("Callsigns read from the transcript, newest first. CQ = heard calling CQ, "
+                 "✓ = in MASTER.SCP (%1 calls). Click one to take it into the logbook.")
+                  .arg(m_bekannteAnzahl)
+            : tr("Callsigns read from the transcript, newest first. CQ = heard calling CQ. "
+                 "Click one to take it into the logbook. No MASTER.SCP found at %1, so no "
+                 "callsign can be confirmed.").arg(scpPfad()));
+
+    if (m_zuletzt.isEmpty()) {
+        m_calls->setText(QStringLiteral("—"));
+        return;
+    }
+    // Bekannte in der Textfarbe, unbekannte gedaempft: ein Rufzeichen
+    // ausserhalb der Liste ist oefter verlesen als echt (2026-11-11).
+    const QString hell = Style::role("text", Style::kTextPrimary);
+    const QString matt = Style::role("text-scale", Style::kTextScale);
+    QStringList teile;
+    for (const auto& g : m_zuletzt) {
+        teile << QStringLiteral("<a href=\"%1\" style=\"color:%2; text-decoration:none;\">%3</a>")
+                     .arg(g.call.toHtmlEscaped(), g.bekannt ? hell : matt,
+                          zeilenText(g).toHtmlEscaped());
+    }
+    m_calls->setText(teile.join(QStringLiteral(" · ")));
+}
+
+void AsrApplet::verarbeite(const QString& text, float confidence, double khz, double tSek)
+{
+    if (!schalter("AsrCallsigns")) { return; }
+
+    // Eine andere Frequenz ist eine andere Station: von vorn.
+    if (std::abs(khz - m_letzteKhz) > RufzeichenLeser::Mitschrift::kPoolKhz) {
+        m_regel.reset();
+        m_zuletzt.clear();
+    }
+    m_letzteKhz = khz;
+
+    const auto erg = m_regel.feed(tSek, text, confidence, khz);
+    // Das eigene Rufzeichen ist kein Fund: die Gegenstation nennt es
+    // bei jedem Durchgang.
+    const QString eigenes = AppSettings::instance()
+                                .value(QStringLiteral("User/Callsign"), QString())
+                                .toString().trimmed().toUpper()
+                                .section(QLatin1Char('/'), 0, 0);
+    auto istEigenes = [&](const QString& call) {
+        return !eigenes.isEmpty() && call.section(QLatin1Char('/'), 0, 0) == eigenes;
+    };
+    for (const auto& g : erg.gehoert) {
+        if (istEigenes(g.call)) { continue; }
+        // Jedes Rufzeichen steht einmal in der Zeile, mit seinem
+        // juengsten Stand vorn.
+        for (int i = static_cast<int>(m_zuletzt.size()) - 1; i >= 0; --i) {
+            if (m_zuletzt[i].call == g.call) { m_zuletzt.removeAt(i); }
+        }
+        m_zuletzt.prepend(g);
+    }
+    constexpr int kHoechstens = 8;
+    while (m_zuletzt.size() > kHoechstens) { m_zuletzt.removeLast(); }
+    zeichneRufzeichenZeile();
+
+    if (schalter("AsrSpotRunner") && khz > 0.0) {
+        for (const QString& call : erg.spots) {
+            if (!istEigenes(call)) { emit runnerSpotted(call, khz); }
+        }
+    }
 }
 
 void AsrApplet::openExtendedSettings()
@@ -211,6 +381,8 @@ void AsrApplet::appendLine(const QString& text, float confidence)
                                 .arg(confidence, 0, 'f', 2));
     m_text->verticalScrollBar()->setValue(
         m_text->verticalScrollBar()->maximum());
+
+    verarbeite(text, confidence, hoerFrequenzKhz(), m_uhr.elapsed() / 1000.0);
 }
 
 void AsrApplet::setStatus(const QString& s, const QString& colour)

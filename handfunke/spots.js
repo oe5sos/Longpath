@@ -162,10 +162,6 @@ export function ft8Liste(zeilen, dialHz) {
   const je = new Map();
   for (const z of zeilen) {
     if (!z || !z.ruf || z.quelle !== FT8_QUELLE || !FT8_MODI.includes(z.mode)) continue;
-    // Nur was im Tonfenster um die Skala liegt (2026-11-30): nach einem
-    // Bandwechsel standen sonst die Funde vom alten Band mit Abstaenden wie
-    // „+10424412 Hz" in der Liste. FT8/FT4 liegen 0..4000 Hz ueber der Skala.
-    if (dialHz > 0 && (z.hz - dialHz < -500 || z.hz - dialHz > 5000)) continue;
     const alt = je.get(z.ruf);
     if (alt && alt.alterSek <= z.alterSek) continue;
     je.set(z.ruf, {

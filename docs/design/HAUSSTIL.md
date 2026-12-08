@@ -64,8 +64,7 @@ Grautöne sind **neutral**, nie blaustichig. Die bisherige Palette
 
 | Rolle | Wert |
 |---|---|
-| Auswahl (Listen, Zellen) | Füllung `linear-gradient(#254a72, #1e3d5f)`, Rahmen `#2f5c86`, Text `#cfe2f5` |
-| Aktivierter Schalter | gelb: `kPlusTop` → `kPlusBottom`, Rahmen `kPlusBorder`, Text `kTxKeyText` |
+| Auswahl | Füllung `linear-gradient(#254a72, #1e3d5f)`, Rahmen `#2f5c86`, Text `#cfe2f5` |
 | Messwert / Kurve | `#c2924f` |
 | Warnung / Grenze | `#a8853f` |
 | Bestätigt | `#6fa384` |
@@ -181,13 +180,7 @@ Versenkt (liegt IN der Fläche — Felder, Rinnen, Häkchen, Zeichenflächen)
 
 Auswahl (genau eine Farbe für „gewählt")
   Verlauf #2f5f92 → #1e3d5f, Rahmen #3d78b0, Text #dbe9f8.
-    Liste in kComboStyle  Zellen in tableStyle()
-
-Aktivierter Schalter (Betreiber 2026-11-28: „ALLE pillen, die aktiviert
-sind, sollen gelb werden" — vorher war „an" kaum zu erkennen)
-    aktivGelb()  und darüber blue-, green-, quiet-, amberCheckedStyle(),
-    dspToggleStyle(), CommandBar::pillStyle().
-    Ausgenommen: MOX/TUNE (txKeyStyle, Messing) und Rot für Gefahr.
+    blueCheckedStyle()  Liste in kComboStyle  Zellen in tableStyle()
 
 Platte (Panel, Gruppe, schwebendes Fenster)
   Verlauf #17171b → #0e0e10, Rahmen kBorder mit Lichtkante, Radius 10.

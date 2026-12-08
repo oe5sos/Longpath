@@ -15,8 +15,6 @@ import { Sendetasten, SENDEN, TUNE, ablehnText } from './sendetaste.js';
 import { Zeichenbremse } from './ton-vorrang.js';
 import { bildIstAlt } from './aufwachen.js';
 import { desktopStarten } from './desktop.js';
-import { listeLesen, istLesen, pillenText, fehlerText as antFehlerText,
-         ALT_HINWEIS, WARTE_MS as ANT_WARTE_MS } from './antenne.js';
 import { zeiger as zeigerBauen, sEinheiten, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
 import { standLesen, zustandText, fehlerText as rotorFehlerText,
          peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung as RotorSicherung,
@@ -33,9 +31,6 @@ window.__link = link;
 const BAENDER = [
   { n: '160', von: 1810000,  bis: 2000000,  mitte: 1840000 },
   { n: '80',  von: 3500000,  bis: 3800000,  mitte: 3700000 },
-  // 60 m: Grenzen wie Longpath (src/models/Band.cpp:89, 5330–5410 kHz),
-  // Mitte auf der FT8-Frequenz 5357 kHz, dort ist am meisten los.
-  { n: '60',  von: 5330000,  bis: 5410000,  mitte: 5357000 },
   { n: '40',  von: 7000000,  bis: 7200000,  mitte: 7100000 },
   { n: '30',  von: 10100000, bis: 10150000, mitte: 10120000 },
   { n: '20',  von: 14000000, bis: 14350000, mitte: 14200000 },
@@ -72,7 +67,6 @@ const state = {
   audioRate: 12000,          // ausgehandelt; 48000 wäre Faktor 16 teurer
   spanneHz: 48000,           // gezeigte Bandbreite; 0 = alles
   bildHalten: false,         // Bild einfrieren, solange abgestimmt wird
-  wischZielHz: null,         // wohin der Finger gerade abstimmt (Kopfzeile)
   wischVersatzPx: 0,         // wie weit der Finger von der Mitte weg ist
   wfBoden: null,             // geglaetteter Rauschboden des Wasserfalls (dBm)
   // null = noch nicht versucht, true = 'playback' gesetzt, false = Behelf.
@@ -500,85 +494,48 @@ function dspTippen(art) {
   link.send(`${cmd}:${t},${an ? 'false' : 'true'}`);
 }
 
-// „…" am Telefon: klappt eine Pillenreihe auf alle Eintraege auf, ein
-// zweiter Tipp (oder eine Wahl) klappt sie wieder zu.
-const BREIT_MQ = window.matchMedia('(min-width: 900px)');
-BREIT_MQ.addEventListener('change', () => { letzteModi = ''; $('bands').dataset.schl = ''; zeichneBedienung(); });
-function mehrPille(offen, umschalten) {
-  const el = document.createElement('div');
-  el.className = 'chip more' + (offen ? ' offen' : '');
-  el.textContent = offen ? '‹' : '…';
-  el.setAttribute('aria-label', offen ? 'Weniger' : 'Alle');
-  el.onclick = umschalten;
-  return el;
-}
-
 function zeichneBedienung() {
   const s = link.st;
 
   // Betriebsarten — die Liste kommt vom Server (modulations_list), nicht
   // von mir. Sonst zeigt die Seite Betriebsarten, die das Geraet nicht hat.
-  // Am Telefon fuenf, „…" klappt alle auf (2026-11-29, vorher war „…" tot
-  // und DIGU/FM/CW unerreichbar); am Notebook stehen immer alle da.
-  const breit = BREIT_MQ.matches;
-  const alleModi = s.modes.length ? s.modes : ['lsb','usb','cw','digu','am'];
-  const modiOffen = breit || state.alleModi;
-  // Zugeklappt muss die aktive Betriebsart sichtbar bleiben: liegt sie
-  // hinter den ersten fuenf, nimmt sie den fuenften Platz.
-  const aktivM = (s.mode[state.trx] || '').toLowerCase();
-  let modi = modiOffen ? alleModi : alleModi.slice(0, 5);
-  if (!modiOffen && aktivM && !modi.some(m => m.toLowerCase() === aktivM)) {
-    const treffer = alleModi.find(m => m.toLowerCase() === aktivM);
-    if (treffer) { modi = modi.slice(0, 4).concat(treffer); }
-  }
-  const modiSchl = modi.join(',') + '|' + s.mode[state.trx] + '|' + modiOffen + breit;
+  const modi = (s.modes.length ? s.modes : ['lsb','usb','cw','digu','am']).slice(0, 5);
+  const modiSchl = modi.join(',') + '|' + s.mode[state.trx];
   if (modiSchl !== letzteModi) {
     letzteModi = modiSchl;
     $('modes').innerHTML = '';
-    $('modes').classList.toggle('alle', modiOffen && !breit);
     modi.forEach(m => {
       const el = document.createElement('div');
       el.className = 'chip' + (m.toLowerCase() === (s.mode[state.trx] || '').toLowerCase() ? ' on' : '');
       el.textContent = m.toUpperCase();
-      el.onclick = () => {
-        link.send(`modulation:${state.trx},${m.toLowerCase()}`);
-        if (state.alleModi) { state.alleModi = false; letzteModi = ''; zeichneBedienung(); }
-      };
+      el.onclick = () => link.send(`modulation:${state.trx},${m.toLowerCase()}`);
       $('modes').appendChild(el);
     });
-    if (!breit && alleModi.length > 5) {
-      $('modes').appendChild(mehrPille(state.alleModi, () => {
-        state.alleModi = !state.alleModi; letzteModi = ''; zeichneBedienung();
-      }));
-    }
+    const mehr = document.createElement('div');
+    mehr.className = 'chip more'; mehr.textContent = '…';
+    $('modes').appendChild(mehr);
   }
 
-  // Baender — am Telefon fuenf um das aktuelle herum, damit der Daumen
-  // nicht sucht; „…" klappt alle auf. Am Notebook stehen immer alle da.
+  // Baender — fuenf um das aktuelle herum, damit der Daumen nicht sucht.
   const hz = s.vfo[state.trx][0];
   const idx = Math.max(0, BAENDER.findIndex(b => hz >= b.von && hz <= b.bis));
-  const baenderOffen = breit || state.alleBaender;
   const von = Math.min(Math.max(0, idx - 2), BAENDER.length - 5);
-  const sicht = baenderOffen ? BAENDER : BAENDER.slice(von, von + 5);
-  const bandSchl = sicht.map(b => b.n).join(',') + '|' + idx + '|' + baenderOffen + breit;
+  const sicht = BAENDER.slice(von, von + 5);
+  const bandSchl = sicht.map(b => b.n).join(',') + '|' + idx;
   if (bandSchl !== $('bands').dataset.schl) {
     $('bands').dataset.schl = bandSchl;
     $('bands').innerHTML = '';
-    $('bands').classList.toggle('alle', baenderOffen && !breit);
     sicht.forEach(b => {
       const el = document.createElement('div');
       el.className = 'chip' + (hz >= b.von && hz <= b.bis ? ' on' : '');
-      // Breit wie Longpath mit Einheit („160m"); am Telefon fehlt der Platz.
-      el.textContent = breit ? b.n + 'm' : b.n;
-      el.onclick = () => { if (!bandDruecken(b)) { return; }
-        if (state.alleBaender) { state.alleBaender = false; $('bands').dataset.schl = ''; zeichneBedienung(); } };
+      el.textContent = b.n;
+      el.onclick = () => { if (!vfoSenden(b.mitte)) { return; }
+        wasserfallSchnitt(); letzteMitteHz = b.mitte; };
       $('bands').appendChild(el);
     });
-    if (!breit) {
-      $('bands').appendChild(mehrPille(state.alleBaender, () => {
-        state.alleBaender = !state.alleBaender; $('bands').dataset.schl = ''; zeichneBedienung();
-      }));
-    }
+    const mehr = document.createElement('div');
+    mehr.className = 'chip more'; mehr.textContent = '…';
+    $('bands').appendChild(mehr);
   }
 
   // Filter — die Breiten haengen an der Betriebsart.
@@ -600,9 +557,9 @@ function zeichneBedienung() {
       };
       $('filters').appendChild(el);
     });
-    // Kein „…" mehr: weitere Breiten kennt die Seite nicht, und eine Pille,
-    // die nichts tut, war genau der Fehler (2026-11-29). Feiner geht es
-    // mit den Filterkanten im Panadapter.
+    const mehr = document.createElement('div');
+    mehr.className = 'chip more'; mehr.textContent = '…';
+    $('filters').appendChild(mehr);
   }
 
   // Aufbereitung und AGC (2026-11-25) — Pillen wie am Mac: an = orange
@@ -618,8 +575,7 @@ function zeichneBedienung() {
       el.className = 'chip'; el.dataset.art = art;
       el.innerHTML = '<span class="pName"></span><span class="pWert"></span>';
       el.querySelector('.pName').textContent = art.toUpperCase();
-      el.onclick = () => { if (el.dataset.lang) { delete el.dataset.lang; return; } dspTippen(art); };
-      if (art === 'sql') { langDruecken(el, () => reglerOeffnen('sql')); }
+      el.onclick = () => dspTippen(art);
       $('dsp').appendChild(el);
     }
     for (const [m, t] of AGC_STUFEN) {
@@ -727,14 +683,17 @@ function zeichneKopf() {
         bd.style.left  = links.toFixed(2) + '%';
         bd.style.width = (rechts - links).toFixed(2) + '%';
         bd.style.display = 'block';
+        kantenSetzen(links, rechts, Math.min(pA, pB) >= 0, Math.max(pA, pB) <= 100);
       } else {
         // Schmaler als ein halbes Prozent: als Flaeche nicht mehr lesbar,
         // und ein Ein-Pixel-Band waere nur ein zweiter Strich neben dem
         // Abstimmstrich. Dann lieber nichts — weiter hineinzoomen hilft.
         bd.style.display = 'none';
+        kantenSetzen(null);
       }
     } else if (bd) {
       bd.style.display = 'none';
+      kantenSetzen(null);
     }
   }
 
@@ -742,32 +701,28 @@ function zeichneKopf() {
     const c = document.querySelector('.cursor');
     if (c) {
       // Waehrend des Haltens zeigt der Strich, wohin der Finger faehrt.
-      //
-      // Hier stand am Ende ein `return` -- es verliess die GANZE Funktion,
-      // und alles darunter (Frequenzzahl, Band, Spanne) stand beim Wischen
-      // still, bis der Finger losliess (gemessen 2026-11-30).
       if (state.bildHalten) {
         const b = $('scope').getBoundingClientRect().width || 1;
         // Dieselbe Richtung wie die Frequenz oben: der Zeiger folgt dem Finger.
         const anteil = 50 + (state.wischVersatzPx / b) * 100;
         c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
         c.style.opacity = '1';
+        return;
+      }
+      const mitte = link.st.dds[state.trx];
+      const vfo   = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
+      const spanne = bildSpanneHz(0);
+      if (mitte && vfo && spanne > 0) {
+        // 0 % ist der linke Rand, 100 % der rechte; die Mitte ist 50 %.
+        const anteil = 50 + ((vfo - mitte) / spanne) * 100;
+        // Am Rand stehenbleiben statt aus dem Bild zu laufen: ausserhalb
+        // waere er unsichtbar, und dann waere nicht zu sehen, dass die
+        // Frequenz den Ausschnitt verlassen hat.
+        c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
+        c.style.opacity = (anteil < 0 || anteil > 100) ? '0.35' : '1';
       } else {
-        const mitte = link.st.dds[state.trx];
-        const vfo   = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
-        const spanne = bildSpanneHz(0);
-        if (mitte && vfo && spanne > 0) {
-          // 0 % ist der linke Rand, 100 % der rechte; die Mitte ist 50 %.
-          const anteil = 50 + ((vfo - mitte) / spanne) * 100;
-          // Am Rand stehenbleiben statt aus dem Bild zu laufen: ausserhalb
-          // waere er unsichtbar, und dann waere nicht zu sehen, dass die
-          // Frequenz den Ausschnitt verlassen hat.
-          c.style.left = Math.max(0, Math.min(100, anteil)).toFixed(2) + '%';
-          c.style.opacity = (anteil < 0 || anteil > 100) ? '0.35' : '1';
-        } else {
-          c.style.left = '50%';
-          c.style.opacity = '1';
-        }
+        c.style.left = '50%';
+        c.style.opacity = '1';
       }
     }
   }
@@ -778,14 +733,9 @@ function zeichneKopf() {
     sp.textContent = hz ? (hz >= 1000 ? Math.round(hz / 1000) + ' kHz' : hz + ' Hz') : '';
   }
 
-  // Waehrend des Wischens die ZIELfrequenz, nicht die gemeldete (2026-11-30).
-  // Die Meldung kommt erst nach Drosselung und Rundweg zurueck -- ueber rv
-  // spuerbar spaeter --, und dann laeuft die Zahl dem Finger hinterher.
-  const kopfHz = (state.bildHalten && state.wischZielHz) ? state.wischZielHz
-                                                         : s.vfo[state.trx][0];
-  const [mhz, khz, hz] = hzText(kopfHz);
+  const [mhz, khz, hz] = hzText(s.vfo[state.trx][0]);
   $('hz').innerHTML = `${mhz}<span class="khz">${khz}</span><span class="dez">${hz}</span>`;
-  $('band').textContent = bandFuer(kopfHz);
+  $('band').textContent = bandFuer(s.vfo[state.trx][0]);
 
   // ── Das S-Meter darf nicht weiterzeigen, wenn niemand mehr misst ───────
   //
@@ -962,15 +912,6 @@ const STOPS_LONGPATH = [[0,[0,6,70]],[.22,[0,24,140]],[.42,[0,90,225]],[.58,[0,1
                         [.74,[30,222,100]],[.90,[222,232,40]],[1,[255,255,232]]];
 const STOPS_BLAU     = STOPS_LONGPATH;
 const STOPS = WASSERFALL_BLAU ? STOPS_BLAU : STOPS_LONGPATH;
-// Notebook wie Longpath am Mac (2026-11-30, Betreiber: die App am MacBook
-// „sieht grafisch anders aus"). Martins Longpath steht auf
-// DisplayWfColorScheme=0 = WfColorScheme::Default, die Stufen aus
-// SpectrumWidget.cpp kDefaultStops (nach AetherSDR): schwarz, dunkelblau,
-// blau, cyan, gruen, gelb, rot. Handy und Tablet behalten ihre Rampe.
-const STOPS_NB = [[0,[0,0,0]],[.15,[0,0,128]],[.30,[0,64,255]],[.45,[0,200,255]],
-                  [.60,[0,220,0]],[.80,[255,255,0]],[1,[255,0,0]]];
-let rampeStops = STOPS;
-const istNb = () => document.body.classList.contains('nb');
 
 // Flaechen aus EINER Quelle: die Panadapter-Flaeche steht im Stilblatt
 // (--pan-bg, von data-wasserfall geschaltet), der leere Wasserfall ist der
@@ -979,22 +920,11 @@ const istNb = () => document.body.classList.contains('nb');
 const PAN_BG = getComputedStyle(document.documentElement)
                  .getPropertyValue('--pan-bg').trim() || '#08080a';
 const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
-// Spanne des Wasserfalls wie Longpaths Wasserfall-AGC (SpectrumWidget.cpp,
-// m_wfAgcRunMin/Max): unten unter dem Rauschboden, oben am geglaetteten
-// Staerksten -- der lauteste Traeger erreicht das Rot der Rampe, das Rauschen
-// liegt im Blau. Vorher: Boden + 42 dB fest, dort kam fast nichts ins Rot.
-// Mindestens 30 dB, damit ein leeres Band nicht bunt wird.
-function wfSpanne() {
-  const lo = state.wfBoden - 10;
-  const ueber = state.hfAbstand === null ? 32 : state.hfAbstand - 2;
-  return [lo, state.wfBoden + Math.max(20, ueber)];
-}
 function rampe(t) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const S = rampeStops;
-  for (let i = 1; i < S.length; i++) {
-    if (t <= S[i][0]) {
-      const [a, ca] = S[i - 1], [b, cb] = S[i], k = (t - a) / (b - a);
+  for (let i = 1; i < STOPS.length; i++) {
+    if (t <= STOPS[i][0]) {
+      const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i], k = (t - a) / (b - a);
       return [ca[0] + (cb[0]-ca[0])*k, ca[1] + (cb[1]-ca[1])*k, ca[2] + (cb[2]-ca[2])*k];
     }
   }
@@ -1081,17 +1011,8 @@ function wasserfallSchieben(dHz) {
  *  Aenderung, ganz gleich woher sie kam. */
 let letzteMitteHz = null;
 function mitteVerfolgen() {
-  // Die BILDmitte (dds:), nicht die Abstimmfrequenz (2026-11-30). Bei
-  // Longpath ist das dasselbe -- es fuehrt die Mitte der Abstimmung nach.
-  // Die Flex nicht: ihre Mitte steht, und die Bruecke rueckt sie nur ab und
-  // zu nach. Mit der Abstimmfrequenz schob die App den Wasserfall bei jedem
-  // Schritt, obwohl das Bild stand, und schnitt ihn bei groesseren Spruengen
-  // ganz ab. Betreiber: „sobald ich ein bisschen nach rechts und links drehe
-  // verschwindet immer kurz das bild". Ohne dds: bleibt es bei der
-  // Abstimmfrequenz.
   const v = link.st.vfo[state.trx];
-  const d = link.st.dds ? link.st.dds[state.trx] : null;
-  const jetzt = d || (v ? v[0] : null);
+  const jetzt = v ? v[0] : null;
   if (jetzt === null) { return; }
   if (letzteMitteHz === null) { letzteMitteHz = jetzt; return; }
   if (jetzt === letzteMitteHz) { return; }
@@ -1135,38 +1056,8 @@ link.addEventListener('iq', (e) => {
   hatSpektrum = true;
 });
 
-/** Frequenzskala unter dem Spektrum (Notebook, wie Longpath). */
-function frequenzSkala(W, y0, h) {
-  const mitte = link.st.dds[state.trx];
-  const spanne = bildSpanneHz(0);
-  panCtx.fillStyle = '#0d1014'; panCtx.fillRect(0, y0, W, h);
-  panCtx.fillStyle = 'rgba(138,143,150,.25)'; panCtx.fillRect(0, y0, W, 1);
-  if (!mitte || !(spanne > 0)) { return; }
-  const schritte = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
-  const schritt = schritte.find((st) => spanne / st <= 9) || 100000;
-  const von = mitte - spanne / 2;
-  panCtx.font = '10px ui-monospace,Menlo,monospace';
-  panCtx.textAlign = 'center';
-  for (let f = Math.ceil(von / schritt) * schritt; f <= von + spanne; f += schritt) {
-    const x = Math.round((f - von) / spanne * W) + .5;
-    panCtx.fillStyle = 'rgba(138,143,150,.45)'; panCtx.fillRect(x, y0 + 1, 1, 4);
-    const dez = schritt < 1000 ? 4 : 3;
-    panCtx.fillStyle = '#c8ccd2';
-    if (x > 20 && x < W - 20) { panCtx.fillText((f / 1e6).toFixed(dez), x, y0 + h - 4); }
-  }
-  panCtx.textAlign = 'left';
-}
-
 function zeichneBild() {
-  const W = panBreite;
-  // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
-  // Kurve endet darueber.
-  const nb = istNb();
-  // Ueberall Longpaths Default-Rampe mit Rot oben (2026-12-02, Betreiber:
-  // „das rot im wasserfall usw. geht auch ab"). Vorher nur am Notebook.
-  rampeStops = STOPS_NB;
-  const SKALA = nb ? 18 : 0;
-  const H = panHoehe - SKALA;
+  const W = panBreite, H = panHoehe;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
 
   // Ohne Gerät kommt kein I/Q. Das muss dastehen, statt dass der Bediener
@@ -1282,9 +1173,11 @@ function zeichneBild() {
     }
   }
 
-  // Ohne Fuellung, ueberall: Martins Longpath hat DisplayPanFill=False.
-  // Bis 2026-12-02 hatten Handy und Tablet eine blaue Fuellung und eine
-  // hellblaue Kurve (Betreiber: „fast 1:1 das gleiche wie bei longpath").
+  const g = panCtx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(0,150,255,.62)'); g.addColorStop(1, 'rgba(0,70,190,.28)');
+  panCtx.beginPath(); panCtx.moveTo(0, H);
+  for (let x = 0; x < W; x++) panCtx.lineTo(x, y(spitze[x]));
+  panCtx.lineTo(W, H); panCtx.closePath(); panCtx.fillStyle = g; panCtx.fill();
 
   panCtx.beginPath();
   for (let x = 0; x < W; x++) {
@@ -1292,27 +1185,12 @@ function zeichneBild() {
     x ? panCtx.lineTo(x, yy) : panCtx.moveTo(x, yy);
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
-  // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
-  panCtx.strokeStyle = '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
+  panCtx.strokeStyle = '#8fd8ff'; panCtx.lineWidth = 1; panCtx.stroke();
 
   panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
-  if (nb) {
-    // S-Skala rechts wie in Longpath: S9 = -73 dBm, 6 dB je S-Stufe.
-    panCtx.textAlign = 'right';
-    const marken = [['S1', -121], ['S3', -109], ['S5', -97], ['S7', -85], ['S9', -73],
-                    ['+10', -63], ['+20', -53], ['+40', -33]];
-    for (const [t, db] of marken) {
-      const yy = y(db);
-      // Oben rechts liegt der Schrittkasten (gut 40 px): dort keine Marke.
-      if (yy > 46 && yy < H - 2) { panCtx.fillText(t, W - 4, yy + 3); }
-    }
-    panCtx.textAlign = 'left';
-    frequenzSkala(W, H, SKALA);
-  } else {
-    for (let i = 0; i <= 3; i++) {
-      const db = Math.round(hi - (hi - lo) * i / 3);
-      panCtx.fillText(String(db), 3, 10 + i * (H - 14) / 3);
-    }
+  for (let i = 0; i <= 3; i++) {
+    const db = Math.round(hi - (hi - lo) * i / 3);
+    panCtx.fillText(String(db), 3, 10 + i * (H - 14) / 3);
   }
 
   // ── Spots ───────────────────────────────────────────────────────────────
@@ -1433,7 +1311,7 @@ function zeichneBild() {
   // Raumbild: dieselben Zeilen, nur anders gezeigt. Die Spanne ist die
   // des Wasserfalls, damit beide Ansichten dasselbe Band zeigen.
   if (raumZeigen && raumbild) {
-    const [rLo, rHi] = wfSpanne();
+    const rLo = state.wfBoden - 3, rHi = rLo + 42;
     while (neueZeilen > 0) {
       neueZeilen--;
       raumbild.zeileAufnehmen(spitze.subarray ? spitze.subarray(0, W) : spitze);
@@ -1464,7 +1342,7 @@ function zeichneBild() {
     // und wäre kaum zu sehen. Am Pult haben Panadapter und Wasserfall aus
     // demselben Grund getrennte Regler; hier nehmen wir den Rauschboden plus
     // 55 dB, was in der Praxis vom Grundrauschen bis zum lauten Träger reicht.
-    const [wfLo, wfHi] = wfSpanne();
+    const wfLo = state.wfBoden - 3, wfHi = wfLo + 42;
     const d = zeile.data;
     for (let x = 0; x < wf.width; x++) {
       const db = spitze[Math.min(W - 1, Math.floor((x + 0.5) * W / wf.width))];
@@ -1478,15 +1356,7 @@ function zeichneBild() {
     // Farbe bekommt, steht von Anfang an der Rauschboden da (die Rampe).
     if (wfLeer) {
       wfLeer = false;
-      if (nb) {
-        // Notebook wie Longpath (2026-11-30): leer (schwarz) anfangen. Die
-        // erste Zeile ueber den ganzen Puffer zu strecken ergab an der Flex
-        // (12 Bilder/s) eine Minute lang senkrechte Streifen, die aussahen
-        // wie Signale.
-        wfCtx.fillStyle = '#000'; wfCtx.fillRect(0, 1, wf.width, wf.height - 1);
-      } else {
-        wfCtx.drawImage(wf, 0, 0, wf.width, 1, 0, 1, wf.width, wf.height - 1);
-      }
+      wfCtx.drawImage(wf, 0, 0, wf.width, 1, 0, 1, wf.width, wf.height - 1);
     }
     wfDreck = true;
   }
@@ -1817,19 +1687,6 @@ async function tonStarten() {
 // irgendwo auf der Seite bleibt zusaetzlich — sie schadet nicht und hilft
 // dem, der ohnehin tippt.
 $('tonAn').addEventListener('click', async () => {
-  // Steht ein alter Kontext still (iOS: 'interrupted' nach Anruf oder
-  // fremder Ton-App, oder 'suspended' nach langem Schlaf), weckt ihn ein
-  // resume() oft nicht mehr -- und tonStarten() stieg wegen state.node
-  // sofort aus: der Knopf blieb "TON EIN", egal wie oft man tippte
-  // (Martin 2026-12-01: "ton liess sich am handy nicht einschalten").
-  // Darum: alten Kontext weg und im SELBEN Tippen neu aufbauen. Das muss
-  // vor jedem await geschehen, sonst ist die Berechtigung des Tippens weg.
-  if (state.audio && state.audio.state !== 'running') {
-    const alt = state.audio;
-    try { alt.close(); } catch (e) { /* ohnehin tot */ }
-    state.audio = null; state.node = null; state.gain = null;
-    state.tonStartLaeuft = false;
-  }
   await tonStarten();
   zeichneTonKnopf();
   // Nach dem Tippen melden: das ist der Augenblick, in dem sich
@@ -1920,30 +1777,6 @@ reglerBinden('afTrack', (p) => {
 });
 reglerBinden('pwrTrack', (p) => link.send(`drive:${state.trx},${p}`));
 
-// ── Lautsprecher der Station (2026-11-30) ───────────────────────────────────
-// AF oben regelt nur das Telefon. Dieser Knopf schaltet am Mac den
-// Hauptausgang stumm -- derselbe Schalter wie der Lautsprecherknopf dort.
-// Der Ton zur App zweigt in Longpath VOR diesem Schalter ab und laeuft
-// weiter. Gezeigt wird nur, was Longpath meldet (`mute:`); bis zur ersten
-// Meldung ist der Zustand unbekannt, dann bleibt der Knopf ruhig.
-$('stationLs').addEventListener('click', () => {
-  const stumm = link.st.stationStumm === true;
-  link.send(`mute:${stumm ? 'false' : 'true'}`);
-});
-function stationLsZeichnen() {
-  const el = $('stationLs');
-  const stumm = link.st.stationStumm === true;
-  if (el.classList.contains('stumm') !== stumm) {
-    el.classList.toggle('stumm', stumm);
-    el.setAttribute('aria-label', stumm ? 'Lautsprecher der Station wieder einschalten'
-                                        : 'Lautsprecher der Station stummschalten');
-  }
-}
-link.addEventListener('state', stationLsZeichnen);
-// Beim Verbinden einmal fragen: im Anmeldeschwall steht `mute:` nicht
-// verlaesslich.
-link.addEventListener('ready', () => link.send('mute'));
-
 // ── Abstimmen durch Wischen im Spektrum ─────────────────────────────────────
 // Eine Wischbewegung verschiebt die Frequenz um so viele Hertz, wie sie
 // Bildpunkte zuruecklegt — bezogen auf die tatsaechliche Abtastrate.
@@ -2010,26 +1843,107 @@ $('scope').addEventListener('pointermove', (e) => {
   // beim Umbau die alte Richtung stehen lassen.
   const neu = Math.round((wischHz + weg * proPixel) / raster) * raster;
   wischZiel = neu;
-  state.wischZielHz = neu;
   // Wie weit der Strich vom Bildmittelpunkt weg ist, in Bildpunkten.
   state.wischVersatzPx = weg;
-  // Strich und Zahl folgen dem Finger SOFORT, nicht erst der naechsten
-  // Meldung von Longpath (2026-11-30).
-  zeichneKopf();
   const jetzt = performance.now();
   if (jetzt - wischLetzt < kWischAbstandMs) return;
   wischLetzt = jetzt;
   vfoSenden(neu);
 });
-// ── Filterkanten: NICHT ziehbar (2026-11-30) ─────────────────────────────────
+// ── Filterkanten ziehen (2026-11-25) ─────────────────────────────────────────
 //
-// Vom 25.11. bis heute liessen sich die Kanten des Durchlasses im Bild
-// ziehen. Betreiber am 2026-11-30: „durch klicken am wasserfall ändert sich
-// nur die bandbreite. bandbreite soll sich bei der app nur mit den pillen
-// verändern lassen." Ein SSB-Durchlass ist am Telefon schmaler als zwei
-// Griffe zusammen; jeder Zug im Bild traf eine Kante statt abzustimmen.
-// Die Bandbreite stellen jetzt nur noch die Filterpillen. Das ganze Bild
-// gehoert dem Abstimmen.
+// Wie „Bandwidth Filter" am Mac: die Kanten des Durchlasses lassen sich mit
+// Finger oder Maus verschieben. Gesendet wird `rx_filter_band:<rx>,<lo>,<hi>`
+// (TciProtocol::handleRxFilterBandCommand), gedrosselt wie das Abstimmen, und
+// beim Loslassen der letzte Stand. Angezeigt wird weiter nur, was Longpath
+// zurueckmeldet — waehrend des Ziehens laeuft das Schild mit der Breite vor.
+//
+// Die Griffe sind eigene Elemente und halten ihre Beruehrungen von der
+// Abstimmgeste darunter fern (wie der Feinschritt). Sie liegen nur dort, wo
+// die Kante im Bild ist; eine Kante ausserhalb des Ausschnitts hat keinen Griff.
+const kKanteMinHz = 50;          // schmaler wird kein Durchlass
+let kanteZug = null;             // { welche, lo, hi, gespiegelt, letzt }
+function kantenSetzen(links, rechts, loSicht, hiSicht) {
+  const a = $('kanteLo'), b = $('kanteHi');
+  if (links === null || links === undefined) {
+    if (!kanteZug) { a.style.display = 'none'; b.style.display = 'none'; }
+    return;
+  }
+  a.style.left = links.toFixed(2) + '%';
+  b.style.left = rechts.toFixed(2) + '%';
+  a.style.display = loSicht ? 'block' : 'none';
+  b.style.display = hiSicht ? 'block' : 'none';
+}
+// Hertz neben der Abstimmfrequenz an einer Bildstelle (wie der Durchlass oben).
+function versatzAnStelle(clientX) {
+  const r = $('scope').getBoundingClientRect();
+  const mitte = link.st.dds[state.trx];
+  const vfo = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
+  const spanne = bildSpanneHz(0);
+  if (!r.width || !mitte || !vfo || !(spanne > 0)) { return null; }
+  const hz = mitte + ((clientX - r.left) / r.width - 0.5) * spanne - vfo;
+  const raster = spanne <= 24000 ? 10 : 50;
+  return Math.round(hz / raster) * raster;
+}
+function breiteText(hz) {
+  return hz >= 1000 ? (hz / 1000).toFixed(hz % 1000 === 0 ? 1 : 2).replace(/0$/, '') + ' kHz' : hz + ' Hz';
+}
+function kanteSenden(zug, endgueltig) {
+  const jetzt = performance.now();
+  if (!endgueltig && jetzt - zug.letzt < kWischAbstandMs) { return; }
+  zug.letzt = jetzt;
+  // Zurueck in die Schreibweise des Servers: hat er die unteren Seitenbaender
+  // positiv gemeldet, zeigt die Seite sie gespiegelt -- dann auch so zurueck.
+  const lo = zug.gespiegelt ? -zug.hi : zug.lo;
+  const hi = zug.gespiegelt ? -zug.lo : zug.hi;
+  if (zug.gesendet === lo + ',' + hi) { return; }
+  zug.gesendet = lo + ',' + hi;
+  link.send(`rx_filter_band:${state.trx},${lo},${hi}`);
+}
+for (const [id, welche] of [['kanteLo', 'lo'], ['kanteHi', 'hi']]) {
+  const el = $(id);
+  el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    const f = link.st.filter[state.trx] || [];
+    let lo = f[0], hi = f[1];
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) { return; }
+    if (lo > hi) { const t = lo; lo = hi; hi = t; }
+    const m = (link.st.mode[state.trx] || '').toLowerCase();
+    const gespiegelt = (m === 'lsb' || m === 'cwl' || m === 'digl') && lo >= 0 && hi >= 0;
+    if (gespiegelt) { const t = -hi; hi = -lo; lo = t; }
+    kanteZug = { welche, lo, hi, gespiegelt, letzt: 0, gesendet: null, x: e.clientX, bewegt: false };
+    try { el.setPointerCapture(e.pointerId); } catch (x) { /* Zeiger schon weg */ }
+    el.classList.add('zieht');
+  });
+  el.addEventListener('pointermove', (e) => {
+    e.stopPropagation();
+    if (!kanteZug || kanteZug.welche !== welche) { return; }
+    if (!kanteZug.bewegt && Math.abs(e.clientX - kanteZug.x) < 3) { return; }
+    kanteZug.bewegt = true;
+    const hz = versatzAnStelle(e.clientX);
+    if (hz === null) { return; }
+    if (welche === 'lo') { kanteZug.lo = Math.min(hz, kanteZug.hi - kKanteMinHz); }
+    else { kanteZug.hi = Math.max(hz, kanteZug.lo + kKanteMinHz); }
+    // Den Griff selbst gleich mitnehmen; der Durchlass folgt der Gegenmeldung.
+    const r = $('scope').getBoundingClientRect();
+    el.style.left = Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)).toFixed(2) + '%';
+    const w = $('kantenWert');
+    w.textContent = breiteText(kanteZug.hi - kanteZug.lo);
+    w.style.left = el.style.left;
+    w.classList.add('an');
+    kanteSenden(kanteZug, false);
+  });
+  const ende = (e) => {
+    e.stopPropagation();
+    if (!kanteZug || kanteZug.welche !== welche) { return; }
+    if (kanteZug.bewegt) { kanteSenden(kanteZug, true); }
+    kanteZug = null;
+    el.classList.remove('zieht');
+    $('kantenWert').classList.remove('an');
+  };
+  el.addEventListener('pointerup', ende);
+  el.addEventListener('pointercancel', ende);
+}
 
 // ── Kneifen zum Vergroessern (2026-10-01) ───────────────────────────────────
 //
@@ -2091,51 +2005,6 @@ function sperreAnstossen() {
   const m = $('sperrMarke');
   m.classList.remove('stoss'); void m.offsetWidth; m.classList.add('stoss');
 }
-// ── Die Bandtaste (2026-11-30) ──────────────────────────────────────
-// Ein Druck geht als `band:` an Longpath und dort durch den Bandstapel wie
-// die Taste am Mac: auf einem anderen Band zur letzten Stelle samt
-// Betriebsart, auf demselben Band zum naechsten Eintrag. Bisher ging hier
-// eine feste Bandmitte als `vfo:` hinaus, und Longpath vergass, wo man war.
-//
-// Ein Longpath ohne `band:` schweigt dazu. Dann nach 800 ms die alte
-// Bandmitte -- und ab da gleich, bis zur naechsten Verbindung.
-let bandTaste = null;            // null = unbekannt, true/false = gesehen
-let bandWarten = null;
-function bandDruecken(b) {
-  if (vfoGesperrt()) { sperreAnstossen(); return false; }
-  const mitte = () => { vfoSenden(b.mitte); wasserfallSchnitt(); letzteMitteHz = b.mitte; };
-  if (bandTaste === false) { mitte(); return true; }
-  link.send(`band:${state.trx},${b.n}`);
-  clearTimeout(bandWarten);
-  if (bandTaste === null) {
-    bandWarten = setTimeout(() => { bandTaste = false; mitte(); }, 800);
-  }
-  return true;
-}
-let bandStapelUhr = null;
-function bandStapelZeigen(text, warn) {
-  const el = $('bandStapel');
-  if (!el || !text) { return; }
-  el.textContent = text;
-  el.classList.toggle('warn', !!warn);
-  el.classList.add('an');
-  clearTimeout(bandStapelUhr);
-  bandStapelUhr = setTimeout(() => el.classList.remove('an'), 2500);
-}
-// Jede Verbindung kann ein anderes Longpath sein.
-link.addEventListener('ready', () => { bandTaste = null; });
-link.addEventListener('bandok', () => { bandTaste = true; clearTimeout(bandWarten); });
-link.addEventListener('bandfehler', (e) => {
-  bandTaste = true; clearTimeout(bandWarten);
-  const t = ((e.detail || {}).text || '').trim();
-  bandStapelZeigen(t === 'gesperrt' ? 'LOCK — Band bleibt' : t, true);
-});
-link.addEventListener('bandstapel', (e) => {
-  // Den Wasserfall schneidet mitteVerfolgen() selbst: ein Sprung ueber das
-  // ganze Bild ist dort ein Schnitt.
-  bandStapelZeigen(((e.detail || {}).text || '').trim(), false);
-});
-
 function vfoSenden(hz) {
   if (vfoGesperrt()) { sperreAnstossen(); return false; }
   link.send(`vfo:${state.trx},0,${hz}`);
@@ -2150,55 +2019,6 @@ function feinschritt(d) {
   // neue Frequenz bestaetigt. Zweimal schieben hiesse doppelt schieben.
 }
 $('feinAb').addEventListener('click', () => feinschritt(-kFeinHz));
-
-// ── Mausrad und Pfeiltasten am Notebook (2026-11-30) ─────────────────────────
-//
-// Wie Longpath am Mac (SpectrumWidget::wheelEvent / wheelStepsFor /
-// snapTuneHz): Rad ueber dem Bild = ein Abstimmschritt, auf das Raster des
-// Schritts gerastet; Ctrl/Cmd+Rad = Zoom (Rad hoch = enger). Trackpad-Pixel
-// werden zu Schritten je 15 px gesammelt, hoechstens ein Schritt je 50 ms,
-// seitliches Wischen zaehlt nicht. LOCK sperrt beides (vfoSenden).
-function rastSchritt(hz, schritt, n) {
-  // snapTuneHz: erst aufs Raster, ein angebrochener Schritt nach unten zaehlt.
-  if (schritt <= 0) { return hz; }
-  const f = Math.round(hz);
-  let t = Math.trunc(f / schritt);
-  if (n < 0 && f % schritt !== 0) { n++; }
-  return (t + n) * schritt;
-}
-function rastAbstimmen(n) {
-  const v = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : null;
-  if (!v || !n) { return; }
-  vfoSenden(Math.max(rastSchritt(v, kFeinHz, n), 100000));
-}
-let radPixel = 0, radZuletzt = 0;
-$('scope').addEventListener('wheel', (e) => {
-  e.preventDefault();
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; }
-  let n = 0;
-  if (e.deltaMode === 0) {             // Pixel (Trackpad, die meisten Maeuse)
-    radPixel += -e.deltaY;
-    n = Math.trunc(radPixel / 15);
-    radPixel -= n * 15;
-  } else {                             // Zeilen/Seiten: ein Schritt je Ereignis
-    n = e.deltaY < 0 ? 1 : (e.deltaY > 0 ? -1 : 0);
-  }
-  n = Math.max(-1, Math.min(1, n));
-  if (!n) { return; }
-  const jetzt = performance.now();
-  if (jetzt - radZuletzt < 50) { return; }
-  radZuletzt = jetzt;
-  if (e.ctrlKey || e.metaKey) { spanneStufe(n > 0 ? -1 : +1); return; }
-  rastAbstimmen(n);
-}, { passive: false });
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') { return; }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
-  const t = e.target;
-  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) { return; }
-  e.preventDefault();
-  rastAbstimmen(e.key === 'ArrowRight' ? 1 : -1);
-});
 $('feinAuf').addEventListener('click', () => feinschritt(+kFeinHz));
 // Die Tasten liegen IM Bild. Ohne das hier begaenne jeder Druck zugleich
 // einen Abstimmwisch darunter, und das Bild fröre fuer die Dauer ein.
@@ -2369,53 +2189,6 @@ const kFt8Hervor = 20000;
 function ft8MarkiertIst(ruf) {
   return !!(ft8Markiert && ft8Markiert.ruf === ruf && performance.now() < ft8Markiert.bis);
 }
-// ── Speicherkanaele (2026-11-30) ───────────────────────────────────────────
-// Die Speicher des Geraets. An der Flex sind es ihre eigenen (die Bruecke
-// liest `memory <nr> …` und stimmt beim Abruf die eigene Scheibe ab); ein
-// Longpath ohne memory_list: schweigt, dann bleibt das Feld unsichtbar.
-const mem = { zeilen: [], sammeln: [], gewaehlt: null };
-function memHolen() { if (link.ready) { mem.sammeln = []; link.send('memory_list:'); } }
-link.addEventListener('ready', () => setTimeout(memHolen, 1200));
-link.addEventListener('memzeile', (e) => {
-  const a = (e.detail || {}).args || [];
-  const nr = parseInt(a[0], 10), hz = parseInt(a[1], 10);
-  if (Number.isFinite(nr) && hz > 0) {
-    mem.sammeln.push({ nr, hz, mode: a[2] || '', name: a.slice(3).join(',') });
-  }
-});
-link.addEventListener('memende', () => { mem.zeilen = mem.sammeln; mem.sammeln = []; zeichneMem(); });
-link.addEventListener('memok', (e) => {
-  mem.gewaehlt = (e.detail || {}).nr; $('memMeldung').textContent = ''; zeichneMem();
-});
-link.addEventListener('memfehler', (e) => {
-  $('memMeldung').textContent = 'Speicher: ' + (((e.detail || {}).text) || 'abgelehnt');
-});
-const memOffen = () => { try { return localStorage.getItem('handfunke.memoffen') === '1'; } catch (e) { return false; } };
-$('memKopf').addEventListener('click', () => {
-  const offen = !$('memFeld').classList.contains('offen');
-  try { localStorage.setItem('handfunke.memoffen', offen ? '1' : '0'); } catch (e) {}
-  if (offen) { memHolen(); }
-  zeichneMem();
-});
-$('memListe').addEventListener('click', (e) => {
-  const z = e.target.closest('.memZ');
-  if (!z || !link.ready) { return; }
-  if (vfoGesperrt()) { sperreAnstossen(); return; }
-  link.send(`memory_recall:${state.trx},${z.dataset.nr}`);
-});
-function zeichneMem() {
-  const feld = $('memFeld');
-  feld.hidden = mem.zeilen.length === 0;
-  feld.classList.toggle('offen', memOffen());
-  $('memAnzahl').textContent = mem.zeilen.length ? String(mem.zeilen.length) : '';
-  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('memListe').innerHTML = mem.zeilen.map((z) =>
-    `<div class="memZ${z.nr === mem.gewaehlt ? ' an' : ''}" role="listitem" data-nr="${z.nr}">` +
-    `<span class="memNr">${z.nr}</span><b>${esc(z.name || '—')}</b>` +
-    `<span class="memF">${(z.hz / 1e6).toFixed(4)}</span><span class="memM">${esc(z.mode.toUpperCase())}</span></div>`
-  ).join('');
-}
-
 const ft8Offen = () => { try { return localStorage.getItem('handfunke.ft8offen') === '1'; } catch (e) { return false; } };
 $('ft8Kopf').addEventListener('click', () => {
   const offen = !$('ft8Feld').classList.contains('offen');
@@ -2959,7 +2732,7 @@ $('scope').addEventListener('pointerup', (e) => {
   }
   wischVon = null; wischAktiv = false; wischZiel = null;
   state.bildHalten = false;
-  state.wischVersatzPx = 0; state.wischZielHz = null;
+  state.wischVersatzPx = 0;
 });
 // Abbruch raeumt GENAU SO AUF wie ein Loslassen.
 //
@@ -2973,7 +2746,7 @@ $('scope').addEventListener('pointerup', (e) => {
 // funkgeraet gefunden". Es war nie das Funkgeraet — es war diese Zeile.
 $('scope').addEventListener('pointercancel', () => {
   wischVon = null; wischAktiv = false; wischZiel = null;
-  state.bildHalten = false; state.wischVersatzPx = 0; state.wischZielHz = null;
+  state.bildHalten = false; state.wischVersatzPx = 0;
   zeiger.clear(); kneifVon = 0;
 });
 
@@ -2982,7 +2755,7 @@ $('scope').addEventListener('pointercancel', () => {
 // Bild ist der eine Zustand, aus dem der Bediener nicht von selbst herausfindet.
 setInterval(() => {
   if (state.bildHalten && zeiger.size === 0 && wischVon === null) {
-    state.bildHalten = false; state.wischVersatzPx = 0; state.wischZielHz = null;
+    state.bildHalten = false; state.wischVersatzPx = 0;
   }
 }, 1000);
 
@@ -3141,16 +2914,6 @@ let rotorTakt = null;
 // Kleiner Kompass in der Instrumentenzeile, gezeichnet wie das S-Meter.
 const kompassK = kompassRund($('rotorKlein'), 'k');
 kompassK(null);
-// Die grosse Scheibe im Rotorblatt: derselbe Kompass (2026-11-29, Martins
-// Wahl C), darueber gestrichelt die gewaehlte Richtung.
-const kompassG = kompassRund($('rotorScheibe'), 'g');
-kompassG(null);
-{
-  const z = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-  z.id = 'rotorZiel'; z.setAttribute('class', 'ziel');
-  z.setAttribute('x1', '0'); z.setAttribute('y1', '0'); z.setAttribute('hidden', '');
-  $('rotorScheibe').appendChild(z);
-}
 
 function rotorStricheZeichnen() {
   const g = $('rotorStriche');
@@ -3172,10 +2935,13 @@ function rotorStricheZeichnen() {
 }
 
 function rotorZeichnen() {
-  const ziel = $('rotorZiel');
+  const nadel = $('rotorNadel'), ziel = $('rotorZiel');
   const alt = rotorStand && !rotorStand.frisch;
   if (rotorStand) {
-    kompassG(rotorStand.grad, !!alt);
+    const rad = rotorStand.grad * Math.PI / 180;
+    nadel.setAttribute('x2', (Math.sin(rad) * 82).toFixed(2));
+    nadel.setAttribute('y2', (-Math.cos(rad) * 82).toFixed(2));
+    nadel.classList.toggle('alt', !!alt);
     $('rotorGrad').textContent = `${Math.round(rotorStand.grad)}°`;
     $('rotorGrad').classList.toggle('alt', !!alt);
     // Kleiner Kompass in der Instrumentenzeile: dieselben Werte, kein zweiter Weg.
@@ -3187,8 +2953,8 @@ function rotorZeichnen() {
   if (z === null) { ziel.setAttribute('hidden', ''); }
   else {
     const rad = z * Math.PI / 180;
-    ziel.setAttribute('x2', (Math.sin(rad) * 84).toFixed(2));
-    ziel.setAttribute('y2', (-Math.cos(rad) * 84).toFixed(2));
+    ziel.setAttribute('x2', (Math.sin(rad) * 92).toFixed(2));
+    ziel.setAttribute('y2', (-Math.cos(rad) * 92).toFixed(2));
     ziel.removeAttribute('hidden');
   }
   const knopf = $('rotorDreh');
@@ -3288,160 +3054,6 @@ $('rotorStop').addEventListener('click', () => {
 // haeufiger zu fragen kostet nur Leitung.
 rotorTakt = setInterval(rotorHolen, 2000);
 link.addEventListener('ready', () => setTimeout(rotorHolen, 500));
-
-// ── Die Antenne (2026-11-29, Entwurf A) ───────────────────────────────────
-//
-// Eine Pille zeigt RX und TX; ein Tipp oeffnet die Auswahl mit beiden
-// Reihen. Angeboten wird NUR, was Longpath als Liste des Geraets meldet
-// (`antenna_list:`) -- die Flex hat kein ANT3, und eine Seite, die es
-// trotzdem anbietet, verspricht etwas, das der Draht nicht tut. Geschaltet
-// wird erst mit der Bestaetigung `antenna_ist:`, nicht beim Tippen: die
-// Pille zeigt, was Longpath sagt, nicht was hier gewuenscht wurde.
-const ant = { liste: null, stand: null, alt: false, warte: null, offen: false };
-
-function antSendet() { return link.ready && (link.st.mox || link.st.tune); }
-
-function antZeigen() {
-  const da = !!(ant.liste && (ant.liste.rx.length || ant.liste.tx.length));
-  const sichtbar = da || ant.alt;
-  $('antZeile').hidden = !sichtbar;
-  $('antCaps').hidden = !sichtbar;
-  const pille = $('antPille');
-  if (ant.alt) {
-    pille.textContent = 'ANT —';
-    pille.classList.add('tot');
-    pille.disabled = true;
-    $('antHinweis').textContent = ALT_HINWEIS;
-  } else {
-    pille.classList.remove('tot');
-    pille.disabled = !da;
-    $('antHinweis').textContent = '';
-    // Namen kommen vom Server: als Text einsetzen, nie als HTML.
-    const t = pillenText(ant.stand);
-    pille.textContent = '';
-    const teil = (klein, name) => {
-      if (klein) { const k = document.createElement('small'); k.textContent = klein; pille.append(k); }
-      pille.append(document.createTextNode(name));
-    };
-    if (t.tx) { teil('RX', t.rx); teil('TX', t.tx); } else { teil('', t.rx); }
-  }
-  pille.classList.toggle('on', ant.offen);
-  if (!da && ant.offen) { antZu(); }
-  if (ant.offen) { antBlattFuellen(); }
-}
-
-function antBlattFuellen() {
-  // Nur neu bauen, wenn sich Liste oder Auswahl geaendert hat (02.12.2026).
-  // Vorher wurden die Knoepfe bei JEDER Statuszeile (S-Meter, mehrmals je
-  // Sekunde) ersetzt; ein Tipp, der in so einen Neubau fiel, ging verloren --
-  // Betreiber: "man muss oefters klicken".
-  const st0 = ant.stand || {};
-  const schluessel = JSON.stringify([ant.liste, st0.rx, st0.tx]);
-  const neu = schluessel !== ant.gebaut;
-  ant.gebaut = schluessel;
-  const reihe = (ziel, liste, an, senden) => {
-    if (!neu) { return; }
-    const el = $(ziel);
-    el.innerHTML = '';
-    for (const n of liste) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip' + (n === an ? ' on' : '');
-      b.textContent = n;
-      b.addEventListener('click', () => antWaehlen(senden, n));
-      el.append(b);
-    }
-  };
-  const st = ant.stand || {};
-  reihe('antRx', ant.liste.rx, st.rx, false);
-  reihe('antTx', ant.liste.tx, st.tx, true);
-  $('antTx').hidden = $('antTxCaps').hidden = !ant.liste.tx.length;
-  // Beim Senden schaltet Longpath die Sendeantenne nicht um. Die Reihe
-  // bleibt sichtbar (man soll sehen, worueber gesendet wird), ist aber
-  // gedaempft und schickt nichts.
-  const sperre = antSendet();
-  $('antTx').classList.toggle('antGesperrt', sperre);
-  if (sperre) {
-    $('antMeldung').textContent = antFehlerText('senden laeuft');
-  } else if ($('antMeldung').dataset.sperre === '1') {
-    $('antMeldung').textContent = '';
-  }
-  $('antMeldung').dataset.sperre = sperre ? '1' : '';
-  $('antGeraet').textContent = link.st.device || '';
-}
-
-function antAuf() {
-  if (!ant.liste) { return; }
-  ant.offen = true;
-  $('antMeldung').textContent = '';
-  $('antBlatt').hidden = false;
-  $('antSchleier').hidden = document.body.classList.contains('dt');
-  if (document.body.classList.contains('dt')) {
-    // Am Desktop unter der Pille, rechtsbuendig an ihr.
-    const r = $('antPille').getBoundingClientRect();
-    const b = $('antBlatt');
-    b.style.top = (r.bottom + window.scrollY + 8) + 'px';
-    b.style.left = Math.max(8, r.right + window.scrollX - 330) + 'px';
-  } else {
-    $('antBlatt').style.top = $('antBlatt').style.left = '';
-  }
-  antZeigen();
-}
-
-function antZu() {
-  ant.offen = false;
-  ant.gebaut = null;
-  $('antBlatt').hidden = true;
-  $('antSchleier').hidden = true;
-  $('antPille').classList.remove('on');
-}
-
-function antWaehlen(senden, name) {
-  if (!link.ready) { $('antMeldung').textContent = 'keine Verbindung — nicht umgeschaltet'; return; }
-  if (senden && antSendet()) { return; }
-  link.send(`antenna_${senden ? 'tx' : 'rx'}:${state.trx},${name}`);
-  $('antMeldung').textContent = '';
-}
-
-function antHolen() {
-  if (!link.ready) { return; }
-  link.send('antenna_list:');
-  link.send(`antenna:${state.trx}`);
-  // Ein aelteres Longpath kennt den Befehl nicht und schweigt. Dann ein
-  // leiser Hinweis -- kein Fehler, der Bediener hat nichts falsch gemacht.
-  clearTimeout(ant.warte);
-  ant.warte = setTimeout(() => {
-    if (!ant.liste) { ant.alt = true; antZeigen(); }
-  }, ANT_WARTE_MS);
-}
-
-link.addEventListener('antliste', (e) => {
-  ant.liste = listeLesen((e.detail || {}).args || []);
-  ant.alt = false;
-  antZeigen();
-});
-link.addEventListener('antist', (e) => {
-  const st = istLesen((e.detail || {}).args || []);
-  if (!st || st.trx !== state.trx) { return; }
-  ant.stand = st;
-  antZeigen();
-});
-link.addEventListener('antok', () => { $('antMeldung').textContent = ''; });
-link.addEventListener('antfehler', (e) => {
-  $('antMeldung').textContent = antFehlerText((e.detail || {}).text || '');
-  if (!ant.offen && ant.liste) { antAuf(); }
-});
-link.addEventListener('state', () => { if (ant.offen) { antBlattFuellen(); } });
-link.addEventListener('ready', () => setTimeout(antHolen, 300));
-$('antPille').addEventListener('click', () => { if (ant.offen) { antZu(); } else { antAuf(); } });
-$('antSchleier').addEventListener('click', antZu);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ant.offen) { antZu(); } });
-// Am Desktop schliesst ein Klick daneben.
-document.addEventListener('pointerdown', (e) => {
-  if (!ant.offen || !document.body.classList.contains('dt')) { return; }
-  if ($('antBlatt').contains(e.target) || $('antPille').contains(e.target)) { return; }
-  antZu();
-});
 
 // ── Zurueck aus dem Hintergrund (2026-10-05) ──────────────────────────────
 //
@@ -3860,11 +3472,6 @@ zeichneBedienung();
 //
 // Nutzen schon heute: der Pegelbalken. Ohne ihn weiss am Telefon niemand, ob
 // das Mikrofon ueberhaupt etwas hoert, und das ist die erste Frage.
-// Die SENDEN-Taste braucht das Mikrofon (2026-12-01): an der Flex-Bruecke
-// kommt der Sendeton vom Telefon, nicht vom Mac. Ohne Ton loest die Bruecke
-// nach kurzer Zeit wieder ("kein ton vom telefon"). Die Halteleiste unten
-// fuellt diese beiden Griffe.
-const mikFuerSenden = { an: () => {}, aus: () => {} };
 {
   const reihe   = $('mikrow');
   const taste   = $('mikhalt');
@@ -3936,7 +3543,7 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     spitzeE.style.left = '0%';
     spitzeHalten = 0;
     meldung.textContent = mik.strecke
-      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT`
+      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT · VERWORFEN, WEIL NICHT GETASTET`
       : '';
   };
 
@@ -3949,9 +3556,6 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     meldung.className = 'mikmeldung warn';
     meldung.textContent = ('SENDEN ABGELEHNT — ' + grund).toUpperCase();
   });
-
-  mikFuerSenden.an = () => { anfangen(null); };
-  mikFuerSenden.aus = aufhoeren;
 
   taste.addEventListener('pointerdown', anfangen);
   taste.addEventListener('pointerup', aufhoeren);
@@ -3970,16 +3574,11 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     if (!haelt || !mik.strecke) { return; }
     const sp = mik.strecke.spitzeAblesen();
     const eff = mik.strecke.effektiv;
-    // dB-Skala wie ein Aussteuerungsmesser (02.12.2026): -60..0 dBFS ueber
-    // die ganze Breite. Linear sah normale Sprache (-30 dBFS) fast leer aus.
-    const db = (x) => (x > 0 ? 20 * Math.log10(x) : -120);
-    const lage = (x) => Math.max(0, Math.min(1, (db(x) + 60) / 60));
-    balken.style.width = (lage(eff) * 100).toFixed(0) + '%';
+    balken.style.width = Math.min(100, eff * 140).toFixed(0) + '%';
     spitzeHalten = Math.max(spitzeHalten * 0.93, sp);
-    spitzeE.style.left = Math.min(99, lage(spitzeHalten) * 100).toFixed(0) + '%';
-    const spDb = Math.round(db(spitzeHalten));
+    spitzeE.style.left = Math.min(99, spitzeHalten * 100).toFixed(0) + '%';
     meldung.textContent = sp >= 0.99 ? 'ÜBERSTEUERT — LEISER SPRECHEN'
-      : `NIMMT AUF … SPITZE ${spDb > -100 ? spDb : '–'} dBFS`;
+                                     : 'NIMMT AUF …';
     meldung.className = sp >= 0.99 ? 'mikmeldung warn' : 'mikmeldung';
   }, 100);
 }
@@ -3990,8 +3589,7 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
 // Entwurf 1 (Haltetaste), gewaehlt 2026-10-04: Druecken tastet, Loslassen
 // loest. Es gibt keinen Sendezustand ohne Finger. Die Logik steht in
 // sendetaste.js und ist dort geprueft (pruefe-sendetaste.mjs); hier nur
-// die Verdrahtung. Seit 2026-12-01 startet SENDEN auch das Mikrofon des
-// Telefons (Flex-Bruecke: der Sendeton kommt von hier).
+// die Verdrahtung. Der Ton kommt vom Mac, das Telefon tastet nur.
 //
 // Ohne SENDEN_FREIGABE passiert hier NICHTS: die Entsicherung bleibt
 // verborgen, beide Tasten behalten `.locked` (pointer-events:none).
@@ -4014,7 +3612,7 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     tune.classList.toggle('haelt', !!h && h.art === TUNE);
   };
 
-  const loesen = () => { taste.loslassen(jetzt()); mikFuerSenden.aus(); zeigen(); };
+  const loesen = () => { taste.loslassen(jetzt()); zeigen(); };
 
   if (taste.moeglich) {
     sicher.hidden = false;
@@ -4029,9 +3627,6 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
       el.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         try { el.setPointerCapture(ev.pointerId); } catch (_) { /* egal */ }
-        // Mikrofon ZUERST und noch im Fingertipp: getUserMedia braucht auf
-        // iOS die Berechtigung des Tippens.
-        if (art === SENDEN && taste.entsichert(jetzt())) { mikFuerSenden.an(); }
         taste.druecken(art, state.trx, jetzt());
         zeigen();
       });
@@ -4053,18 +3648,12 @@ const mikFuerSenden = { an: () => {}, aus: () => {} };
     });
     // Lehnt der Server ab, wird geloest und der Grund gesagt.
     link.addEventListener('txfehler', (e) => {
-      taste.loslassen(0); taste.verriegeln(); mikFuerSenden.aus(); zeigen();
+      taste.loslassen(0); taste.verriegeln(); zeigen();
       const m = $('mikmeldung');
       if (m) { m.className = 'mikmeldung warn';
                m.textContent = 'SENDEN ABGELEHNT \u2014 ' + ablehnText(e.detail && e.detail.text); }
     });
-    // TUNE ist ein Traeger: die Flex-Bruecke laesst los, wenn sich das
-    // Telefon 2,5 s nicht meldet. Solange der Finger drauf ist, jede Sekunde
-    // erneut `tune:…,true` (02.12.2026).
-    setInterval(() => {
-      if (taste.takt(jetzt())) { zeigen(); }
-      taste.herzschlag(jetzt());
-    }, 250);
+    setInterval(() => { if (taste.takt(jetzt())) { zeigen(); } }, 250);
   }
 }
 
@@ -4151,76 +3740,7 @@ zeichneVersatz();
 
 // Desktop-Layout ab ca. 900 px Breite (desktop.js); darunter bleibt es bei
 // „Ein Schirm". Dieselben Elemente, anderes Raster.
-// ── Regler-Blatt: SQL-Schwelle und AGC-T (2026-11-30) ──────────────────────
-//
-// Bis hierher zeigte die App beide Werte nur an. Longpath nimmt sie ueber
-// TCI an (TciProtocol::handleSqlLevelCommand / handleAgcGainCommand), mit
-// den Grenzen aus Thetis TCIServer.cs: sql_level -140..0 dB, agc_gain
-// -20..120. Geschickt wird waehrend des Ziehens, hoechstens alle 100 ms,
-// und der Endwert beim Loslassen; angezeigt wird, was Longpath meldet.
-const REGLER = {
-  sql: { titel: 'SQL', min: -140, max: 0, einheit: ' dB',
-         lesen: () => link.st.sqlDb[state.trx],
-         senden: (v) => link.send(`sql_level:${state.trx},${v}`) },
-  agc: { titel: 'AGC T', min: -20, max: 120, einheit: '',
-         lesen: () => link.st.agcGain[state.trx],
-         senden: (v) => link.send(`agc_gain:${state.trx},${v}`) },
-};
-// An der Flex (2026-11-30): sql_level und agc_gain sind dort die Regler der
-// Flex selbst, squelch_level und agc_threshold, je 0..100 -- keine dB (so
-// reicht sie auch AetherSDR durch). Erkannt an der Geraetemeldung.
-const istFlex = () => /^FLEX/i.test(link.st.device || '');
-function reglerBereich(art) {
-  const r = REGLER[art];
-  return istFlex() ? { ...r, min: 0, max: 100, einheit: '' } : r;
-}
-let reglerArt = null, reglerZuletzt = 0, reglerWartet = null;
-function reglerText(v) { return String(Math.round(v)).replace('-', '\u2212') + reglerBereich(reglerArt).einheit; }
-function reglerSenden(v, endgueltig) {
-  const r = reglerBereich(reglerArt);
-  v = Math.max(r.min, Math.min(r.max, Math.round(v)));
-  $('reglerSchieber').value = v;
-  $('reglerWert').textContent = reglerText(v);
-  clearTimeout(reglerWartet);
-  const jetzt = performance.now();
-  if (endgueltig || jetzt - reglerZuletzt >= 100) { reglerZuletzt = jetzt; r.senden(v); }
-  else { reglerWartet = setTimeout(() => { reglerZuletzt = performance.now(); r.senden(v); }, 100); }
-}
-function reglerOeffnen(art) {
-  const r = reglerBereich(art);
-  const v = r.lesen();
-  if (v === null || v === undefined) { return; }   // Longpath hat noch nichts gemeldet
-  reglerArt = art;
-  $('reglerTitel').textContent = r.titel;
-  const sch = $('reglerSchieber');
-  sch.min = r.min; sch.max = r.max; sch.value = Math.round(v);
-  $('reglerWert').textContent = reglerText(v);
-  $('regler').classList.add('an');
-}
-function reglerZu() { $('regler').classList.remove('an'); reglerArt = null; }
-$('reglerSchieber').addEventListener('input', (e) => reglerSenden(+e.target.value, false));
-$('reglerSchieber').addEventListener('change', (e) => reglerSenden(+e.target.value, true));
-$('reglerAb').addEventListener('click', () => reglerSenden(+$('reglerSchieber').value - 1, true));
-$('reglerAuf').addEventListener('click', () => reglerSenden(+$('reglerSchieber').value + 1, true));
-$('reglerOk').addEventListener('click', reglerZu);
-$('regler').addEventListener('click', (e) => { if (e.target === $('regler')) { reglerZu(); } });
-$('agcWert').classList.add('stellbar');
-$('agcWert').addEventListener('click', () => reglerOeffnen('agc'));
-// Lang druecken (500 ms) oder Rechtsklick; der anschliessende Klick schaltet
-// dann NICHT um (dataset.lang).
-function langDruecken(el, tun) {
-  let uhr = null;
-  el.addEventListener('pointerdown', () => {
-    uhr = setTimeout(() => { el.dataset.lang = '1'; tun(); }, 500);
-  });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
-    el.addEventListener(ev, () => clearTimeout(uhr));
-  }
-  el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(uhr); tun(); });
-}
-
-desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
-  spots: () => spotZeilen, spotWaehlen: (hz) => { vfoSenden(hz); spotsBaldHolen(); } });
+desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen });
 
 // ── Mac-Look: Zeigerinstrument, Rotorzeile, ON AIR ──────────────────────────
 // Die Zahlen schreibt weiter die Schleife oben nach #smeter/#sbar/#rotorGrad;
@@ -4264,11 +3784,7 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const sendet = link.ready && (link.st.mox || link.st.tune);
     const frisch = performance.now() - (link.st.txSensorZeit || 0) < 1500;
     if (sendet && frisch && v !== null && v >= 1) {
-      // Unter 3 W misst der Koppler der Flex vor allem sein Rauschen
-      // (02.12.2026: 1 W TUNE -> 1,0..4,7, auch in Longpath ~4,3).
-      const klein = link.st.txPower !== null && link.st.txPower < 3;
-      $('swrWert').textContent = v.toFixed(1) + (klein ? ' ~' : '');
-      $('swrWert').title = klein ? 'bei kleiner Leistung ungenau' : '';
+      $('swrWert').textContent = v.toFixed(1);
       zeigerW(Math.min(v, 3));
     } else {
       $('swrWert').textContent = '—';
@@ -4291,13 +3807,11 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     if (ae.textContent !== aw) { ae.textContent = aw; }
     ae.classList.toggle('aus', aw === '—');
   }, 250);
-  // Antippen des Kompasses oeffnet die Rotorsteuerung als Blatt
-  // (2026-11-29); SCHLIESSEN, Esc oder ein Tipp auf den Kopf schliessen es.
-  const rotorBlatt = (auf) => {
+  // Antippen des Kompasses oeffnet die volle Rotorsteuerung (die Zeile
+  // darunter), und zwar sichtbar.
+  $('kompassBox').addEventListener('click', () => {
     const f = $('rotorFeld');
-    if (f.classList.contains('offen') !== auf) { $('rotorKopf').click(); }
-  };
-  $('kompassBox').addEventListener('click', () => rotorBlatt(true));
-  $('rotorZu').addEventListener('click', () => rotorBlatt(false));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { rotorBlatt(false); } });
+    if (!f.classList.contains('offen')) { $('rotorKopf').click(); }
+    f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
 }

@@ -3,7 +3,8 @@
 // Zwei Longpath-eigene TCI-Befehle (2026-10-04), Gegenstück zu `log_qso:`:
 //
 //     log_last:<n>;   -> log_qso_zeile:<nr>,<datum>,<zeit>,<ruf>,<band>,
-//                            <mode>,<rst_s>,<rst_r>;   je Kontakt
+//                            <mode>,<rst_s>,<rst_r>,<freq mhz>,<submode>;
+//                            je Kontakt (die letzten zwei seit 2026-12-05)
 //                        log_last_ok:<anzahl>;
 //     log_dup:<ruf>;  -> log_dup_ok:<ruf>,<anzahl>,<datum>,<zeit>,<band>,
 //                            <mode>,<gleiches band 0|1>,<dupe 0|1>;
@@ -33,10 +34,12 @@
 #include <QtTest>
 #include <QSignalSpy>
 #include <QWebSocket>
+#include <QDateTime>
 #include <QFile>
 
 #include "core/AppSettings.h"
 #include "core/LogbookDatei.h"
+#include "models/LogEntry.h"
 #include "core/TciServer.h"
 #include "TciBurstHelfer.h"
 
@@ -163,14 +166,47 @@ private slots:
         QVERIFY2(zeilen.at(0).startsWith(QStringLiteral("log_qso_zeile:0,")),
                  qPrintable(zeilen.at(0)));
 
-        // Acht Felder, wie die Seite sie liest.
+        // Zehn Felder, wie die Seite sie liest (Freq und Submode seit
+        // 2026-12-05). Ohne Funkgeraet ist die Frequenz unbekannt: leer,
+        // nicht 0 -- die Seite zeigt dann einen Strich wie m_recent.
         const QStringList f =
             zeilen.at(0).mid(QStringLiteral("log_qso_zeile:").size())
                 .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 8);
+        QCOMPARE(f.size(), 10);
         QCOMPARE(f.at(3), QStringLiteral("OE3CCC"));
         QVERIFY2(f.at(1).size() == 8, qPrintable(f.at(1)));   // yyyymmdd
         QVERIFY2(f.at(2).size() == 6, qPrintable(f.at(2)));   // hhmmss
+        QVERIFY2(f.at(8).isEmpty(), qPrintable(f.at(8)));
+    }
+
+    /// Frequenz und Submode kommen mit, wie RotorLogbookPanel sie zeigt.
+    void frequenzUndSubmodeKommenMit()
+    {
+        Longpath::LogEntry e;
+        e.call    = QStringLiteral("JA1QRS");
+        e.band    = QStringLiteral("20m");
+        e.mode    = QStringLiteral("MFSK");
+        e.submode = QStringLiteral("FT4");
+        e.freqMHz = 14.0805;
+        e.timeOn  = QDateTime::currentDateTimeUtc();
+        QVERIFY(LogbookDatei::anhaengen(e));
+
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/true));
+        client.sendTextMessage(QStringLiteral("log_last:1;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_last_ok:")), "Keine Abschlusszeile");
+
+        const QStringList zeilen = zeilenMit(QStringLiteral("log_qso_zeile:"));
+        QCOMPARE(zeilen.size(), 1);
+        const QStringList f =
+            zeilen.at(0).mid(QStringLiteral("log_qso_zeile:").size())
+                .chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 10);
+        QCOMPARE(f.at(3), QStringLiteral("JA1QRS"));
+        QCOMPARE(f.at(5), QStringLiteral("MFSK"));
+        QCOMPARE(f.at(8).toDouble(), 14.0805);
+        QCOMPARE(f.at(9), QStringLiteral("FT4"));
     }
 
     /// Ein leeres Logbuch ist eine Antwort, kein Schweigen.
@@ -342,11 +378,11 @@ private slots:
         // DER Punkt: genau ein Semikolon, und das steht am Ende.
         QCOMPARE(z.count(QLatin1Char(';')), 1);
         QVERIFY2(z.endsWith(QLatin1Char(';')), qPrintable(z));
-        // Und genau acht Felder -- das Komma aus dem Band hat keines
-        // dazugemacht.
+        // Und genau zehn Felder (seit 2026-12-05 mit Freq und Submode) --
+        // das Komma aus dem Band hat keines dazugemacht.
         const QStringList ff = z.mid(QStringLiteral("log_qso_zeile:").size())
                                    .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(ff.size(), 8);
+        QCOMPARE(ff.size(), 10);
         QCOMPARE(ff.at(3), QStringLiteral("OE5SOS"));
         // Der Text bleibt sichtbar, nur die Trennzeichen sind weg: im
         // Protokoll soll man sehen, dass etwas Seltsames ankam.

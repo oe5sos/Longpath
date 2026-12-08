@@ -48,7 +48,6 @@
 #pragma once
 
 #include "AppletWidget.h"
-#include "core/DigiFrequenzen.h"
 
 #include "core/DigiFrequenzen.h"
 #include "core/Ft8Decoder.h"
@@ -322,8 +321,9 @@ public:
     /// Klick dort, der stumm nichts tut, saehe aus wie ein Fehler.
     QString kartenSperre() const;
 
-    /// FT8/FT4 liegen in den Datenmodi -- beiden. Die EINE Regel fuer
-    /// die Sichtbarkeit des Fensters (MainWindow) und fuer kartenSperre().
+    /// FT8/FT4 liegen in DIGU (bis 2026-11-30 auch DIGL; DIGL ist jetzt
+    /// RTTY). Die EINE Regel fuer die Sichtbarkeit des Fensters
+    /// (MainWindow) und fuer kartenSperre().
     static bool istFt8Modus(DSPMode modus);
 
     /// Das Band, unter dem ein QSO auf `hz` ins Logbuch ginge (mit
@@ -543,11 +543,18 @@ public:
     int             sendeTonHzForTest() const { return m_sendeTonHz; }
     QPushButton*    ft8ButtonForTest() const { return m_ft8Btn; }
     QPushButton*    ft4ButtonForTest() const { return m_ft4Btn; }
+    QPushButton*    ft2ButtonForTest() const { return m_ft2Btn; }
     int             lastPeriodCountForTest() const { return m_lastPeriodCount; }
 
     /// Der Rufzeichen-Absender aus einer FT8-Nachricht, oder leer.
     /// Oeffentlich, weil er sonst nicht einzeln pruefbar waere.
     static QString senderCallsign(const QString& message);
+    /// Was die Statuszeile im Kopf gerade sagt (fuer die App ueber TCI,
+    /// 2026-12-08). Schon uebersetzt, so wie der Betreiber es liest.
+    QString statusText() const;
+    /// „Passes" von aussen (App ueber TCI, 2026-12-08): stellt das Feld,
+    /// das Feld schreibt Ft8/Durchgaenge wie bei einem Klick.
+    void setzeDurchgaenge(int n);
 
 signals:
     /// Der Stand der Plaetze hat sich geaendert. `Ft8PlaetzeApplet`
@@ -1002,6 +1009,7 @@ private:
 
     QPushButton*    m_ft8Btn{nullptr};
     QPushButton*    m_ft4Btn{nullptr};
+    QPushButton*    m_ft2Btn{nullptr};
     QPushButton*    m_clearBtn{nullptr};
 
     // Senden

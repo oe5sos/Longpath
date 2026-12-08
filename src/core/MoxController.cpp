@@ -527,6 +527,30 @@ void MoxController::setTune(bool on)
 //   TxToRxFlush (ptt_out_delay 20ms) → Rx
 //   After ptt_out_delay fires: WDSP RX channels on (wired in F.1).
 // ---------------------------------------------------------------------------
+// Longpath-eigen (2026-11-30): ein Weg, der schon VOR setMox() etwas an die
+// Maschine schickt (TUNE an der Flex), fragt hier zuerst.
+bool MoxController::txRequestAllowed()
+{
+    if (m_keyBlockLatched) {
+        emit moxRejected(m_keyBlockReason);
+        return false;
+    }
+    if (m_moxCheck) {
+        const auto result = m_moxCheck();
+        if (!result.ok) {
+            emit moxRejected(result.reason);
+            return false;
+        }
+    }
+    // Nur im Blockmodus: "Warn" meldete sonst zweimal.
+    if (m_interlockPolicy && m_interlockPolicy->mode() == TxInterlockPolicy::Block
+        && !m_interlockPolicy->evaluateTxRequest(m_ampPresent, m_ampInOperate,
+                                                 m_lastSwr)) {
+        return false;
+    }
+    return true;
+}
+
 void MoxController::setMox(bool on)
 {
     // ── Key-block latch (2026-10-28) ─────────────────────────────────────────

@@ -13,6 +13,10 @@
 //                Namensraum AetherSDR -> Longpath, Kopfdatei-Pfade auf
 //                unsere Ablage. Sonst zeichengetreu — dies spricht mit
 //                fremden Geraeten.
+//   2026-12-06 — knownReceivers()/withKnownReceivers(): Kiwi Feuerkogel
+//                (OE5XFK), steht nicht im Verzeichnis (status=private),
+//                Betreiber: "es gibt den kiwi am feuerkogel ... kannst du
+//                ihn einbauen".
 // =================================================================
 
 #include "core/KiwiPublicDirectory.h"
@@ -150,6 +154,43 @@ KiwiPublicDirectory::KiwiPublicDirectory(QObject* parent)
 {
 }
 
+QVector<KiwiPublicReceiver> KiwiPublicDirectory::knownReceivers()
+{
+    // Werte aus http://relais-fk.flupo.org:8073/status (2026-12-06).
+    // Ueber HAMNET auch als 44.143.109.6 erreichbar. ext_api meldet diese
+    // Fassung (v1.665) nicht; der Betreiber hat die direkte Verbindung
+    // bestaetigt ("funktioniert direkt auch"), darum alle Plaetze.
+    KiwiPublicReceiver fk;
+    fk.url = QStringLiteral("http://relais-fk.flupo.org:8073");
+    fk.name = QStringLiteral("0-32MHz SDR | Austria Feuerkogel 1600mASL OE5XFK");
+    fk.location = QStringLiteral("Austria Feuerkogel 1600mASL");
+    fk.sdrHw = QStringLiteral("KiwiSDR v1.665");
+    fk.gps = QStringLiteral("(47.820000, 13.720000)");
+    fk.bands = QStringLiteral("100000-30000000");
+    fk.usersMax = 4;
+    fk.extApi = 4;
+    return {fk};
+}
+
+QVector<KiwiPublicReceiver> KiwiPublicDirectory::withKnownReceivers(
+    QVector<KiwiPublicReceiver> receivers)
+{
+    for (const KiwiPublicReceiver& known : knownReceivers()) {
+        const QString host = QUrl(known.url).host().toLower();
+        bool present = false;
+        for (const KiwiPublicReceiver& r : receivers) {
+            if (QUrl(r.url).host().toLower() == host) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            receivers.append(known);
+        }
+    }
+    return receivers;
+}
+
 void KiwiPublicDirectory::fetch()
 {
     // Step 1 — load the gate page and read its one-time interactive token,
@@ -171,7 +212,7 @@ void KiwiPublicDirectory::fetch()
         // first GET is the directory itself — parse it directly, no token dance.
         QVector<KiwiPublicReceiver> direct = parse(body);
         if (!direct.isEmpty()) {
-            emit ready(direct);
+            emit ready(withKnownReceivers(direct));
             return;
         }
 
@@ -211,7 +252,7 @@ void KiwiPublicDirectory::fetch()
                     emit failed(QStringLiteral("list: ") + list->errorString());
                     return;
                 }
-                emit ready(parse(list->readAll()));
+                emit ready(withKnownReceivers(parse(list->readAll())));
             });
         });
     });

@@ -25,6 +25,8 @@
 //   2026-09-06 -- Ported for Longpath by OE5SOS with AI-assisted
 //                 transformation via Anthropic Claude Code. Namespace
 //                 only; formula and constants unchanged.
+//   2026-12-01 -- Default 0 -> 22 (squelch on), measured; formula
+//                 unchanged. OE5SOS, AI-assisted (Claude Code).
 // =================================================================
 
 #pragma once
@@ -33,15 +35,17 @@
 // which can never fall below 0.5 (it is the larger of two envelopes over their
 // sum) and is 1.0 for a clean tone. 0..100 maps onto 0.50..0.95.
 //
-// The default is 0: threshold 0.50 is the confidence floor, so `confidence <
-// threshold` can never fire and out-of-the-box behavior shows every decoded
-// character -- filtering is strictly opt-in. A useful starting value when
-// noise floods the pane is 38, which lands the threshold at ~0.67 -- the
-// decoder's own 3 dB "locked" point (snrDb == 10*log10(c/(1-c))), i.e.
-// filter what the stats bar calls UNLOCK.
+// Longpath 2026-12-01: the default is NO LONGER 0. Operator at the Flex:
+// with 0 (threshold 0.50 = everything passes) the pane filled with noise
+// garbage at "NO LOCK". Confidence now comes from the decoder's smoothed
+// tone-dominance measure (RttyDecoder::m_guete), measured in
+// tst_rtty_rauschsperre: white noise alone stays <= 0.55, RTTY from 0 dB
+// (3 kHz) up lies at >= 0.58, median ~0.66. 22 lands the threshold at
+// 0.599 -- between the two, and equal to the decoder's LOCK point
+// (RttyDecoder::kLockSchwelleDb, 1.76 dB). 0 still turns the squelch off.
 namespace Longpath {
 
-constexpr int kRttySensitivityDefault = 0;
+constexpr int kRttySensitivityDefault = 22;
 
 constexpr float rttyConfThresholdFor(int sens)
 {
