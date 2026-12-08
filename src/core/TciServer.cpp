@@ -3505,7 +3505,22 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     const QString loc = locatorAus(nachricht);
                     const bool neuesGrid = !m_appGrids.leer() && !loc.isEmpty()
                                            && m_appGrids.istNeu(loc);
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14;")
+                    // Feld 15 (2026-12-08): das Land des Absenders wie
+                    // Ft8Applet::landFuer (cty.dat, bewusst NICHT an
+                    // isEnabled() gebunden -- das ist der Farbschalter).
+                    // Nur fuer eigene Funde mit Nachricht; sonst leer.
+                    QString land;
+                    if (dxcc && !nachricht.isEmpty() && !x.ruf.isEmpty()) {
+                        const QString praefix =
+                            dxcc->ctyDat().resolvePrimaryPrefix(x.ruf);
+                        if (!praefix.isEmpty()) {
+                            if (const DxccEntity* e =
+                                    dxcc->ctyDat().entityByPrefix(praefix)) {
+                                land = e->name;
+                            }
+                        }
+                    }
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3521,7 +3536,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                                        : QStringLiteral("0"),
                                      dt)
                                 .arg(neuesGrid ? QStringLiteral("1") : QStringLiteral("0"))
-                                .arg(sendeTon));
+                                .arg(sendeTon)
+                                .arg(TciFeld::sicher(land)));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
