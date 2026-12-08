@@ -22,7 +22,7 @@ import { listeLesen, istLesen, pillenText, fehlerText as antFehlerText,
 import { zeiger as zeigerBauen, sEinheiten, sText, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
 import { standLesen, zustandText, fehlerText as rotorFehlerText,
          peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung as RotorSicherung,
-         DREHT } from './rotor.js';
+         DREHT, zieleLesen, zielMenue } from './rotor.js';
 
 const $ = (id) => document.getElementById(id);
 const link = new TciLink();
@@ -5360,6 +5360,14 @@ function rotorHolen() { if (link.ready) { link.send(`rotor:${state.trx}`); } }
 window.__rotorLage = () => ({ stand: rotorStand, an: rotorFeldAn,
   ziel: rotorSicherung.gilt(performance.now()) ? rotorSicherung.ziel : null });
 window.__kompassZiel = (z) => kompassK.ziel(z);   // Runde 144, nur fuers Notebook
+// Runde 151: Rechtsklick auf die Rose wie am Mac (buildAimMenu). Die
+// gelernten Ziele fragt das Notebook beim Oeffnen bei Longpath ab; gedreht
+// wird ueber denselben Weg wie KURZ/LANG, der Server prueft die Freigabe.
+let rotorZiele = null;
+link.addEventListener('rotorziele', (e) => { rotorZiele = zieleLesen((e.detail || {}).args || []); });
+window.__zielMenue = (ziel) => zielMenue(rotorZiele, ziel);
+window.__rotorZieleFragen = () => { if (link.ready) { link.send('rotor_ziele:;'); } };
+window.__zielDrehen = (g) => wegDrehen({ dataset: { grad: String(g) }, disabled: false });
 window.__peilung = () => (rotorRufGefragt
   ? Object.assign({ ruf: rotorRufGefragt }, ft8Peilungen.get(rotorRufGefragt) || {}) : null);
 window.__peilen = (text) => rotorPeilen(text);

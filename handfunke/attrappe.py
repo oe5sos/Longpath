@@ -742,6 +742,9 @@ class Verbindung(threading.Thread):
                             f'{b(not any(e[3] == "CW" for e in vomLand))},'
                             f'{len(selbst)},{zuletzt},{land or ""},'
                             f'{FLAGGEN.get(land, "")};')
+        elif name == 'rotor_ziele':
+            # Wie Longpath (Runde 151): zwei gelernte Ziele und Park.
+            self.sende_text('rotor_ziele_ist:JA kurz,40,,,Pfeil,270,,,180;')
         elif name == 'log_dup':
             ruf = (args[0].strip().upper() if args else '')
             if not ruf or len(ruf) > 20:

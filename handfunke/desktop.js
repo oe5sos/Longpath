@@ -121,17 +121,20 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
   // gesperrt da statt zu fehlen. Die alten Regler (Scheme, WF Gain, Black
   // Lvl, Fill, Grid) bleiben unter „All display settings…", wie am Mac
   // der letzte Eintrag in die Einstellungen fuehrt.
-  function menueTafel(knopf, eintraege) {
+  // opt.zeiger (Runde 151): Kontextmenue am Mauszeiger statt unter einem
+  // Knopf; dann gibt die Funktion { aufBei(x, y) } zurueck.
+  function menueTafel(knopf, eintraege, opt = {}) {
     let tafel = null;
+    let zeigerR = null;
     const zu = () => {
       if (!tafel) { return; }
       document.querySelectorAll('.dtQMenue').forEach((m) => m.remove());
-      tafel = null; knopf.classList.remove('an');
+      tafel = null; if (!opt.zeiger) { knopf.classList.remove('an'); }
       document.removeEventListener('pointerdown', daneben, true);
       document.removeEventListener('keydown', esc, true);
     };
     const daneben = (e) => {
-      if (tafel && !e.target.closest('.dtQMenue') && e.target !== knopf) { zu(); }
+      if (tafel && !e.target.closest('.dtQMenue') && (opt.zeiger || e.target !== knopf)) { zu(); }
     };
     const esc = (e) => { if (e.key === 'Escape') { zu(); } };
     const liste = (punkte, ebene) => {
@@ -181,6 +184,10 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
         const x = (r.right + b.width + 2 <= window.innerWidth) ? r.right + 2 : r.left - b.width - 2;
         m.style.left = Math.max(4, Math.round(x)) + 'px';
         m.style.top = Math.round(Math.max(4, Math.min(r.top - 5, window.innerHeight - b.height - 4))) + 'px';
+      } else if (zeigerR) {
+        // QMenu::exec(globalPos): linke obere Ecke am Zeiger, im Fenster gehalten.
+        m.style.left = Math.max(4, Math.round(Math.min(r.left, window.innerWidth - b.width - 4))) + 'px';
+        m.style.top = Math.max(4, Math.round(Math.min(r.top, window.innerHeight - b.height - 4))) + 'px';
       } else {
         m.style.top = Math.round(r.bottom + 2) + 'px';
         m.style.left = Math.max(4, Math.round(Math.min(r.right - b.width, window.innerWidth - b.width - 4))) + 'px';
@@ -189,13 +196,17 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
     const auf = () => {
       tafel = liste(eintraege(), 0);
       document.body.append(tafel);
-      lage(tafel, knopf.getBoundingClientRect(), false);
-      knopf.classList.add('an');
+      lage(tafel, zeigerR || knopf.getBoundingClientRect(), false);
+      if (!opt.zeiger) { knopf.classList.add('an'); }
       document.addEventListener('pointerdown', daneben, true);
       document.addEventListener('keydown', esc, true);
     };
-    knopf.addEventListener('click', (e) => { e.stopPropagation(); tafel ? zu() : auf(); });
     gebaut.push({ remove: zu });
+    if (opt.zeiger) {
+      return { aufBei: (x, y) => { zu(); zeigerR = { left: x, right: x, top: y, bottom: y }; auf(); } };
+    }
+    knopf.addEventListener('click', (e) => { e.stopPropagation(); tafel ? zu() : auf(); });
+    return null;
   }
 
   // Die alten Regler (Runde 24) — jetzt hinter „All display settings…".
@@ -1203,7 +1214,39 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
           gebaut.push({ remove: () => { clearTimeout(peilUhr); rufFeld.removeEventListener('input', tipp); rufFeld.removeEventListener('keydown', enter, true); } });
         }
         const weg = (welcher) => [...document.querySelectorAll('#rotorPeil .ft8Dreh')][welcher];
+        // Runde 151: Rechtsklick auf die Rose wie RotorLogbookPanel::buildAimMenu.
+        // Ein dort gewaehltes Ziel gilt, bis das Rufzeichen sich aendert --
+        // am Mac setzt das Rufzeichen das Rosenziel ebenso neu (setTargetBearing).
+        let menuZiel = null, rosenZiel = null;
+        const rosenMenue = menueTafel(roseBox || kompass, () => (window.__zielMenue ? window.__zielMenue(rosenZiel) : [])
+          .map(function wandle(e) {
+            if (e === '-' || !e) { return e; }
+            const n = Object.assign({}, e);
+            if (n.unter) { const u = n.unter; n.unter = () => u.map(wandle); }
+            if (n.grad !== undefined && n.grad !== null) { const g = n.grad; n.tun = () => { menuZiel = g; }; }
+            return n;
+          }), { zeiger: true });
+        const kontext = (e) => {
+          if (!document.body.classList.contains('nb')) { return; }
+          e.preventDefault(); e.stopPropagation();
+          if (window.__rotorZieleFragen) { window.__rotorZieleFragen(); }
+          // Die Antwort kommt nach wenigen ms; das Menue wird beim Oeffnen
+          // gebaut -- also kurz warten, damit es die gelernten Ziele kennt.
+          const x = e.clientX, y = e.clientY;
+          setTimeout(() => rosenMenue.aufBei(x, y), 120);
+        };
+        const roseEl = roseBox || kompass;
+        if (roseEl) {
+          roseEl.addEventListener('contextmenu', kontext);
+          gebaut.push({ remove: () => roseEl.removeEventListener('contextmenu', kontext) });
+        }
+        if (rufFeld) {
+          const neu = () => { menuZiel = null; };
+          rufFeld.addEventListener('input', neu);
+          gebaut.push({ remove: () => rufFeld.removeEventListener('input', neu) });
+        }
         kn.querySelector('.dtRlRotate').addEventListener('click', () => {
+          if (menuZiel !== null && window.__zielDrehen) { window.__zielDrehen(menuZiel); return; }
           const k = weg(0);
           if (k && !k.disabled) { k.click(); } else if (!$('rotorDreh').disabled) { $('rotorDreh').click(); }
         });
@@ -1241,14 +1284,15 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
             // Am Mac setzt das Rufzeichen das Rosenziel auf die kurze Peilung
             // (RotorLogbookPanel.cpp:2574, setTargetBearing); ohne Station
             // gilt das im Rotorblatt gewaehlte Ziel.
-            const rz = gut ? p.grad : lage.ziel;
+            const rz = menuZiel !== null ? menuZiel : gut ? p.grad : lage.ziel;
+            rosenZiel = rz;
             if (window.__kompassZiel) { window.__kompassZiel(rz); }
             if (rz !== null) {
               const zg = Math.round(rz);
-              const zu = gut && p.kurzFrei === false;
+              const zu = menuZiel === null && gut && p.kurzFrei === false;
               setz(rb, zu ? zg + '° — blocked' : 'Rotate ' + zg + '°');
               rb.title = zu ? zg + "° is outside the rotor's allowed range (Rotor setup)" : 'Turn the antenna to ' + zg + '°';
-              rb.disabled = zu || !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
+              rb.disabled = menuZiel !== null ? false : zu || !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
             } else {
               setz(rb, 'Rotate'); rb.title = '';
               rb.disabled = !((k0 && !k0.disabled) || !$('rotorDreh').disabled);

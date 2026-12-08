@@ -203,3 +203,57 @@ export function rufEingabe(text) {
 export function istLocator(text) {
   return /^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(String(text || '').toUpperCase());
 }
+
+// ── Rechtsklick auf die Rose (Runde 151) ─────────────────────────────────
+// Wie RotorLogbookPanel::buildAimMenu: Peilen ▸ acht Himmelsrichtungen, die
+// vier gelernten Ziele, Park, Gegenkurs, Rotor-Einstellungen. Die Ziele kommen
+// aus Longpath (rotor_ziele_ist:<name1>,<grad1>,...,<name4>,<grad4>,<park>);
+// gelernt wird am Mac -- „Lernen, umbenennen…" steht hier gesperrt.
+
+/** rotor_ziele_ist-Felder -> {ziele:[{name, grad}] x4, park}; grad null = leer. */
+export function zieleLesen(args) {
+  const zahl = (s) => {
+    const t = String(s === undefined ? '' : s).trim();
+    const n = Number(t);
+    return t !== '' && Number.isFinite(n) ? n : null;
+  };
+  const ziele = [];
+  for (let i = 0; i < 4; i += 1) {
+    ziele.push({ name: String(args[i * 2] || '').trim(), grad: zahl(args[i * 2 + 1]) });
+  }
+  return { ziele, park: zahl(args[8]) };
+}
+
+const kRichtungen = [['N', 0], ['NE', 45], ['E', 90], ['SE', 135],
+  ['S', 180], ['SW', 225], ['W', 270], ['NW', 315]];
+
+/**
+ * Die Eintraege des Menues. `grad` heisst: Ziel auf diese Peilung setzen.
+ * `ziel` ist das aktuelle Rosenziel (null = keins) -- davon haengt der
+ * Gegenkurs ab, wie lp->setEnabled(m_dial->hasTarget()).
+ */
+export function zielMenue(daten, ziel) {
+  const d = daten || zieleLesen([]);
+  const zahlText = (g) => String(Math.round(g * 100) / 100);
+  const m = [];
+  m.push({ t: 'Peilen', unter: kRichtungen.map(([n, g]) => ({ t: `${n} · ${g}°`, grad: g })) });
+  m.push('-');
+  d.ziele.forEach((z, i) => {
+    const t = z.name ? `${z.name} · ${z.grad === null ? '—' : zahlText(z.grad)}°` : `Ziel ${i + 1} (leer)`;
+    m.push({ t, unter: [
+      { t: 'Hierhin zielen', grad: z.grad, aus: z.grad === null },
+      { t: 'Lernen, umbenennen…', aus: true, tip: 'Am Mac im Rotor/Log-Panel' },
+    ] });
+  });
+  m.push('-');
+  m.push({ t: d.park === null ? 'Park (nicht gelernt)' : `Park · ${zahlText(d.park)}°`, unter: [
+    { t: 'Park anzielen', grad: d.park, aus: d.park === null },
+    { t: 'Park lernen…', aus: true, tip: 'Am Mac im Rotor/Log-Panel' },
+  ] });
+  const hat = ziel !== null && ziel !== undefined && Number.isFinite(Number(ziel));
+  m.push({ t: 'Gegenkurs (±180°)', aus: !hat, grad: hat ? (Number(ziel) + 180) % 360 : null,
+    tip: 'Dreht die PEILUNG auf den langen Weg. Erst zielen, dann Gegenkurs, dann Rotate.' });
+  m.push('-');
+  m.push({ t: 'Rotor-Einstellungen…', aus: true, tip: 'Am Mac' });
+  return m;
+}

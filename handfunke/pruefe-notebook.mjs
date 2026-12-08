@@ -253,6 +253,21 @@ console.log('\nRotor / Log\n');
     o.rlGrau = document.querySelectorAll('.dtQMenue .dtQEintrag.aus').length;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     o.rlZu = !document.querySelector('.dtQMenue');
+    // Runde 151: Rechtsklick auf die Rose wie buildAimMenu.
+    const rose = document.querySelector('#dtRotorLog #kompassBox');
+    const rb = rose.getBoundingClientRect();
+    rose.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rb.x + 20, clientY: rb.y + 20 }));
+    await new Promise(z => setTimeout(z, 500));
+    const hm = document.querySelector('.dtQMenue[data-ebene="0"]');
+    o.roseMenue = hm ? [...hm.children].map(x => x.textContent || '-').join('|') : 'fehlt';
+    o.roseLage = hm ? Math.abs(hm.getBoundingClientRect().x - (rb.x + 20)) < 2 : false;
+    const ja = hm && [...hm.querySelectorAll('.dtQEintrag')].find(x => x.textContent.startsWith('JA kurz'));
+    if (ja) { ja.dispatchEvent(new Event('pointerenter')); }
+    const um = document.querySelector('.dtQMenue[data-ebene="1"]');
+    const hin = um && [...um.querySelectorAll('.dtQEintrag')].find(x => x.textContent === 'Hierhin zielen');
+    if (hin) { hin.click(); }
+    await new Promise(z => setTimeout(z, 500));
+    o.roseZiel = document.querySelector('.dtRlRotate').textContent + '/' + !document.querySelector('.dtQMenue');
     c.querySelector('.dtReiter[data-reiter="rx"]').click();
     await new Promise(z => setTimeout(z, 100));
     o.kopfRx = c.querySelector('.dtSliceZeile').getBoundingClientRect().height > 0;
@@ -270,6 +285,8 @@ console.log('\nRotor / Log\n');
   pruefe('Tabelle bis 12 Zeilen (log_last:12)', r.zeilen > 0 && r.zeilen <= 12, r.zeilen);
   pruefe('alter Kontakt auf Band+Mode: keine Rueckfrage (2-Minuten-Regel)', r.alt === 'null|Logged OE1AAA on 20m', JSON.stringify(r.alt));
   pruefe('Doppel-QSO: Rueckfrage wie logContact, Nein traegt nicht ein', r.dupe === 'You already have DL9PRF on 20m at about this time.\n\nLog it again?|Not logged — DL9PRF is already in the log', JSON.stringify(r.dupe));
+  pruefe('Rechtsklick auf die Rose: Menue wie buildAimMenu am Zeiger', r.roseMenue === 'Peilen▸|-|JA kurz · 40°▸|Ziel 2 (leer)▸|Pfeil · 270°▸|Ziel 4 (leer)▸|-|Park · 180°▸|Gegenkurs (±180°)|-|Rotor-Einstellungen…' && r.roseLage, r.roseMenue + ' ' + r.roseLage);
+  pruefe('„Hierhin zielen" setzt das Ziel fuer Rotate', r.roseZiel === 'Rotate 40°/true', r.roseZiel);
   pruefe('Kopfzeile bei RX wieder da', r.kopfRx);
   pruefe('⚙ im Rufzeichenkopf: Menue wie zeigeOptionen, nur „Show the rose" ohne Grau', r.rlMenue.startsWith('Rotor / Log|✓Show the rose|') && r.rlMenue.endsWith('Open logbook…') && r.rlGrau === 6 && r.rlZu, r.rlMenue + ' ' + r.rlGrau);
 }

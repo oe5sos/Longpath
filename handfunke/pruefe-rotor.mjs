@@ -14,7 +14,7 @@
 //     node pruefe-rotor.mjs
 
 import { standLesen, zustandText, fehlerText, peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung,
-         GETRENNT, VERBINDET, BEREIT, DREHT, FEHLER } from './rotor.js';
+         GETRENNT, VERBINDET, BEREIT, DREHT, FEHLER, zieleLesen, zielMenue } from './rotor.js';
 
 let fehler = 0;
 const pruefe = (name, ok, text = '') => {
@@ -162,6 +162,20 @@ console.log('\nDie Sicherung');
   pruefe('leer ist nichts', rufEingabe('  ') === '');
   pruefe('Locator erkannt', istLocator('jn78') && istLocator('IO91wm'));
   pruefe('Rufzeichen ist kein Locator', !istLocator('OE5SOS') && !istLocator('JA1QRS'));
+}
+
+{
+  console.log('\nZiele der Rose (Runde 151)');
+  const d = zieleLesen(['JA kurz', '40', '', '', 'Pfeil', '270.5', '', '', '180']);
+  pruefe('vier Ziele, Park', d.ziele.length === 4 && d.ziele[0].grad === 40 && d.ziele[1].grad === null && d.ziele[2].grad === 270.5 && d.park === 180);
+  const m = zielMenue(d, 30);
+  const t = m.map((e) => (e === '-' ? '-' : e.t)).join('|');
+  pruefe('Reihenfolge wie buildAimMenu', t === 'Peilen|-|JA kurz · 40°|Ziel 2 (leer)|Pfeil · 270.5°|Ziel 4 (leer)|-|Park · 180°|Gegenkurs (±180°)|-|Rotor-Einstellungen…', t);
+  pruefe('Peilen: acht Richtungen', m[0].unter.map((e) => e.t).join(',') === 'N · 0°,NE · 45°,E · 90°,SE · 135°,S · 180°,SW · 225°,W · 270°,NW · 315°');
+  pruefe('leeres Ziel: Hierhin zielen gesperrt', m[3].unter[0].aus === true && m[2].unter[0].grad === 40 && m[2].unter[1].aus === true);
+  pruefe('Gegenkurs 30 -> 210', m[8].grad === 210 && !m[8].aus);
+  const o = zielMenue(null, null);
+  pruefe('ohne Antwort: alles leer, Gegenkurs ohne Ziel gesperrt', o[2].t === 'Ziel 1 (leer)' && o[7].t === 'Park (nicht gelernt)' && o[8].aus === true);
 }
 
 console.log(fehler === 0 ? '\nAlles gut.' : `\n${fehler} Punkt(e) offen.`);
