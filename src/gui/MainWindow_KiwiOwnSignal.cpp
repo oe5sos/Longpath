@@ -49,6 +49,7 @@
 
 #include <QDateTime>
 #include <algorithm>
+#include <cmath>
 #include <QDir>
 #include <QFileInfo>
 #include <QPointer>
@@ -60,6 +61,19 @@ namespace Longpath {
 namespace {
 constexpr const char* kKeyProfile = "KiwiOwnSignal/ProfileId";
 constexpr const char* kKeyKm = "KiwiOwnSignal/Km";
+// Durchlass des Kiwi in "Mein Signal" bei SSB (Hoerfrequenz).
+constexpr int kKiwiOwnSignalLowHz = 50;
+constexpr int kKiwiOwnSignalHighHz = 4000;
+// Nachhoeren: Laufzeit, wenn keine gemessen ist (grosszuegig, sonst fehlt
+// der Schluss); Zugabe nach dem Loslassen; Takt, Vorlauf und groesstes Stueck
+// beim Abspielen. Der Ausgabepuffer fasst 100 ms -- mehr auf einmal ging
+// verloren.
+constexpr int kReplayDefaultDelayMs = 4000;
+constexpr int kReplayTailExtraMs = 700;
+constexpr int kReplayTickMs = 20;
+constexpr int kReplayLeadMs = 60;
+constexpr int kReplayMaxChunkMs = 60;
+constexpr const char* kKeyReplay = "KiwiOwnSignal/Replay";
 // Der Kiwi zeigt nie weniger als dies (er hat nur ganzzahlige Zoomstufen
 // und sein Bild wird ab etwa 10 kHz Breite unbrauchbar eng).
 constexpr double kMinViewHz = 10000.0;
@@ -112,6 +126,30 @@ void MainWindow::wireKiwiOwnSignal()
         }
     }
 
+    connect(m_kiwiStrip, &KiwiOwnSignalStrip::soundToggled, this,
+            [this](bool on) {
+        if (!m_kiwiOwnProfileId.isEmpty()) { setKiwiSound(m_kiwiOwnProfileId, on); }
+    });
+    connect(m_kiwiStrip, &KiwiOwnSignalStrip::chooseOtherRequested, this,
+            [this]() { chooseOtherKiwi(); });
+    // Tempo aus dem Zahnrad: auch der Kiwi selbst muss so oft liefern.
+    connect(m_kiwiStrip, &KiwiOwnSignalStrip::speedChanged, this,
+            [this](int rate) {
+        if (!m_kiwiSdrManager
+            || !m_kiwiSdrManager->hasProfile(m_kiwiOwnProfileId)) {
+            return;
+        }
+        const auto p = m_kiwiSdrManager->profile(m_kiwiOwnProfileId);
+        m_kiwiSdrManager->setProfileWaterfallDisplayRange(
+            m_kiwiOwnProfileId, p.waterfallMinDbm, p.waterfallMaxDbm,
+            p.waterfallAutoScale, rate);
+        sendKiwiOwnSignalTracking();
+    });
+    connect(m_kiwiStrip, &KiwiOwnSignalStrip::zoomRequested, this,
+            [this](int dir) {
+        if (!m_kiwiOwnProfileId.isEmpty()) { zoomKiwiStrip(m_kiwiOwnProfileId, dir); }
+    });
+
     // ── Das Applet ────────────────────────────────────────────────────
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::ownSignalToggled, this,
             [this](bool on) { setKiwiOwnSignal(on); });
@@ -119,6 +157,19 @@ void MainWindow::wireKiwiOwnSignal()
             [this](bool on) {
         if (on) { startKiwiRecording(); } else { stopKiwiRecording(); }
     });
+    m_kiwiReplayTail = new QTimer(this);
+    m_kiwiReplayTail->setSingleShot(true);
+    connect(m_kiwiReplayTail, &QTimer::timeout, this,
+            [this]() { startKiwiReplayPlayback(); });
+    m_kiwiReplayPlay = new QTimer(this);
+    m_kiwiReplayPlay->setInterval(kReplayTickMs);
+    connect(m_kiwiReplayPlay, &QTimer::timeout, this,
+            [this]() { feedKiwiReplayChunk(); });
+    connect(m_kiwiSdrApplet, &KiwiSdrApplet::replayToggled, this,
+            [this](bool on) { setKiwiReplay(on); });
+    setKiwiReplay(AppSettings::instance()
+                      .value(QLatin1String(kKeyReplay), QStringLiteral("False"))
+                      .toString() == QStringLiteral("True"));
     connect(m_kiwiSdrApplet, &KiwiSdrApplet::otherReceiverRequested, this,
             [this]() { chooseOtherKiwi(); });
 
@@ -132,6 +183,13 @@ void MainWindow::wireKiwiOwnSignal()
         }
         const double lowHz = lowMhz * 1.0e6;
         const double highHz = highMhz * 1.0e6;
+        if (!m_kiwiStrip->hasOwnSpeed()) {
+            m_kiwiStrip->setRowIntervalMs(
+                AppSettings::instance()
+                    .value(QStringLiteral("KiwiWaterfall/RowIntervalMs"),
+                           QStringLiteral("250"))
+                    .toString().toInt());
+        }
         m_kiwiStrip->pushRow(bins, lowHz, highHz);
         m_kiwiHearMe->feedRow(bins, lowHz, highHz, kiwiOwnNowMs());
         const KiwiHearMeMeter::Result r = m_kiwiHearMe->result();
@@ -144,6 +202,15 @@ void MainWindow::wireKiwiOwnSignal()
             m_kiwiStrip->clearRows();
         }
     });
+    connect(m_kiwiSdrManager, &KiwiSdrManager::meterReadingReady, this,
+            [this](const QString& id,
+                   const KiwiSdrProtocol::MeterReading& r) {
+        if (!m_kiwiOwnSignalOn || id != m_kiwiOwnProfileId || !m_kiwiStrip) {
+            return;
+        }
+        m_kiwiStrip->setSignal(r.valid && r.hasDbm ? r.sUnits : QString(),
+                               r.adcOverload);
+    });
     // Unabhaengig von der Stummschaltung: stumm heisst nicht ungehoert.
     connect(m_kiwiSdrManager, &KiwiSdrManager::decodedAudioReady, this,
             [this](const QString& id, const QByteArray& pcm) {
@@ -151,6 +218,7 @@ void MainWindow::wireKiwiOwnSignal()
             && id == m_kiwiOwnProfileId) {
             m_kiwiRecording->feedAudio(pcm);
         }
+        if (id == m_kiwiOwnProfileId) { m_kiwiReplay.feed(pcm); }
     });
     connect(m_kiwiRecording, &KiwiRecording::aborted, this,
             [this](const QString& reason) {
@@ -187,10 +255,18 @@ void MainWindow::wireKiwiOwnSignal()
         }
     });
 
+    // Wo werde ich gehoert: die Mithoerer (MainWindow_KiwiGroup.cpp).
+    wireKiwiGroup();
+
     // Gemerkter Kiwi der letzten Sitzung. Der Modus selbst startet nie
     // von allein: er haengt an einer Verbindung zu einem fremden Server.
     const QString saved = AppSettings::instance().value(kKeyProfile).toString();
     if (!saved.isEmpty() && m_kiwiSdrManager->hasProfile(saved)) {
+        const QString la = AppSettings::instance().value("KiwiOwnSignal/Lat", "").toString();
+        const QString lo = AppSettings::instance().value("KiwiOwnSignal/Lon", "").toString();
+        if (!la.isEmpty() && !lo.isEmpty()) {
+            m_kiwiPositions.insert(saved, QPointF(la.toDouble(), lo.toDouble()));
+        }
         setKiwiOwnSignalProfile(
             saved, AppSettings::instance().value(kKeyKm, "-1").toDouble());
     }
@@ -200,20 +276,33 @@ void MainWindow::setKiwiOwnSignalProfile(const QString& profileId, double km)
 {
     if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
     const bool changed = profileId != m_kiwiOwnProfileId;
+    // Wird der Kiwi von "Mein Signal" durch einen anderen ERSETZT, laeuft der
+    // alte hoerbar weiter -- und darf beim Senden nicht still werden
+    // (2026-11-27: der neue war nicht erreichbar, der alte stumm).
+    if (changed && !m_kiwiOwnProfileId.isEmpty() && m_kiwiOwnSignalOn
+        && !m_kiwiUserMuted.contains(m_kiwiOwnProfileId)
+        && m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId) >= 0) {
+        m_kiwiListenWanted.insert(m_kiwiOwnProfileId);
+    }
     if (changed && m_kiwiOwnSignalOn) {
         // Anderer Kiwi: der Modus beginnt am neuen von vorn.
         setKiwiOwnSignal(false);
     }
     m_kiwiOwnProfileId = profileId;
     m_kiwiOwnKm = km;
+    // Auch im Fenster KIWI WASSERFAELLE, dort stehen +/-, Ton und Bereich.
+    m_kiwiSdrManager->setWaterfallPreviewEnabled(profileId, true);
     AppSettings::instance().setValue(kKeyProfile, profileId);
     AppSettings::instance().setValue(kKeyKm, QString::number(km, 'f', 1));
+    updateKiwiGroupCapacity();
+    refreshKiwiHearingDialog();
     const QString name = m_kiwiSdrManager->displayName(profileId);
     if (m_kiwiStrip) {
         m_kiwiStrip->setKiwiName(name);
         m_kiwiStrip->setDistanceKm(km);
     }
     if (m_kiwiSdrApplet) { m_kiwiSdrApplet->setOwnSignalReceiverName(name); }
+    refreshKiwiSoundButtons();
 }
 
 // "Anderen Kiwi ...": das oeffentliche Verzeichnis, nach Entfernung zum
@@ -222,26 +311,54 @@ void MainWindow::setKiwiOwnSignalProfile(const QString& profileId, double km)
 // dem Sitzungsspeicher) -- kein Hintergrundabruf.
 void MainWindow::chooseOtherKiwi()
 {
-    double freqHz = 0.0;
-    if (SliceModel* tx = kiwiOwnTxSlice(); tx && m_radioModel) {
-        freqHz = double(m_radioModel->transmitFrequencyHz(tx));
-    }
+    qCInfo(lcKiwiSdr) << "Anderer Kiwi: Auswahl wird geoeffnet";
+    const double freqHz = kiwiDisplayFrequencyHz();
     auto* picker = new KiwiPublicReceiverPicker(this);
+    picker->setEvictingEndpoints(kiwiEvictingEndpoints());
     picker->setAttribute(Qt::WA_DeleteOnClose);
     picker->setPreselection(AppSettings::stationGridSquare(), freqHz);
     const QPointer<KiwiPublicReceiverPicker> guard(picker);
     connect(picker, &QDialog::accepted, this, [this, guard]() {
         if (!guard || !m_kiwiSdrManager) { return; }
-        const QString endpoint = guard->selectedEndpoint();
-        QString name = guard->selectedName();
-        if (name.trimmed().isEmpty()) { name = endpoint; }
-        QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
-        if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(name, endpoint); }
-        if (id.isEmpty()) { return; }
-        setKiwiOwnSignalProfile(id, guard->selectedKm());
-        setKiwiOwnSignal(true);
+        double lat = 0.0, lon = 0.0;
+        const bool has = guard->selectedLatLon(lat, lon);
+        const QString before = m_kiwiOwnProfileId;
+        const bool beforeLost = !kiwiLostTitle(before).isEmpty();
+        adoptPickedKiwi(guard->selectedEndpoint(), guard->selectedName(),
+                        guard->selectedKm(), has, lat, lon);
+        // Ein ausgefallener Kiwi bleibt nicht als totes Bild im Fenster.
+        if (beforeLost && before != m_kiwiOwnProfileId) { retireKiwi(before); }
     });
     picker->show();
+    picker->raise();
+    picker->activateWindow();
+    qCInfo(lcKiwiSdr) << "Anderer Kiwi: Auswahl sichtbar" << picker->isVisible()
+                      << "Rahmen" << picker->frameGeometry()
+                      << "Fenster" << (picker->windowHandle() != nullptr);
+}
+
+// Der aus dem Verzeichnis gewaehlte Kiwi wird zum Kiwi von "Mein Signal" -- und
+// erscheint ausserdem im Fenster KIWI WASSERFAELLE (Betreiber 2026-11-25: "wenn
+// ich bei anderen Kiwi doppelklick ... erscheint der nicht im eigenen Kiwi-
+// Fenster"): dieses Fenster zeigt nur Kiwis mit eingeschaltetem WF.
+void MainWindow::adoptPickedKiwi(const QString& endpoint, const QString& nameIn,
+                                 double km, bool hasPos, double lat, double lon)
+{
+    if (!m_kiwiSdrManager) { return; }
+    QString name = nameIn;
+    if (name.trimmed().isEmpty()) { name = endpoint; }
+    QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
+    if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(name, endpoint); }
+    if (id.isEmpty()) { return; }
+    if (hasPos) {
+        m_kiwiPositions.insert(id, QPointF(lat, lon));
+        AppSettings::instance().setValue("KiwiOwnSignal/Lat", QString::number(lat, 'f', 4));
+        AppSettings::instance().setValue("KiwiOwnSignal/Lon", QString::number(lon, 'f', 4));
+    }
+    m_kiwiSdrManager->setWaterfallPreviewEnabled(id, true);
+    setKiwiOwnSignalProfile(id, km);
+    setKiwiOwnSignal(true);
+    zeigeKiwiFenster(id);
 }
 
 void MainWindow::setKiwiOwnSignal(bool on)
@@ -253,6 +370,9 @@ void MainWindow::setKiwiOwnSignal(bool on)
     }
 
     if (!on) {
+        if (m_kiwiSoloOn) { setKiwiSolo(false); }
+        stopKiwiReplay();
+        m_kiwiReplaySending = false;
         m_kiwiOwnSignalOn = false;
         for (const QMetaObject::Connection& c : m_kiwiOwnConnections) {
             disconnect(c);
@@ -332,7 +452,9 @@ void MainWindow::setKiwiOwnSignal(bool on)
 
     // Tastenzustand: schon ein laufendes Senden zaehlt als Beginn.
     const TransmitModel& tx = m_radioModel->transmitModel();
-    kiwiOwnSignalTxEdge(tx.isMox() || tx.isTune());
+    // Auch wenn die Flex selbst getastet hat (Mikrofontaste, Fussschalter).
+    kiwiOwnSignalTxEdge(tx.isMox() || tx.isTune()
+                        || m_radioModel->flexSendetGerade());
     // Ton: im Modus bleibt er beim Senden (siehe kiwiKeepsAudioDuringTx).
     syncKiwiSdrTransmitMute();
 }
@@ -355,13 +477,27 @@ void MainWindow::syncKiwiOwnSignal()
         }
     }
     if (sw) {
-        const double bw = std::clamp(sw->bandwidth(), kMinViewHz, kMaxViewHz);
-        m_kiwiStrip->setView(sw->centerFrequency(), bw);
+        // Ohne eigene Wahl: dieselbe Achse wie der Panadapter. Nach +/- am
+        // Streifen: der gewaehlte Bereich, die Sendefrequenz in der Mitte.
+        double center = sw->centerFrequency();
+        double width = std::clamp(sw->bandwidth(), kMinViewHz, kMaxViewHz);
+        const double chosen = m_kiwiViewSpanHz.value(m_kiwiOwnProfileId, 0.0);
+        SliceModel* src = tx ? tx : kiwiControllableSlice(
+            m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId));
+        if (chosen > 0.0 && src) {
+            quint64 hz = m_radioModel->transmitFrequencyHz(src);
+            if (hz == 0) { hz = quint64(src->frequency()); }
+            if (hz > 0) { center = double(hz); width = chosen; }
+        }
+        m_kiwiStrip->setView(center, width);
         // Die Achse fluchtet mit der Flaeche des Panadapters (ohne dessen
         // dBm-Leiste rechts), nicht mit dem ganzen Fenster.
         if (QWidget* pane = m_kiwiStrip->parentWidget()) {
             const QRect plot = sw->spectrumRect();
-            const int left = sw->mapTo(pane, plot.topLeft()).x();
+            // Ueber Bildschirmkoordinaten: der Panadapter kann ein schwebendes
+            // Fenster sein und ist dann kein Nachkomme von `pane` (mapTo
+            // warnte bei jedem Ziehen, Betreiberlog 2026-11-25).
+            const int left = pane->mapFromGlobal(sw->mapToGlobal(plot.topLeft())).x();
             const int right = pane->width() - (left + plot.width());
             m_kiwiStrip->setPlotMargins(left, right);
         }
@@ -393,16 +529,31 @@ bool MainWindow::sendKiwiOwnSignalTracking()
     SpectrumWidget* sw = m_kiwiOwnPan.data();
     const QString panId = src->panKey().isEmpty() ? QStringLiteral("own-signal")
                                                   : src->panKey();
+    // Den eigenen Ton beurteilt man nicht durch das Empfangsfilter: ein
+    // schmales Filter der Sendescheibe beschnitt sonst, was zu hoeren war
+    // (Betreiber 2026-11-27). In SSB hoert der Kiwi darum breit.
+    int lowCut = src->filterLow();
+    int highCut = src->filterHigh();
+    if (src->dspMode() == DSPMode::LSB) {
+        lowCut = -kKiwiOwnSignalHighHz;
+        highCut = -kKiwiOwnSignalLowHz;
+    } else if (src->dspMode() == DSPMode::USB) {
+        lowCut = kKiwiOwnSignalLowHz;
+        highCut = kKiwiOwnSignalHighHz;
+    }
     m_kiwiSdrManager->updateSliceTracking(
         kiwiSlice, double(txHz) / 1.0e6,
         SliceModel::modeName(src->dspMode()),
-        src->filterLow(), src->filterHigh(), panId,
+        lowCut, highCut, panId,
         QString(), SliceModel::cwPitchHz());
     // Die Ansicht des Kiwi-Wasserfalls: die Breite des Panadapters (der
-    // Kiwi rundet auf seine Zoomstufen), um die Sendefrequenz.
-    const double bw = sw ? std::clamp(sw->bandwidth(), kMinViewHz, kMaxViewHz)
-                         : 40000.0;
-    const double centerHz = sw ? sw->centerFrequency() : double(txHz);
+    // Kiwi rundet auf seine Zoomstufen) -- oder, nach +/- am Streifen, der
+    // gewaehlte Bereich um die Sendefrequenz.
+    const double chosen = m_kiwiViewSpanHz.value(m_kiwiOwnProfileId, 0.0);
+    const double bw = chosen > 0.0 ? chosen
+        : sw ? std::clamp(sw->bandwidth(), kMinViewHz, kMaxViewHz) : 40000.0;
+    const double centerHz = (chosen > 0.0 || !sw) ? double(txHz)
+                                                  : sw->centerFrequency();
     m_kiwiSdrManager->updateWaterfallView(
         kiwiSlice, panId, centerHz / 1.0e6, bw / 1.0e6,
         m_kiwiSdrManager->profile(m_kiwiOwnProfileId).waterfallRate);
@@ -416,6 +567,119 @@ void MainWindow::kiwiOwnSignalTxEdge(bool sending)
     const KiwiHearMeMeter::Result r = m_kiwiHearMe->result();
     m_kiwiStrip->setVerdict(r);
     m_kiwiStrip->setDelay(r.delayMs, r.delayMeasured);
+    kiwiReplayTxEdge(sending, r.delayMs, r.delayMeasured);
+}
+
+// ── Nachhoeren ───────────────────────────────────────────────────────
+//
+// Betreiber 2026-11-27: "ich moechte auf den Kiwis deutlich mein Signal und
+// meinen Ton hoeren". Live kommt der Ton um die Laufzeit verzoegert, mitten
+// ins eigene Sprechen. Mit Nachhoeren bleibt der Kiwi beim Senden still,
+// wird mitgeschnitten und laeuft nach dem Loslassen ab; das Funkgeraet ist
+// so lange stumm.
+void MainWindow::setKiwiReplay(bool on)
+{
+    m_kiwiReplayOn = on;
+    AppSettings::instance().setValue(
+        QLatin1String(kKeyReplay),
+        on ? QStringLiteral("True") : QStringLiteral("False"));
+    if (m_kiwiSdrApplet) { m_kiwiSdrApplet->setReplayActive(on); }
+    if (!on) { stopKiwiReplay(); }
+}
+
+bool MainWindow::kiwiReplayHoldsLive(const QString& profileId) const
+{
+    return profileId == m_kiwiOwnProfileId
+        && (m_kiwiReplay.isRecording() || m_kiwiReplay.isPlaying());
+}
+
+void MainWindow::kiwiReplayTxEdge(bool sending, int delayMs, bool delayMeasured)
+{
+    if (sending == m_kiwiReplaySending) { return; }   // nur die Kante zaehlt
+    m_kiwiReplaySending = sending;
+    // Wer sendet und sich hoeren will, muss wissen, dass sein Kiwi gar nicht
+    // da ist.
+    if (sending && m_kiwiSdrManager
+        && !KiwiSdrClient::stateHasReceiveAudio(
+               m_kiwiSdrManager->state(m_kiwiOwnProfileId))) {
+        showToast(tr("My Signal: %1 delivers no audio — choose another Kiwi.")
+                      .arg(m_kiwiSdrManager->displayName(m_kiwiOwnProfileId)),
+                  ToastSeverity::Warning, 8000);
+    }
+    if (!m_kiwiReplayOn || !m_kiwiReplayTail) { return; }
+    if (sending) {
+        stopKiwiReplay();      // wer wieder tastet, bricht das Abspielen ab
+        m_kiwiReplay.begin();
+        return;
+    }
+    if (!m_kiwiReplay.isRecording()) { return; }
+    const int delay = delayMeasured && delayMs > 0 ? delayMs
+                                                   : kReplayDefaultDelayMs;
+    // Ohne Messung wird vorne nichts weggeschnitten: lieber etwas Stille
+    // davor als ein fehlender Satzanfang.
+    m_kiwiReplaySkipMs = delayMeasured && delayMs > 0 ? delayMs : 0;
+    m_kiwiReplayTail->start(delay + kReplayTailExtraMs);
+}
+
+void MainWindow::startKiwiReplayPlayback()
+{
+    m_kiwiReplay.finish(m_kiwiReplaySkipMs);
+    if (!m_kiwiReplay.isPlaying() || !m_kiwiOwnSignalOn || !m_kiwiSdrManager
+        || !m_radioModel || m_kiwiUserMuted.contains(m_kiwiOwnProfileId)) {
+        stopKiwiReplay();
+        return;
+    }
+    const int sliceId =
+        m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId);
+    if (!kiwiControllableSlice(sliceId)) { stopKiwiReplay(); return; }
+    if (AudioEngine* audio = m_radioModel->audioEngine()) {
+        audio->setKiwiSdrAudioSourceEnabled(sliceId, true);
+        // Waehrend der Sendung lief der Puffer leer; das war Absicht.
+        audio->resumeKiwiSdrAudio(sliceId);
+    }
+    m_kiwiReplayRadioWasMuted = m_radioMuted;
+    m_kiwiReplayMutedRadio = true;
+    setRadioMuted(true);
+    qCInfo(lcKiwiSdr) << "Nachhoeren:" << m_kiwiReplay.durationMs() << "ms";
+    m_kiwiReplayClock.start();
+    m_kiwiReplayFedMs = 0;
+    m_kiwiReplayPlay->start();
+    feedKiwiReplayChunk();
+}
+
+void MainWindow::feedKiwiReplayChunk()
+{
+    if (!m_kiwiReplay.isPlaying() || !m_kiwiSdrManager || !m_radioModel) {
+        stopKiwiReplay();
+        return;
+    }
+    const int sliceId =
+        m_kiwiSdrManager->assignedSliceForProfile(m_kiwiOwnProfileId);
+    AudioEngine* audio = m_radioModel->audioEngine();
+    if (!audio || !kiwiControllableSlice(sliceId)) { stopKiwiReplay(); return; }
+    // Nach der Uhr nachliefern, mit etwas Vorlauf: ein verspaeteter Takt
+    // reisst sonst ein Loch in den Ton.
+    const int due = int(m_kiwiReplayClock.elapsed()) + kReplayLeadMs
+                    - m_kiwiReplayFedMs;
+    if (due <= 0) { return; }
+    const QByteArray part =
+        m_kiwiReplay.nextChunk(std::min(due, kReplayMaxChunkMs));
+    m_kiwiReplayFedMs += int(part.size() / KiwiReplayBuffer::kBytesPerMs);
+    const int db = kiwiVolumeDb(m_kiwiOwnProfileId);
+    audio->feedKiwiSdrAudioData(
+        sliceId, part, db == 0 ? 1.0f : float(std::pow(10.0, db / 20.0)));
+    if (!m_kiwiReplay.isPlaying()) { stopKiwiReplay(); }
+}
+
+void MainWindow::stopKiwiReplay()
+{
+    if (m_kiwiReplayTail) { m_kiwiReplayTail->stop(); }
+    if (m_kiwiReplayPlay) { m_kiwiReplayPlay->stop(); }
+    m_kiwiReplay.clear();
+    if (m_kiwiReplayMutedRadio) {
+        m_kiwiReplayMutedRadio = false;
+        setRadioMuted(m_kiwiReplayRadioWasMuted);
+    }
 }
 
 void MainWindow::startKiwiRecording()

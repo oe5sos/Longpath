@@ -156,6 +156,37 @@ private slots:
                  skala);
     }
 
+    // ── Nach dem Verbinden steht das Fenster auf der Maschine ─────
+    //
+    // 2026-11-28, gemessen: Scheibe 14,2955, Fenster 14,277520 MHz bei
+    // 44,949 kHz. Das ist das Nachscrollen an den Rand: kein Zug, also
+    // laeuft kein Nachzug an -- und der Panadapter der Maschine stand
+    // schon richtig, sie meldete nichts. Das Hauptfenster muss das
+    // Fenster darum selbst nachstellen.
+    void nachDemVerbindenStehtDasFensterAufDerMaschine()
+    {
+        constexpr double breite = 44949.0, scheibe = 14295500.0;
+        const double amRand = scheibe - breite / 2.0 + breite * 0.10;
+        QVERIFY(std::abs(amRand - 14277520.0) < 1.0);
+        QVERIFY(nachzugZieht(amRand, scheibe, breite));
+        QVERIFY(!nachzugWirdAngeworfen(true));
+
+        const QString wurzel = qEnvironmentVariable("LONGPATH_SOURCE_DIR");
+        QVERIFY2(!wurzel.isEmpty(),
+                 "LONGPATH_SOURCE_DIR fehlt -- ueber ctest starten");
+        QFile f(wurzel + QStringLiteral("/src/gui/MainWindow_Flex.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly), "MainWindow_Flex.cpp nicht lesbar");
+        const QString quelle = QString::fromUtf8(f.readAll());
+        const qsizetype zug = quelle.indexOf(
+            QStringLiteral("zieheFlexPanadapterAuf(hz);"));
+        QVERIFY(zug >= 0);
+        const qsizetype ende = quelle.indexOf(QStringLiteral("});"), zug);
+        QVERIFY(ende > zug);
+        QVERIFY2(quelle.mid(zug, ende - zug)
+                     .contains(QStringLiteral("setCenterFrequency(")),
+                 "Nach dem Zug beim Verbinden wird das Fenster nicht gestellt");
+    }
+
     // ── Das Fenster ragt ueber die Daten (2026-11-28) ────────────────
     //
     // Zahlen aus longpath-20261128-113155.log: Daten 14.1475–14.1741,
@@ -187,37 +218,6 @@ private slots:
         QVERIFY(ausrichtenFaellig(4000, -1));
         QVERIFY(!ausrichtenFaellig(60000, 500));    // gerade eben erst
         QVERIFY(ausrichtenFaellig(60000, 2001));
-    }
-
-    // ── Nach dem Verbinden steht das Fenster auf der Maschine ─────
-    //
-    // 2026-11-28, gemessen: Scheibe 14,2955, Fenster 14,277520 MHz bei
-    // 44,949 kHz. Das ist das Nachscrollen an den Rand: kein Zug, also
-    // laeuft kein Nachzug an -- und der Panadapter der Maschine stand
-    // schon richtig, sie meldete nichts. Das Hauptfenster muss das
-    // Fenster darum selbst nachstellen.
-    void nachDemVerbindenStehtDasFensterAufDerMaschine()
-    {
-        constexpr double breite = 44949.0, scheibe = 14295500.0;
-        const double amRand = scheibe - breite / 2.0 + breite * 0.10;
-        QVERIFY(std::abs(amRand - 14277520.0) < 1.0);
-        QVERIFY(nachzugZieht(amRand, scheibe, breite));
-        QVERIFY(!nachzugWirdAngeworfen(true));
-
-        const QString wurzel = qEnvironmentVariable("LONGPATH_SOURCE_DIR");
-        QVERIFY2(!wurzel.isEmpty(),
-                 "LONGPATH_SOURCE_DIR fehlt -- ueber ctest starten");
-        QFile f(wurzel + QStringLiteral("/src/gui/MainWindow_Flex.cpp"));
-        QVERIFY2(f.open(QIODevice::ReadOnly), "MainWindow_Flex.cpp nicht lesbar");
-        const QString quelle = QString::fromUtf8(f.readAll());
-        const qsizetype zug = quelle.indexOf(
-            QStringLiteral("zieheFlexPanadapterAuf(hz);"));
-        QVERIFY(zug >= 0);
-        const qsizetype ende = quelle.indexOf(QStringLiteral("});"), zug);
-        QVERIFY(ende > zug);
-        QVERIFY2(quelle.mid(zug, ende - zug)
-                     .contains(QStringLiteral("setCenterFrequency(")),
-                 "Nach dem Zug beim Verbinden wird das Fenster nicht gestellt");
     }
 };
 
