@@ -64,10 +64,11 @@ QPushButton* pille(const QString& text, int breite, QWidget* eltern)
     return b;
 }
 
+// Schriftgroessen nur von der Leiter (verify-style-drift.py).
 QLabel* wort(const char* farbe, QWidget* eltern)
 {
     auto* l = new QLabel(eltern);
-    l->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 12px;"
+    l->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 13px;"
                                     " background: transparent; }")
                          .arg(Style::hexRole(farbe)));
     return l;

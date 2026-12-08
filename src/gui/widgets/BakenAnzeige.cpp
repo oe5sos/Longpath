@@ -33,6 +33,9 @@ using Bakenansicht::Zustand;
 
 constexpr int kZeilenHoehe = 23;
 constexpr int kKopfHoehe = 20;
+// Zwei Groessen von der Schriftleiter: die Werte und alles Beiwerk.
+constexpr int kSchriftWert = 13;
+constexpr int kSchriftKlein = 11;
 
 QColor rolle(const char* farbe) { return QColor(Style::hexRole(farbe)); }
 
@@ -184,7 +187,7 @@ protected:
         std::stable_sort(schilder.begin(), schilder.end(),
                          [&](int a, int b) { return wert(a) > wert(b); });
 
-        p.setFont(schrift(p.font(), 11, true));
+        p.setFont(schrift(p.font(), kSchriftKlein, true));
         const QFontMetricsF fm(p.font());
         QVector<QRectF> schriften;
         for (int i : std::as_const(schilder)) {
@@ -339,7 +342,7 @@ void BakenListe::paintEvent(QPaintEvent*)
     if (!nochNichts) { fussZeile(QStringLiteral("Not yet measured"), offen); }
     fussZeile(QStringLiteral("Off air"), aus);
 
-    p.setFont(schrift(p.font(), 11));
+    p.setFont(schrift(p.font(), kSchriftKlein));
     const QFontMetrics fussMass(p.font());
     int fussHoehe = 0;
     QVector<int> hoehen;
@@ -359,16 +362,16 @@ void BakenListe::paintEvent(QPaintEvent*)
     const double xAlter = w - 46;
 
     const QColor kopf = rolle(Style::kTextScale);
-    text(p, {xRuf, 2, 60, 16}, QStringLiteral("Call"), kopf, 10);
-    text(p, {xBalken, 2, 34, 16}, QStringLiteral("Power"), kopf, 10);
-    text(p, {xDb, 2, 40, 16}, QStringLiteral("S/N"), kopf, 10,
+    text(p, {xRuf, 2, 60, 16}, QStringLiteral("Call"), kopf, kSchriftKlein);
+    text(p, {xBalken, 2, 34, 16}, QStringLiteral("Power"), kopf, kSchriftKlein);
+    text(p, {xDb, 2, 40, 16}, QStringLiteral("S/N"), kopf, kSchriftKlein,
          Qt::AlignRight | Qt::AlignVCenter);
     if (mitPeilung) {
-        text(p, {xGrad, 2, 36, 16}, QStringLiteral("Beam"), kopf, 10,
+        text(p, {xGrad, 2, 36, 16}, QStringLiteral("Beam"), kopf, kSchriftKlein,
              Qt::AlignRight | Qt::AlignVCenter);
     }
     if (mitKm) {
-        text(p, {xKm, 2, 50, 16}, QStringLiteral("km"), kopf, 10,
+        text(p, {xKm, 2, 50, 16}, QStringLiteral("km"), kopf, kSchriftKlein,
              Qt::AlignRight | Qt::AlignVCenter);
     }
     int y = kKopfHoehe;
@@ -397,23 +400,23 @@ void BakenListe::paintEvent(QPaintEvent*)
         QColor hinten = rolle(Style::kTextSecondary);
         hinten.setAlphaF(a);
         const double yz = y;
-        text(p, {xRuf, yz, xBalken - xRuf - 4, kZeilenHoehe}, z.call, vorne, 12,
+        text(p, {xRuf, yz, xBalken - xRuf - 4, kZeilenHoehe}, z.call, vorne, kSchriftWert,
              Qt::AlignLeft | Qt::AlignVCenter, true);
         balken(p, {xBalken, yz + 6.0, 30, 11}, f.striche, bandFarbe(m_band), a);
         text(p, {xDb, yz, 40, kZeilenHoehe},
-             QStringLiteral("%1 dB").arg(qRound(f.snrDb)), vorne, 12,
+             QStringLiteral("%1 dB").arg(qRound(f.snrDb)), vorne, kSchriftWert,
              Qt::AlignRight | Qt::AlignVCenter);
         if (mitPeilung && z.peilung >= 0.0) {
             text(p, {xGrad, yz, 36, kZeilenHoehe},
-                 QStringLiteral("%1°").arg(qRound(z.peilung) % 360), hinten, 12,
+                 QStringLiteral("%1°").arg(qRound(z.peilung) % 360), hinten, kSchriftWert,
                  Qt::AlignRight | Qt::AlignVCenter);
         }
         if (mitKm && z.km >= 0.0) {
-            text(p, {xKm, yz, 50, kZeilenHoehe}, QString::number(qRound(z.km)), hinten, 12,
+            text(p, {xKm, yz, 50, kZeilenHoehe}, QString::number(qRound(z.km)), hinten, kSchriftWert,
                  Qt::AlignRight | Qt::AlignVCenter);
         }
         if (mitKm && xAlter > xKm + 56) {
-            text(p, {xAlter, yz, 40, kZeilenHoehe}, alterText(f.alterMs), kopf, 10,
+            text(p, {xAlter, yz, 40, kZeilenHoehe}, alterText(f.alterMs), kopf, kSchriftKlein,
                  Qt::AlignRight | Qt::AlignVCenter);
         }
         m_gezeigt << z.call;
@@ -425,17 +428,17 @@ void BakenListe::paintEvent(QPaintEvent*)
         const QString leer = nochNichts
             ? QStringLiteral("Nothing measured on %1 m yet").arg(band)
             : QStringLiteral("No beacon heard on %1 m").arg(band);
-        text(p, {8, y + 4.0, w - 16.0, 22}, leer, rolle(Style::kTextSecondary), 12);
+        text(p, {8, y + 4.0, w - 16.0, 22}, leer, rolle(Style::kTextSecondary), kSchriftWert);
         y += 30;
     } else if (gehoert.size() > m_gezeigt.size()) {
         m_weitere = static_cast<int>(gehoert.size() - m_gezeigt.size());
         text(p, {8, double(y), w - 16.0, 18},
-             QStringLiteral("+ %1 weaker").arg(m_weitere), kopf, 11);
+             QStringLiteral("+ %1 weaker").arg(m_weitere), kopf, kSchriftKlein);
         y += 20;
     }
 
     y += 8;
-    p.setFont(schrift(p.font(), 11));
+    p.setFont(schrift(p.font(), kSchriftKlein));
     p.setPen(kopf);
     for (int i = 0; i < m_fuss.size(); ++i) {
         p.drawText(QRect(8, y, w - 16, hoehen[i]), Qt::TextWordWrap, m_fuss[i]);
