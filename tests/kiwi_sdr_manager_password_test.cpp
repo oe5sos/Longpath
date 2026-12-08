@@ -347,7 +347,16 @@ int main(int argc, char** argv)
         if (!manager.isProfilePowered(id)) {
             return fail("switching a Kiwi on was not remembered");
         }
-        manager.removeProfile(id);
+        // Aus-Stand ueberlebt einen Neustart (ein neuer Manager liest die Einstellungen).
+        manager.setProfilePowered(id, false);
+        {
+            KiwiSdrManager again(nullptr, store);
+            if (again.isProfilePowered(id)) {
+                return fail("a switched-off Kiwi came back on after a restart");
+            }
+            again.setProfilePowered(id, true);
+            again.removeProfile(id);
+        }
     }
 
     clearProfiles();
