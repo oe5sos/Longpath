@@ -71,6 +71,7 @@ export class TciLink extends EventTarget {
       device: '', protocol: '',
       ft8Status: null,           // ft8_status_ist: (Longpath 2026-12-08)
       ft8WfMac: null,            // dort Feld 2: Ft8/Wasserfall am Mac
+      ft8Passes: null,           // dort Feld 3: Ft8/Durchgaenge
       ft8Funde: [],              // ft8_fund: (Longpath 2026-12-08), aelteste vorne
       meinRuf: '',               // mein_ruf: (nur die Flex-Bruecke, 2026-12-07)
       vfo: [[0, 0], [0, 0]],     // [trx][kanal]
@@ -187,7 +188,7 @@ export class TciLink extends EventTarget {
       this.st.agcT = null; this.st.rxFuss = null; this.st.txFuss = null;
       // Longpath schickt den Vorrat bei der naechsten Anmeldung neu.
       this.st.ft8Funde = [];
-      this.st.ft8Status = null; this.st.ft8WfMac = null;
+      this.st.ft8Status = null; this.st.ft8WfMac = null; this.st.ft8Passes = null;
       this.st.angemeldet = false;
       this._emit('state');
       this._retry();
@@ -276,6 +277,7 @@ export class TciLink extends EventTarget {
       // Die Statuszeile des FT8-Fensters (Longpath 2026-12-08), uebersetzt.
       // Feld 2: ob das FT8-Fenster am Mac seinen Wasserfall zeigt.
       case 'ft8_status_ist':  s.ft8Status = args[0] || ''; s.ft8WfMac = args[1] === '1' ? true : args[1] === '0' ? false : null;
+                              { const n = parseInt(args[2], 10); s.ft8Passes = n >= 1 && n <= 3 ? n : null; }
                               this._emit('ft8status'); break;
       case 'ft8_fund': {
         const f = { t: int(0), modus: args[1] || '', snr: int(2), dt: num(3), ton: int(4), mhz: num(5),

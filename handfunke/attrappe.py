@@ -165,7 +165,8 @@ FT8_DT = {'EA7KLM': '0.2', 'DL3XYZ': '-0.4', 'JA1QRS': '1.3', 'OK1ABC': '0.0'}
 # 50 Hz von „My freq", sonst keiner -- DL3XYZ kommt als „an mich" durch.
 FT8_NEUES_GRID = {'JA1QRS', 'W1AW'}
 FT8_SENDETON = 1600
-AGC_T = [-20]   # rx_fuss_ist Feld 7, wie SliceModel ab Werk
+AGC_T = [-20]
+FT8_PASSES = [2]   # rx_fuss_ist Feld 7, wie SliceModel ab Werk
 # Feld 15: Land des Absenders (cty.dat), nur bei eigenen Funden mit Nachricht.
 FT8_LAND = {'EA7KLM': 'Spain', 'DL3XYZ': 'Fed. Rep. of Germany', 'JA1QRS': 'Japan', 'OK1ABC': 'Czech Republic'}
 SPOT_VORRAT = [
@@ -594,8 +595,10 @@ class Verbindung(threading.Thread):
             if name == 'agc_t' and args:
                 AGC_T[0] = max(-160, min(0, int(args[-1])))
             self.sende_text(f'rx_fuss_ist:1,1,120,ATT,0dB,0,{AGC_T[0]},0,2,6,1;')
-        elif name == 'ft8_status':
-            self.sende_text('ft8_status_ist:h\u00f6rt,1;')
+        elif name in ('ft8_status', 'ft8_durchgaenge'):
+            if name == 'ft8_durchgaenge' and args:
+                FT8_PASSES[0] = max(1, min(3, int(args[0])))
+            self.sende_text(f'ft8_status_ist:h\u00f6rt,1,{FT8_PASSES[0]};')
         elif name == 'ft8_fund':
             # FT8-Funde wie Longpath seit 2026-12-08: der Vorrat, je
             # Dekodierung eine Zeile -- drei Runden, JA1QRS mit Verlauf.

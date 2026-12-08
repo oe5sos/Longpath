@@ -2628,10 +2628,17 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
   /* Statuszeile wie Ft8Applet m_status (R138): Mono 11, kTextSecondary, eine Zeile. */
   /* Kopfreihe wie Ft8Applet head (R139): FT8 FT4 FT2 (48 px), dann der Zustand als Rest. */
-  body.nb #ft8Feld .ft8KopfZeile{display:flex;align-items:center;gap:3px;margin:4px 0 0;min-width:0}
+  body.nb #ft8Feld .ft8KopfZeile{display:flex;flex-wrap:wrap;align-items:center;gap:4px 3px;margin:4px 0 0;min-width:0}
   body.nb #ft8Feld .ft8Proto{display:flex;gap:3px;flex:0 0 auto}
   body.nb #ft8Feld .ft8Proto .chip{width:48px;min-width:0;height:22px;min-height:0;padding:0;justify-content:center}
-  body.nb #ft8Feld .ft8KopfZeile .ft8Status{flex:1 1 0;min-width:0;margin:0 0 0 6px}
+  /* „Passes" wie Ft8Applet: Bezeichnung kTextSecondary, Drehfeld 46 px (R142). */
+  body.nb #ft8Feld .ft8Passes{display:flex;align-items:center;gap:4px;flex:0 0 auto;margin-left:6px;
+    font:400 11px/1 Menlo,ui-monospace,monospace;color:#a6a6ac}
+  body.nb #ft8Feld .ft8Passes[hidden]{display:none}
+  body.nb #ft8Feld .ft8Passes input{width:46px;height:20px;box-sizing:border-box;padding:0 2px 0 6px;background:#050507;color:#e6e6ea;
+    border:1px solid #2a2a30;border-radius:4px;font:400 11px Menlo,ui-monospace,monospace}
+  .ft8Passes{display:none}
+  body.nb #ft8Feld .ft8KopfZeile .ft8Status{flex:1 1 90px;min-width:0;margin:0 0 0 6px}
   .ft8KopfZeile{display:none}
   body.nb #ft8Feld .ft8WfKnopf{width:72px;min-width:0;height:22px;min-height:0;padding:0;justify-content:center;flex:0 0 auto}
   /* Der Streifen wie Ft8Wasserfall (R140): 0-3000 Hz, oben ein Drittel Spektrum, darunter 120 Zeilen. */

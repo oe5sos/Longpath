@@ -4231,6 +4231,14 @@ function zeichneFt8() {
     const proto = oben && ['FT8', 'FT4', 'FT2'].includes(oben.textContent) ? oben.textContent
       : (funde.length ? funde[funde.length - 1].modus : '');
     document.querySelectorAll('#ft8Proto [data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === proto));
+    // „Passes" (R142): steht da, sobald Longpath den Wert meldet.
+    const pa = $('ft8Passes');
+    if (pa) {
+      const n = istNb() ? link.st.ft8Passes : null;
+      pa.hidden = !n;
+      const inp = pa.querySelector('input');
+      if (n && document.activeElement !== inp && inp.value !== String(n)) { inp.value = String(n); }
+    }
     const st = istNb() ? link.st.ft8Status : null, el = $('ft8Status');
     if (el) {
       el.hidden = !st;
@@ -4344,6 +4352,11 @@ function zeichneFt8() {
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });
 link.addEventListener('ft8status', () => zeichneFt8());
+$('ft8Passes').querySelector('input').addEventListener('change', (e) => {
+  const n = Math.max(1, Math.min(3, Math.round(Number(e.target.value)) || 2));
+  e.target.value = String(n);
+  if (link.ready) { link.send(`ft8_durchgaenge:${n};`); }
+});
 // ── Der FT8-Wasserfall wie Ft8Wasserfall (R140) ────────────────────────
 //
 // 0-3000 Hz, 4096 Punkte Hann, je Spalte die Spitze, Boden = 20-%-Quantil,

@@ -81,6 +81,12 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
     if (kn) { kn.click(); await warte(200); }
     pruefe('Waterfall aus blendet den Streifen aus', !!cv && cv.hidden);
     if (kn) { kn.click(); await warte(200); } }
+  { const pa = document.querySelector('#ft8Passes'), inp = pa && pa.querySelector('input');
+    pruefe('Passes wie am Mac (Feld 3)', !!pa && !pa.hidden && inp.value === '2', inp ? inp.value : 'fehlt');
+    if (inp) { inp.value = '3'; inp.dispatchEvent(new Event('change')); inp.blur(); }
+    const t4 = Date.now(); while (Date.now() - t4 < 5000 && document.querySelector('#ft8Passes input').value !== '3') { await warte(300); }
+    await warte(2500);
+    pruefe('Passes 3 kommt von Longpath zurueck', document.querySelector('#ft8Passes input').value === '3'); }
   const uhr = document.querySelector('#ft8Uhr');
   pruefe('Uhrwarnung im Normalfall aus (Ft8Uhrversatz)', !!uhr && uhr.hidden, uhr ? JSON.stringify(uhr.textContent) : 'fehlt');
   pruefe('UTC auf Periodenbeginn', uz.length > 0 && uz.every((u) => /^\d{4}(00|15|30|45)$/.test(u)) && uz.join() === [...uz].sort().join(), uz.join(' '));
