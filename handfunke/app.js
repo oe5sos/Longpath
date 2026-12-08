@@ -4619,6 +4619,7 @@ function dupeZeigen(satz) {
   el.className = `dupe${satz.art ? ' d-' + satz.art : ''}`;
 }
 
+let dupeBefund = null;   // Runde 145: letzte log_dup-Antwort, fuer die Rueckfrage
 function dupeFragen() {
   const ruf = ($('qsoRuf').value || '').trim().toUpperCase();
   clearTimeout(dupeFrist);
@@ -4668,6 +4669,7 @@ link.addEventListener('logdupe', (e) => {
   // Eine Antwort auf ein Rufzeichen, das inzwischen weitergetippt wurde,
   // gehoert nicht mehr unter das Feld.
   if (!b || b.ruf !== dupeOffen) { return; }
+  dupeBefund = b;
   // Notebook: der Wortlaut des Mac-Panels; am Telefon der deutsche Satz.
   dupeZeigen(istNb() ? workedSatz(b) : dupeSatz(b));
 });
@@ -4703,6 +4705,17 @@ function qsoEintragen() {
     $('qsoMeldung').textContent = 'keine Verbindung — nicht eingetragen';
     $('qsoMeldung').className = 'warn';
     return;
+  }
+  // Runde 145: im Notebook wie RotorLogbookPanel::logContact -- fragen,
+  // nicht ablehnen. Grundlage ist dieselbe Regel (log_dup: <dupe>), die
+  // Longpath fuer den Eintrag benutzt.
+  if (istNb() && dupeBefund && dupeBefund.ruf === ruf && dupeBefund.dupe) {
+    const bnd = bandFuer(((link.st.vfo || [])[state.trx] || [])[0] || 0).replace(' ', '') || 'this band';
+    if (!window.confirm(`You already have ${ruf} on ${bnd} at about this time.\n\nLog it again?`)) {
+      $('qsoMeldung').textContent = `Not logged — ${ruf} is already in the log`;
+      $('qsoMeldung').className = 'warn';
+      return;
+    }
   }
   const rs = ($('qsoRstS').value || '59').trim() || '59';
   const re = ($('qsoRstE').value || '59').trim() || '59';
