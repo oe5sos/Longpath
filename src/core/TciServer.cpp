@@ -3663,7 +3663,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
-        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>;
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
         //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
@@ -3710,6 +3710,13 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 QString attName = QStringLiteral("ATT"), attWert, agcT;
                 QString tnf = b(false), kerben = QStringLiteral("0");
                 QString rxlDb;   // Feld 10: leer = „——“ wie refreshRxlReadout
+                // Feld 11: Antennenknoepfe im Kopf sichtbar -- dieselbe Regel
+                // wie RxApplet::setBoardCapabilities (Alex und >= 3 Eingaenge).
+                QString antSicht = b(false);
+                if (m_model) {
+                    const BoardCapabilities& caps = m_model->boardCapabilities();
+                    antSicht = b(caps.hasAlex && caps.antennaInputCount >= 3);
+                }
                 if (m_model) {
                     // Felder 8/9: TNF der Fussleiste (MainWindow::refreshTnfIndicator):
                     // Hauptschalter und Zahl der Kerben -- aus und Kerben da
@@ -3746,9 +3753,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
                         .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
-                        .arg(rxlDb));
+                        .arg(rxlDb, antSicht));
                 return;
             }
         }
