@@ -1217,10 +1217,13 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
           // (from prefix)"; ein unbekanntes Prefix laesst sie leer.
           const km = gut && p.km !== null ? Math.round(p.km) + ' km' : '';
           const st = karte.querySelector('.dtRlStation');
-          setz(st, !p || p.fehler ? ''
+          // Runde 150: die Flagge davor wie setStationLine (updateFlagFor).
+          const fl = p && p.quelle !== 'locator' && window.__flagge ? window.__flagge(p.ruf) : '';
+          const zeile = !p || p.fehler ? ''
             : !gut ? p.ruf + ' · …'
             : p.quelle === 'locator' ? ['Locator ' + p.ruf, km].filter(Boolean).join(' · ')
-            : p.land ? p.land + (km ? ' · ' + km + ' (from prefix)' : '') : km);
+            : p.land ? p.land + (km ? ' · ' + km + ' (from prefix)' : '') : km;
+          setz(st, fl ? (zeile ? fl + ' ' + zeile : fl) : zeile);
           setz(g4.querySelector('[data-f="SHORT"]'), gut ? p.grad + '°' : '—');
           setz(g4.querySelector('[data-f="LONG"]'), gut ? p.lang + '°' : '—');
           setz(g4.querySelector('[data-f="DIST"]'), km || '—');

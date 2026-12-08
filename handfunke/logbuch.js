@@ -136,7 +136,8 @@ export function workedZeile(args) {
   const bekannt = ja(1), neuLand = ja(2), neuBand = ja(3), neuMode = ja(4);
   const anzahl = parseInt(args[5], 10) || 0;
   const zuletzt = (args[6] || '').trim();
-  const land = args.slice(7).join(',').trim();
+  const land = (args[7] || '').trim();
+  const flagge = (args[8] || '').trim();   // updateFlagFor: Emoji aus dem DXCC-Prefix
   const teile = [];
   let art = 'mac';
   if (bekannt && neuLand) { teile.push('NEW DXCC'); art = 'mac-neu'; }
@@ -151,7 +152,7 @@ export function workedZeile(args) {
   } else if (!teile.length) {
     teile.push('not in your log');
   }
-  return { ruf, text: teile.join(' · '), art };
+  return { ruf, text: teile.join(' · '), art, flagge };
 }
 
 export function dupeSatz(b) {

@@ -4628,6 +4628,7 @@ link.addEventListener('logworked', (e) => {
   workedIst = w;
   dupeZeigen({ text: w.text, art: w.art });
 });
+window.__flagge = (ruf) => (workedIst && workedIst.ruf === ruf ? workedIst.flagge : '');
 let dupeBefund = null;   // Runde 145: letzte log_dup-Antwort, fuer die Rueckfrage
 function dupeFragen() {
   const ruf = ($('qsoRuf').value || '').trim().toUpperCase();

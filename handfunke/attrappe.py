@@ -193,6 +193,8 @@ SPOT_VORRAT = [
 # Fuer rotor_peilung: eigener Standort (Oberoesterreich) und ein paar
 # Laendermitten, wie sie in cty.dat stehen (Breite, Laenge Ost, Name).
 EIGENE_LAGE = (47.9, 13.8)
+FLAGGEN = {'Japan': '\U0001F1EF\U0001F1F5', 'Fed. Rep. of Germany': '\U0001F1E9\U0001F1EA',
+           'Spain': '\U0001F1EA\U0001F1F8', 'Czech Republic': '\U0001F1E8\U0001F1FF'}
 PREFIX_LAGE = [
     ('EA', (40.4, -3.7, 'Spain')),
     ('DL', (51.0, 10.0, 'Fed. Rep. of Germany')),
@@ -738,7 +740,8 @@ class Verbindung(threading.Thread):
             self.sende_text(f'log_worked_ist:{ruf},{b(land)},{b(not vomLand)},'
                             f'{b(not any(e[2] == "20m" for e in vomLand))},'
                             f'{b(not any(e[3] == "CW" for e in vomLand))},'
-                            f'{len(selbst)},{zuletzt},{land or ""};')
+                            f'{len(selbst)},{zuletzt},{land or ""},'
+                            f'{FLAGGEN.get(land, "")};')
         elif name == 'log_dup':
             ruf = (args[0].strip().upper() if args else '')
             if not ruf or len(ruf) > 20:
