@@ -64,6 +64,9 @@
 //                 Punkte mit Hinweis, Klick meldet livePunktGeklickt.
 //                 Martin Fischer, AI-assisted via Anthropic Claude
 //                 (Claude Code).
+//   2026-12-08 — ortBildpunkt()/heimBildpunkt() fuer die Baken-Ebene.
+//                 Martin Fischer, AI-assisted via Anthropic Claude
+//                 (Claude Code).
 // =================================================================
 
 #pragma once
@@ -133,6 +136,12 @@ public:
     const QVector<LivePunkt>& livePunkte() const { return m_live; }
     QPointF livePunktBildpunkt(int i) const;
     int     livePunktAt(const QPointF& pos) const;
+
+    // Wo ein Ort und die eigene Mitte gerade gezeichnet werden (Widget-
+    // Koordinaten) -- fuer Ebenen ueber der Karte (Bakenmonitor,
+    // 2026-12-08).
+    QPointF ortBildpunkt(double lat, double lon) const { return bildpunkt(lat, lon); }
+    QPointF heimBildpunkt() const { return mitte(); }
 
     // Bandfarben -- eine Sprache fuer Strahl, Punkt und Legende.
     // Gedaempft, kein kraeftiges Rot, kein Auswahl-Blau (Hausregeln).

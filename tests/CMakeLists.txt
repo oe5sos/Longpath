@@ -6534,6 +6534,14 @@ longpath_add_test(tst_tx_spectrum_analysis)
 #    north-stop rotor asked 350 -> 10 travels 340 the other way --
 longpath_add_test(tst_beam_heading)
 
+# -- NCDXF/IARU-Bakenmonitor: Sendeplan gegen die gedruckte Tabelle,
+#    Messung gegen nachgebildete Aussendungen und reines Rauschen --
+longpath_add_test(tst_bakenmessung)
+longpath_add_test(tst_bakenmonitor)
+longpath_add_test(tst_bakenempfang)
+longpath_add_test(tst_bakenansicht)
+longpath_add_test(tst_bakenfenster)
+
 # -- Is this contact confirmed? "Non-empty means yes" would read a QSL
 #    you REQUESTED as one you received --
 longpath_add_test(tst_qso_confirmation)

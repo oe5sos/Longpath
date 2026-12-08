@@ -300,6 +300,7 @@ warren@wpratt.com
 #include "widgets/RotorLogbookPanel.h"
 #include "widgets/RotorDialWidget.h"
 #include "gui/ToolWindow.h"
+#include "gui/BakenFenster.h"
 #include "gui/WindowChrome.h"
 #include "widgets/SwrSweepPanel.h"
 #include "core/Maidenhead.h"
@@ -14182,6 +14183,19 @@ void MainWindow::buildMenuBar()
                 this, &MainWindow::oeffneRundumLauf);
     }
 
+    // NCDXF-Bakenmonitor (2026-12-08): welche der 18 Baken gerade hoerbar
+    // sind, gemessen mit der eigenen Antenne. Nur Empfang.
+    {
+        QAction* bakenAction =
+            toolsMenu->addAction(QStringLiteral("&Beacon Monitor..."));
+        bakenAction->setObjectName(QStringLiteral("actBeaconMonitor"));
+        bakenAction->setToolTip(QStringLiteral(
+            "Listen to the NCDXF/IARU beacons on 20 to 10 m and see on the "
+            "map which ones you hear, and how well."));
+        connect(bakenAction, &QAction::triggered,
+                this, &MainWindow::openBakenFenster);
+    }
+
     // The channel strip. Next to the voice check because they are two
     // halves of one job: one measures the voice, the other changes it.
     {
@@ -19306,6 +19320,11 @@ void MainWindow::versteckeSchwebendeFenster(QList<QPointer<QWidget>>& liste)
         m_antennaWindow->hide();
         liste.append(m_antennaWindow);
     }
+    // Der Bakenmonitor: verstecken, nicht schliessen -- die Messung laeuft.
+    if (m_bakenFenster && m_bakenFenster->isVisible()) {
+        m_bakenFenster->hide();
+        liste.append(m_bakenFenster.data());
+    }
     if (m_panStack) {
         for (const QString& panId : m_panStack->panIdsForTesting()) {
             if (m_panStack->isPanFloating(panId)) {
@@ -20891,6 +20910,21 @@ void MainWindow::holeAufDenArbeitsschirm(QWidget* fenster)
     aufDenArbeitsschirm(fenster, this);
     fenster->raise();
     fenster->activateWindow();
+}
+
+void MainWindow::openBakenFenster()
+{
+    // Einmal gebaut und behalten: die Messwerte von vorhin sind beim
+    // naechsten Oeffnen noch da, mit ihrem Alter.
+    if (!m_bakenFenster) {
+        m_bakenFenster = new BakenFenster(m_radioModel, this);
+        // Dieselbe Fensterebene wie die anderen schwebenden Fenster, sonst
+        // verschwindet es hinter ihnen (siehe openAntennaWindow()).
+        m_bakenFenster->setWindowFlag(Qt::Tool, true);
+        enableFullScreenAuxiliaryBehavior(m_bakenFenster);
+    }
+    m_bakenFenster->show();
+    holeAufDenArbeitsschirm(m_bakenFenster);
 }
 
 void MainWindow::openAntennaWindow()
@@ -23385,6 +23419,10 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // fire while this handler runs synchronously (event loop blocked on
     // QThread::wait below); without this flush the user's last AF / step /
     // freq / lock / RIT change is silently dropped on close.
+    // Der Bakenmonitor gibt zuerst zurueck, was er sich geliehen hat --
+    // vor dem letzten Speichern und vor dem Trennen.
+    if (m_bakenFenster) { m_bakenFenster->beendeMessung(); }
+
     m_radioModel->flushPendingSettingsSave();
 
     // Stop discovery to prevent new signals during shutdown

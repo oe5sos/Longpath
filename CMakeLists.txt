@@ -570,6 +570,15 @@ set(CORE_SOURCES
     # Locator-Jagd: Mosaik je Band + gehoerte Stationen (2026-11-11)
     src/core/LocatorJagd.cpp
     src/core/BeamHeading.cpp
+    # NCDXF/IARU-Bakenmonitor (2026-12-08)
+    src/core/Bakenplan.cpp
+    src/core/Bakenmessung.cpp
+    src/core/Bakenmonitor.cpp
+    src/core/BakenEmpfangZweit.cpp
+    src/core/BakenStatus.cpp
+    src/core/BakenAnsicht.cpp
+    src/models/BakenZugang.cpp
+    src/models/BakenEmpfangAktiv.cpp
     src/core/BoardCapabilities.cpp
     src/core/CatProtocol.cpp
     src/core/RigctldServer.cpp
@@ -1004,6 +1013,10 @@ set(GUI_SOURCES
     src/gui/widgets/ResetSlider.h
     src/gui/AntennaWindow.h
     src/gui/AntennaWindow.cpp
+    src/gui/BakenFenster.h
+    src/gui/BakenFenster.cpp
+    src/gui/widgets/BakenAnzeige.h
+    src/gui/widgets/BakenAnzeige.cpp
     src/gui/widgets/TxSpectrumWidget.h
     src/gui/widgets/TxSpectrumWidget.cpp
     src/gui/widgets/SwrCurveWidget.h
