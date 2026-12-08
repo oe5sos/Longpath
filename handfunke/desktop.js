@@ -1104,21 +1104,50 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
           '<div><span class="caps">' + n + '</span><b data-f="' + n + '">—</b></div>').join('') + '</div>');
         karte.after(g4);
         gebaut.push(g4);
-        // Rotorband 300 x 34 wie RotorBandWidget: Striche alle 10°, gross
-        // alle 30°, Beschriftung 0/90/180/270/360, Nadel #d8a55f, Ziel #4a7ba8.
-        const NS = 'http://www.w3.org/2000/svg';
-        let band = '<svg class="dtRlBand" viewBox="0 0 300 34" width="300" height="34">' +
-          '<rect x="0.5" y="0.5" width="299" height="33" rx="3" fill="#0c0c0e" stroke="#2c2c31"/>';
-        const X = (d) => 8 + d * 284 / 360;
-        for (let d = 0; d <= 360; d += 10) {
-          const gross = d % 30 === 0;
-          band += '<line x1="' + X(d).toFixed(1) + '" x2="' + X(d).toFixed(1) + '" y1="22" y2="' + (gross ? 14 : 18) +
-            '" stroke="' + (gross ? '#7e7e85' : '#2c2c31') + '"/>';
-          if (d % 90 === 0) {
-            band += '<text x="' + X(d).toFixed(1) + '" y="11" text-anchor="middle" fill="#dcdce1" font-size="8" font-family="Menlo,monospace">' + d + '</text>';
+        // Rotorband 300 x 34 wie RotorBandWidget (Runde 145): Ausschnitt ±90°
+        // um die Nadel (ohne Ablesung um die Station), Strahlkeil 40° in
+        // Amber alpha 40, Teilung oben alle 10° (30° gross, kTextScale),
+        // darunter N/E/S/W in kTextPrimary und Zahlen in kTextScale, keine
+        // Zahl unter der Nadel, Station als hohles Dreieck oben (kAccent).
+        const band = '<svg class="dtRlBand" viewBox="0 0 300 34" width="300" height="34">' +
+          '<rect x="0.5" y="0.5" width="299" height="33" rx="6" fill="#0c0c0e" stroke="#2c2c31"/><g class="dtRlBandInhalt"></g></svg>';
+        const abst = (von, nach) => ((nach - von + 540) % 360 + 360) % 360 - 180;
+        let bandSchluessel = '';
+        const bandZeichnen = (stand, station) => {
+          const key = (stand === null ? '-' : stand.toFixed(1)) + '|' + (station === null ? '-' : station.toFixed(1));
+          if (key === bandSchluessel) { return; }
+          bandSchluessel = key;
+          const mitteGrad = stand !== null ? stand : station !== null ? station : 0;
+          const proGrad = (299 - 16) / 180, mx = 150;
+          const X = (az) => mx + abst(mitteGrad, az) * proGrad;
+          const sicht = (az) => Math.abs(abst(mitteGrad, az)) <= 90;
+          let h = '';
+          if (stand !== null) {
+            h += '<rect x="' + (X(stand) - 20 * proGrad).toFixed(1) + '" y="3.5" width="' + (40 * proGrad).toFixed(1) +
+              '" height="27" fill="#d8a55f" fill-opacity="' + (40 / 255).toFixed(3) + '"/>';
           }
-        }
-        band += '<path class="dtRlBandZiel" d="M0 0" fill="#4a7ba8"/><line class="dtRlBandNadel" y1="5" y2="31" stroke="#d8a55f" stroke-width="2" visibility="hidden"/></svg>';
+          for (let a = 0; a < 360; a += 10) {
+            if (!sicht(a)) { continue; }
+            const xx = X(a).toFixed(1), gross = a % 30 === 0;
+            h += '<line x1="' + xx + '" x2="' + xx + '" y1="9.5" y2="' + (gross ? 16.5 : 13.5) + '" stroke="' + (gross ? '#7e7e85' : '#2c2c31') + '"/>';
+            const unter = stand !== null && Math.abs(abst(stand, a)) < 7;
+            if (gross && !unter) {
+              const t = a === 0 ? 'N' : a === 90 ? 'E' : a === 180 ? 'S' : a === 270 ? 'W' : String(a);
+              h += '<text x="' + xx + '" y="28" text-anchor="middle" fill="' + (a % 90 === 0 ? '#dcdce1' : '#7e7e85') +
+                '" font-size="9" font-family="-apple-system,system-ui,sans-serif">' + t + '</text>';
+            }
+          }
+          if (station !== null && sicht(station)) {
+            const xs = X(station);
+            h += '<path d="M' + (xs - 5).toFixed(1) + ' 2.5L' + (xs + 5).toFixed(1) + ' 2.5L' + xs.toFixed(1) +
+              ' 9.5Z" fill="none" stroke="#4a7ba8" stroke-width="1.2"/>';
+          }
+          if (stand !== null) {
+            const xn = X(stand).toFixed(1);
+            h += '<line class="dtRlBandNadel" x1="' + xn + '" x2="' + xn + '" y1="2.5" y2="31.5" stroke="#d8a55f" stroke-width="2"/>';
+          }
+          bandEl.querySelector('.dtRlBandInhalt').innerHTML = h;
+        };
         const bandEl = mk('<div class="dtRlBandBox">' + band + '</div>');
         // nach der Rose einsetzen
         const roseBox = rl.querySelector('#kompassBox') || kompass;
@@ -1201,14 +1230,7 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
           if (bandEl.hidden === an) { bandEl.hidden = !an; }
           if (kn.hidden === an) { kn.hidden = !an; }
           if (an) {
-            const nadel = bandEl.querySelector('.dtRlBandNadel');
-            if (lage.stand) {
-              const x = X(lage.stand.grad).toFixed(1);
-              nadel.setAttribute('x1', x); nadel.setAttribute('x2', x); nadel.setAttribute('visibility', 'visible');
-            }
-            const z = bandEl.querySelector('.dtRlBandZiel');
-            const zx = lage.ziel === null ? null : X(lage.ziel);
-            z.setAttribute('d', zx === null ? 'M0 0' : 'M' + (zx - 4).toFixed(1) + ' 33L' + (zx + 4).toFixed(1) + ' 33L' + zx.toFixed(1) + ' 26Z');
+            bandZeichnen(lage.stand ? lage.stand.grad : null, gut ? p.grad : null);
             const k0 = weg(0), k1 = weg(1);
             // Runde 144: Beschriftung wie RotorLogbookPanel::aktualisiereDrehknoepfe
             // ("Rotate %1°" / "%1° — blocked", "LP %1°" / "LP %1° — blocked").
