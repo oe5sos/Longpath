@@ -130,6 +130,8 @@ private slots:
     void stillerTonIstKeineMessung();
     void zuKurzIstKeineMessung();
     void rohwerteFuersProtokoll();
+    void nebenTonOderZeitWirdVerworfen();
+    void ohneRufzeichenKeineBake();
 };
 
 void TstBakenmessung::planStimmtMitDerTabelle()
@@ -237,8 +239,8 @@ void TstBakenmessung::jeSchwaecherDestoWenigerStriche()
 
 void TstBakenmessung::findetFrequenzUndLaufzeit()
 {
-    for (int versatz : {-100, 0, 150, 700, 1100}) {
-        for (double ton : {820.0, 1000.0, 1187.0}) {
+    for (int versatz : {-100, 0, 150, 450, 700}) {
+        for (double ton : {915.0, 1000.0, 1085.0}) {
             Sendung s;
             s.versatzMs = versatz;
             s.tonHz = ton;
@@ -431,6 +433,63 @@ void TstBakenmessung::rohwerteFuersProtokoll()
 
     s.sekunden = 6.0;
     QCOMPARE(QString::fromLatin1(messe(s).ohneDaten), QStringLiteral("zu wenig Ton"));
+}
+
+void TstBakenmessung::nebenTonOderZeitWirdVerworfen()
+{
+    // Wie am 2026-12-08 an der FLEX: 190 Hz daneben, 1120 ms spaet.  Auch
+    // ein deutliches Signal dort ist keine Bake -- und das Ergebnis sagt,
+    // was verworfen wurde.
+    struct Fall { double ton; int versatz; };
+    for (const Fall& f : {Fall{1190.0, 250}, Fall{810.0, 250},
+                          Fall{1000.0, 1100}, Fall{1190.0, 1120}}) {
+        Sendung s;
+        s.tonHz = f.ton;
+        s.versatzMs = f.versatz;
+        s.snr500Db = 3.0;
+        const auto e = messe(s);
+        const QByteArray was = QStringLiteral("%1 Hz %2 ms -> %3 Striche, Guete %4")
+            .arg(f.ton).arg(f.versatz).arg(e.striche).arg(e.guete).toUtf8();
+        QVERIFY2(e.befund == Bakenmessung::Befund::Nichts, was.constData());
+        QVERIFY2(e.abgelehnt != Bakenmessung::Ablehnung::Keine, was.constData());
+        QVERIFY2(e.fremdGuete >= Bakenmessung::kSchwelleSchablone, was.constData());
+        QVERIFY(std::abs(e.fremdTonHz - f.ton) <= 8.0);
+        QVERIFY(std::abs(e.fremdVersatzMs - f.versatz) <= 60);
+    }
+    // Und eine angenommene Bake meldet nichts Verworfenes.
+    Sendung gut;
+    const auto e = messe(gut);
+    QCOMPARE(e.befund, Bakenmessung::Befund::Gehoert);
+    QCOMPARE(e.abgelehnt, Bakenmessung::Ablehnung::Keine);
+    QCOMPARE(e.fremdGuete, 0.0f);
+    QVERIFY(e.ruf >= Bakenmessung::kSchwelleRuf);
+}
+
+void TstBakenmessung::ohneRufzeichenKeineBake()
+{
+    // Nur eine Sekunde Traeger dort, wo der erste Strich waere: ein
+    // Stoerer, keine Bake.
+    for (unsigned saat = 1; saat <= 12; ++saat) {
+        Sendung s;
+        s.rufUndStriche = false;
+        s.saat = saat;
+        std::vector<float> ton = baue(s);
+        const Bakenplan::Taste strich = Bakenplan::striche(s.call).front();
+        const double a = std::sqrt(2.0 * (0.1 * 0.1 * 500.0 / 24000.0)
+                                   * std::pow(10.0, 6.0 / 10.0));
+        for (int i = (strich.vonMs + 250) * (kRate / 1000);
+             i < (strich.bisMs + 250) * (kRate / 1000); ++i) {
+            ton[static_cast<size_t>(i)] += static_cast<float>(
+                a * std::sin(2.0 * std::numbers::pi * 1000.0 * i / kRate));
+        }
+        Bakenmessung::Auftrag auftrag;
+        auftrag.call = s.call;
+        const auto e = Bakenmessung::messe(ton.data(), static_cast<int>(ton.size()), auftrag);
+        QVERIFY2(e.befund == Bakenmessung::Befund::Nichts,
+                 qPrintable(QStringLiteral("saat %1: Guete %2, Rufzeichen %3")
+                                .arg(saat).arg(e.guete).arg(e.ruf)));
+        QCOMPARE(e.abgelehnt, Bakenmessung::Ablehnung::OhneRufzeichen);
+    }
 }
 
 QTEST_APPLESS_MAIN(TstBakenmessung)

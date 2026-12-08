@@ -29,8 +29,24 @@
 //    jeden Bin und jeden Zeitversatz.
 // 3. In den Pausen der Bake muss es ruhig sein.  Daran scheitern ein
 //    stehender Pfeifton, ein fremdes CW-QSO und eine Aussendung zur
-//    falschen Zeit.
-// 4. Mit dem gefundenen Bin und Versatz die vier Striche einzeln.
+//    falschen Zeit.  Der Schablonenwert wird durch den Pegel in diesen
+//    Pausen geteilt: wo dauernd etwas steht, zaehlt ein Ausschlag weniger.
+// 4. Angenommen wird nur ein Treffer nahe am erwarteten Ton und zur
+//    plausiblen Zeit, und das Rufzeichen muss auch fuer sich passen --
+//    nicht allein die Sekunde des ersten Strichs.
+// 5. Mit dem gefundenen Bin und Versatz die vier Striche einzeln.
+//
+// ── Wie streng, und was es kostet (gemessen am 2026-12-08) ──────────
+//
+// Anlass: an der FLEX auf 20 m ging Rauschen als 5Z4B durch (190 Hz
+// neben dem Ton, 1120 ms spaet).  Alter gegen neuen Code, dieselben
+// nachgebildeten Schlitze:
+//   Fehlalarme, reines Rauschen          0      -> 0      (von 30 000)
+//   mit 1-3 fremden getasteten Traegern  2,2 %  -> 0,3 %  (von 20 000)
+//   schwaechste Bake, 9 von 10 erkannt   -11,2  -> -11,0 dB
+//   jede zweite erkannt                  -12,7  -> -12,6 dB
+//   (Stoerabstand des 100-W-Strichs in 500 Hz)
+// Fast alles bringen Tonlage und Zeitfenster, und die kosten nichts.
 //
 // WER sendet, sagt allein der Zeitplan (UTC), nicht das Rufzeichen: die
 // Rechneruhr muss auf etwa eine Sekunde stimmen.
@@ -43,6 +59,9 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Strenger: Tonlage, Zeit, Pausenpegel, Rufzeichen allein.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 //   2026-12-08 — Rohwerte fuers Protokoll.  Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
@@ -65,6 +84,21 @@ inline constexpr float kSchwelleSchablone = 1.6f;
 /// Und so viel mehr als Rauschen muss ein einzelner Strich haben. Reines
 /// Rauschen, ueber eine Sekunde gemittelt, streut um rund 0,32.
 inline constexpr float kSchwelleStrich = 1.3f;
+/// Soviel muss die Schablone des Rufzeichens allein erreichen -- und bei
+/// starken Treffern mindestens diesen Anteil der ganzen: ein kraeftiger
+/// Stoerer in der Sekunde des ersten Strichs ist sonst auch „die Bake".
+/// Echte Baken kommen auf 0,64 und mehr; 0,2 laesst 7 dB Schwund zu.
+inline constexpr float kSchwelleRuf = 0.8f;
+inline constexpr float kRufAnteil = 0.2f;
+/// So weit neben dem erwarteten Ton darf eine Bake liegen.  Die Sender
+/// (TS-50 mit TCXO, IC-7200) wandern laut ncdxf.org/beacon/
+/// beaconcontroller.html um „a few Hertz to tens of Hertz".
+inline constexpr double kTreffHz = 100.0;
+/// Und so frueh oder spaet darf sie ankommen: gesendet wird nach GPS (rund
+/// 20 ms nach der Sekunde), dazu Laufweg (bis 140 ms), Tonweg und der
+/// Fehler der Rechneruhr.
+inline constexpr int kTreffVonMs = -150;
+inline constexpr int kTreffBisMs = 750;
 
 struct Auftrag {
     QString call;            ///< die Bake, die in diesem Slot sendet
@@ -76,6 +110,15 @@ enum class Befund {
     Gehoert,
     Nichts,      ///< gemessen, aber nichts da
     OhneDaten    ///< nicht gemessen (kein Ton, gesendet, abgebrochen)
+};
+
+/// Warum gemessen, aber nicht als Bake angenommen.
+enum class Ablehnung {
+    Keine,
+    KeinTreffer,     ///< nichts im plausiblen Bereich passt ueberhaupt
+    GueteZuKlein,
+    OhneRufzeichen,  ///< die Schablone passt, aber nicht ihr Rufzeichen
+    StrichZuSchwach  ///< der 100-W-Strich hebt sich nicht ab
 };
 
 struct Ergebnis {
@@ -90,6 +133,16 @@ struct Ergebnis {
     double tonHz{0.0};       ///< wo der Traeger gefunden wurde
     int    versatzMs{0};     ///< wann die Aussendung ankam
     float  guete{0.0f};      ///< Schablonenwert
+    float  ruf{0.0f};        ///< Schablonenwert des Rufzeichens allein
+    float  rufNoetig{0.0f};  ///< und so viel haette er sein muessen
+
+    /// Bei Befund::Nichts: woran es lag.
+    Ablehnung abgelehnt{Ablehnung::Keine};
+    /// Der staerkste Treffer ausserhalb des plausiblen Bereichs, nur wenn
+    /// er den angenommenen uebertrifft (sonst 0) -- fuers Protokoll.
+    float  fremdGuete{0.0f};
+    double fremdTonHz{0.0};
+    int    fremdVersatzMs{0};
 
     // Nur fuers Protokoll: woran man sieht, ob die Messung ueberhaupt
     // arbeitet.  Entschieden wird nichts danach.

@@ -8,6 +8,9 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Strenger: Tonlage, Zeit, Pausenpegel, Rufzeichen allein.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 //   2026-12-08 — Rohwerte fuers Protokoll.  Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
@@ -252,6 +255,7 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
         bins - 1, static_cast<int>(std::floor((auftrag.tonHz + auftrag.suchHz - untenHz) / kBinHz)));
 
     float besteGuete = 0.0f;
+    float besterRuf = 0.0f;
     float besterGrund = 1.0f;
     int besterBin = -1;
     int besterVersatz = 0;
@@ -337,9 +341,15 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
                 (summeWr[static_cast<size_t>(b)] - sw * summeR[static_cast<size_t>(b)] / anz)
                 / nenner);
         }
+        const bool zurZeit = versatz >= kTreffVonMs && versatz <= kTreffBisMs;
         for (int b = sucheVon; b <= sucheBis; ++b) {
             const float steigung = steigungen[static_cast<size_t>(b)];
-            if (steigung <= besteGuete) { continue; }
+            const double hz = untenHz + b * kBinHz;
+            const bool trifft = zurZeit && std::abs(hz - auftrag.tonHz) <= kTreffHz;
+            // Der Wert ist hoechstens die Steigung (der Pausenpegel ist
+            // mindestens eins): was die nicht schlaegt, scheidet aus.
+            float& bisher = trifft ? besteGuete : ergebnis.fremdGuete;
+            if (steigung <= bisher) { continue; }
             // Geprueft wird nur die Spitze selbst.  Faellt sie durch,
             // darf nicht ihre schwaechere Flanke 10 Hz daneben gewinnen.
             const auto von = steigungen.begin() + std::max(sucheVon, b - kSpitzeBins);
@@ -353,7 +363,40 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
             if (nachbar[static_cast<size_t>(b)] > kSplitterFaktor * (steigung + 1.0f)) {
                 continue;
             }
-            besteGuete = steigung;
+            const float pausenPegel = std::max(1.0f,
+                (pauseVorne[static_cast<size_t>(b)] + pauseWort[static_cast<size_t>(b)]
+                 + pauseHinten[static_cast<size_t>(b)])
+                    / static_cast<float>(anzVorne + anzWort + anzHinten));
+            const float wert = steigung / pausenPegel;
+            if (wert <= bisher) { continue; }
+            bisher = wert;
+            if (!trifft) {
+                ergebnis.fremdTonHz = hz;
+                ergebnis.fremdVersatzMs = versatz;
+                continue;
+            }
+            // Das Rufzeichen fuer sich: dieselbe Rechnung, nur bis zum
+            // ersten Strich.
+            const int strichAb = striche.front().vonMs + versatz;
+            double rw = 0.0;
+            double rww = 0.0;
+            double rwr = 0.0;
+            double rr = 0.0;
+            int rn = 0;
+            for (const int t : bereich) {
+                if (t * kSchrittMs + kFensterMs > strichAb) { continue; }
+                const float wt = w[static_cast<size_t>(t)];
+                const float rt = r[static_cast<size_t>(t) * bins + b];
+                rw += wt;
+                rww += static_cast<double>(wt) * wt;
+                rwr += static_cast<double>(wt) * rt;
+                rr += rt;
+                ++rn;
+            }
+            const double rnenner = rn > 0 ? rww - rw * rw / rn : 0.0;
+            besterRuf = rnenner > 0.0
+                ? static_cast<float>((rwr - rw * rr / rn) / rnenner) / pausenPegel
+                : 0.0f;
             besterGrund = std::max(1.0f, hinten);
             besterBin = b;
             besterVersatz = versatz;
@@ -362,11 +405,28 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
     if (!gerechnet) { ergebnis.ohneDaten = "zu wenig brauchbare Fenster"; return ergebnis; }
 
     ergebnis.befund = Befund::Nichts;
-    if (besterBin < 0) { return ergebnis; }
+    // Ein Treffer ausserhalb zaehlt nur als Auskunft, und nur wenn er
+    // sonst gewonnen haette.
+    if (ergebnis.fremdGuete < std::max(kSchwelleSchablone, besteGuete)) {
+        ergebnis.fremdGuete = 0.0f;
+    }
+    if (besterBin < 0) {
+        ergebnis.abgelehnt = Ablehnung::KeinTreffer;
+        return ergebnis;
+    }
     ergebnis.guete = besteGuete;
+    ergebnis.ruf = besterRuf;
+    ergebnis.rufNoetig = std::max(kSchwelleRuf, kRufAnteil * besteGuete);
     ergebnis.tonHz = untenHz + besterBin * kBinHz;
     ergebnis.versatzMs = besterVersatz;
-    if (besteGuete < kSchwelleSchablone) { return ergebnis; }
+    if (besteGuete < kSchwelleSchablone) {
+        ergebnis.abgelehnt = Ablehnung::GueteZuKlein;
+        return ergebnis;
+    }
+    if (besterRuf < ergebnis.rufNoetig) {
+        ergebnis.abgelehnt = Ablehnung::OhneRufzeichen;
+        return ergebnis;
+    }
 
     // ── Die vier Striche ────────────────────────────────────────────
     for (int k = 0; k < Bakenplan::kStriche; ++k) {
@@ -392,6 +452,8 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
     if (ergebnis.striche > 0) {
         ergebnis.befund = Befund::Gehoert;
         ergebnis.snrDb = ergebnis.strichDb[0];
+    } else {
+        ergebnis.abgelehnt = Ablehnung::StrichZuSchwach;
     }
     return ergebnis;
 }
