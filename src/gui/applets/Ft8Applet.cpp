@@ -4158,6 +4158,11 @@ static QString ohneSpitzeKlammern(const QString& feld)
     return feld;
 }
 
+void Ft8Applet::setzeDurchgaenge(int n)
+{
+    if (m_rundenFeld) { m_rundenFeld->setValue(std::clamp(n, 1, 3)); }
+}
+
 QString Ft8Applet::statusText() const
 {
     return m_status ? m_status->text() : QString();
