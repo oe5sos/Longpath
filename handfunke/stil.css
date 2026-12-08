@@ -2835,3 +2835,29 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
 @media (min-width: 900px){
   body.nb #ft8Feld.mitText .ft8Z .ft8N{white-space:pre}
 }
+
+/* Runde 124 (2026-12-08): was RxApplet zeigt und TCI nicht kennt, aus
+   rx_fuss_ist. RXL / NB / SNB / APF 46×20 (greenToggle), der RXL-Wert
+   rechtsbuendig ab 52, APF-Regler mit „0 Hz" in 44; ATT 34 breit in
+   kTitleText #c4c4ca, Wert in einem 70er Kasten; AUTO 30×14 aus
+   updateAgcAutoVisuals. Nur Anzeige. */
+.dtRxlZeile,.dtAttZeile,.dtAgcAuto{display:none}
+@media (min-width: 900px){
+  body.nb .dtRxlZeile{display:flex;align-items:center;gap:4px}
+  body.nb .dtRxlZeile .chip,body.nb .dtNbZeile .chip{flex:0 0 46px;width:46px;height:20px}
+  body.nb .dtNbZeile{gap:4px;align-items:center}
+  body.nb .dtRxlWert{min-width:52px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#58585e}
+  body.nb .dtApfRegler{flex:1;gap:4px}
+  body.nb .dtApfRegler input{opacity:1}
+  body.nb .dtApfWert{flex:0 0 44px;text-align:right;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#a6a6ac}
+  body.nb .dtAttZeile{display:flex;align-items:center;gap:4px;margin-top:4px;cursor:default}
+  body.nb .dtAttZeile[hidden]{display:none}
+  body.nb .dtAttName{flex:0 0 34px;font:400 11px/1 -apple-system,system-ui,sans-serif;color:#c4c4ca}
+  body.nb .dtAttWert{flex:0 0 70px;height:20px;box-sizing:border-box;display:flex;align-items:center;padding:0 8px;
+    border:1px solid #2c2c31;border-radius:5px;background:linear-gradient(#202025,#151518);font:400 11px/1 -apple-system,system-ui,sans-serif;color:#dcdce1}
+  body.nb .dtAttWert{justify-content:space-between}
+  body.nb .dtAttWert::after{content:'\25BE';font-size:10px;color:#a6a6ac}
+  body.nb .dtAgcAuto{display:block;flex:0 0 30px;width:30px;height:14px;padding:0 3px;border-radius:6px;
+    background:#18181a;border:1px solid #445;color:#556;font:400 9px/1 -apple-system,system-ui,sans-serif;cursor:default}
+  body.nb .dtAgcAuto.on{background:#1b3527;border-color:#c2924f;color:#c2924f}
+}

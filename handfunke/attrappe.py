@@ -588,6 +588,9 @@ class Verbindung(threading.Thread):
                 self.sende_text(f'antenna_ok:{"tx" if senden else "rx"},{trx},{treffer[0]};')
                 for v in list(VERBINDUNGEN):
                     v.sende_text(_antenne_ist())
+        elif name == 'rx_fuss':
+            # RX-Reiter (Longpath 2026-12-08): SNB an, RXL aus, APF +120 Hz, ATT 0dB, AUTO aus.
+            self.sende_text('rx_fuss_ist:1,0,120,ATT,0dB,0;')
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
             # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).

@@ -295,6 +295,7 @@ export class TciLink extends EventTarget {
       // tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>; (2026-12-08) -- die
       // Fusszeile des TX-Reiters wie TxApplet. Nur gelesen.
       case 'tx_fuss_ist':     this._emit('txfuss', { args }); break;
+      case 'rx_fuss_ist':     this._emit('rxfuss', { args }); break;
       case 'antenna_list':    this._emit('antliste', { args }); break;
       case 'antenna_ist':     this._emit('antist', { args }); break;
       case 'antenna_ok':      this._emit('antok', { args }); break;

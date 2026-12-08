@@ -1335,8 +1335,26 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       // Am Mac nur ANF (RxApplet: „Die sieben NR-Knoepfe sind ausgezogen",
       // NR steht oben in der Leiste). Runde 29.
       spiegel(['anf']);
-      abschnitt('NB / APF', ersteFb);
+      // RX LEVELER und SNB, APF-Versatz, ATT, AUTO (Runde 124): am Mac im
+      // RxApplet, ueber TCI unbekannt -- die App liest sie mit `rx_fuss:;`
+      // (Longpath seit 2026-12-08) und zeigt sie; Klicks tun nichts.
+      // „RX LEVELER" und „NB / SNB / APF" sind am Mac auch deutsch englisch.
+      const RXOHNE = 'Wie am Mac — in der App nur angezeigt';
+      abschnitt('RX Leveler', ersteFb);
+      const rxlZeile = mk('<div class="dtDspZeile dtRxlZeile"><button type="button" class="chip dtRxl">RXL</button><span class="dtRxlWert">——</span></div>');
+      rxlZeile.querySelector('.dtRxl').title = RXOHNE;
+      comb.insertBefore(rxlZeile, ersteFb);
+      gebaut.push(rxlZeile);
+      abschnitt('NB / SNB / APF', ersteFb);
       spiegel(['nb', 'apf']);
+      const nbZeile = comb.querySelector('[data-spiegel="nb"]').parentNode;
+      nbZeile.classList.add('dtNbZeile');
+      const snbKnopf = mk('<button type="button" class="chip dtSnb">SNB</button>');
+      snbKnopf.title = RXOHNE;
+      nbZeile.querySelector('[data-spiegel="apf"]').before(snbKnopf);
+      const apfRegler = mk('<span class="dtSchieber dtApfRegler"><input type="range" min="-500" max="500" step="1" value="0" disabled><span class="dtApfWert">0 Hz</span></span>');
+      apfRegler.title = RXOHNE;
+      nbZeile.append(apfRegler);
       const balZiel = mk('<div class="dtBal"><span class="caps">L</span></div>');
       comb.insertBefore(balZiel, ersteFb);
       gebaut.push(balZiel);
@@ -1379,6 +1397,33 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       };
       const sqlZeile = comb.querySelector('[data-spiegel="sql"]').parentNode;
       const sqlNach = schieber('sql', sqlZeile, null);
+      // ATT-Zeile wie RxApplet (zwischen SQL und AGC): Name ATT / S-ATT /
+      // A-ATT, daneben der Vorverstaerker-Eintrag oder die Stufe in dB.
+      const attZeile = mk('<div class="dtAttZeile" hidden><span class="dtAttName">ATT</span><span class="dtAttWert"></span></div>');
+      attZeile.title = RXOHNE;
+      comb.insertBefore(attZeile, comb.querySelector('.dtAgc'));
+      gebaut.push(attZeile);
+      const rxFussSetzen = (e) => {
+        const a = (e.detail && e.detail.args) || [];
+        if (a.length < 6) { return; }
+        rxlZeile.querySelector('.dtRxl').classList.toggle('on', a[1] === '1');
+        snbKnopf.classList.toggle('on', a[0] === '1');
+        const hz = parseInt(a[2], 10) || 0;
+        const inp = apfRegler.querySelector('input');
+        if (inp.value !== String(hz)) { inp.value = hz; }
+        apfRegler.querySelector('.dtApfWert').textContent = String(hz).replace('-', '\u2212') + ' Hz';
+        attZeile.querySelector('.dtAttName').textContent = a[3] || 'ATT';
+        attZeile.querySelector('.dtAttWert').textContent = a[4] || '';
+        attZeile.hidden = !a[4];
+        const au = comb.querySelector('.dtAgcAuto');
+        if (au) { au.classList.toggle('on', a[5] === '1'); }
+      };
+      link.addEventListener('rxfuss', rxFussSetzen);
+      const rxFussFragen = () => { if (link.ready) { link.send('rx_fuss:;'); } };
+      link.addEventListener('ready', rxFussFragen);
+      const rxFussUhr = setInterval(rxFussFragen, 3000);
+      rxFussFragen();
+      gebaut.push({ remove: () => { clearInterval(rxFussUhr); link.removeEventListener('rxfuss', rxFussSetzen); link.removeEventListener('ready', rxFussFragen); } });
       const agcZeile = comb.querySelector('.dtAgc');
       const agcNach = schieber('agc', comb, agcZeile.nextSibling, 'AGC-T');
       // AGC-Zeile wie am Mac (Vorlage 30.11.): Auswahl „Med ▾", daneben
@@ -1404,6 +1449,9 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
           const n = agcSchieber.querySelector('.caps'), w = agcSchieber.querySelector('.dtW');
           if (n) { agcZeile.append(n); gebaut.push(n); }
           if (w) { agcZeile.append(w); gebaut.push(w); }
+          const au = mk('<button type="button" class="dtAgcAuto">AUTO</button>');
+          au.title = RXOHNE;
+          agcZeile.append(au); gebaut.push(au);
           agcSchieber.classList.add('dtVoll');
         }
         const agcTakt = setInterval(() => {

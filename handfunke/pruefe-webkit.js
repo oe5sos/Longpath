@@ -77,6 +77,18 @@ if (fussEl) {
   const mikW = [...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|');
   pruefe('Mic-Regler der Flex 6 dB', /Mic6 dB/.test(mikW), mikW);
 }
+// Runde 124: RX-Reiter aus rx_fuss_ist (Attrappe: SNB an, APF +120 Hz, ATT 0dB).
+if (document.querySelector('.dtSnb')) {
+  const t4 = Date.now();
+  while (Date.now() - t4 < 8000 && !document.querySelector('.dtSnb.on')) { await warte(300); }
+  pruefe('SNB an wie Longpath', !!document.querySelector('.dtSnb.on'));
+  pruefe('RXL aus', !document.querySelector('.dtRxl.on'));
+  const apfT = (document.querySelector('.dtApfWert') || {}).textContent;
+  pruefe('APF-Versatz 120 Hz', apfT === '120 Hz', apfT);
+  const attT = [...document.querySelectorAll('.dtAttZeile span')].map((x) => x.textContent).join('|');
+  pruefe('ATT-Zeile', attT === 'ATT|0dB', attT);
+  pruefe('AUTO da, aus', !!document.querySelector('.dtAgcAuto') && !document.querySelector('.dtAgcAuto.on'));
+}
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
   while (Date.now() - t1 < 100000 && !zahl) {
