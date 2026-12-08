@@ -1183,6 +1183,7 @@ body.nb .cursor::before{left:-5px!important;border-left:6px solid transparent!im
   body.nb .dtPnl.zeigtRl > :not(.dtKopf):not(#dtRotorLog){display:none}
   body.nb .dtPnl.zeigtRl #dtRotorLog{display:flex;flex-direction:column;gap:8px}
   body.nb #dtRotorLog #kompassBox svg{max-width:200px}
+  body.nb #dtRotorLog .dtAbgeworfen{display:none!important}
 }
 
 /* Kopf- und Fusszeile am Notebook wie Longpath (2026-11-30). */

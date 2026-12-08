@@ -695,6 +695,33 @@ console.log('\nMindestmasse links (FT8 offen, 900 px)\n');
   pruefe('keine Panels uebereinander', m.ueber === 0 && m.n >= 4, `${m.ueber} von ${m.n}`);
 }
 
+// ── 7b. Rotor / Log zu niedrig: Zeilen abwerfen wie updateCompactness (R152)
+console.log('\nRotor / Log bei wenig Hoehe\n');
+{
+  const mess = async (w, h) => {
+    await groesse(w, h); await warte(1300);
+    return js(`const c = document.querySelector('#dtRechts .dtPnl');
+      c.querySelector('.dtReiter[data-reiter="rl"]').click();
+      await new Promise(z => setTimeout(z, 700));
+      const rl = document.getElementById('dtRotorLog');
+      const raus = Math.max(...[...rl.children].filter(k => k.offsetParent).map(k => k.getBoundingClientRect().bottom)) - c.getBoundingClientRect().bottom;
+      const weg = [...rl.querySelectorAll('.dtAbgeworfen')].map(k => k.className.split(' ')[k.className.includes('dtLogPnl') ? 2 : 0]).join(',');
+      const rose = document.querySelector('#dtRotorLog #kompassBox').getBoundingClientRect().height;
+      const r = { raus: Math.round(raus), weg, rose: Math.round(rose), ruf: !!document.querySelector('#dtRotorLog .dtRlRuf').offsetParent };
+      c.querySelector('.dtReiter[data-reiter="rx"]').click();
+      return r;`);
+  };
+  const eng = await mess(1440, 600);
+  pruefe('600 px: nichts ragt aus dem Combined', eng.raus <= 0, JSON.stringify(eng));
+  // Reihenfolge wie m_shedOrder: das Abgeworfene ist immer ein Anfang dieser Liste.
+  const ordnung = ['dtLogPnl', 'dtRlLogQso', 'dtRlRapport', 'dtRlKarte', 'dtRlGitter', 'dtRlRuf', 'qsoMeldung', 'dtRotorKnoepfe'];
+  const wegL = eng.weg ? eng.weg.split(',') : [];
+  const praefix = wegL.length > 0 && ordnung.slice(0, wegL.length).every((n) => wegL.includes(n));
+  pruefe('600 px: abgeworfen in der Mac-Reihenfolge (Liste zuerst), Rufzeichen und Rose bleiben', praefix && eng.ruf && eng.rose > 150, JSON.stringify(eng));
+  const weit = await mess(1440, 900);
+  pruefe('900 px: alle Zeilen wieder da', weit.weg === '' && weit.raus <= 0, JSON.stringify(weit));
+}
+
 // ── 8. Leistung bei 1024 Punkten ───────────────────────────────────────────
 console.log('\nLeistung bei 1024 Punkten (5 s)\n');
 {

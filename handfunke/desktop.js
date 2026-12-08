@@ -1306,6 +1306,72 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
           }
         }, 250);
         gebaut.push({ remove: () => { clearInterval(rlTakt); if (window.__kompassZiel) { window.__kompassZiel(null); } } });
+        // Runde 152: zu niedrig -> Zeilen abwerfen wie updateCompactness
+        // (Form „Schmal“). Reihenfolge m_shedOrder: Liste, Log QSO, Rapporte,
+        // Karte, Raster, Rufzeichen, Status, Drehknoepfe; die Rose bleibt und
+        // wird zuletzt selbst kleiner (Boden 96 wie viewStack). Gerechnet wird
+        // nur aus der Hoehe, die das Feld bekommt, und gemerkten Zeilenhoehen
+        // -- Abwerfen aendert sie nicht, also kein Pendeln.
+        const abwurf = [log, logQso, rap, karte, g4, kopf, meld, kn];
+        const merk = new Map();
+        const roseSvg = () => (roseBox || kompass) && (roseBox || kompass).querySelector('svg');
+        let roseHoch = 0;
+        const verdichte = () => {
+          if (!document.body.classList.contains('nb') || !rl.offsetParent) { return; }
+          const cs = getComputedStyle(rl);
+          const gap = parseFloat(cs.rowGap) || 0;
+          const frei = comb.getBoundingClientRect().bottom - rl.getBoundingClientRect().top
+            - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+          const aussen = (el) => {
+            const st = getComputedStyle(el);
+            return el.getBoundingClientRect().height + (parseFloat(st.marginTop) || 0) + (parseFloat(st.marginBottom) || 0);
+          };
+          const hoehe = (el) => {
+            if (!el.classList.contains('dtAbgeworfen') && getComputedStyle(el).display !== 'none') {
+              const h = aussen(el);
+              if (h > 0) { merk.set(el, h); } else { merk.delete(el); }
+            }
+            return merk.get(el) || 0;
+          };
+          const sv = roseSvg();
+          if (sv && !sv.style.maxHeight) { roseHoch = Math.max(roseHoch, aussen(roseBox || kompass)); }
+          // Alles, was im Feld Platz nimmt -- auch Zeilen ohne Hoehe zaehlen
+          // ihren Abstand (Flex-Gap), die Rose mit ihrer vollen Groesse.
+          const roseEl = roseBox || kompass;
+          let fest = -gap;
+          for (const k of rl.children) {
+            if (abwurf.includes(k)) { continue; }
+            if (getComputedStyle(k).display === 'none') { continue; }
+            fest += (k === roseEl ? roseHoch : aussen(k)) + gap;
+          }
+          let noetig = fest;
+          const hs = abwurf.map((el) => {
+            const h = hoehe(el);
+            const da = el.classList.contains('dtAbgeworfen') ? h > 0
+              : getComputedStyle(el).display !== 'none';
+            const n = da ? h + gap : 0;
+            noetig += n; return n;
+          });
+          let weg = 0;
+          while (noetig > frei + 0.5 && weg < abwurf.length) {
+            noetig -= hs[weg];
+            weg += 1;
+          }
+          abwurf.forEach((el, i) => { el.classList.toggle('dtAbgeworfen', i < weg); });
+          if (sv) {
+            const rest = Math.floor(frei - (noetig - roseHoch));
+            const klein = noetig > frei + 0.5 ? Math.max(96, rest) + 'px' : '';
+            if (sv.style.maxHeight !== klein) { sv.style.maxHeight = klein; }
+          }
+        };
+        const beob = new ResizeObserver(() => verdichte());
+        beob.observe(comb);
+        const verdichtTakt = setInterval(verdichte, 500);
+        gebaut.push({ remove: () => {
+          beob.disconnect(); clearInterval(verdichtTakt);
+          abwurf.forEach((el) => el.classList.remove('dtAbgeworfen'));
+          const sv = roseSvg(); if (sv) { sv.style.maxHeight = ''; }
+        } });
       }
       rl.append(log);
       const titel = comb.querySelector('.dtKopf');
