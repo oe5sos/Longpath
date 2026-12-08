@@ -47,6 +47,7 @@
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
+#include "core/dsp/RxLeveler.h"
 #include "core/PureSignal.h"
 #include "core/safety/SwrProtectionController.h"
 #include "core/StepAttenuatorController.h"
@@ -3662,7 +3663,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
-        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>;
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>;
         //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
@@ -3708,6 +3709,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
                 QString attName = QStringLiteral("ATT"), attWert, agcT;
                 QString tnf = b(false), kerben = QStringLiteral("0");
+                QString rxlDb;   // Feld 10: leer = „——“ wie refreshRxlReadout
                 if (m_model) {
                     // Felder 8/9: TNF der Fussleiste (MainWindow::refreshTnfIndicator):
                     // Hauptschalter und Zahl der Kerben -- aus und Kerben da
@@ -3720,6 +3722,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         agcT = QString::number(s->agcThreshold());
                         snb = b(s->snbEnabled());
                         rxl = b(s->rxLevelerMode() != RxLevelerMode::Off);
+                        if (s->rxLevelerMode() != RxLevelerMode::Off
+                            && RxLeveler::modeAllows(s->dspMode())) {
+                            const double dB = s->rxLevelerGainDb();
+                            rxlDb = QString::number(std::isfinite(dB) ? std::lround(dB) : 0L);
+                        }
                         apf = QString::number(s->apfTuneHz());
                         autoAgc = b(s->autoAgcEnabled());
                     }
@@ -3739,8 +3746,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
-                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben));
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
+                        .arg(rxlDb));
                 return;
             }
         }
