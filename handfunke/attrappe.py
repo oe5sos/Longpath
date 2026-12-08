@@ -594,6 +594,8 @@ class Verbindung(threading.Thread):
             if name == 'agc_t' and args:
                 AGC_T[0] = max(-160, min(0, int(args[-1])))
             self.sende_text(f'rx_fuss_ist:1,1,120,ATT,0dB,0,{AGC_T[0]},0,2,6,1;')
+        elif name == 'ft8_status':
+            self.sende_text('ft8_status_ist:h\u00f6rt;')
         elif name == 'ft8_fund':
             # FT8-Funde wie Longpath seit 2026-12-08: der Vorrat, je
             # Dekodierung eine Zeile -- drei Runden, JA1QRS mit Verlauf.

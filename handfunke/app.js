@@ -4220,6 +4220,15 @@ function ft8Uhr() {
 }
 function zeichneFt8() {
   {
+    // Statuszeile (R138): was Longpath oben im FT8-Fenster zeigt. Die
+    // Bruecke kennt ft8_status nicht -- dann bleibt die Zeile weg.
+    const st = istNb() ? link.st.ft8Status : null, el = $('ft8Status');
+    if (el) {
+      el.hidden = !st;
+      if (el.textContent !== (st || '')) { el.textContent = st || ''; }
+    }
+  }
+  {
     const u = istNb() ? ft8Uhr() : null, el = $('ft8Uhr');
     if (el) {
       el.hidden = !u;
@@ -4325,6 +4334,11 @@ function zeichneFt8() {
   });
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });
+link.addEventListener('ft8status', () => zeichneFt8());
+// Alle 2 s nachfragen, solange das Panel am Notebook steht.
+setInterval(() => {
+  if (link.ready && istNb() && !$('ft8Feld').hidden) { link.send('ft8_status:;'); }
+}, 2000);
 // Der Vorrat kommt als Schwall (bis 400 Zeilen): einmal zeichnen, nicht 400-mal.
 let ft8FundWartet = null;
 link.addEventListener('ft8fund', () => {

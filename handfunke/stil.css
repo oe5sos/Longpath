@@ -2626,6 +2626,11 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #ft8Feld .ft8Sicht .chip.ft8Leeren{min-width:54px}
   body.nb #ft8Feld .ft8Sicht .chip.on::after{content:'';position:absolute;left:6px;right:6px;top:auto;bottom:2px;
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
+  /* Statuszeile wie Ft8Applet m_status (R138): Mono 11, kTextSecondary, eine Zeile. */
+  body.nb #ft8Feld .ft8Status{display:block;margin:4px 0 0;font:400 11px/1.3 Menlo,ui-monospace,monospace;color:#a6a6ac;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.nb #ft8Feld .ft8Status[hidden]{display:none}
+  .ft8Status{display:none}
   /* Uhrwarnung wie Ft8Applet::zeigeUhrversatz: Mono, kAmberWarn, nur wenn die Uhr falsch geht. */
   body.nb #ft8Feld .ft8Uhr{display:block;flex:1 1 100%;order:9;min-width:0;font:400 7px/1.15 Menlo,ui-monospace,monospace;color:#a8853f;text-align:right}
   body.nb #ft8Feld .ft8Uhr[hidden]{display:none}

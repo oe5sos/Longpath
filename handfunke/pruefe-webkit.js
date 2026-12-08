@@ -69,6 +69,9 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   const jaZ = [...document.querySelectorAll('#ft8Liste .ft8Z[data-ruf="JA1QRS"] .ft8N')].map((n) => n.textContent.trim().split(/ {2,}/)[0]);
   pruefe('Verlauf je Station (ft8_fund)', jaZ.join('|') === 'CQ JA1QRS PM95|DL1BBB JA1QRS -12|DL1BBB JA1QRS RR73', jaZ.join('|'));
   const uz = [...document.querySelectorAll('#ft8Liste .ft8Z .ft8U')].map((u) => u.textContent);
+  { let st = document.querySelector('#ft8Status'); const t3 = Date.now();
+    while (Date.now() - t3 < 5000 && st && st.hidden) { await warte(300); }
+    pruefe('Statuszeile wie Ft8Applet (ft8_status)', !!st && !st.hidden && st.textContent === 'h\u00f6rt', st ? JSON.stringify(st.textContent) : 'fehlt'); }
   const uhr = document.querySelector('#ft8Uhr');
   pruefe('Uhrwarnung im Normalfall aus (Ft8Uhrversatz)', !!uhr && uhr.hidden, uhr ? JSON.stringify(uhr.textContent) : 'fehlt');
   pruefe('UTC auf Periodenbeginn', uz.length > 0 && uz.every((u) => /^\d{4}(00|15|30|45)$/.test(u)) && uz.join() === [...uz].sort().join(), uz.join(' '));
