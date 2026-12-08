@@ -2159,6 +2159,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtTxFuss i{font-style:normal;color:#58585e}
   body.nb .dtTxFuss .dtTxLuecke{flex:1}
   body.nb .dtTxFuss b{color:#58585e}
+  body.nb .dtTxFuss b.an{color:#c2924f}                  /* kSwrProtActive */
   body.nb .dtTxFuss .dtTxBreite{color:#c2924f;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} /* kTxFilterOverlayLabel; schmal: kuerzen statt hinausragen */
   body.nb #dtTx .mikrow{margin-top:8px!important}
 }

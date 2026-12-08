@@ -74,6 +74,8 @@ if (fussEl) {
   pruefe('TX-Schalter wie Longpath (LEV, APD an)', an === 'LEV APD', an);
   const lev = document.querySelector('.dtTxSchalter button.an');
   pruefe('eingeschaltet aktivGelb', !!lev && getComputedStyle(lev).color === 'rgb(23, 19, 10)', lev ? getComputedStyle(lev).color : 'fehlt');
+  const swrB = document.querySelector('.dtTxFuss b');
+  pruefe('SWR Prot leuchtet (Feld 12)', !!swrB && getComputedStyle(swrB).color === 'rgb(194, 146, 79)', swrB ? getComputedStyle(swrB).color : 'fehlt');
   const mikW = [...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|');
   pruefe('Mic-Regler der Flex 6 dB', /Mic6 dB/.test(mikW), mikW);
   const t6 = Date.now();

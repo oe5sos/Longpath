@@ -1813,6 +1813,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         const apd = band2.querySelector('[data-schalter="APD"]');
         apd.hidden = a[9] === '';
         apd.classList.toggle('an', a[9] === '1');
+        // Feld 12: SWR Prot leuchtet (kSwrProtActive), wie TxApplet.
+        fuss.querySelector('b').classList.toggle('an', a[11] === '1');
         const db = parseInt(a[10], 10);
         if (Number.isFinite(db)) {
           mikZeile.querySelector('.dtTxWert').textContent = db + ' dB';
