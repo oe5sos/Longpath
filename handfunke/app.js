@@ -4184,7 +4184,49 @@ function ft8AusStrom() {
   }
   return aus;
 }
+// Die Uhr, wenn sie falsch geht -- wie Ft8Uhrversatz/zeigeUhrversatz
+// (2026-12-08): je Periode der Median der DT (mindestens 2 Funde), die
+// letzten 8 Perioden, ein Urteil erst ab 3; daraus der Median. Gilt nur
+// fuer das Verfahren der juengsten Zeile. Im Normalfall steht NICHTS da.
+const UHR_GRENZEN = { FT8: [0.80, 1.50], FT4: [0.25, 0.50], FT2: [0.70, 0.90] };
+const UHR_FENSTER = { FT8: '\u22121.60 \u2026 +3.04', FT4: '\u22120.48 \u2026 +0.91', FT2: '\u22120.24 \u2026 +0.94' };
+function median(w) {
+  const a = [...w].sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function ft8Uhr() {
+  const funde = link.st.ft8Funde;
+  if (!funde.length) { return null; }
+  const modus = funde[funde.length - 1].modus;
+  const je = new Map();
+  for (const f of funde) {
+    if (f.modus !== modus || f.dt === null || !Number.isFinite(f.dt) || Math.abs(f.dt) > 10) { continue; }
+    if (!je.has(f.t)) { je.set(f.t, []); }
+    je.get(f.t).push(f.dt);
+  }
+  const perioden = [...je.keys()].sort((a, b) => a - b).filter((t) => je.get(t).length >= 2).slice(-8);
+  if (perioden.length < 3) { return null; }
+  const v = median(perioden.map((t) => median(je.get(t))));
+  const [auff, schlecht] = UHR_GRENZEN[modus] || UHR_GRENZEN.FT8;
+  if (Math.abs(v) < auff) { return null; }
+  const zahl = (v >= 0 ? '+' : '\u2212') + Math.abs(v).toFixed(1) + ' s';
+  return {
+    text: Math.abs(v) >= schlecht ? `clock ${zahl} \u2014 decodes are being lost` : `clock ${zahl}`,
+    titel: `Median time offset of the last ${perioden.length} periods: ${zahl}.\n\n` +
+      `The decoder only searches a narrow window around zero (${UHR_FENSTER[modus] || UHR_FENSTER.FT8} s for ${modus}). ` +
+      'A clock that is off does not kill reception at once \u2014 it takes the weak decodes first, then whole periods. ' +
+      'From the inside that looks like a dead band.\n\nThis is your computer\'s clock, not the radio\'s. Longpath does not change it.',
+  };
+}
 function zeichneFt8() {
+  {
+    const u = istNb() ? ft8Uhr() : null, el = $('ft8Uhr');
+    if (el) {
+      el.hidden = !u;
+      const t = u ? u.text : '';
+      if (el.textContent !== t) { el.textContent = t; el.title = u ? u.titel : ''; }
+    }
+  }
   const dial = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
   const strom = istNb() && link.st.ft8Funde.length > 0;
   const nachlauf = (ft8Abruf && !strom) ? (performance.now() - ft8Abruf) / 1000 : 0;
