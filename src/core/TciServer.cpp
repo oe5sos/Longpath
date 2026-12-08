@@ -47,6 +47,7 @@
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
+#include "core/safety/SwrProtectionController.h"
 #include "core/StepAttenuatorController.h"
 #include "core/BoardCapabilities.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
@@ -3602,7 +3603,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
         //
         //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
-        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>;
+        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>;
         //
         // Dieselben drei Angaben, die TxApplet unten zeigt: die
         // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
@@ -3642,10 +3643,12 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         b(tx.txEqEnabled()), b(tx.cfcEnabled()),
                         b(flex ? m_model->flexZweitonKnopfAn() : tx.isTwoToneActive()),
                         apd.bekannt() ? b(apd.eingeschaltet()) : QString(),
-                        flex ? QString::number(m_model->flexMikGainDb()) : QString()
+                        flex ? QString::number(m_model->flexMikGainDb()) : QString(),
+                        // Feld 12: SWR Prot leuchtet (highSwrChanged, wie TxApplet).
+                        b(m_model->swrProt().highSwr())
                     }.join(QLatin1Char(','));
                 }
-                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,"); }
+                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0"); }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
                     QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),

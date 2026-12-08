@@ -32,6 +32,7 @@
 #include <QTemporaryDir>
 #include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"
+#include "core/safety/SwrProtectionController.h"
 #include <QFile>
 
 #include "core/AppSettings.h"
@@ -220,9 +221,9 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 11);
+        QCOMPARE(f.size(), 12);
         // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne Flex leer.
-        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,"));
+        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0"));
         // Umschalten kommt an (VOX, EQ an; LEV aus).
         model.transmitModel().setVoxEnabled(true);
         model.transmitModel().setTxEqEnabled(true);
@@ -232,7 +233,16 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
         const QStringList f2 = zeilenMit(QStringLiteral("tx_fuss_ist:")).first()
             .mid(QStringLiteral("tx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,"));
+        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0"));
+        // Feld 12: SWR Prot leuchtet, wenn der Schutz anspricht (nur
+        // gerechnet -- ingest() mit gedachten Werten, nichts sendet).
+        model.swrProt().setEnabled(true);
+        for (int i = 0; i < 4; ++i) { model.swrProt().ingest(10.0f, 5.56f, false); }
+        QVERIFY(model.swrProt().highSwr());
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("tx_fuss:;"));
+        QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("tx_fuss_ist:")).first().chopped(1).section(QLatin1Char(','), 11), QStringLiteral("1"));
         QCOMPARE(f.at(0), QStringLiteral("PC mic"));
         const QString profil = model.micProfileManager()
             ? model.micProfileManager()->activeProfileName() : QString();
