@@ -63,6 +63,13 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   const jaN = document.querySelector('#ft8Liste .ft8Z[data-ruf="JA1QRS"] .ft8N');
   pruefe('Land hinter der Nachricht (Feld 15)', !!jaN && /^CQ JA1QRS PM95 {7}Japan$/.test(jaN.textContent), jaN ? JSON.stringify(jaN.textContent) : 'fehlt');
   pruefe('All zeigt wieder alle', document.querySelectorAll('#ft8Liste .ft8Z').length === n0);
+  // ft8_fund (Longpath 2026-12-08): jede Dekodierung eine Zeile wie die
+  // Fundliste -- JA1QRS dreimal (CQ, Rapport, RR73), aelteste oben, UTC
+  // genau der Periodenbeginn.
+  const jaZ = [...document.querySelectorAll('#ft8Liste .ft8Z[data-ruf="JA1QRS"] .ft8N')].map((n) => n.textContent.trim().split(/ {2,}/)[0]);
+  pruefe('Verlauf je Station (ft8_fund)', jaZ.join('|') === 'CQ JA1QRS PM95|DL1BBB JA1QRS -12|DL1BBB JA1QRS RR73', jaZ.join('|'));
+  const uz = [...document.querySelectorAll('#ft8Liste .ft8Z .ft8U')].map((u) => u.textContent);
+  pruefe('UTC auf Periodenbeginn', uz.length > 0 && uz.every((u) => /^\d{4}(00|15|30|45)$/.test(u)) && uz.join() === [...uz].sort().join(), uz.join(' '));
 }
 // Runde 122: TX-Fusszeile aus tx_fuss_ist (Attrappe: SSB Contest, 2.8k BW).
 const fussEl = document.querySelector('.dtTxFuss');

@@ -4166,12 +4166,31 @@ document.querySelectorAll('#ft8Sicht [data-sicht]').forEach((b) => {
 $('ft8Leeren').addEventListener('click', (e) => { e.stopPropagation(); ft8GeleertMs = Date.now(); zeichneFt8(); });
 const dfText = (df) => df === null ? '—'
   : (df > 0 ? '+' : df < 0 ? '\u2212' : '\u00b1') + Math.abs(df) + ' Hz';
+// Die Fundliste wie am Mac (2026-12-08): schickt Longpath `ft8_fund:`,
+// steht jede Dekodierung als eigene Zeile da (Ft8Applet::merkeZeile) --
+// der QSO-Verlauf CQ, Rapport, RR73 ist zu lesen, und die UTC ist der
+// genaue Periodenbeginn, auch bei FT4/FT2. Neueste zuerst wie ft8Liste.
+function ft8AusStrom() {
+  const jetzt = Date.now() / 1000;
+  let sendeTon = null;
+  for (const z of alleSpots()) { if (z && z.sendeTon !== null && z.sendeTon !== undefined) { sendeTon = z.sendeTon; break; } }
+  const aus = [];
+  for (let i = link.st.ft8Funde.length - 1; i >= 0; i--) {
+    const f = link.st.ft8Funde[i];
+    aus.push({ ruf: f.ruf, mode: f.modus, snr: f.snr, dt: f.dt, nachricht: f.msg, land: f.land,
+               farbe: f.neuesLand ? '#d4a23c' : null, anMich: f.anMich, neuesGrid: f.neuesGrid,
+               sendeTon, hz: f.mhz === null ? null : Math.round(f.mhz * 1e6), df: f.ton,
+               alterSek: Math.max(0, jetzt - f.t), periodeMs: f.t * 1000 });
+  }
+  return aus;
+}
 function zeichneFt8() {
   const dial = link.st.vfo[state.trx] ? link.st.vfo[state.trx][0] : 0;
-  const nachlauf = ft8Abruf ? (performance.now() - ft8Abruf) / 1000 : 0;
+  const strom = istNb() && link.st.ft8Funde.length > 0;
+  const nachlauf = (ft8Abruf && !strom) ? (performance.now() - ft8Abruf) / 1000 : 0;
   // Longpaths eigene Funde zuerst; die der App nur, wo Longpath keine
   // liefert (an der Flex-Bruecke). Je Rufzeichen gewinnt der jüngste.
-  const roh = ft8Liste(alleSpots(), dial);
+  const roh = strom ? ft8AusStrom() : ft8Liste(alleSpots(), dial);
   const feld = $('ft8Feld');
   feld.hidden = roh.length === 0;
   if (!roh.length) { return; }
@@ -4182,7 +4201,7 @@ function zeichneFt8() {
   // Wie Ft8Applet::zeigeFundZahl: Liste, dann „N last" = Funde der
   // juengsten 15-s-Runde (gerechnet wie die UTC-Spalte). QSOs und
   // Wartende gehoeren zum Senden, das die App nicht hat.
-  const runde = (x) => Math.floor((jetztMs - x.alterSek * 1000) / 15000);
+  const runde = (x) => x.periodeMs !== undefined ? x.periodeMs : Math.floor((jetztMs - x.alterSek * 1000) / 15000);
   const juengste = geleert.length ? Math.max(...geleert.map(runde)) : null;
   const zuletzt = juengste === null ? 0 : geleert.filter((x) => runde(x) === juengste).length;
   // Feste Leerzeichen: wird es eng, bricht die Zeile nur vor „· N last".
@@ -4218,7 +4237,9 @@ function zeichneFt8() {
   // Grid (Runde 118, Feld 13) vor CQ.
   const art = (x) => x.anMich ? ' anmich' : x.farbe === '#d4a23c' ? ' land'
     : x.neuesGrid ? ' grid' : /^CQ\b/i.test(x.nachricht || '') ? ' cq' : '';
-  const html = zeilen.map((x) =>
+  // Mehrere Zeilen je Station (ft8_fund): die Peilung nur unter der juengsten.
+  const letzte = new Map(); zeilen.forEach((x, i) => letzte.set(x.ruf, i));
+  const html = zeilen.map((x, i) =>
     `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${x.ruf}">` +
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
     (mitText ? `<span class="ft8Db">${x.snr === null ? '' : x.snr}</span>` +
@@ -4230,7 +4251,7 @@ function zeichneFt8() {
     // Notebook (Runde 36): Spalten wie Ft8Applet — UTC und Freq (Tonabstand
     // in Hz, ohne Einheit). Am Telefon unsichtbar.
     `<span class="ft8U"></span><span class="ft8F">${x.df === null ? '' : x.df}</span></div>` +
-    (ft8MarkiertIst(x.ruf) ? peilungZeile(x.ruf) : '')).join('');
+    (ft8MarkiertIst(x.ruf) && letzte.get(x.ruf) === i ? peilungZeile(x.ruf) : '')).join('');
   const el = $('ft8Liste');
   if (el.dataset.bau !== html) {
     // Stand die Liste am Ende (oder ist sie neu), bleibt sie dort --
@@ -4247,12 +4268,18 @@ function zeichneFt8() {
     if (alter[i] && alter[i].textContent !== t) { alter[i].textContent = t; }
     // Funduhrzeit wie im Ft8Applet: aus dem Alter zurueckgerechnet und auf
     // den Anfang der 15-s-Runde gelegt, damit sie nicht mitlaeuft.
-    const d = new Date(Math.floor((jetzt - (x.alterSek + nachlauf) * 1000) / 15000) * 15000);
+    const d = x.periodeMs !== undefined ? new Date(x.periodeMs)
+      : new Date(Math.floor((jetzt - (x.alterSek + nachlauf) * 1000) / 15000) * 15000);
     const u = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map((n) => String(n).padStart(2, '0')).join('');
     if (utc[i] && utc[i].textContent !== u) { utc[i].textContent = u; }
   });
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });
+// Der Vorrat kommt als Schwall (bis 400 Zeilen): einmal zeichnen, nicht 400-mal.
+let ft8FundWartet = null;
+link.addEventListener('ft8fund', () => {
+  if (ft8FundWartet === null) { ft8FundWartet = setTimeout(() => { ft8FundWartet = null; zeichneFt8(); }, 60); }
+});
 setInterval(zeichneFt8, 1000);
 
 // ── QSO eintragen (Entwurf A, Betreiber 2026-10-04) ───────────────────────

@@ -594,6 +594,22 @@ class Verbindung(threading.Thread):
             if name == 'agc_t' and args:
                 AGC_T[0] = max(-160, min(0, int(args[-1])))
             self.sende_text(f'rx_fuss_ist:1,1,120,ATT,0dB,0,{AGC_T[0]},0,2,6,1;')
+        elif name == 'ft8_fund':
+            # FT8-Funde wie Longpath seit 2026-12-08: der Vorrat, je
+            # Dekodierung eine Zeile -- drei Runden, JA1QRS mit Verlauf.
+            if args and args[0].strip() != '0':
+                jetzt = int(time.time()) // 15 * 15
+                verlauf = [
+                    (-45, 'FT8', -12, '0.1', 1960, 0, 'United States', 'FN31', 0, 1, 'W1AW', 'CQ W1AW FN31'),
+                    (-30, 'FT8', -21, '1.3', 1235, 1, 'Japan', 'PM95', 0, 1, 'JA1QRS', 'CQ JA1QRS PM95'),
+                    (-30, 'FT8', -8, '0.2', 412, 0, 'Spain', 'IM76', 0, 0, 'EA7KLM', 'CQ EA7KLM IM76'),
+                    (-15, 'FT8', -15, '-0.4', 870, 0, 'Fed. Rep. of Germany', 'JO62', 1, 0, 'DL3XYZ', 'OE5SOS DL3XYZ JO62'),
+                    (-15, 'FT8', -19, '1.2', 1235, 1, 'Japan', '', 0, 0, 'JA1QRS', 'DL1BBB JA1QRS -12'),
+                    (0, 'FT8', -3, '0.0', 1590, 0, 'Czech Republic', '', 0, 0, 'OK1ABC', 'S57CCC OK1ABC R-07'),
+                    (0, 'FT8', -20, '1.3', 1235, 1, 'Japan', '', 0, 0, 'JA1QRS', 'DL1BBB JA1QRS RR73'),
+                ]
+                for (dt_s, mo, snr, dt, ton, neu, land, loc, an, grid, ruf, msg) in verlauf:
+                    self.sende_text(f'ft8_fund:{jetzt + dt_s},{mo},{snr},{dt},{ton},{14.074 + ton / 1e6:.6f},{neu},{land},{loc},{an},{grid},{ruf},{msg};')
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
             # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).

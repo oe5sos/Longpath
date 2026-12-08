@@ -69,6 +69,7 @@ export class TciLink extends EventTarget {
     // jeder Wert kommt aus einer Zeile des Servers.
     this.st = {
       device: '', protocol: '',
+      ft8Funde: [],              // ft8_fund: (Longpath 2026-12-08), aelteste vorne
       meinRuf: '',               // mein_ruf: (nur die Flex-Bruecke, 2026-12-07)
       vfo: [[0, 0], [0, 0]],     // [trx][kanal]
       mode: ['', ''],
@@ -182,6 +183,8 @@ export class TciLink extends EventTarget {
       // diese Verbindung: die naechste kann die Bruecke oder ein aelteres
       // Longpath sein, und dann darf kein alter Wert stehen bleiben.
       this.st.agcT = null; this.st.rxFuss = null; this.st.txFuss = null;
+      // Longpath schickt den Vorrat bei der naechsten Anmeldung neu.
+      this.st.ft8Funde = [];
       this.st.angemeldet = false;
       this._emit('state');
       this._retry();
@@ -261,7 +264,23 @@ export class TciLink extends EventTarget {
       case 'protocol':        s.protocol = args.join(','); break;
       case 'mein_ruf':        s.meinRuf = (args[0] || '').trim().toUpperCase(); break;
       case 'modulations_list': s.modes = args.filter(Boolean); break;
-      case 'ready':           this.ready = true; this._emit('ready'); break;
+      // FT8-Funde wie die Fundliste am Mac (Longpath 2026-12-08): jede
+      // Dekodierung eine Zeile. Die Bruecke kennt `ft8_fund:` nicht und
+      // schweigt -- dann bleibt die Liste bei den Spots wie bisher.
+      case 'ready':           this.ready = true; this.send('ft8_fund:1;'); this._emit('ready'); break;
+      // ft8_fund:<periode s>,<modus>,<snr>,<dt>,<ton hz>,<freq mhz>,<neues land>,
+      //          <land>,<locator>,<an mich>,<neues grid>,<ruf>,<nachricht>;
+      case 'ft8_fund': {
+        const f = { t: int(0), modus: args[1] || '', snr: int(2), dt: num(3), ton: int(4), mhz: num(5),
+                    neuesLand: args[6] === '1', land: args[7] || '', loc: args[8] || '',
+                    anMich: args[9] === '1', neuesGrid: args[10] === '1', ruf: args[11] || '',
+                    msg: args.slice(12).join(',') };
+        if (f.t === null || !f.msg) { break; }
+        s.ft8Funde.push(f);
+        if (s.ft8Funde.length > 400) { s.ft8Funde.splice(0, s.ft8Funde.length - 400); }
+        this._emit('ft8fund', f);
+        break;
+      }
       // Longpath-eigen (PR #184): die Antwort auf `log_qso:`. Sie wird
       // durchgereicht, nicht hier gedeutet — was damit geschieht, entscheidet
       // die Seite. Wichtig ist nur, dass sie ANKOMMT: ohne Antwort wuesste
