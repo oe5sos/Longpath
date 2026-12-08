@@ -811,6 +811,25 @@ private slots:
         QCOMPARE(spy.first().at(1).toBool(), true);
     }
 
+    // Die eine Regel: ein ausgeschalteter Kiwi darf keinen Ton haben, ein
+    // eingeschalteter schon.
+    void ausgeschalteterKiwiDarfKeinenTonHaben()
+    {
+        auto* mw = new MainWindow();
+        mw->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mw, 15000));
+        auto closeGuard = qScopeGuard([&]{ mw->close(); });
+        KiwiSdrManager* mgr = mw->kiwiSdrManagerForTest();
+        clearProfiles(mgr);
+
+        const QString a = profile(mgr, "Linz", 80);
+        QVERIFY(mw->kiwiMayBeAudibleForTest(a));
+        mgr->setProfilePowered(a, false);
+        QVERIFY(!mw->kiwiMayBeAudibleForTest(a));
+        mgr->setProfilePowered(a, true);
+        QVERIFY(mw->kiwiMayBeAudibleForTest(a));
+    }
+
     // Solo am Streifen: dieser Kiwi allein auf Ton, der andere stumm. Ein
     // ausgeschalteter Kiwi nimmt kein Solo an.
     void soloAmStreifenLaesstNurDenEinenHoeren()

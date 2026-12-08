@@ -314,6 +314,7 @@ public:
     void setRadioMutedForTest(bool on) { setRadioMutedByUser(on); }
     bool radioMutedForTest() const { return m_radioMuted; }
     void setKiwiSoundForTest(const QString& id, bool on) { setKiwiSound(id, on); }
+    bool kiwiMayBeAudibleForTest(const QString& id) const { return kiwiMayBeAudible(id); }
     void retireKiwiForTest(const QString& id) { retireKiwi(id); }
     int kiwiVolumeDbForTest(const QString& id) const { return kiwiVolumeDb(id); }
     void zoomKiwiStripForTest(const QString& id, int dir) { zoomKiwiStrip(id, dir); }
