@@ -593,11 +593,11 @@ class Verbindung(threading.Thread):
             # RX-Reiter (Longpath 2026-12-08): SNB an, RXL aus, APF +120 Hz, ATT 0dB, AUTO aus.
             if name == 'agc_t' and args:
                 AGC_T[0] = max(-160, min(0, int(args[0])))
-            self.sende_text(f'rx_fuss_ist:1,0,120,ATT,0dB,0,{AGC_T[0]};')
+            self.sende_text(f'rx_fuss_ist:1,0,120,ATT,0dB,0,{AGC_T[0]},0,2;')
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
             # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).
-            self.sende_text('tx_fuss_ist:PC mic,SSB Contest,100-2900 Hz · 2.8k BW,0,0,1,0,0,0,1,6,1;')
+            self.sende_text('tx_fuss_ist:PC mic,SSB Contest,100-2900 Hz · 2.8k BW,1,0,1,0,0,0,1,6,1,0;')
         elif name in ('rotor', 'rotor_to', 'rotor_stop'):
             # Ein Rotor aus Pappe. Er dreht nicht wirklich, aber er zieht
             # seine gemeldete Stellung langsam nach -- sonst liesse sich am

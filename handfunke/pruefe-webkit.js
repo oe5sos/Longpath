@@ -71,7 +71,7 @@ if (fussEl) {
   const br = fussEl.querySelector('.dtTxBreite');
   pruefe('Bandbreite in kTxFilterOverlayLabel', getComputedStyle(br).color === 'rgb(194, 146, 79)', getComputedStyle(br).color);
   const an = [...document.querySelectorAll('.dtTxSchalter button.an')].map((x) => x.textContent).join(' ');
-  pruefe('TX-Schalter wie Longpath (LEV, APD an)', an === 'LEV APD', an);
+  pruefe('TX-Schalter wie Longpath (VOX, LEV, APD an)', an === 'VOX LEV APD', an);
   const lev = document.querySelector('.dtTxSchalter button.an');
   pruefe('eingeschaltet aktivGelb', !!lev && getComputedStyle(lev).color === 'rgb(23, 19, 10)', lev ? getComputedStyle(lev).color : 'fehlt');
   const swrB = document.querySelector('.dtTxFuss b');
@@ -102,6 +102,16 @@ if (document.querySelector('.dtSnb')) {
   const t5 = Date.now();
   while (Date.now() - t5 < 6000 && agcW() !== '\u221255') { await warte(300); }
   pruefe('AGC-T setzt ueber agc_t', agcW() === '\u221255', agcW());
+}
+// Fussleiste wie am Mac: VOX an (Feld 4), PS aus, TNF aus mit 2 Kerben = bernstein durchgestrichen.
+{
+  const t7 = Date.now();
+  while (Date.now() - t7 < 5000 && !document.querySelector('footer .dtTnf.umgangen')) { await warte(300); }
+  pruefe('Fussleiste VOX an', !!document.querySelector('#dtVox.an'));
+  pruefe('Fussleiste PS aus', !document.querySelector('#dtPs.an'));
+  const tnf = document.querySelector('footer .dtTnf');
+  const st = tnf && getComputedStyle(tnf);
+  pruefe('TNF aus mit Kerben: bernstein, durchgestrichen', !!st && st.color === 'rgb(168, 133, 63)' && /line-through/.test(st.textDecorationLine || st.textDecoration), st ? st.color + ' ' + (st.textDecorationLine || st.textDecoration) : 'fehlt');
 }
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;

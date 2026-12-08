@@ -1729,6 +1729,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb footer .dtMenue.aus{color:#26262b}
   /* TNF wie am Mac im Grundzustand (alle Kerben an): kAccent, nicht durchgestrichen */
   body.nb footer .dtTnf{color:#4a7ba8;font-size:11px!important;font-weight:700!important;margin-right:2px}
+  /* tnfIndicatorStyleSheet: aus ohne Kerben #3a4a5a, aus mit Kerben
+     kAmberWarn #a8853f, beide durchgestrichen; an kAccent. */
+  body.nb footer .dtTnf.aus{color:#3a4a5a;text-decoration:line-through}
+  body.nb footer .dtTnf.umgangen{color:#a8853f;text-decoration:line-through}
   /* TxSwitch: Punkt 11 px breit (aus 8 px kTextInactive, an 11 px in der
      Schalterfarbe), Text 16 px 600 gesperrt 2 px kTextScale, Polster 2/4 */
   body.nb footer .dtSw{display:inline-flex;align-items:center;font:600 16px/1 -apple-system,system-ui,sans-serif!important;

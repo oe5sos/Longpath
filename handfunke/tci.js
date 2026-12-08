@@ -294,10 +294,10 @@ export class TciLink extends EventTarget {
       // gedeutet -- das macht antenne.js.
       // tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>; (2026-12-08) -- die
       // Fusszeile des TX-Reiters wie TxApplet. Nur gelesen.
-      case 'tx_fuss_ist':     this._emit('txfuss', { args }); break;
+      case 'tx_fuss_ist':     s.txFuss = args; this._emit('txfuss', { args }); break;
       // Feld 7 (Longpath 2026-12-08): AGC-T wie RxApplet (-160..0); wer es
       // meldet, nimmt auch `agc_t:` an (reglerBereich in app.js).
-      case 'rx_fuss_ist':     { const v = parseInt(args[6], 10); s.agcT = Number.isFinite(v) ? v : null;
+      case 'rx_fuss_ist':     { const v = parseInt(args[6], 10); s.agcT = Number.isFinite(v) ? v : null; s.rxFuss = args;
                                 this._emit('rxfuss', { args }); break; }
       case 'antenna_list':    this._emit('antliste', { args }); break;
       case 'antenna_ist':     this._emit('antist', { args }); break;

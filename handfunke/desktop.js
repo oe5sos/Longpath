@@ -2039,6 +2039,20 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (g.textContent !== geraet) { g.textContent = geraet; }
       const an = (id, w) => { const e = document.getElementById(id); if (e) { e.classList.toggle('an', !!w); } };
       an('dtMox', link.st.mox); an('dtTune', link.st.tune);
+      // VOX, PS und TNF wie die Fussleiste am Mac (2026-12-08): aus
+      // tx_fuss_ist (VOX Feld 4, PS Feld 13) und rx_fuss_ist (TNF Feld 8,
+      // Kerben Feld 9). Ohne diese Meldungen (aeltere Station) bleibt es,
+      // wie es war.
+      const txF = link.st.txFuss, rxF = link.st.rxFuss;
+      if (txF && txF.length >= 13) { an('dtVox', txF[3] === '1'); an('dtPs', txF[12] === '1'); }
+      if (rxF && rxF.length >= 9) {
+        const tnf = document.querySelector('footer .dtTnf');
+        if (tnf) {
+          const ein = rxF[7] === '1', kerben = parseInt(rxF[8], 10) || 0;
+          tnf.classList.toggle('aus', !ein && kerben === 0);
+          tnf.classList.toggle('umgangen', !ein && kerben > 0);
+        }
+      }
       // Geraetekasten: an = Messing (kNetzEin), verbindet = kTxKeyBottom,
       // aus = Schiefer. Name wie am Mac in Mono, darunter der Zustand.
       const stb = document.getElementById('dtStation');
