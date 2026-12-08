@@ -4222,6 +4222,14 @@ function zeichneFt8() {
   {
     // Statuszeile (R138): was Longpath oben im FT8-Fenster zeigt. Die
     // Bruecke kennt ft8_status nicht -- dann bleibt die Zeile weg.
+    // FT8/FT4/FT2 im Kopf wie Ft8Applet (R139): eingerastet ist das
+    // Verfahren, das gerade dekodiert -- die Digi-Pille oben, sonst die
+    // juengste Zeile.
+    const oben = document.querySelector('#modes .chip.digi.on');
+    const funde = link.st.ft8Funde;
+    const proto = oben && ['FT8', 'FT4', 'FT2'].includes(oben.textContent) ? oben.textContent
+      : (funde.length ? funde[funde.length - 1].modus : '');
+    document.querySelectorAll('#ft8Proto [data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === proto));
     const st = istNb() ? link.st.ft8Status : null, el = $('ft8Status');
     if (el) {
       el.hidden = !st;
@@ -4335,6 +4343,9 @@ function zeichneFt8() {
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });
 link.addEventListener('ft8status', () => zeichneFt8());
+document.querySelectorAll('#ft8Proto [data-proto]').forEach((b) => b.addEventListener('click', (e) => {
+  e.stopPropagation(); digiDruecken(b.dataset.proto); setTimeout(zeichneFt8, 300);
+}));
 // Alle 2 s nachfragen, solange das Panel am Notebook steht.
 setInterval(() => {
   if (link.ready && istNb() && !$('ft8Feld').hidden) { link.send('ft8_status:;'); }

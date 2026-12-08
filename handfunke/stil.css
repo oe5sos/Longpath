@@ -2627,6 +2627,12 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #ft8Feld .ft8Sicht .chip.on::after{content:'';position:absolute;left:6px;right:6px;top:auto;bottom:2px;
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
   /* Statuszeile wie Ft8Applet m_status (R138): Mono 11, kTextSecondary, eine Zeile. */
+  /* Kopfreihe wie Ft8Applet head (R139): FT8 FT4 FT2 (48 px), dann der Zustand als Rest. */
+  body.nb #ft8Feld .ft8KopfZeile{display:flex;align-items:center;gap:3px;margin:4px 0 0;min-width:0}
+  body.nb #ft8Feld .ft8Proto{display:flex;gap:3px;flex:0 0 auto}
+  body.nb #ft8Feld .ft8Proto .chip{width:48px;min-width:0;height:22px;min-height:0;padding:0;justify-content:center}
+  body.nb #ft8Feld .ft8KopfZeile .ft8Status{flex:1 1 0;min-width:0;margin:0 0 0 6px}
+  .ft8KopfZeile{display:none}
   body.nb #ft8Feld .ft8Status{display:block;margin:4px 0 0;font:400 11px/1.3 Menlo,ui-monospace,monospace;color:#a6a6ac;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   body.nb #ft8Feld .ft8Status[hidden]{display:none}
