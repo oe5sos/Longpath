@@ -570,6 +570,10 @@ set(CORE_SOURCES
     # Locator-Jagd: Mosaik je Band + gehoerte Stationen (2026-11-11)
     src/core/LocatorJagd.cpp
     src/core/BeamHeading.cpp
+    # NCDXF/IARU-Bakenmonitor (2026-12-08)
+    src/core/Bakenplan.cpp
+    src/core/Bakenmessung.cpp
+    src/core/Bakenmonitor.cpp
     src/core/BoardCapabilities.cpp
     src/core/CatProtocol.cpp
     src/core/RigctldServer.cpp
