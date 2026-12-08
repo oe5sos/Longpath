@@ -1,3 +1,5 @@
+// no-port-check: AetherSDR-Ableitung (Kopf in RttyDecoder.h); Thetis wird
+// unten nur als Herkunft der Mark/Shift-Vorgabe genannt, kein Thetis-Code.
 // =================================================================
 // src/core/RttyDecoder.cpp  (Longpath)
 // =================================================================
@@ -91,6 +93,12 @@ void RttyDecoder::stop()
     qCDebug(lcDsp) << "RttyDecoder: stopped";
 }
 
+int RttyDecoder::ausstehendeProben() const
+{
+    QMutexLocker lock(&m_bufMutex);
+    return static_cast<int>(m_ringBuf.size() / static_cast<int>(sizeof(float)));
+}
+
 void RttyDecoder::setMarkFreqHz(int hz)
 {
     if (m_markFreqHz.load() == hz) { return; }
@@ -179,6 +187,9 @@ void RttyDecoder::recalcFilterCoeffs()
     // radio.cs:2043-2044 [v2.10.3.13] via SliceModel.h:1424), not
     // AetherSDR's own numeric default (which used a different mark/space
     // pair under the same formula).
+    // Longpath 2026-11-30: welcher Ton in DIGL Mark ist, entscheidet der
+    // Aufrufer (SliceModel::rttyToene) -- dort ist Mark der TIEFERE, und
+    // das Fenster stellt markHz/Rev entsprechend.
     const double spaceHz = m_reverse.load() ? markHz + shift : markHz - shift;
     const double bw      = baud * 3.0;  // 3x baud: selectivity vs. fast tracking
 
@@ -221,6 +232,25 @@ void RttyDecoder::decodeLoop()
     double baud        = m_baudRate.load();
     double envAlpha    = calcEnvAlpha(baud);
     int    statsTick   = 0;
+
+    // Rauschsperre (Longpath 2026-12-01): 250 ms -- gut zehn Bitzeiten
+    // bei 45,45 Bd. Kurz genug, dass ein Durchgang nach einem halben
+    // Zeichen offen ist, lang genug, dass ein Rauschbuendel nicht
+    // durchkommt.
+    const double kGueteAlpha = 1.0 - std::exp(-1.0 / (kSampleRate * 0.25));
+    // Das kleinste Mass waehrend des laufenden Zeichens (2026-12-01): ein
+    // Zeichen, das im Rauschen begann und erst im Signal endete, ist
+    // Salat -- „VCQ TEST" an der Linux-CI. Seine Zuversicht ist darum die
+    // des schwaechsten Augenblicks, nicht die des letzten.
+    double minGueteImZeichen = 0.0;
+    // Wie lange schon kein Signal (2026-12-01): danach beginnt der naechste
+    // Durchgang in Buchstaben, auch wenn das Rauschen zuletzt ein FIGS
+    // gelesen hatte (sonst „:1 535 $3" statt „CQ TEST DE").
+    constexpr double kRuheGuete = 0.15;               // deutlich unter jedem Signal
+    // Lock-Grenze als Guete: 10*log10((1+g)/(1-g)) = kLockSchwelleDb (1,76 dB) <=> g = 0,2.
+    constexpr double kWechselGuete = 0.2;
+    const int        kRuheProben = static_cast<int>(kSampleRate * 0.25);
+    int              ruheProben  = 0;
 
     // Decoder state machine
     int    prevBit     = 1;  // idle = mark
@@ -272,6 +302,18 @@ void RttyDecoder::decodeLoop()
             const double spaceOut = processBiquad(m_spaceCoeffs, m_spaceState, x);
             m_markEnv  += envAlpha * (std::abs(markOut)  - m_markEnv);
             m_spaceEnv += envAlpha * (std::abs(spaceOut) - m_spaceEnv);
+            {
+                const double summe = m_markEnv + m_spaceEnv;
+                const double herrschaft =
+                    summe > 1e-12 ? std::abs(m_markEnv - m_spaceEnv) / summe : 0.0;
+                m_guete += kGueteAlpha * (herrschaft - m_guete);
+                if (inChar) { minGueteImZeichen = std::min(minGueteImZeichen, m_guete); }
+                if (m_guete < kRuheGuete) {
+                    if (++ruheProben >= kRuheProben) { figsMode = false; }
+                } else {
+                    ruheProben = 0;
+                }
+            }
 
             // Schmitt trigger: hysteresis prevents chattering at the boundary
             if (m_markEnv  > m_spaceEnv * (1.0 + kHyst))  { curBit = 1; }
@@ -283,6 +325,7 @@ void RttyDecoder::decodeLoop()
                 inChar      = true;
                 bitCount    = 0;
                 shiftReg    = 0;
+                minGueteImZeichen = m_guete;
                 // Sample the first data bit 1.5 bit periods after this edge.
                 // The +1/spb compensates for the increment at the end of this loop.
                 bitClock = -(0.5 - 1.0 / samplesPerBit);
@@ -313,18 +356,32 @@ void RttyDecoder::decodeLoop()
                         if (shiftReg == kBaudotLtrs) {
                             figsMode = false;
                         } else if (shiftReg == kBaudotFigs) {
-                            figsMode = true;
+                            // Ein FIGS gilt nur, wenn der Lock ueber das
+                            // ganze Zeichen stand (2026-12-02). Linux-CI
+                            // sah „:1 TEST" statt „CQ TEST": das Rauschen
+                            // vor dem Signal ergab ein FIGS, das selbst
+                            // als Wechselzeichen nie durch die Sperre
+                            // ging, aber die naechsten Buchstaben in
+                            // Ziffern verdrehte. LTRS gilt immer -- das
+                            // ist die sichere Richtung.
+                            if (minGueteImZeichen >= kWechselGuete) { figsMode = true; }
                         } else if (shiftReg != kBaudotNull) {
                             char ch = baudotToAscii(shiftReg, figsMode);
                             if (ch != '\0' && ch != '\a') {
-                                const double total = m_markEnv + m_spaceEnv;
-                                float conf = 0.5f;
-                                if (total > 1e-8) {
-                                    conf = static_cast<float>(
-                                        std::max(m_markEnv, m_spaceEnv) / total);
-                                }
+                                // Dieselbe Skala wie bisher (0,5 … 1,0),
+                                // aber aus dem geglaetteten Mass statt aus
+                                // einer Momentaufnahme -- und zwar dem
+                                // schwaechsten Augenblick des Zeichens
+                                // (2026-12-01).
+                                const float conf = static_cast<float>(0.5 * (1.0 + minGueteImZeichen));
                                 emit textDecoded(QString(QChar::fromLatin1(ch)), conf);
                             }
+                            // Unshift-on-Space (2026-12-01), wie MMTTY und
+                            // fldigi ab Werk: nach einem Leerzeichen wieder
+                            // Buchstaben. Ein verlorenes LTRS -- oder ein
+                            // FIGS aus dem Rauschen -- verdirbt so nur ein
+                            // Wort, nicht die ganze Zeile.
+                            if (ch == ' ') { figsMode = false; }
                         }
                     }
                 }
@@ -343,9 +400,11 @@ void RttyDecoder::decodeLoop()
             if (total > 1e-8) {
                 markLevel  = static_cast<float>(m_markEnv  / total);
                 spaceLevel = static_cast<float>(m_spaceEnv / total);
-                const double ratio = std::max(m_markEnv, m_spaceEnv) / total;
+                // Geglaettet (2026-12-01), sonst sprang die Anzeige mit
+                // jeder Momentaufnahme und Rauschen erreichte „LOCK".
+                const double ratio = 0.5 * (1.0 + m_guete);
                 snrDb  = static_cast<float>(10.0 * std::log10(ratio / (1.0 - ratio + 1e-12)));
-                locked = snrDb > 3.0f;
+                locked = snrDb > kLockSchwelleDb;
             }
             emit statsUpdated(markLevel, spaceLevel, snrDb, locked);
         }

@@ -34,7 +34,10 @@
 
 #pragma once
 #include "AppletWidget.h"
+#include "core/RttyMakros.h"
+#include "models/LogEntry.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
 
 #include <memory>
@@ -99,9 +102,54 @@ public:
     //
     // Anders als FT8 wird nicht auf ein Fenster gewartet — RTTY hat
     // keine Fenstergrenzen. Gesendet wird sofort.
-    void sendeText(const QString& text);
+    /// `eigeneZeile`: CR LF davor und danach -- so stehen Makros bei der
+    /// Gegenstation auf eigener Zeile, wie es in RTTY ueblich ist.
+    void sendeText(const QString& text, bool eigeneZeile = false);
     void abbrechen();
     bool sendetGerade() const { return m_sendet; }
+
+    // ── Contestbetrieb (2026-11-30, Stufe 3) ─────────────────────────
+    //
+    // Betreiber: „Makros F1–F12 im RTTY-Applet wie bei N1MM, Rufzeichen
+    // per Klick im Dekodertext ins Log bzw. in die Eingabezeile". N1MM
+    // ist der Massstab: zwoelf Tasten mit Texten und Platzhaltern
+    // (core/RttyMakros.h), ein Call- und ein Exch-Feld, ein Klick auf ein
+    // Rufzeichen im Empfangstext setzt es ins Call-Feld, ein Klick auf
+    // anderes ins Exch-Feld.
+    //
+    // Gesendet wird nur auf einen Druck (Taste, F-Taste, Log nicht) --
+    // keine Folgeschaltung, wie beim Senden oben.
+
+    /// Makro `index` (0 = F1 … 11 = F12) senden. false, wenn die Taste
+    /// leer ist oder nichts zu senden bleibt (z. B. {CALL} ohne Call).
+    bool sendeMakro(int index);
+    /// Den Kontakt aus Call/Exch loggen (Knopf „Log" und {LOG}): meldet
+    /// qsoFertig und zaehlt die laufende Nummer hoch. false ohne Call.
+    bool loggeKontakt();
+    QString rufzeichen() const;
+    void setzeRufzeichen(const QString& call);
+    /// Die laufende Nummer fuer # -- je Band, wie bei FT8 (IARU R1).
+    int naechsteNummer() const;
+    const QVector<RttyMakro>& makros() const { return m_makros; }
+    void setzeMakros(const QVector<RttyMakro>& makros);
+
+    /// Das Wort unter `pos` in `zeile` (zwischen Leerraum). Statisch, ohne
+    /// Fenster pruefbar.
+    static QString wortBei(const QString& zeile, int pos);
+    /// Sieht `feld` aus wie ein Rufzeichen? Dieselbe Regel wie in
+    /// rufzeichenNachDe (Ziffer UND Buchstabe, letzte Stelle keine Ziffer).
+    static bool istRufzeichen(const QString& feld);
+
+signals:
+    /// Ein Rufzeichen wurde per Klick oder von Hand ins Call-Feld gesetzt.
+    void rufzeichenGewaehlt(const QString& call);
+    /// Ein Kontakt ist fertig -- derselbe Weg wie Ft8Applet::qsoFertig.
+    void qsoFertig(const Longpath::LogEntry& e);
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* ev) override;
+
+public:
 
 private slots:
     void onTextDecoded(const QString& text, float confidence);
@@ -162,6 +210,9 @@ private:
 
     QMetaObject::Connection m_markHzConn;
     QMetaObject::Connection m_shiftHzConn;
+    // Die Betriebsart entscheidet, welcher Ton Mark ist (2026-11-30,
+    // SliceModel::rttyToene): ein Wechsel DIGU <-> DIGL dreht ihn um.
+    QMetaObject::Connection m_modeConn;
 
     // Row 1 -- status
     QLabel* m_lockCapsule{nullptr};
@@ -187,9 +238,14 @@ private:
     QString m_letzterGemeldeterRuf;
     /// Der Rapport aus onStatsUpdated, fuer den Fund.
     int m_letzterSnrDb{0};
+    // Kommt Ton an? (2026-12-01) -- siehe pruefeTonEingang().
+    QElapsedTimer m_letzterTon;
+    bool          m_tonDa{false};
+    void pruefeTonEingang(int proben);
     // Above this, drop characters whose confidence is too low to trust --
     // see RttyDecoderSensitivity.h for the slider-to-threshold mapping.
-    int m_sensitivity{0};
+    int m_sensitivity{22};   // = kRttySensitivityDefault (2026-12-01)
+    void    zeigeText(const QString& text);
 
     // Row 4 -- controls
     QComboBox*   m_baudCombo{nullptr};
@@ -210,12 +266,31 @@ private:
     // Mikrofon zurueck, sondern irgendetwas.
     int  m_quelleVorher{-1};
 
+    // Contestbetrieb (2026-11-30)
+    QVector<RttyMakro>    m_makros;
+    QVector<QPushButton*> m_makroKnoepfe;
+    QLineEdit*   m_callFeld{nullptr};
+    QLineEdit*   m_exchFeld{nullptr};
+    QPushButton* m_logBtn{nullptr};
+    QPushButton* m_makroBtn{nullptr};
+    void beschrifteMakros();
+    void oeffneMakroEditor();
+    void klickInsEmpfangsfeld(const QPoint& pos, bool strg);
+    QString nummerSchluessel() const;
+
 public:
     // Fuer den Pruefstand.
     QLineEdit*   textFeldForTest()  const { return m_textFeld; }
     QPushButton* sendButtonForTest() const { return m_sendBtn; }
     QPushButton* stopButtonForTest() const { return m_stopBtn; }
     QLabel*      sendeStatusForTest() const { return m_sendeStatus; }
+    QPushButton* makroKnopfForTest(int i) const
+    { return (i >= 0 && i < m_makroKnoepfe.size()) ? m_makroKnoepfe.at(i) : nullptr; }
+    QLineEdit*   callFeldForTest() const { return m_callFeld; }
+    QLineEdit*   exchFeldForTest() const { return m_exchFeld; }
+    QPushButton* logKnopfForTest() const { return m_logBtn; }
+    QPlainTextEdit* textAusgabeForTest() const { return m_textOutput; }
+    RttyDecoder*  decoderForTest() const { return m_decoder; }
     /// Die Aussendung ist um. Im Betrieb kommt das von einem Zeitgeber
     /// nach der Laenge des Textes — im Prueflauf waeren das Sekunden
     /// Warten je Zug.

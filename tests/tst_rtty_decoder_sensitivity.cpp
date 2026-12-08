@@ -16,11 +16,15 @@ static_assert(rttyConfThresholdFor(0) == 0.5f,
               "0 = show everything: the threshold is the confidence floor");
 static_assert(rttyConfThresholdFor(100) == 0.95f,
               "100 = only near-certain copy");
-static_assert(kRttySensitivityDefault == 0,
-              "the default is a provable no-op: confidence is >= 0.5 by "
-              "construction, so nothing can fall below the floor threshold");
-static_assert(rttyConfThresholdFor(kRttySensitivityDefault) == 0.5f,
-              "default threshold sits exactly on the confidence floor");
+// Longpath 2026-12-01: the default is the squelch, no longer the no-op 0.
+// Operator at the Flex saw noise garbage at "NO LOCK" with 0. 22 puts the
+// threshold between noise (<= 0.55) and RTTY from 0 dB (>= 0.58), measured
+// in tst_rtty_rauschsperre.
+static_assert(kRttySensitivityDefault == 22,
+              "the default is the measured squelch point");
+static_assert(rttyConfThresholdFor(kRttySensitivityDefault) > 0.55f
+                  && rttyConfThresholdFor(kRttySensitivityDefault) < 0.60f,
+              "default threshold sits between noise and RTTY at 0 dB");
 
 class TstRttyDecoderSensitivity : public QObject
 {
@@ -32,7 +36,8 @@ private slots:
         QTest::addColumn<int>("sens");
         QTest::addColumn<float>("expected");
 
-        QTest::newRow("floor/default") << 0   << 0.500f;
+        QTest::newRow("floor/off") << 0   << 0.500f;
+        QTest::newRow("default (squelch)") << 22 << 0.599f;
         QTest::newRow("documented starting value (~3dB lock point)") << 38 << 0.671f;
         QTest::newRow("midpoint") << 50  << 0.725f;
         QTest::newRow("ceiling") << 100 << 0.950f;

@@ -72,6 +72,13 @@ public:
                      int   shiftHz = 170,
                      float baud    = 45.45f);
 
+    /// Dasselbe mit ausdruecklicher Tonlage: Mark und Space duerfen in
+    /// beliebiger Reihenfolge liegen (2026-11-30). In DIGL ist Mark der
+    /// TIEFERE Ton -- siehe SliceModel::rttyToene. `vorbereiten()`
+    /// oben ruft dies mit Space = Mark - Shift.
+    bool vorbereitenToene(const QString& text, int markHz, int spaceHz,
+                          float baud = 45.45f);
+
     /// Von vorn abspielen. Ohne vorbereiteten Text wirkungslos.
     void starten();
 
