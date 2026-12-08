@@ -1759,7 +1759,17 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       z.querySelector('b').style.left = links + '%';
       mess.append(z);
     };
-    blind('Tune', '1 W', 10);      // die Bruecke stimmt immer mit 1 W ab
+    blind('Tune', '1 W', 20);      // die Bruecke stimmt immer mit 1 W ab
+    // Longpath meldet seine Abstimmleistung (tune_drive = TransmitModel::
+    // tunePower, W); der Regler am Mac laeuft 0..kTuneSliderMaxWatts (5).
+    const tuneZeile = mess.lastElementChild;
+    const tuneZeigen = () => {
+      const v = link.st.tuneDrive;
+      if (!Number.isFinite(v)) { return; }
+      const t = v + ' W', w = tuneZeile.querySelector('.dtTxWert');
+      if (w.textContent !== t) { w.textContent = t; }
+      tuneZeile.querySelector('b').style.left = Math.max(0, Math.min(100, v * 20)) + '%';
+    };
     blind('Mic', '0 dB', 40);      // nur am Flex, wie am Mac
     const mikZeile = mess.lastElementChild;
     tx.prepend(band1);
@@ -1813,7 +1823,8 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     link.addEventListener('txfuss', fussSetzen);
     const fussFragen = () => { if (link.ready) { link.send('tx_fuss:;'); } };
     link.addEventListener('ready', fussFragen);
-    const fussUhr = setInterval(fussFragen, 3000);
+    const fussUhr = setInterval(() => { fussFragen(); tuneZeigen(); }, 3000);
+    tuneZeigen();
     fussFragen();
     gebaut.push({ remove: () => { clearInterval(fussUhr); link.removeEventListener('txfuss', fussSetzen); link.removeEventListener('ready', fussFragen); } });
     gebaut.push(fuss);

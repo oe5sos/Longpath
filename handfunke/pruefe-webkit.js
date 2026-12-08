@@ -76,6 +76,10 @@ if (fussEl) {
   pruefe('eingeschaltet aktivGelb', !!lev && getComputedStyle(lev).color === 'rgb(23, 19, 10)', lev ? getComputedStyle(lev).color : 'fehlt');
   const mikW = [...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|');
   pruefe('Mic-Regler der Flex 6 dB', /Mic6 dB/.test(mikW), mikW);
+  const t6 = Date.now();
+  while (Date.now() - t6 < 5000 && !/Tune10 W/.test([...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|'))) { await warte(300); }
+  const tuneW = [...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|');
+  pruefe('Tune aus tune_drive (Attrappe 10 W)', /Tune10 W/.test(tuneW), tuneW);
 }
 // Runde 124: RX-Reiter aus rx_fuss_ist (Attrappe: SNB an, APF +120 Hz, ATT 0dB).
 if (document.querySelector('.dtSnb')) {
