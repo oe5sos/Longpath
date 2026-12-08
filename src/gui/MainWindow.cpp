@@ -690,7 +690,8 @@ MainWindow::MainWindow(QWidget* parent)
         m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
         m_tciServer->setWorkedQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
-            return panel ? panel->workedSummary(ruf) : WorkedSummary{};
+            return panel ? std::make_pair(panel->workedSummary(ruf), panel->flagFor(ruf))
+                         : std::make_pair(WorkedSummary{}, QString());
         });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });

@@ -2661,6 +2661,14 @@ void RotorLogbookPanel::updateWorkedLine(const QString& call)
         "QLabel { color: %1; font-size: 11px; }").arg(colour));
 }
 
+QString RotorLogbookPanel::flagFor(const QString& call) const
+{
+    if (!m_radio) { return QString(); }
+    DxccColorProvider* dxcc = m_radio->dxccColorProvider();
+    if (!dxcc) { return QString(); }
+    return dxccFlagEmoji(dxcc->ctyDat().resolvePrimaryPrefix(call));
+}
+
 void RotorLogbookPanel::updateFlagFor(const QString& call)
 {
     // Flag from the DXCC prefix rather than from QRZ's free-text country

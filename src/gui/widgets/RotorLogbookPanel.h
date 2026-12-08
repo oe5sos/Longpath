@@ -234,6 +234,8 @@ public:
     // (TCI `log_worked:`, 2026-12-08): dieselbe Rechnung wie
     // updateWorkedLine, auf Band und Betriebsart der aktiven Scheibe.
     WorkedSummary workedSummary(const QString& call) const;
+    // Die Flagge vor der Stationszeile (updateFlagFor), fuer dieselbe Abfrage.
+    QString flagFor(const QString& call) const;
 
 signals:
     void qsoLogged(const LogEntry& entry);
