@@ -2818,3 +2818,9 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #dtPanKopf .dtPanKnopf.dtPanOpt{width:30px!important;font-size:17px!important}
   body.nb #dtPanKopf .dtPanKnopf:not(.dtPanOpt){width:22px!important;height:18px!important;font-size:11px!important;font-weight:400!important}
 }
+
+/* Runde 120 (2026-12-08): appletTitleBar("FT8 DECODER") traegt nur den
+   Namen; die Zahl steht am Mac in der Pillenzeile („8 decodes"). */
+@media (min-width: 900px){
+  body.nb #ft8Feld #ft8Anzahl{display:none}
+}
