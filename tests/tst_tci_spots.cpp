@@ -30,6 +30,8 @@
 #include <QSignalSpy>
 #include <QWebSocket>
 #include <QTemporaryDir>
+#include "core/MicProfileManager.h"
+#include "models/TransmitModel.h"
 #include <QFile>
 
 #include "core/AppSettings.h"
@@ -61,7 +63,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -201,6 +203,33 @@ private slots:
     /// Felder 13 und 14 (2026-12-08): neues Grossfeld wie Ft8Applet
     /// (Locator der Nachricht, nicht im Logbuch) und der eigene Sendeton.
     /// Ohne Logbuch ist nichts neu -- "unbekannt" ist kein Fund.
+    // tx_fuss: (2026-12-08): die Fusszeile des TX-Reiters fuer die App --
+    // Mikrofonquelle, Profilname und filterDisplayText wie TxApplet.
+    void txFussWieDasTxApplet()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("tx_fuss:;"));
+        QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
+        const QStringList z = zeilenMit(QStringLiteral("tx_fuss_ist:"));
+        QCOMPARE(z.size(), 1);
+        const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
+                                  .chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 3);
+        QCOMPARE(f.at(0), QStringLiteral("PC mic"));
+        const QString profil = model.micProfileManager()
+            ? model.micProfileManager()->activeProfileName() : QString();
+        QCOMPARE(f.at(1), profil);
+        QCOMPARE(f.at(2), model.transmitModel().filterDisplayText(DSPMode::USB));
+        QVERIFY2(f.at(2).contains(QStringLiteral("BW")), qPrintable(f.at(2)));
+        TciServer::setRemoteToken(QString());
+    }
+
     void neuesGridUndSendeton()
     {
         QTemporaryDir ordner;

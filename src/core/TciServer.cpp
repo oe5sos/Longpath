@@ -46,6 +46,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
+#include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
 #include "MoxController.h"         // Phase 3J-1 closeout (review P2): MOX broadcast wireup.
 #include "TxSliceArbiter.h"        // Codex review round 6: tx_frequency follows the TX-bound slice.
@@ -3596,6 +3597,44 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // durch einen Berg verstellt; nach Japan geht es nur ueber den langen
         // Weg, und die App soll das zeigen, bevor jemand drueckt. Ohne Rotor
         // sind beide 0 -- es gibt dann nichts zu drehen.
+        // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
+        //
+        //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>;
+        //
+        // Dieselben drei Angaben, die TxApplet unten zeigt: die
+        // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
+        // der Name des aktiven Profils und TransmitModel::filterDisplayText
+        // fuer die Betriebsart der aktiven Scheibe ("100-2900 Hz · 2.8k BW").
+        // Nur lesen -- an der Sendekette aendert die Abfrage nichts.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("tx_fuss"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("tx_fuss:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                QString mikro = QStringLiteral("PC mic");
+                QString profil;
+                QString breite;
+                if (m_model) {
+                    const TransmitModel& tx = m_model->transmitModel();
+                    switch (tx.micSource()) {
+                    case MicSource::Radio: mikro = QStringLiteral("Radio mic"); break;
+                    case MicSource::Vax:   mikro = QStringLiteral("VAX");       break;
+                    default:               mikro = QStringLiteral("PC mic");    break;
+                    }
+                    if (MicProfileManager* mp = m_model->micProfileManager()) {
+                        profil = mp->activeProfileName();
+                    }
+                    SliceModel* slice = m_model->activeSlice();
+                    breite = tx.filterDisplayText(slice ? slice->dspMode() : DSPMode::USB);
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("tx_fuss_ist:%1,%2,%3;")
+                        .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
+                             TciFeld::sicher(breite)));
+                return;
+            }
+        }
+
         {
             const QString t = trimmed;
             if (t.startsWith(QStringLiteral("rotor_peilung:"), Qt::CaseInsensitive)) {
