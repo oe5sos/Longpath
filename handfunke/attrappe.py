@@ -165,6 +165,7 @@ FT8_DT = {'EA7KLM': '0.2', 'DL3XYZ': '-0.4', 'JA1QRS': '1.3', 'OK1ABC': '0.0'}
 # 50 Hz von „My freq", sonst keiner -- DL3XYZ kommt als „an mich" durch.
 FT8_NEUES_GRID = {'JA1QRS', 'W1AW'}
 FT8_SENDETON = 1600
+AGC_T = [-20]   # rx_fuss_ist Feld 7, wie SliceModel ab Werk
 # Feld 15: Land des Absenders (cty.dat), nur bei eigenen Funden mit Nachricht.
 FT8_LAND = {'EA7KLM': 'Spain', 'DL3XYZ': 'Fed. Rep. of Germany', 'JA1QRS': 'Japan', 'OK1ABC': 'Czech Republic'}
 SPOT_VORRAT = [
@@ -588,9 +589,11 @@ class Verbindung(threading.Thread):
                 self.sende_text(f'antenna_ok:{"tx" if senden else "rx"},{trx},{treffer[0]};')
                 for v in list(VERBINDUNGEN):
                     v.sende_text(_antenne_ist())
-        elif name == 'rx_fuss':
+        elif name in ('rx_fuss', 'agc_t'):
             # RX-Reiter (Longpath 2026-12-08): SNB an, RXL aus, APF +120 Hz, ATT 0dB, AUTO aus.
-            self.sende_text('rx_fuss_ist:1,0,120,ATT,0dB,0;')
+            if name == 'agc_t' and args:
+                AGC_T[0] = max(-160, min(0, int(args[0])))
+            self.sende_text(f'rx_fuss_ist:1,0,120,ATT,0dB,0,{AGC_T[0]};')
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
             # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).

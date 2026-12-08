@@ -6143,6 +6143,13 @@ const REGLER = {
 const istFlex = () => /^FLEX/i.test(link.st.device || '');
 function reglerBereich(art) {
   const r = REGLER[art];
+  // AGC-T wie am Mac (2026-12-08): meldet Longpath die Schwelle (rx_fuss_ist
+  // Feld 7), zeigt und setzt die App SIE (-160..0, `agc_t:`) -- agc_gain ist
+  // der WDSP-Top und wirkt am Flex nicht. Die Bruecke kennt das nicht.
+  if (art === 'agc' && Number.isFinite(link.st.agcT)) {
+    return { ...r, min: -160, max: 0, einheit: '', lesen: () => link.st.agcT,
+             senden: (v) => link.send(`agc_t:${v}`) };
+  }
   return (istFlex() && art !== 'bal') ? { ...r, min: 0, max: 100, einheit: '' } : r;
 }
 let reglerArt = null, reglerZuletzt = 0, reglerWartet = null;

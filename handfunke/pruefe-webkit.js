@@ -88,6 +88,14 @@ if (document.querySelector('.dtSnb')) {
   const attT = [...document.querySelectorAll('.dtAttZeile span')].map((x) => x.textContent).join('|');
   pruefe('ATT-Zeile', attT === 'ATT|0dB', attT);
   pruefe('AUTO da, aus', !!document.querySelector('.dtAgcAuto') && !document.querySelector('.dtAgcAuto.on'));
+  await warte(500);
+  const agcI = document.querySelector('.dtAgc ~ .dtSchieber input, .dtSchieber.dtVoll input');
+  const agcW = () => (document.querySelector('.dtAgc .dtW') || {}).textContent;
+  pruefe('AGC-T wie RxApplet (-160..0, -20)', !!agcI && agcI.min === '-160' && agcW() === '\u221220', `${agcI && agcI.min} ${agcW()}`);
+  if (agcI) { agcI.value = '-55'; agcI.dispatchEvent(new Event('change')); }
+  const t5 = Date.now();
+  while (Date.now() - t5 < 6000 && agcW() !== '\u221255') { await warte(300); }
+  pruefe('AGC-T setzt ueber agc_t', agcW() === '\u221255', agcW());
 }
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
