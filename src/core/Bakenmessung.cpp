@@ -8,6 +8,8 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Rohwerte fuers Protokoll.  Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/Bakenmessung.h"
@@ -106,8 +108,17 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
 {
     Ergebnis ergebnis;
     if (ton == nullptr || anzahl <= 0 || auftrag.call.isEmpty()) {
+        ergebnis.ohneDaten = "kein Ton";
         return ergebnis;
     }
+    ergebnis.proben = anzahl;
+    float spitze = 0.0f;
+    for (int i = 0; i < anzahl; ++i) {
+        const float betrag = std::abs(ton[i]);
+        if (betrag == 0.0f) { ++ergebnis.nullProben; }
+        if (std::isfinite(betrag)) { spitze = std::max(spitze, betrag); }
+    }
+    ergebnis.spitzeDbfs = 20.0f * std::log10(std::max(spitze, 1.0e-10f));
 
     const std::array<Bakenplan::Taste, Bakenplan::kStriche> striche =
         Bakenplan::striche(auftrag.call);
@@ -115,22 +126,23 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
     // Messung.
     const int noetigMs = striche.back().bisMs + 300;
     if (anzahl < static_cast<int>(static_cast<qint64>(noetigMs) * kRate / 1000)) {
+        ergebnis.ohneDaten = "zu wenig Ton";
         return ergebnis;
     }
 
     const std::vector<float> x = herunter(ton, anzahl);
     const int n = static_cast<int>(x.size());
-    if (n < kFenster) { return ergebnis; }
+    if (n < kFenster) { ergebnis.ohneDaten = "zu wenig Ton"; return ergebnis; }
     double leistung = 0.0;
     for (const float v : x) { leistung += static_cast<double>(v) * v; }
-    if (leistung / n < kStille) { return ergebnis; }
+    if (leistung / n < kStille) { ergebnis.ohneDaten = "Ton ist still"; return ergebnis; }
 
     // ── Bins und Fenster ────────────────────────────────────────────
     const double untenHz =
         std::ceil(std::max(100.0, auftrag.tonHz - kRauschHz) / kBinHz) * kBinHz;
     const double obenHz = std::min(2800.0, auftrag.tonHz + kRauschHz);
     const int bins = static_cast<int>((obenHz - untenHz) / kBinHz) + 1;
-    if (bins < 20) { return ergebnis; }
+    if (bins < 20) { ergebnis.ohneDaten = "Tonlage ausserhalb"; return ergebnis; }
     const int fenster = (n - kFenster) / kSchritt + 1;
 
     std::array<float, kFenster> hann{};
@@ -152,6 +164,8 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
     }
     std::array<float, kFenster> stueck{};
     int ungueltig = 0;
+    std::vector<float> rauschJeFenster;
+    rauschJeFenster.reserve(static_cast<size_t>(fenster));
     for (int t = 0; t < fenster; ++t) {
         for (int i = 0; i < kFenster; ++i) {
             stueck[static_cast<size_t>(i)] =
@@ -174,13 +188,26 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
         // Median einer Rauschleistung = ln 2 mal ihr Mittel.
         const float rauschen = *mitte / static_cast<float>(std::numbers::ln2);
         if (!(rauschen > 0.0f)) { ++ungueltig; continue; }
+        rauschJeFenster.push_back(rauschen);
         gueltig[static_cast<size_t>(t)] = 1;
         for (int b = 0; b < bins; ++b) {
             r[static_cast<size_t>(t) * bins + b] = p[static_cast<size_t>(b)] / rauschen;
         }
     }
+    // Nur fuers Protokoll: Rauschboden in 500 Hz.  Weisses Rauschen der
+    // Varianz s^2 gibt je Bin s^2 mal die Fensterenergie, und in 500 Hz
+    // liegt davon s^2 * 500 / (kRate6 / 2).
+    if (!rauschJeFenster.empty()) {
+        double energie = 0.0;
+        for (const float v : hann) { energie += static_cast<double>(v) * v; }
+        const auto mitte = rauschJeFenster.begin()
+                           + static_cast<std::ptrdiff_t>(rauschJeFenster.size() / 2);
+        std::nth_element(rauschJeFenster.begin(), mitte, rauschJeFenster.end());
+        ergebnis.rauschenDbfs = static_cast<float>(10.0 * std::log10(
+            *mitte / energie * kBezugHz / (kRate6 / 2.0)));
+    }
     // Luecken im Ton (stumm geschaltet, Strom weg): lieber nichts sagen.
-    if (ungueltig * 5 > fenster) { return ergebnis; }
+    if (ungueltig * 5 > fenster) { ergebnis.ohneDaten = "Luecken im Ton"; return ergebnis; }
 
     // Je Bin der staerkste Nachbar im Mittel des ganzen Slots.
     std::vector<float> nachbar(static_cast<size_t>(bins), 0.0f);
@@ -332,7 +359,7 @@ Ergebnis messe(const float* ton, int anzahl, const Auftrag& auftrag)
             besterVersatz = versatz;
         }
     }
-    if (!gerechnet) { return ergebnis; }
+    if (!gerechnet) { ergebnis.ohneDaten = "zu wenig brauchbare Fenster"; return ergebnis; }
 
     ergebnis.befund = Befund::Nichts;
     if (besterBin < 0) { return ergebnis; }

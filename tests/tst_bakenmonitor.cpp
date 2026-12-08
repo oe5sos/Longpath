@@ -10,6 +10,8 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Protokollzeilen.  Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -19,6 +21,7 @@
 #include "BakenNachbildung.h"
 
 #include <QDateTime>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTimeZone>
 
@@ -57,6 +60,29 @@ struct Stand {
     int bake(const char* call) const { return Bakenplan::indexVon(QString::fromLatin1(call)); }
 };
 
+/// Faengt die Zeilen der Kategorie longpath.beacon auf.
+struct Mitschrift {
+    static QStringList zeilen;
+    static void faenger(QtMsgType art, const QMessageLogContext& wo, const QString& text)
+    {
+        if (art == QtInfoMsg && wo.category != nullptr
+            && qstrcmp(wo.category, "longpath.beacon") == 0) {
+            zeilen << text;
+        }
+    }
+    QtMessageHandler vorher;
+    Mitschrift() : vorher(qInstallMessageHandler(&faenger)) { zeilen.clear(); }
+    ~Mitschrift() { qInstallMessageHandler(vorher); }
+    static QString erste(const QString& muster)
+    {
+        for (const QString& z : std::as_const(zeilen)) {
+            if (z.contains(QRegularExpression(muster))) { return z; }
+        }
+        return {};
+    }
+};
+QStringList Mitschrift::zeilen;
+
 } // namespace
 
 class TstBakenmonitor : public QObject {
@@ -74,6 +100,7 @@ private slots:
     void empfaengerVerlorenBeendet();
     void rechnetImHintergrund();
     void verschwindetWaehrendDerRechnung();
+    void protokollJeSchlitz();
 };
 
 void TstBakenmonitor::misstDieBakenDerReiheNach()
@@ -300,6 +327,53 @@ void TstBakenmonitor::verschwindetWaehrendDerRechnung()
     }   // Zerstoeren wartet auf den Faden; nichts greift ins Leere.
     QCoreApplication::processEvents();
     QCOMPARE(n.endeAnzahl, 1);
+}
+
+void TstBakenmonitor::protokollJeSchlitz()
+{
+    QStringList alle;
+    {
+        Mitschrift mit;
+        Stand s;
+        s.uhr = zeit(12, 0, 4);      // mitten in den ersten Schlitz hinein
+        s.empfang.hoerbar = {{"VE8AT", 25.0}};
+        QVERIFY(s.monitor.starte());
+        s.laufe(28000);              // 4U1UN (angefangen), VE8AT, W6WX
+        s.empfang.tx = true;         // in KH6RS hinein gesendet
+        s.laufe(3000);
+        s.empfang.tx = false;
+        s.laufe(10000);
+        s.empfang.stumm = true;
+        s.laufe(25000);
+        s.empfang.stumm = false;
+        s.monitor.setBandWahl(4);
+        s.laufe(2000);
+        s.monitor.stoppe();
+        alle = Mitschrift::zeilen;
+
+        auto da = [](const char* muster) {
+            return !Mitschrift::erste(QString::fromUtf8(muster)).isEmpty();
+        };
+        QVERIFY(da("^Bakenmonitor: Start 20m \\(Baken 14\\.100 MHz, Bandwahl Auto\\)"));
+        QVERIFY(da("12:00:00 UTC 20m 4U1UN — nicht gemessen: mitten im Schlitz"));
+        QVERIFY(da("12:00:10 UTC 20m VE8AT — gehoert, 4/4 Striche, S/N 100 W: "
+                   "[0-9.]+ dB, 10 W: .*Guete [0-9.]+ \\(ab 1\\.60\\), Ton [0-9]+ Hz, "
+                   "Versatz [0-9-]+ ms \\| Proben 537600 \\(null [0-9]+\\), "
+                   "Spitze -?[0-9.]+ dBFS, Rauschboden -[0-9.]+ dBFS/500 Hz"));
+        QVERIFY(da("12:00:20 UTC 20m W6WX — nicht gehoert; Guete .*\\| Proben 537600"));
+        QVERIFY(da("KH6RS — nicht gemessen: gesendet"));
+        QVERIFY(da("nicht gemessen: (Ton ist still|Luecken im Ton|kein Ton im Puffer)"));
+        QVERIFY(da("^Bakenmonitor: Bandwahl 10m"));
+        QVERIFY(da("^Bakenmonitor: Bandwechsel auf 10m \\(Baken 28\\.200 MHz"));
+        QVERIFY(da("^Bakenmonitor: Stopp 10m"));
+
+        // Jeder ausgewertete Schlitz hat genau eine Zeile.
+        QCOMPARE(alle.filter(QStringLiteral(" UTC ")).size(),
+                 s.monitor.verlauf().size());
+    }
+    for (const QString& z : std::as_const(alle)) {
+        qInfo().noquote() << z;
+    }
 }
 
 QTEST_GUILESS_MAIN(TstBakenmonitor)

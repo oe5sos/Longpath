@@ -22,6 +22,8 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Name fuers Protokoll.  Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/Bakenmonitor.h"
@@ -60,6 +62,7 @@ public:
     int liesTon(float* mono, int hoechstens) override;
     bool sendet() const override;
     QString abbruchGrund() const override;
+    QString name() const override;
     void beende() override;
 
 private:

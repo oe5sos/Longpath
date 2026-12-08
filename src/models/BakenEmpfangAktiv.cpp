@@ -117,6 +117,12 @@ int BakenEmpfangAktiv::liesTon(float* mono, int hoechstens)
     return gelesen;
 }
 
+QString BakenEmpfangAktiv::name() const
+{
+    return m_scheibe ? QStringLiteral("Slice %1").arg(m_scheibe->sliceLetter())
+                     : QStringLiteral("Slice (weg)");
+}
+
 bool BakenEmpfangAktiv::sendet() const
 {
     return m_zugang.sendet();

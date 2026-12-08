@@ -43,6 +43,8 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Rohwerte fuers Protokoll.  Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/Bakenplan.h"
@@ -88,6 +90,14 @@ struct Ergebnis {
     double tonHz{0.0};       ///< wo der Traeger gefunden wurde
     int    versatzMs{0};     ///< wann die Aussendung ankam
     float  guete{0.0f};      ///< Schablonenwert
+
+    // Nur fuers Protokoll: woran man sieht, ob die Messung ueberhaupt
+    // arbeitet.  Entschieden wird nichts danach.
+    int   proben{0};             ///< uebergebene Proben (48 kHz)
+    int   nullProben{0};         ///< davon exakt null (Luecken, Stille)
+    float spitzeDbfs{-200.0f};   ///< groesste Probe
+    float rauschenDbfs{-200.0f}; ///< Rauschboden in 500 Hz (Median der Fenster)
+    const char* ohneDaten{""};   ///< bei Befund::OhneDaten: warum
 };
 
 /// `ton` ist Mono mit 48 kHz; Probe 0 gehoert zum Beginn des Slots nach
