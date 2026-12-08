@@ -4134,10 +4134,11 @@ function peilungZeile(ruf) {
   return `<div class="ft8Peil" data-ruf="${ruf}"><span>${text}</span>${knoepfe}</div>`;
 }
 // ── Sicht wie Ft8Applet (Runde 105) ─────────────────────────────────────
-// Vier der sechs Pillen aus Ft8Applet::buildUI (sichtReihe) und dieselbe
+// Die sechs Pillen aus Ft8Applet::buildUI (sichtReihe) und dieselbe
 // Regel wie Ft8Applet::inSicht: eine Zeile an mich kommt durch jede Sicht.
-// „New grid" und „My freq" fehlen: die App kennt weder die Felder aus dem
-// Logbuch noch einen eigenen Sendeton. „Clear" leert wie m_zeilen.clear():
+// „New grid" und „My freq" (Runde 117) lesen die Felder 13/14, die Longpath
+// seit 2026-12-08 schickt (ohne sie: kein neues Grid, Sendeton 1500 wie
+// Ft8Applet). kRxFensterHz = 50 wie dort. „Clear" leert wie m_zeilen.clear():
 // was davor kam, bleibt weg, Neues kommt wieder.
 let ft8Sicht = (() => { try { return localStorage.getItem('handfunke.ft8Sicht') || 'alles'; } catch (e) { return 'alles'; } })();
 let ft8GeleertMs = 0;
@@ -4146,6 +4147,8 @@ function ft8InSicht(x) {
   if (ft8Sicht === 'anmich') { return false; }
   if (ft8Sicht === 'cq') { return /^CQ\b/i.test(x.nachricht || ''); }
   if (ft8Sicht === 'land') { return x.farbe === '#d4a23c'; }
+  if (ft8Sicht === 'grid') { return !!x.neuesGrid; }
+  if (ft8Sicht === 'freq') { return x.df !== null && Math.abs(x.df - (x.sendeTon ?? 1500)) <= 50; }
   return true;
 }
 document.querySelectorAll('#ft8Sicht [data-sicht]').forEach((b) => {

@@ -48,5 +48,17 @@ pruefe('am Fensterrand +4900 Hz bleibt drin', ft8Liste([spotLesen('9,14078900,K1
 pruefe('Alter in s', alterText(12) === '12 s');
 pruefe('Alter in min', alterText(130) === '2 min');
 
+// Felder 13/14 (2026-12-08): neues Grid und Sendeton.
+{
+  const m = '9,14075230,JA1QRS,FT8,LONGPATH,3,,-12,FT8  CQ JA1QRS PM95,,0,0.2,1,1230'.split(',');
+  const s14 = spotLesen(m);
+  pruefe('Feld 13 neues Grid', s14.neuesGrid === true);
+  pruefe('Feld 14 Sendeton', s14.sendeTon === 1230);
+  const alt = spotLesen('0,14074350,EA1AAA,FT8,LONGPATH,40'.split(','));
+  pruefe('aeltere Fassung: kein Grid, kein Sendeton', alt.neuesGrid === false && alt.sendeTon === null);
+  const l2 = ft8Liste([s14], 14074000);
+  pruefe('ft8Liste reicht beides durch', l2[0].neuesGrid === true && l2[0].sendeTon === 1230 && l2[0].df === 1230);
+}
+
 console.log(fehler ? `\n${fehler} FEHLT` : '\nalles ok');
 process.exit(fehler ? 1 : 0);

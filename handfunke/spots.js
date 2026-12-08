@@ -44,6 +44,11 @@ export function spotLesen(args) {
     kommentar: (args[8] || '').trim(),
     spotter: (args[9] || '').trim(),        // Feld 10, seit 2026-12-05
     anMich: (args[10] || '').trim() === '1', // Feld 11: Longpath entscheidet
+    // Felder 13 und 14 (2026-12-08): neues Grid (Longpath prueft gegen das
+    // Logbuch) und der eigene Sendeton (Ft8/SendeTonHz). Aeltere Fassungen
+    // schicken sie nicht: neuesGrid false, sendeTon null.
+    neuesGrid: (args[12] || '').trim() === '1',
+    sendeTon: (() => { const t = parseInt(args[13], 10); return isNaN(t) ? null : t; })(),
     nr, hz, ruf,
     mode:   (args[3] || '').trim().toUpperCase(),
     quelle: (args[4] || '').trim().toUpperCase(),
@@ -196,6 +201,7 @@ export function ft8Liste(zeilen, dialHz) {
     const nachricht = k.toUpperCase().startsWith(z.mode + ' ') ? k.slice(z.mode.length + 1) : k;
     je.set(z.ruf, {
       snr: z.snr ?? null, dt: z.dt ?? null, nachricht, farbe: z.farbe || null, anMich: !!z.anMich,
+      neuesGrid: !!z.neuesGrid, sendeTon: z.sendeTon ?? null,
       ruf: z.ruf, hz: z.hz, mode: z.mode, alterSek: z.alterSek || 0,
       df: dialHz > 0 ? z.hz - dialHz : null,
     });

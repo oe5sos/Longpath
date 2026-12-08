@@ -2604,6 +2604,8 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #ft8Feld .ft8Sicht .chip[data-sicht="anmich"]{min-width:54px}
   body.nb #ft8Feld .ft8Sicht .chip[data-sicht="cq"]{min-width:38px}
   body.nb #ft8Feld .ft8Sicht .chip[data-sicht="land"]{min-width:72px}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="grid"]{min-width:66px}
+  body.nb #ft8Feld .ft8Sicht .chip[data-sicht="freq"]{min-width:62px}
   body.nb #ft8Feld .ft8Sicht .chip.ft8Leeren{min-width:54px}
   body.nb #ft8Feld .ft8Sicht .chip.on::after{content:'';position:absolute;left:6px;right:6px;top:auto;bottom:2px;
     height:2px;border-radius:1px;background:#c2924f;pointer-events:none}
