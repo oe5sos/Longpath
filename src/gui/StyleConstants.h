@@ -273,6 +273,11 @@ constexpr auto kInsetBg         = "#050507";   // war #08080a (= kAppBg!)
 // Verlaufsanfang einer Mulde -- bewusst eine Stufe heller als kInsetBg,
 // nicht derselbe Wert: der Verlauf braucht beide Enden.
 constexpr auto kInsetBgTop      = "#101014";
+// Zusaetzlich waehlbare Gruende der Kiwi-Wasserfaelle (2026-11-28), Vorgabe
+// bleibt Schwarz. Siehe gui/KiwiWaterfallBackground.h.
+constexpr auto kKiwiBgAnthracite = "#242427";
+constexpr auto kKiwiBgWarmGrey   = "#2b2825";
+constexpr auto kKiwiBgMediumGrey = "#3a3a3d";
 constexpr auto kInsetBorder     = "#232329";   // war #1e2e3e
 constexpr auto kGroove          = "#1f1f23";   // war #203040
 
@@ -1227,6 +1232,19 @@ inline QString titleBarStyle()
     // (kTitleGrad*) — hier ist nur der Schluss dunkler geworden.
     // Glas & Tiefe (2026-09-17): dazu eine Lichtkante am oberen Rand,
     // damit der Kopf eine Oberflaeche hat und nicht nur einen Verlauf.
+    //
+    // Blau-Gold (2026-11-24): eine Palette, die die Rolle „titlebar-glow“
+    // setzt, legt einen hellen Schimmer oben rechts an, der in den tiefen
+    // Grund ausläuft. Ohne die Rolle bleibt der Text unverändert.
+    const QString glow = Style::role("titlebar-glow", "");
+    if (!glow.isEmpty()) {
+        return QStringLiteral(
+            "background: qradialgradient(cx:0.92, cy:0, radius:1.0,"
+            " fx:0.92, fy:0, stop:0 %1, stop:1 %2);"
+            " border-bottom: 1px solid %3; border-top: 1px solid %4;"
+        ).arg(glow, QLatin1String(kTitleGradBot), QLatin1String(kTitleBorder),
+              QLatin1String(kGlassLight));
+    }
     return QStringLiteral(
         "background: qlineargradient(x1:0,y1:0,x2:0,y2:1,"
         " stop:0 %1, stop:0.5 %2, stop:1 %3);"

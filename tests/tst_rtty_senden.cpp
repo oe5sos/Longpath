@@ -60,8 +60,11 @@ private slots:
     }
 
     // Leerzeichen stehen in BEIDEN Tafeln auf demselben Platz. Fuer
-    // sie wird nicht umgeschaltet — sonst stuende nach jedem Wort eine
-    // Umschaltung mehr auf dem Band, und bei 45 Baud kostet jede 22 ms.
+    // sie selbst wird nicht umgeschaltet. Aber die Empfaenger stehen
+    // danach wieder in Buchstaben (Unshift-on-Space, der eigene Dekoder
+    // wie MMTTY und fldigi ab Werk) -- also bekommt eine Ziffer nach dem
+    // Leerzeichen ihr FIGS neu (2026-12-02; vorher kam „1 2" als „1 W"
+    // an).
     void dasLeerzeichenSchaltetNichtUm()
     {
         const QVector<int> b = RttyTxSource::nachBaudot(QStringLiteral("1 2"));
@@ -70,8 +73,23 @@ private slots:
                  << RttyTxSource::kFigs
                  << 23                          // '1'
                  << 4                           // ' ' — kein Umschalten
-                 << 19;                         // '2', immer noch FIGS
+                 << RttyTxSource::kFigs         // Empfaenger steht in LTRS
+                 << 19;                         // '2'
         QCOMPARE(b, erwartet);
+    }
+
+    // Und ein Buchstabe nach „Ziffer Leerzeichen" bekommt sein LTRS --
+    // ein Empfaenger ohne Unshift-on-Space steht noch in FIGS. Zwischen
+    // Buchstabenwoertern bleibt es bei keiner Umschaltung.
+    void nachDemLeerzeichenIstDieTafelOffen()
+    {
+        QVector<int> erwartet;
+        erwartet << RttyTxSource::kLtrs << RttyTxSource::kFigs << 23 << 4
+                 << RttyTxSource::kLtrs << 1;
+        QCOMPARE(RttyTxSource::nachBaudot(QStringLiteral("1 E")), erwartet);
+        erwartet.clear();
+        erwartet << RttyTxSource::kLtrs << 1 << 4 << 1;
+        QCOMPARE(RttyTxSource::nachBaudot(QStringLiteral("E E")), erwartet);
     }
 
     // Zeichen, die Baudot nicht kennt, fallen weg. Ein Ersatzzeichen

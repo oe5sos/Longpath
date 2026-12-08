@@ -56,6 +56,14 @@ private:
         return nullptr;
     }
 
+    /// Die Werksprofile starten mit einem schwebenden Panadapter. Jeder
+    /// Fall beginnt darum selbst angedockt, statt es vorauszusetzen.
+    static void angedocktBeginnen(PanadapterStack* stack, const QString& pan)
+    {
+        if (stack->isPanFloating(pan)) { stack->dockPanadapter(pan); }
+        for (int i = 0; i < 10; ++i) { QCoreApplication::processEvents(); }
+    }
+
 private slots:
     void derSchalterIstAnkreuzbarUndBeidseitig()
     {
@@ -75,6 +83,7 @@ private slots:
         QVERIFY(stack);
         const QString pan = stack->activePanId();
         QVERIFY(!pan.isEmpty());
+        angedocktBeginnen(stack, pan);
         QVERIFY2(!stack->isPanFloating(pan), "steht schon schwebend da");
         QVERIFY2(!a->isChecked(), "Haken steht, obwohl nichts schwebt");
 
@@ -150,6 +159,7 @@ private slots:
         auto* stack = mw->findChild<PanadapterStack*>();
         QVERIFY(stack);
         const QString pan = stack->activePanId();
+        angedocktBeginnen(stack, pan);
 
         // Der Weg am Menue vorbei — genau das, was ↗ und der
         // Rechtsklick tun.
