@@ -2261,7 +2261,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
     border-bottom-color:#1f1f22;box-shadow:none;letter-spacing:0;margin:0;width:auto;cursor:pointer}
   body.nb .dtRlRuf button:hover,body.nb .dtRotorKnoepfe button:hover:not(:disabled),body.nb .dtRlLogQso:hover{
     background:linear-gradient(#41444e,#2f3138,#26272d)}
-  body.nb .dtRlRuf .dtRlLog{background:linear-gradient(#f0b44c,#d18f2a)!important;color:#17130a;border-color:#f5c56a}
+  /* Runde 144: LOG ist am Mac ein grauer Grundknopf (buttonBaseStyle, nicht checkbar). */
   body.nb .dtRlRuf .dtRlZahn{flex:0 0 30px;width:30px;padding:0;cursor:default}
   body.nb .dtRlKarte{text-align:center;font-size:11px;color:#dcdce1;min-height:0}
   body.nb .dtRlKarte .dtRlStation:empty{display:none}

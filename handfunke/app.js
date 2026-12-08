@@ -4610,7 +4610,7 @@ function logListeZeigen(liste) {
 function logListeHolen() {
   if (!link.ready) { return; }
   sammler.beginnen();
-  link.send('log_last:10');
+  link.send('log_last:12');   // RotorLogbookPanel zeigt 12
 }
 
 function dupeZeigen(satz) {
@@ -4741,6 +4741,8 @@ link.addEventListener('qso', (e) => {
     if ($('qsoKommentar')) { $('qsoKommentar').value = ''; }
     dupeZeigen({ text: '', art: '' });
     dupeOffen = '';
+    // Runde 144: wie am Mac leert das Loggen auch Stationszeile und Raster.
+    rotorRufGefragt = ''; rotorPeilZeichnen();
     // Der Beleg: der eigene Kontakt steht jetzt als erste Zeile in der
     // Liste. Die Erfolgsmeldung kann das nur behaupten.
     logListeHolen();

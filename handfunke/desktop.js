@@ -1210,8 +1210,25 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
             const zx = lage.ziel === null ? null : X(lage.ziel);
             z.setAttribute('d', zx === null ? 'M0 0' : 'M' + (zx - 4).toFixed(1) + ' 33L' + (zx + 4).toFixed(1) + ' 33L' + zx.toFixed(1) + ' 26Z');
             const k0 = weg(0), k1 = weg(1);
-            kn.querySelector('.dtRlRotate').disabled = !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
-            kn.querySelector('.dtRlLp').disabled = !(k1 && !k1.disabled);
+            // Runde 144: Beschriftung wie RotorLogbookPanel::aktualisiereDrehknoepfe
+            // ("Rotate %1°" / "%1° — blocked", "LP %1°" / "LP %1° — blocked").
+            const rb = kn.querySelector('.dtRlRotate'), lb = kn.querySelector('.dtRlLp');
+            if (lage.ziel !== null) {
+              const zg = Math.round(lage.ziel);
+              const zu = gut && zg === Math.round(p.grad) && p.kurzFrei === false;
+              setz(rb, zu ? zg + '° — blocked' : 'Rotate ' + zg + '°');
+              rb.title = zu ? zg + "° is outside the rotor's allowed range (Rotor setup)" : 'Turn the antenna to ' + zg + '°';
+              rb.disabled = zu || !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
+            } else {
+              setz(rb, 'Rotate'); rb.title = '';
+              rb.disabled = !((k0 && !k0.disabled) || !$('rotorDreh').disabled);
+            }
+            if (gut) {
+              const lg = Math.round(p.lang);
+              const frei = p.langFrei !== false;
+              setz(lb, frei ? 'LP ' + lg + '°' : 'LP ' + lg + '° — blocked');
+              lb.disabled = !frei || !(k1 && !k1.disabled);
+            } else { setz(lb, 'LP'); lb.disabled = true; }
           }
         }, 250);
         gebaut.push({ remove: () => clearInterval(rlTakt) });
