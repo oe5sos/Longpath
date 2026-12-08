@@ -87,9 +87,14 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
     const t4 = Date.now(); while (Date.now() - t4 < 5000 && document.querySelector('#ft8Passes input').value !== '3') { await warte(300); }
     await warte(2500);
     pruefe('Passes 3 kommt von Longpath zurueck', document.querySelector('#ft8Passes input').value === '3'); }
+  { const st = document.querySelector('#ft8Anzahl');
+    pruefe('Kopf zaehlt Stationen, nicht Zeilen', !!st && /^5 Stationen$/.test(st.textContent), st ? st.textContent : 'fehlt'); }
   const uhr = document.querySelector('#ft8Uhr');
   pruefe('Uhrwarnung im Normalfall aus (Ft8Uhrversatz)', !!uhr && uhr.hidden, uhr ? JSON.stringify(uhr.textContent) : 'fehlt');
   pruefe('UTC auf Periodenbeginn', uz.length > 0 && uz.every((u) => /^\d{4}(00|15|30|45)$/.test(u)) && uz.join() === [...uz].sort().join(), uz.join(' '));
+  // Clear leert bis zur juengsten gezeigten Periode (Strom).
+  document.querySelector('#ft8Leeren').click(); await warte(300);
+  pruefe('Clear leert die Fundliste', document.querySelectorAll('#ft8Liste .ft8Z').length === 0, String(document.querySelectorAll('#ft8Liste .ft8Z').length));
 }
 // Runde 122: TX-Fusszeile aus tx_fuss_ist (Attrappe: SSB Contest, 2.8k BW).
 const fussEl = document.querySelector('.dtTxFuss');

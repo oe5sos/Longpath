@@ -4164,7 +4164,16 @@ document.querySelectorAll('#ft8Sicht [data-sicht]').forEach((b) => {
     zeichneFt8();
   });
 });
-$('ft8Leeren').addEventListener('click', (e) => { e.stopPropagation(); ft8GeleertMs = Date.now(); zeichneFt8(); });
+// Mit ft8_fund steht je Zeile der Periodenbeginn; deren Funde kommen erst
+// ~13 s spaeter. „Clear" leert darum bis zur juengsten GEZEIGTEN Periode --
+// was danach kommt, auch aus der laufenden, erscheint (Gegenlesen 08.12.).
+let ft8GeleertPeriodeMs = -Infinity;
+$('ft8Leeren').addEventListener('click', (e) => {
+  e.stopPropagation(); ft8GeleertMs = Date.now();
+  const f = link.st.ft8Funde;
+  if (f.length) { ft8GeleertPeriodeMs = Math.max(...f.map((x) => x.t * 1000)); }
+  zeichneFt8();
+});
 const dfText = (df) => df === null ? '—'
   : (df > 0 ? '+' : df < 0 ? '\u2212' : '\u00b1') + Math.abs(df) + ' Hz';
 // Die Fundliste wie am Mac (2026-12-08): schickt Longpath `ft8_fund:`,
@@ -4272,7 +4281,8 @@ function zeichneFt8() {
   }
   // Sicht und Clear nur am Notebook: dort steht die Pillenreihe.
   const jetztMs = Date.now() - nachlauf * 1000;
-  const geleert = istNb() ? roh.filter((x) => jetztMs - x.alterSek * 1000 > ft8GeleertMs) : roh;
+  const geleert = istNb() ? roh.filter((x) => x.periodeMs !== undefined ? x.periodeMs > ft8GeleertPeriodeMs
+    : jetztMs - x.alterSek * 1000 > ft8GeleertMs) : roh;
   const liste = istNb() ? geleert.filter(ft8InSicht) : roh;
   // Wie Ft8Applet::zeigeFundZahl: Liste, dann „N last" = Funde der
   // juengsten 15-s-Runde (gerechnet wie die UTC-Spalte). QSOs und
@@ -4287,9 +4297,11 @@ function zeichneFt8() {
   const offen = ft8Offen();
   feld.classList.toggle('offen', offen);
   $('ft8Chev').textContent = offen ? '▾' : '▸';
-  const anzahl = liste.length + (liste.length === 1 ? ' Station' : ' Stationen');
+  // Stationen, nicht Zeilen: mit ft8_fund steht eine Station mehrmals da.
+  const stationen = [...new Set(liste.map((x) => x.ruf))];
+  const anzahl = stationen.length + (stationen.length === 1 ? ' Station' : ' Stationen');
   if ($('ft8Anzahl').textContent !== anzahl) { $('ft8Anzahl').textContent = anzahl; }
-  const neu = liste.slice(0, 3).map((x) => x.ruf).join('  ');
+  const neu = stationen.slice(0, 3).join('  ');
   if ($('ft8Neu').textContent !== neu) { $('ft8Neu').textContent = neu; }
   // Nur neu schreiben, wenn sich die Zeilen selbst aendern. Das Alter allein
   // wird an Ort und Stelle nachgezogen: ein Neuschreiben jede Sekunde ersetzte
@@ -4316,8 +4328,8 @@ function zeichneFt8() {
   // Mehrere Zeilen je Station (ft8_fund): die Peilung nur unter der juengsten.
   const letzte = new Map(); zeilen.forEach((x, i) => letzte.set(x.ruf, i));
   const html = zeilen.map((x, i) =>
-    `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${x.ruf}">` +
-    `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
+    `<div class="ft8Z${ft8MarkiertIst(x.ruf) ? ' an' : ''}${mitText ? art(x) : ''}" role="listitem" data-ruf="${escT(x.ruf)}">` +
+    `<b>${escT(x.ruf)}</b><span class="ft8M">${escT(x.mode)}</span>` +
     (mitText ? `<span class="ft8Db">${x.snr === null ? '' : x.snr}</span>` +
       (mitDt ? `<span class="ft8Dt">${dtText(x.dt)}</span>` : '') +
       // Ft8Applet::zeilentext: Nachricht auf 19 Zeichen, zwei Luft, Land.
