@@ -3616,7 +3616,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Der Rotor (2026-10-05) ──────────────────────────────────────────
         //
-        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>;
+        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>,<letzter fehler>;
         //
         // `<zustand>` ist ein NAME, keine Zahl: getrennt, verbindet, bereit,
         // dreht, fehler. Vorher stand dort die Nummer aus
@@ -4054,11 +4054,14 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // sie die Statuszeile des Rotor/Log-Panels nennt
                     // („Rotator connected — %1"). Alte Gegenstellen lesen
                     // nur die ersten drei Felder.
-                    antwort(QStringLiteral("rotor_ist:%1,%2,%3,%4;")
+                    // Feld 5: die letzte Fehlermeldung des Rotors
+                    // („Rotator: %1" am Mac), leer, solange keine kam.
+                    antwort(QStringLiteral("rotor_ist:%1,%2,%3,%4,%5;")
                                 .arg(rot->azimuth(), 0, 'f', 1)
                                 .arg(zustand)
                                 .arg(rot->hasFreshPosition() ? 1 : 0)
-                                .arg(TciFeld::sicher(rot->description(), 60)));
+                                .arg(TciFeld::sicher(rot->description(), 60),
+                                     TciFeld::sicher(rot->letzterFehler(), 160)));
                     return;
                 }
 
