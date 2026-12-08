@@ -1273,6 +1273,68 @@ private slots:
         model.disconnectFromRadio();
     }
 
+    // ── Antennen: gefuehrt (APD) ODER selbst genannt (2026-12-08) ───────
+    //
+    // Aus der Zusammenfuehrung von main und Dock: die APD-Liste kennt nur
+    // die Sendeantennen mit Messpunkt (hier ANT1, ANT2). RX_A und XVTA
+    // nennt die Maschine selbst in `ant_list=`/`tx_ant_list=`, sie gehen
+    // hinaus. ANT3 steht nirgends, RX_A ist keine Sendeantenne.
+    void antennenAusBeidenListenGehenHinausAndereNicht()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        radio.antworten.insert(QStringLiteral("client program"),
+                               QStringLiteral("10000002|unknown client program Longpath"));
+        radio.antworten.insert(QStringLiteral("client gui"),
+                               QStringLiteral("0|11112222-3333-4444-5555-666677778888"));
+        radio.antworten.insert(QStringLiteral("slice list"), QStringLiteral("0|"));
+        radio.antworten.insert(QStringLiteral("display panafall create"),
+                               QStringLiteral("0|0x40000000,0x42000000"));
+        radio.antworten.insert(QStringLiteral("slice create"), QStringLiteral("0|0"));
+        radio.nachschub.insert(QStringLiteral("slice create"),
+            {QStringLiteral("S5081495E|slice 0 in_use=1 RF_frequency=14.225000 mode=USB "
+                            "rxant=ANT1 txant=ANT1 ant_list=ANT1,ANT2,RX_A "
+                            "tx_ant_list=ANT1,ANT2,XVTA audio_level=50 "
+                            "client_handle=0x5081495E"),
+             QStringLiteral("S5081495E|apd sampler tx_ant=ANT1 valid_samplers=RX_A "
+                            "selected_sampler=INVALID"),
+             QStringLiteral("S5081495E|apd sampler tx_ant=ANT2 valid_samplers=RX_A "
+                            "selected_sampler=INVALID")});
+
+        RadioModel model;
+        RadioInfo info;
+        info.protocol   = ProtocolVersion::Flex;
+        info.boardType  = HPSDRHW::Flex8400;
+        info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
+        info.macAddress = QStringLiteral("00:1C:2D:05:34:28");
+        info.address    = QHostAddress(QHostAddress::LocalHost);
+        info.port       = radio.port();
+        model.connectToRadio(info);
+        QTRY_COMPARE_WITH_TIMEOUT(model.flexSendeantennen(),
+            QStringList({QStringLiteral("ANT1"), QStringLiteral("ANT2")}), 8000);
+        QTRY_VERIFY(model.verfuegbareAntennen(false).contains(QStringLiteral("RX_A")));
+        radio.empfangeneBefehle.clear();
+
+        // Die beiden Abgelehnten zuerst: gingen sie hinaus, staenden sie
+        // vor den Angenommenen auf dem Draht.
+        model.setFlexSliceAntenna(QStringLiteral("ANT3"), false);
+        model.setFlexSliceAntenna(QStringLiteral("RX_A"), true);
+        model.setFlexSliceAntenna(QStringLiteral("RX_A"), false);
+        model.setFlexSliceAntenna(QStringLiteral("XVTA"), true);
+
+        const QString xvta = FlexCommandWire::setSliceAntennaCommand(
+            QStringLiteral("0"), true, QStringLiteral("XVTA"));
+        QTRY_VERIFY2_WITH_TIMEOUT(radio.empfangeneBefehle.contains(xvta),
+                                  qPrintable(radio.empfangeneBefehle.join(QLatin1Char('\n'))), 3000);
+        const QStringList antennenBefehle = radio.empfangeneBefehle.filter(
+            QRegularExpression(QStringLiteral("^slice set \\d+ (rx|tx)ant=")));
+        QCOMPARE(antennenBefehle,
+                 QStringList({FlexCommandWire::setSliceAntennaCommand(
+                                  QStringLiteral("0"), false, QStringLiteral("RX_A")),
+                              xvta}));
+        model.disconnectFromRadio();
+    }
+
     void abgelehnteAnmeldungLegtNichtsAn()
     {
         FalscheMaschine radio;
