@@ -14,7 +14,7 @@
 //     node pruefe-rotor.mjs
 
 import { standLesen, zustandText, fehlerText, peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung,
-         GETRENNT, VERBINDET, BEREIT, DREHT, FEHLER, zieleLesen, zielMenue } from './rotor.js';
+         GETRENNT, VERBINDET, BEREIT, DREHT, FEHLER, zieleLesen, zielMenue, statusZeile } from './rotor.js';
 
 let fehler = 0;
 const pruefe = (name, ok, text = '') => {
@@ -176,6 +176,20 @@ console.log('\nDie Sicherung');
   pruefe('Gegenkurs 30 -> 210', m[8].grad === 210 && !m[8].aus);
   const o = zielMenue(null, null);
   pruefe('ohne Antwort: alles leer, Gegenkurs ohne Ziel gesperrt', o[2].t === 'Ziel 1 (leer)' && o[7].t === 'Park (nicht gelernt)' && o[8].aus === true);
+}
+
+{
+  console.log('\nStatuszeile wie setStatus (Runde 154)');
+  const st = (z, name = 'rotctld x') => standLesen(['10', z, '1', name]);
+  pruefe('Feld 4 = Name', st('bereit').name === 'rotctld x' && standLesen(['10', 'bereit', '1']).name === '');
+  const a = statusZeile(null, st('bereit'));
+  pruefe('verbunden: "Rotator connected — name"', a && a.text === 'Rotator connected — rotctld x' && !a.warn, JSON.stringify(a));
+  pruefe('gleicher Zustand: nichts', statusZeile(st('bereit'), st('bereit')) === null);
+  pruefe('verbindet', statusZeile(st('getrennt'), st('verbindet')).text === 'Connecting to rotctld x…');
+  const g = statusZeile(st('bereit'), st('getrennt'));
+  pruefe('getrennt als Warnung', g.text === 'Rotator disconnected' && g.warn);
+  pruefe('dreht und fehler: nichts (wie am Mac)', statusZeile(st('bereit'), st('dreht')) === null && statusZeile(st('bereit'), st('fehler')) === null);
+  pruefe('nach dem Drehen wieder "connected"', statusZeile(st('dreht'), st('bereit')).text === 'Rotator connected — rotctld x');
 }
 
 console.log(fehler === 0 ? '\nAlles gut.' : `\n${fehler} Punkt(e) offen.`);

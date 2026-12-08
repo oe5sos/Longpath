@@ -22,7 +22,7 @@ import { listeLesen, istLesen, pillenText, fehlerText as antFehlerText,
 import { zeiger as zeigerBauen, sEinheiten, sText, SIG_KLEIN, SWR_KLEIN, kompassRund } from './instrument.js';
 import { standLesen, zustandText, fehlerText as rotorFehlerText,
          peilungAus, peilungLesen, rufEingabe, istLocator, Sicherung as RotorSicherung,
-         DREHT, zieleLesen, zielMenue } from './rotor.js';
+         DREHT, zieleLesen, zielMenue, statusZeile } from './rotor.js';
 
 const $ = (id) => document.getElementById(id);
 const link = new TciLink();
@@ -5375,6 +5375,12 @@ window.__qrz = (ruf) => qrzOeffnen(ruf);
 link.addEventListener('rotor', (e) => {
   const st = standLesen((e.detail || {}).args || []);
   if (!st) { return; }
+  // Runde 154: im Notebook die Statuszeile wie am Mac bei jedem Wechsel.
+  const sz = statusZeile(rotorStand, st);
+  if (sz && istNb()) {
+    $('qsoMeldung').textContent = sz.text;
+    $('qsoMeldung').className = sz.warn ? 'warn' : '';
+  }
   rotorStand = st;
   if (!rotorFeldAn) {
     // Erst jetzt zeigen: davor wussten wir nicht, ob es ueberhaupt einen gibt.

@@ -632,7 +632,7 @@ class Verbindung(threading.Thread):
             if name == 'rotor':
                 self.sende_text(
                     f'rotor_ist:{ROTOR["ist"]:.1f},{ROTOR["zustand"]},'
-                    f'{1 if ROTOR["frisch"] else 0};')
+                    f'{1 if ROTOR["frisch"] else 0},rotctld 127.0.0.1:4533;')
             elif not ROTOR_FREI:
                 print(f'  {self.addr[1]}: {name} ABGELEHNT (nicht freigegeben)')
                 self.sende_text('rotor_err:nicht freigegeben;')

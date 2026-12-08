@@ -35,7 +35,29 @@ export function standLesen(args) {
     grad: ((grad % 360) + 360) % 360,
     zustand: zustand || GETRENNT,
     frisch: (args[2] || '') === '1',
+    // Feld 4 (Runde 154): RotorController::description(); alte Longpaths
+    // schicken es nicht.
+    name: String(args[3] || '').trim(),
   };
+}
+
+/**
+ * Die Statuszeile des Rotor/Log-Panels bei einem Zustandswechsel, wie
+ * RotorLogbookPanel an RotorController::stateChanged (setStatus):
+ * bereit -> "Rotator connected — %1", verbindet -> "Connecting to %1…",
+ * getrennt -> "Rotator disconnected" (Warnung). „dreht" setzt am Mac nichts;
+ * „fehler" traegt dort errorOccurred mit dem Wortlaut, den TCI nicht hat.
+ * Gibt null, wenn sich nichts zu sagen aendert.
+ */
+export function statusZeile(alt, neu) {
+  if (!neu || (alt && alt.zustand === neu.zustand)) { return null; }
+  const n = neu.name || 'rotator';
+  switch (neu.zustand) {
+    case BEREIT:    return { text: neu.name ? `Rotator connected — ${neu.name}` : 'Rotator connected', warn: false };
+    case VERBINDET: return { text: `Connecting to ${n}…`, warn: false };
+    case GETRENNT:  return { text: 'Rotator disconnected', warn: true };
+    default:        return null;
+  }
 }
 
 /** Zustandsnamen aus `rotor_ist:` (TciServer.cpp, Rotorblock). */
