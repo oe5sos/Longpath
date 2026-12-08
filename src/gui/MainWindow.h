@@ -1860,6 +1860,7 @@ private:
     void setKiwiSolo(bool on);
     void setKiwiSound(const QString& profileId, bool on);
     void soloKiwiStrip(const QString& profileId);
+    bool kiwiMayBeAudible(const QString& profileId) const;
     void zeigeKiwiFenster(const QString& profileId = QString());   // KIWI-WASSERFAELLE erzwungen einblenden, nach vorn
     void refreshKiwiSoundButtons();
     void syncKiwiWindowStrips();   // offenes Fenster: Streifen je laufendem Kiwi
