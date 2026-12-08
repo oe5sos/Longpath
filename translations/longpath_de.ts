@@ -2,6 +2,29 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>KiwiBackground</name>
+    <message>
+        <source>Background</source>
+        <translation>Hintergrund</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <translation>Schwarz</translation>
+    </message>
+    <message>
+        <source>Anthracite</source>
+        <translation>Anthrazit</translation>
+    </message>
+    <message>
+        <source>Warm grey</source>
+        <translation>Warmgrau</translation>
+    </message>
+    <message>
+        <source>Medium grey</source>
+        <translation>Mittelgrau</translation>
+    </message>
+</context>
+<context>
     <name>ChromeBar</name>
     <message>
         <location filename="../src/gui/chrome/ChromeBarItems.cpp" line="74"/>
@@ -1653,6 +1676,10 @@ Your own files live next to the settings and win over a shipped palette of the s
 <context>
     <name>Longpath::CommandBar</name>
     <message>
+        <source>This radio does not offer %1</source>
+        <translation>Dieses Gerät führt %1 nicht</translation>
+    </message>
+    <message>
         <location filename="../src/gui/widgets/CommandBar.cpp" line="593"/>
         <source>Show all %1</source>
         <translation>Alle %1 anzeigen</translation>
@@ -2727,105 +2754,193 @@ Disable for manual OC pin control.&lt;/i&gt;</source>
         <source>(locator missing)</source>
         <translation>(Locator fehlt)</translation>
     </message>
-    <message>
-        <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="65"/>
-        <source>Oeffentliche KiwiSDR-Empfaenger</source>
-        <translation type="unfinished"></translation>
-    </message>
+    
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="71"/>
         <source>Filter by name, location, or host…</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Name, Ort oder Adresse filtern …</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="74"/>
         <source>Refresh list</source>
-        <translation type="unfinished"></translation>
+        <translation>Liste neu laden</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="75"/>
         <source>Re-fetch the public directory from the network.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das öffentliche Verzeichnis neu aus dem Netz holen.</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="81"/>
         <source>Receiver</source>
-        <translation type="unfinished"></translation>
+        <translation>Empfänger</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="81"/>
         <source>Location</source>
-        <translation type="unfinished"></translation>
+        <translation>Ort</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="81"/>
         <source>Users</source>
-        <translation type="unfinished"></translation>
+        <translation>Belegt</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="81"/>
         <source>API</source>
-        <translation type="unfinished"></translation>
+        <translation>API</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="81"/>
         <source>Limits</source>
-        <translation type="unfinished"></translation>
+        <translation>Grenzen</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="94"/>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="133"/>
         <source>Loading public receivers…</source>
-        <translation type="unfinished"></translation>
+        <translation>Öffentliche Empfänger werden geladen …</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="101"/>
         <source>Add selected</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählten hinzufügen</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="116"/>
         <source>Could not load directory: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Verzeichnis nicht geladen: %1</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="217"/>
         <source>This receiver advertises connection limits, but the public directory does not publish the configured duration.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieser Empfänger meldet eine Zeitbegrenzung; die Dauer steht nicht im öffentlichen Verzeichnis.</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="221"/>
         <source>No connection limit is advertised in the public directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Im öffentlichen Verzeichnis ist keine Zeitbegrenzung gemeldet.</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="239"/>
         <source>%1 receivers allow API access</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Empfänger erlauben den Zugriff durch Programme</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="242"/>
         <source>%1 web-only</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 nur im Browser</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="244"/>
         <source>%1 policy-unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 ohne Angabe</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="246"/>
         <source> (%1 hidden)</source>
-        <translation type="unfinished"></translation>
+        <translation> (%1 ausgeblendet)</translation>
     </message>
     <message>
         <location filename="../src/gui/KiwiPublicReceiverPicker.cpp" line="248"/>
         <source>  ·  cached — use “Refresh list” to update</source>
-        <translation type="unfinished"></translation>
+        <translation>  ·  gespeichert — „Liste neu laden“ holt den neuen Stand</translation>
+    </message>
+    <message>
+        <source>not reachable</source>
+        <translation>nicht erreichbar</translation>
+    </message>
+    <message>
+        <source>full</source>
+        <translation>voll</translation>
+    </message>
+    <message>
+        <source>partly busy</source>
+        <translation>teilweise besetzt</translation>
+    </message>
+    <message>
+        <source>free</source>
+        <translation>frei</translation>
+    </message>
+    <message>
+        <source>Distance: %1 km</source>
+        <translation>Entfernung: %1 km</translation>
+    </message>
+    <message>
+        <source>Free channels: %1 of %2</source>
+        <translation>Freie Kanäle: %1 von %2</translation>
+    </message>
+    <message>
+        <source>Band: %1 Hz</source>
+        <translation>Bereich: %1 Hz</translation>
+    </message>
+    <message>
+        <source>SNR: %1</source>
+        <translation>SNR: %1</translation>
+    </message>
+    <message>
+        <source>Map</source>
+        <translation>Karte</translation>
+    </message>
+    <message>
+        <source>Show or hide the world map. Drag the bar between map and list to resize.</source>
+        <translation>Weltkarte ein- oder ausblenden. Den Balken zwischen Karte und Liste ziehen, um die Größe zu ändern.</translation>
+    </message>
+    <message>
+        <source>Public KiwiSDR receivers</source>
+        <translation>Öffentliche KiwiSDR-Empfänger</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>  ·  sorted by distance from %1</source>
+        <translation>  ·  nach Entfernung zu %1 geordnet</translation>
+    </message>
+    <message>
+        <source>%1 · disconnected Longpath</source>
+        <translation>%1 · hat getrennt</translation>
+    </message>
+    <message>
+        <source>%1 · probably full</source>
+        <translation>%1 · wohl voll</translation>
+    </message>
+    <message>
+        <source>This Kiwi disconnected Longpath shortly after connecting: its places for programs were full.</source>
+        <translation>Dieser Kiwi hat Longpath kurz nach dem Verbinden getrennt: seine Plätze für Programme waren voll.</translation>
+    </message>
+    <message>
+        <source>As many users as the operator allows programs: this Kiwi will probably disconnect Longpath after a few seconds.</source>
+        <translation>So viele Nutzer, wie der Betreiber Programme zulässt: dieser Kiwi wird Longpath wohl nach einigen Sekunden trennen.</translation>
     </message>
 </context>
 <context>
     <name>Longpath::KiwiSdrApplet</name>
+    <message>
+        <source>Replay</source>
+        <translation>Nachhören</translation>
+    </message>
+    <message>
+        <source>Replay my transmission</source>
+        <translation>Meine Sendung nachhören</translation>
+    </message>
+    <message>
+        <source>The Kiwi stays quiet while you transmit and plays your transmission back after you let go. Needs "My Signal".</source>
+        <translation>Der Kiwi bleibt beim Senden still und spielt Ihre Sendung nach dem Loslassen ab. Braucht „Mein Signal“.</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Lautstärke</translation>
+    </message>
+    <message>
+        <source>Volume of %1</source>
+        <translation>Lautstärke von %1</translation>
+    </message>
+    <message>
+        <source>Volume of this Kiwi only</source>
+        <translation>Lautstärke nur dieses Kiwi</translation>
+    </message>
     <message>
         <source>Hear my signal on the Kiwi</source>
         <translation>Mein Signal am Kiwi hören</translation>
@@ -2907,9 +3022,65 @@ Disable for manual OC pin control.&lt;/i&gt;</source>
         <source>KiwiSDR receiver details</source>
         <translation>Einzelheiten zum KiwiSDR-Empfaenger</translation>
     </message>
+    <message>
+        <source>Heard …</source>
+        <translation>Gehört …</translation>
+    </message>
+    <message>
+        <source>Where am I heard</source>
+        <translation>Wo werde ich gehört</translation>
+    </message>
+    <message>
+        <source>Up to five Kiwis listen along while you transmit: map, waterfalls and who hears you.</source>
+        <translation>Bis zu fünf Kiwis hören beim Senden mit: Karte, Wasserfälle und wer dich hört.</translation>
+    </message>
+    <message>
+        <source>Solo</source>
+        <translation>Solo</translation>
+    </message>
+    <message>
+        <source>Hear only the Kiwi</source>
+        <translation>Nur den Kiwi hören</translation>
+    </message>
+    <message>
+        <source>Mutes the radio's receive audio in the speakers so you hear only what the Kiwi hears. Switches itself off after 30 seconds.</source>
+        <translation>Schaltet den Empfangston des Funkgeräts im Lautsprecher stumm, damit man nur hört, was der Kiwi hört. Geht nach 30 Sekunden von selbst aus.</translation>
+    </message>
+    <message>
+        <source>Mute radio</source>
+        <translation>Radio stumm</translation>
+    </message>
+    <message>
+        <source>Mute the radio, hear only the Kiwis</source>
+        <translation>Radio stumm, nur die Kiwis hören</translation>
+    </message>
+    <message>
+        <source>Mutes the radio's receive audio (all panadapters) in the speakers so you hear only the Kiwis that have sound on. Playback only; the radio itself is not changed.</source>
+        <translation>Schaltet den Empfangston des Funkgeräts (alle Panadapter) im Lautsprecher stumm, sodass du nur die Kiwis mit Ton hörst. Nur Wiedergabe; das Funkgerät selbst bleibt unverändert.</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
+        <source>Sound of %1</source>
+        <translation>Ton von %1</translation>
+    </message>
+    <message>
+        <source>Listen to this Kiwi (connects it); off disconnects it unless its waterfall is still on.</source>
+        <translation>Diesen Kiwi hören (verbindet ihn); aus trennt ihn, solange sein Wasserfall nicht mehr an ist.</translation>
+    </message>
 </context>
 <context>
     <name>Longpath::KiwiSdrClient</name>
+    <message>
+        <source>KiwiSDR sound stream stalled.</source>
+        <translation>Der Ton vom KiwiSDR ist stehengeblieben.</translation>
+    </message>
+    <message>
+        <source>This KiwiSDR allows only %1 programs (not browsers) at once, and they are all taken; it disconnected Longpath after 10 seconds. Choose another receiver.</source>
+        <translation>Dieser KiwiSDR erlaubt nur %1 Programme (keine Browser) gleichzeitig, und alle Plätze sind belegt. Er hat Longpath nach 10 Sekunden getrennt. Wähle einen anderen Empfänger.</translation>
+    </message>
     <message>
         <location filename="../src/core/KiwiSdrClient.cpp" line="451"/>
         <source>The KiwiSDR password is too long after URL encoding (maximum %1 characters).</source>
@@ -3287,8 +3458,28 @@ Disable for manual OC pin control.&lt;/i&gt;</source>
     <name>Longpath::KiwiWaterfallPanel</name>
     <message>
         <location filename="../src/gui/KiwiWaterfallPanel.cpp" line="34"/>
-        <source>No waterfall switched on — switch one on per receiver in the KiwiSDR panel.</source>
-        <translation>Kein Wasserfall eingeschaltet — im KiwiSDR-Panel je Empfänger einschalten.</translation>
+        <source>No Kiwi running — double-click one in the KiwiSDR panel.</source>
+        <translation>Kein Kiwi aktiv — im KiwiSDR-Panel einen doppelklicken.</translation>
+    </message>
+    <message>
+        <source>All Kiwis:</source>
+        <translation>Alle Kiwis:</translation>
+    </message>
+    <message>
+        <source>Sound on</source>
+        <translation>Ton an</translation>
+    </message>
+    <message>
+        <source>Listen to every Kiwi shown here that is connected</source>
+        <translation>Jeden hier gezeigten, verbundenen Kiwi hören</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Ton aus</translation>
+    </message>
+    <message>
+        <source>Switch the sound of all these Kiwis off</source>
+        <translation>Den Ton aller dieser Kiwis ausschalten</translation>
     </message>
 </context>
 <context>
@@ -3441,6 +3632,50 @@ Disable for manual OC pin control.&lt;/i&gt;</source>
 <context>
     <name>Longpath::MainWindow</name>
     <message>
+        <source>Radio sound is on again: no Kiwi is delivering audio.</source>
+        <translation>Der Radio-Ton ist wieder an: Kein Kiwi liefert Ton.</translation>
+    </message>
+    <message>
+        <source>My Signal: %1 delivers no audio — choose another Kiwi.</source>
+        <translation>Mein Signal: %1 liefert keinen Ton – bitte einen anderen Kiwi wählen.</translation>
+    </message>
+    <message>
+        <source>Disconnected – server limit</source>
+        <translation>Getrennt – Server-Limit</translation>
+    </message>
+    <message>
+        <source>Receiver full – waiting for a free place</source>
+        <translation>Empfänger voll – wartet auf freien Platz</translation>
+    </message>
+    <message>
+        <source>Disconnected – receiver full</source>
+        <translation>Getrennt – Empfänger voll</translation>
+    </message>
+    <message>
+        <source>Disconnected – connection error</source>
+        <translation>Getrennt – Verbindungsfehler</translation>
+    </message>
+    <message>
+        <source>Choose another Kiwi</source>
+        <translation>Anderen Kiwi wählen</translation>
+    </message>
+    <message>
+        <source>Disconnects programs after 10 s when its program slots are full.</source>
+        <translation>Trennt Programme nach 10 s, wenn seine Programm-Plätze voll sind.</translation>
+    </message>
+    <message>
+        <source>No picture — this Kiwi has no free waterfall channel</source>
+        <translation>Kein Bild — dieser Kiwi hat keinen freien Wasserfall-Kanal</translation>
+    </message>
+    <message>
+        <source>This Kiwi has no free waterfall channel — nothing to show. Choose another Kiwi.</source>
+        <translation>Dieser Kiwi hat keinen freien Wasserfall-Kanal — hier gibt es nichts zu zeigen. Wähle einen anderen Kiwi.</translation>
+    </message>
+    <message>
+        <source>This Kiwi has no free waterfall channel — sound only.</source>
+        <translation>Dieser Kiwi hat keinen freien Wasserfall-Kanal — nur Ton.</translation>
+    </message>
+    <message>
         <source>My Signal: no slice free for the Kiwi.</source>
         <translation>Mein Signal: keine Scheibe frei für den Kiwi.</translation>
     </message>
@@ -3574,6 +3809,16 @@ Usually 127.0.0.1 when ExpertSDR2 runs on this machine — NOT the address of th
         <location filename="../src/gui/MainWindow.cpp" line="10250"/>
         <source>Side area on the right</source>
         <translation>Seitenbereich rechts</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/MainWindow.cpp" line="10328"/>
+        <source>RX + TX in one window</source>
+        <translation>RX + TX in einem Fenster</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/MainWindow.cpp" line="10328"/>
+        <source>Puts RX and TX one above the other in Combined 2.</source>
+        <translation>Legt RX und TX übereinander in Combined 2.</translation>
     </message>
     <message>
         <location filename="../src/gui/MainWindow.cpp" line="10329"/>
@@ -4119,6 +4364,86 @@ Die Beschreibung des Herstellers dokumentiert nur einen Typcode, darum wird die 
     <message>
         <source>Rotator/log and applets in one area along the right edge, switched by a toolbar; clicking the active icon folds it away.</source>
         <translation>Rotor/Log und Applets in einem Bereich am rechten Rand, umschaltbar über eine Symbolleiste; Klick auf das aktive Symbol klappt ihn zu.</translation>
+    </message>
+    <message>
+        <source>Only five Kiwis at once: the last listener was closed.</source>
+        <translation>Nur fünf Kiwis gleichzeitig: der letzte Mithörer wurde geschlossen.</translation>
+    </message>
+    <message>
+        <source>All five places are taken.</source>
+        <translation>Alle fünf Plätze sind belegt.</translation>
+    </message>
+    <message>
+        <source>Add a Kiwi that listens along</source>
+        <translation>Einen Kiwi hinzufügen, der mithört</translation>
+    </message>
+    <message>
+        <source>That Kiwi is already the one of My Signal.</source>
+        <translation>Das ist schon der Kiwi von „Mein Signal“.</translation>
+    </message>
+    <message>
+        <source>That Kiwi already feeds a slice.</source>
+        <translation>Dieser Kiwi speist schon eine Scheibe.</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>verbunden</translation>
+    </message>
+    <message>
+        <source>connecting …</source>
+        <translation>verbindet …</translation>
+    </message>
+    <message>
+        <source>busy</source>
+        <translation>belegt</translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>wartet</translation>
+    </message>
+    <message>
+        <source>error</source>
+        <translation>Fehler</translation>
+    </message>
+    <message>
+        <source>not connected</source>
+        <translation>nicht verbunden</translation>
+    </message>
+    <message>
+        <source>Solo needs &quot;My Signal&quot; with a Kiwi switched on.</source>
+        <translation>Solo braucht „Mein Signal“ mit eingeschaltetem Kiwi.</translation>
+    </message>
+    <message>
+        <source>Solo off: the Kiwi stopped delivering audio.</source>
+        <translation>Solo aus: der Kiwi liefert keinen Ton mehr.</translation>
+    </message>
+    <message>
+        <source>Solo needs a connected Kiwi — this one is not delivering audio.</source>
+        <translation>Solo braucht einen verbundenen Kiwi — dieser liefert keinen Ton.</translation>
+    </message>
+    <message>
+        <source>Rename Kiwi</source>
+        <translation>Kiwi umbenennen</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>No slice could be created for this Kiwi.</source>
+        <translation>Für diesen Kiwi ließ sich keine Scheibe anlegen.</translation>
+    </message>
+    <message>
+        <source>This Kiwi carries My Signal — switch that off there.</source>
+        <translation>Dieser Kiwi trägt „Mein Signal“ — dort ausschalten.</translation>
+    </message>
+    <message>
+        <source>Switch a Kiwi's sound on first — otherwise nothing would be heard.</source>
+        <translation>Erst den Ton eines Kiwi einschalten — sonst wäre nichts zu hören.</translation>
+    </message>
+    <message>
+        <source>Radio unmuted: no Kiwi is playing any more.</source>
+        <translation>Radio wieder an: kein Kiwi spielt mehr.</translation>
     </message>
 </context>
 <context>
@@ -5293,6 +5618,14 @@ All custom band/pin mappings will be cleared.</source>
 <context>
     <name>Longpath::PanadapterApplet</name>
     <message>
+        <source>Radio sound on / off (playback only)</source>
+        <translation>Ton des Funkgeräts ein / aus (nur Wiedergabe)</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
         <location filename="../src/gui/PanadapterApplet.cpp" line="507"/>
         <source>Add slice on this pan</source>
         <translation type="unfinished"></translation>
@@ -5539,6 +5872,10 @@ All custom band/pin mappings will be cleared.</source>
 </context>
 <context>
     <name>Longpath::ProfileRail</name>
+    <message>
+        <source>All profiles</source>
+        <translation>Alle Profile</translation>
+    </message>
     <message>
         <location filename="../src/gui/widgets/ProfileRail.cpp" line="294"/>
         <source>Delete profile “%1”</source>
@@ -8154,6 +8491,122 @@ Das bisherige behält seinen Aufbau — wie „Speichern unter“.</translation>
 <context>
     <name>Longpath::KiwiOwnSignalStrip</name>
     <message>
+        <source>KIWI OVERLOADED</source>
+        <translation>KIWI ÜBERSTEUERT</translation>
+    </message>
+    <message>
+        <source>View options of this Kiwi picture</source>
+        <translation>Ansicht dieses Kiwi-Bildes</translation>
+    </message>
+    <message>
+        <source>Kiwi view options</source>
+        <translation>Kiwi-Ansicht</translation>
+    </message>
+    <message>
+        <source>Waterfall speed</source>
+        <translation>Wasserfall-Tempo</translation>
+    </message>
+    <message>
+        <source>Like the Kiwi waterfall window</source>
+        <translation>Wie im Kiwi-Wasserfallfenster</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>Langsam</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>Schnell</translation>
+    </message>
+    <message>
+        <source>Height</source>
+        <translation>Höhe</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Klein</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Mittel</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Groß</translation>
+    </message>
+    <message>
+        <source>Brightness</source>
+        <translation>Helligkeit</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Dunkel</translation>
+    </message>
+    <message>
+        <source>Normal brightness</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Bright</source>
+        <translation>Hell</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Soft</source>
+        <translation>Weich</translation>
+    </message>
+    <message>
+        <source>Normal contrast</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Strong</source>
+        <translation>Kräftig</translation>
+    </message>
+    <message>
+        <source>Coloured waterfall</source>
+        <translation>Farbiger Wasserfall</translation>
+    </message>
+    <message>
+        <source>Spectrum line above the waterfall</source>
+        <translation>Spektrumlinie über dem Wasserfall</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
+        <source>Listen to this Kiwi (audio on / off)</source>
+        <translation>Diesen Kiwi hören (Ton an / aus)</translation>
+    </message>
+    <message>
+        <source>Kiwi sound</source>
+        <translation>Kiwi-Ton</translation>
+    </message>
+    <message>
+        <source>Show a wider frequency range</source>
+        <translation>Größeren Frequenzbereich zeigen</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>Verkleinern</translation>
+    </message>
+    <message>
+        <source>Show a narrower frequency range</source>
+        <translation>Kleineren Frequenzbereich zeigen</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>Vergrößern</translation>
+    </message>
+    <message>
         <source>hears me · %1</source>
         <translation>hört mich · %1</translation>
     </message>
@@ -8199,6 +8652,310 @@ Das bisherige behält seinen Aufbau — wie „Speichern unter“.</translation>
     <message>
         <source>Limit of two hours reached.</source>
         <translation>Obergrenze von zwei Stunden erreicht.</translation>
+    </message>
+</context>
+<context>
+    <name>Longpath::KiwiHearingDialog</name>
+    <message>
+        <source>waiting for a transmission</source>
+        <translation>wartet auf eine Sendung</translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <translation>unbekannt</translation>
+    </message>
+    <message>
+        <source>weak  %1</source>
+        <translation>schwach  %1</translation>
+    </message>
+    <message>
+        <source>hears me  %1</source>
+        <translation>hört mich  %1</translation>
+    </message>
+    <message>
+        <source>hears nothing</source>
+        <translation>hört nichts</translation>
+    </message>
+    <message>
+        <source>Where am I heard</source>
+        <translation>Wo werde ich gehört</translation>
+    </message>
+    <message>
+        <source>Zoom to my Kiwis</source>
+        <translation>Auf meine Kiwis zoomen</translation>
+    </message>
+    <message>
+        <source>Add Kiwi …</source>
+        <translation>Kiwi hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Kiwi</source>
+        <translation>Kiwi</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation>Entfernung</translation>
+    </message>
+    <message>
+        <source>Level</source>
+        <translation>Pegel</translation>
+    </message>
+    <message>
+        <source>Verdict</source>
+        <translation>Urteil</translation>
+    </message>
+    <message>
+        <source>Delay</source>
+        <translation>Verzug</translation>
+    </message>
+    <message>
+        <source>Rec</source>
+        <translation>Aufn.</translation>
+    </message>
+    <message>
+        <source>Where I am heard, per Kiwi</source>
+        <translation>Wo ich gehört werde, je Kiwi</translation>
+    </message>
+    <message>
+        <source>Open another Kiwi to listen along (%1 of %2 places free).</source>
+        <translation>Einen weiteren Kiwi mithören lassen (%1 von %2 Plätzen frei).</translation>
+    </message>
+    <message>
+        <source>All %1 places are taken. Close one to add another.</source>
+        <translation>Alle %1 Plätze sind belegt. Erst einen schließen.</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Aufnehmen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>%1 km</source>
+        <translation>%1 km</translation>
+    </message>
+    <message>
+        <source>delay %1 s</source>
+        <translation>Verzug %1 s</translation>
+    </message>
+    <message>
+        <source>Disconnect this Kiwi.</source>
+        <translation>Diesen Kiwi trennen.</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>No Kiwi listening along yet — add one.</source>
+        <translation>Noch kein Kiwi hört mit — einen hinzufügen.</translation>
+    </message>
+    <message>
+        <source>%1 Kiwis listening along. Transmit to see who hears you.</source>
+        <translation>%1 Kiwis hören mit. Senden, um zu sehen, wer dich hört.</translation>
+    </message>
+    <message>
+        <source>%1 of %2 hear me</source>
+        <translation>%1 von %2 hören mich</translation>
+    </message>
+    <message>
+        <source> · farthest: %1 km</source>
+        <translation> · am weitesten: %1 km</translation>
+    </message>
+</context>
+<context>
+    <name>Longpath::KiwiWorldMap</name>
+    <message>
+        <source>World map of KiwiSDR receivers</source>
+        <translation>Weltkarte der KiwiSDR-Empfänger</translation>
+    </message>
+    <message>
+        <source>Shows where public KiwiSDR receivers are and whether they are free, partly busy, full or not reachable. Hover a dot for details, click it to select the receiver.</source>
+        <translation>Zeigt, wo öffentliche KiwiSDR-Empfänger stehen und ob sie frei, teilweise besetzt, voll oder nicht erreichbar sind. Über einen Punkt fahren für Einzelheiten, anklicken zum Auswählen.</translation>
+    </message>
+    <message>
+        <source>free</source>
+        <translation>frei</translation>
+    </message>
+    <message>
+        <source>partly busy</source>
+        <translation>teilweise besetzt</translation>
+    </message>
+    <message>
+        <source>full</source>
+        <translation>voll</translation>
+    </message>
+    <message>
+        <source>not reachable</source>
+        <translation>nicht erreichbar</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>Vergrößern</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>Verkleinern</translation>
+    </message>
+</context>
+<context>
+    <name>Longpath::KiwiWaterfallStripWidget</name>
+    <message>
+        <source>Speed and level range of the Kiwi waterfalls</source>
+        <translation>Tempo und Pegelbereich der Kiwi-Wasserfälle</translation>
+    </message>
+    <message>
+        <source>Waterfall options</source>
+        <translation>Wasserfall-Optionen</translation>
+    </message>
+    <message>
+        <source>Enlarge this waterfall to the whole window (click again to go back)</source>
+        <translation>Dieses Diagramm auf das ganze Fenster vergrößern (nochmal klicken: zurück)</translation>
+    </message>
+    <message>
+        <source>Enlarge waterfall</source>
+        <translation>Diagramm vergrößern</translation>
+    </message>
+    <message>
+        <source>Remove this waterfall and disconnect the Kiwi</source>
+        <translation>Diesen Wasserfall entfernen und den Kiwi trennen</translation>
+    </message>
+    <message>
+        <source>Remove waterfall</source>
+        <translation>Wasserfall entfernen</translation>
+    </message>
+    <message>
+        <source>Rename …</source>
+        <translation>Umbenennen …</translation>
+    </message>
+    <message>
+        <source>Level range: automatic</source>
+        <translation>Pegelbereich: automatisch</translation>
+    </message>
+    <message>
+        <source>Quiet band (−130 … −80 dBm)</source>
+        <translation>Ruhiges Band (−130 … −80 dBm)</translation>
+    </message>
+    <message>
+        <source>Normal (−130 … −40 dBm)</source>
+        <translation>Normal (−130 … −40 dBm)</translation>
+    </message>
+    <message>
+        <source>Strong signals (−110 … −20 dBm)</source>
+        <translation>Starke Signale (−110 … −20 dBm)</translation>
+    </message>
+    <message>
+        <source>Speed: slow (1 line/s)</source>
+        <translation>Geschwindigkeit: langsam (1 Zeile/s)</translation>
+    </message>
+    <message>
+        <source>Speed: normal (4 lines/s)</source>
+        <translation>Geschwindigkeit: normal (4 Zeilen/s)</translation>
+    </message>
+    <message>
+        <source>Speed: fast (every line)</source>
+        <translation>Geschwindigkeit: schnell (jede Zeile)</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
+        <source>Listen to this Kiwi (audio on / off)</source>
+        <translation>Diesen Kiwi hören (Ton an / aus)</translation>
+    </message>
+    <message>
+        <source>Kiwi sound</source>
+        <translation>Kiwi-Ton</translation>
+    </message>
+    <message>
+        <source>Show a wider frequency range</source>
+        <translation>Größeren Frequenzbereich zeigen</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>Verkleinern</translation>
+    </message>
+    <message>
+        <source>Show a narrower frequency range</source>
+        <translation>Kleineren Frequenzbereich zeigen</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>Vergrößern</translation>
+    </message>
+</context>
+<context>
+    <name>Longpath::KiwiLostOverlay</name>
+    <message>
+        <source>Choose another Kiwi</source>
+        <translation>Anderen Kiwi wählen</translation>
+    </message>
+    <message>
+        <source>Daily limit reached on this Kiwi (%1 min per 24 h)</source>
+        <translation>Tageslimit dieses Kiwi erreicht (%1 min pro 24 h)</translation>
+    </message>
+    <message>
+        <source>Daily limit reached on this Kiwi</source>
+        <translation>Tageslimit dieses Kiwi erreicht</translation>
+    </message>
+    <message>
+        <source>Session time limit reached (%1 min)</source>
+        <translation>Zeitlimit der Sitzung erreicht (%1 min)</translation>
+    </message>
+    <message>
+        <source>Session time limit reached</source>
+        <translation>Zeitlimit der Sitzung erreicht</translation>
+    </message>
+    <message>
+        <source>This Kiwi needs a password</source>
+        <translation>Dieser Kiwi braucht ein Passwort</translation>
+    </message>
+    <message>
+        <source>This Kiwi is still checking access – try again shortly</source>
+        <translation>Dieser Kiwi prüft noch den Zugang – gleich noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi blocks your IP address</source>
+        <translation>Dieser Kiwi sperrt deine IP-Adresse</translation>
+    </message>
+    <message>
+        <source>This Kiwi refuses public access</source>
+        <translation>Dieser Kiwi lässt keinen öffentlichen Zugang zu</translation>
+    </message>
+    <message>
+        <source>This Kiwi is under maintenance – try again later</source>
+        <translation>Dieser Kiwi wird gerade gewartet – später noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi refused access</source>
+        <translation>Dieser Kiwi verweigert den Zugang</translation>
+    </message>
+    <message>
+        <source>This Kiwi is switched off by its operator</source>
+        <translation>Dieser Kiwi ist vom Betreiber abgeschaltet</translation>
+    </message>
+    <message>
+        <source>This Kiwi does not admit programs like Longpath</source>
+        <translation>Dieser Kiwi lässt keine Programme wie Longpath zu</translation>
+    </message>
+    <message>
+        <source>This Kiwi is set up for wideband use only</source>
+        <translation>Dieser Kiwi ist nur für Breitband eingerichtet</translation>
+    </message>
+    <message>
+        <source>This Kiwi is in exclusive use – try again later</source>
+        <translation>Dieser Kiwi ist gerade exklusiv belegt – später noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>This Kiwi redirects elsewhere</source>
+        <translation>Dieser Kiwi leitet anderswohin um</translation>
+    </message>
+    <message>
+        <source>Disconnected by the Kiwi&apos;s operator</source>
+        <translation>Vom Betreiber des Kiwi getrennt</translation>
     </message>
 </context>
 </TS>

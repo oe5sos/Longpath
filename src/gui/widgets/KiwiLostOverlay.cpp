@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Longpath-eigen, kein Port. Siehe KiwiLostOverlay.h.
+//
+//   2026-11-25 — Neu angelegt.
+//   2026-12-01 — reasonTitle(): kurzer Titel aus der Absage des Servers.
+
+#include "gui/widgets/KiwiLostOverlay.h"
+
+#include "gui/StyleConstants.h"
+
+#include <QLabel>
+#include <QPainter>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace Longpath {
+
+KiwiLostOverlay::KiwiLostOverlay(QWidget* parent) : QWidget(parent)
+{
+    setObjectName(QStringLiteral("kiwiLostOverlay"));
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(4, 2, 4, 2);
+    layout->setSpacing(4);
+    layout->addStretch(1);
+
+    m_label = new QLabel(this);
+    m_label->setObjectName(QStringLiteral("kiwiLostTitle"));
+    m_label->setTextFormat(Qt::PlainText);
+    m_label->setAlignment(Qt::AlignCenter);
+    // Schmale Streifen: der Text bricht um, statt abgeschnitten zu werden
+    // oder den Streifen breiter zu zwingen (Betreiber 2026-12-01: „alles
+    // müssen sich immer an die breite grundsätzlich anpassen").
+    m_label->setWordWrap(true);
+    QSizePolicy umbruch(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    umbruch.setHeightForWidth(true);
+    m_label->setSizePolicy(umbruch);
+    m_label->setStyleSheet(QStringLiteral(
+        "QLabel { color: %1; background: transparent; font-size: 13px; font-weight: 600; }")
+            .arg(QString::fromLatin1(Style::kTextPrimary)));
+    layout->addWidget(m_label);
+
+    m_choose = new QPushButton(tr("Choose another Kiwi"), this);
+    m_choose->setObjectName(QStringLiteral("kiwiLostChoose"));
+    m_choose->setCursor(Qt::PointingHandCursor);
+    m_choose->setFixedHeight(22);
+    // Blau ist anfassbar (HAUSSTIL).
+    m_choose->setStyleSheet(QStringLiteral(
+        "QPushButton { color: %1; background: %2; border: 1px solid %3; "
+        "border-radius: 6px; padding: 0 12px; font-size: 11px; }"
+        "QPushButton:hover { border-color: %4; }")
+            .arg(QString::fromLatin1(Style::kTextPrimary),
+                 QString::fromLatin1(Style::kInsetBg),
+                 QString::fromLatin1(Style::kBlueBorder),
+                 QString::fromLatin1(Style::kAccent)));
+    connect(m_choose, &QPushButton::clicked, this, &KiwiLostOverlay::chooseRequested);
+    layout->addWidget(m_choose, 0, Qt::AlignHCenter);
+    layout->addStretch(1);
+
+    hide();
+}
+
+QString KiwiLostOverlay::reasonTitle(const QString& reason, const QString& detail)
+{
+    const qsizetype eq = reason.indexOf(QLatin1Char('='));
+    const QString key = eq >= 0 ? reason.left(eq) : reason;
+    bool numberOk = false;
+    const int number = eq >= 0 ? reason.mid(eq + 1).toInt(&numberOk) : 0;
+    const bool hasNumber = numberOk && number > 0;
+
+    if (key == QLatin1String("ip_limit")) {
+        return hasNumber ? tr("Daily limit reached on this Kiwi (%1 min per 24 h)").arg(number)
+                         : tr("Daily limit reached on this Kiwi");
+    }
+    if (key == QLatin1String("inactivity_timeout")) {
+        return hasNumber ? tr("Session time limit reached (%1 min)").arg(number)
+                         : tr("Session time limit reached");
+    }
+    if (key == QLatin1String("password_timeout")
+        || (key == QLatin1String("badp") && number == 1)) {
+        return tr("This Kiwi needs a password");
+    }
+    if (key == QLatin1String("badp")) {
+        switch (number) {
+        case 2: return tr("This Kiwi is still checking access – try again shortly");
+        case 3: return tr("This Kiwi blocks your IP address");
+        case 5: return tr("This Kiwi refuses public access");
+        case 6: return tr("This Kiwi is under maintenance – try again later");
+        default: return tr("This Kiwi refused access");
+        }
+    }
+    if (key == QLatin1String("down")) {
+        return number == 1 || number == 2
+            ? tr("This Kiwi is under maintenance – try again later")
+            : tr("This Kiwi is switched off by its operator");
+    }
+    if (key == QLatin1String("ext_api")) {
+        return tr("This Kiwi does not admit programs like Longpath");
+    }
+    if (key == QLatin1String("wb_only")) {
+        return tr("This Kiwi is set up for wideband use only");
+    }
+    if (key == QLatin1String("exclusive_use")) {
+        return tr("This Kiwi is in exclusive use – try again later");
+    }
+    if (key == QLatin1String("redirect")) {
+        return tr("This Kiwi redirects elsewhere");
+    }
+    if (key == QLatin1String("kiwi_kick")) {
+        return tr("Disconnected by the Kiwi's operator");
+    }
+
+    // Rueckfall: der Servertext, auf den ersten Satz gekuerzt. Ganz steht
+    // er weiter im Hinweis beim Ueberfahren.
+    QString text = detail.simplified();
+    const qsizetype stop = text.indexOf(QLatin1String(". "));
+    if (stop > 0) { text = text.left(stop + 1); }
+    constexpr qsizetype kMaxChars = 90;
+    if (text.size() > kMaxChars) {
+        qsizetype cut = text.lastIndexOf(QLatin1Char(' '), kMaxChars - 1);
+        if (cut <= 0) { cut = kMaxChars - 1; }
+        text = text.left(cut) + QStringLiteral("…");
+    }
+    return text;
+}
+
+void KiwiLostOverlay::setLost(const QString& title, const QString& detail)
+{
+    m_title = title;
+    m_label->setText(title);
+    setToolTip(detail);
+    setVisible(!title.isEmpty());
+    if (!title.isEmpty()) { raise(); }
+}
+
+void KiwiLostOverlay::paintEvent(QPaintEvent*)
+{
+    QPainter painter(this);
+    QColor dim(Style::hexRole(Style::kAppBg));
+    dim.setAlpha(200);
+    painter.fillRect(rect(), dim);
+}
+
+} // namespace Longpath
