@@ -12,6 +12,7 @@
 #include "models/BakenZugang.h"
 
 #include "core/AudioEngine.h"
+#include "core/CatRigConnection.h"
 #include "models/RadioModel.h"
 
 #include <QPointer>
@@ -32,6 +33,34 @@ BakenZweitZugang bakenZweitZugang(RadioModel* model)
     };
     // flexSendetGerade(): auch die Taste am Mikrofon oder ein anderer Client.
     z.sendet = [m] { return m && (m->mox() || m->flexSendetGerade()); };
+    return z;
+}
+
+BakenAktivZugang bakenAktivZugang(RadioModel* model)
+{
+    const QPointer<RadioModel> m(model);
+    BakenAktivZugang z;
+    z.scheibe = [m]() -> SliceModel* { return m ? m->activeSlice() : nullptr; };
+    z.kannNicht = [m] {
+        // An der FLEX tastet die Mikrofontaste am Geraet vorbei an
+        // Longpath: sie saehe auf der Bakenfrequenz, bevor jemand
+        // zurueckstimmen koennte.
+        if (m && m->istFlexVerbunden()) {
+            return QStringLiteral("On a FLEX use the second receiver");
+        }
+        if (!m || !m->isConnected()) { return QStringLiteral("Radio not connected"); }
+        if (qobject_cast<const CatRigConnection*>(m->connection())) {
+            return QStringLiteral("Not available over CAT");
+        }
+        return QString();
+    };
+    z.abgriff = [m](AudioTapRing* ring, int sliceId) {
+        if (m && m->audioEngine()) { m->audioEngine()->setBakenTap(ring, sliceId); }
+    };
+    z.leihe = [m](int sliceId, std::function<void()> zurueck) {
+        if (m) { m->leiheScheibe(sliceId, std::move(zurueck)); }
+    };
+    z.sendet = [m] { return m && m->mox(); };
     return z;
 }
 

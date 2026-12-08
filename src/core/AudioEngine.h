@@ -248,6 +248,9 @@ public:
     // Sechster Abgriff, fuer den nativen FT8/FT4-Dekoder (2026-10-15).
     std::atomic<AudioTapRing*> m_ft8Tap{nullptr};
     std::atomic<int>           m_ft8TapSlice{-1};
+    // Der Abgriff fuer den Bakenmonitor auf der eigenen Scheibe (2026-12-08).
+    std::atomic<AudioTapRing*> m_bakenTap{nullptr};
+    std::atomic<int>           m_bakenTapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -570,6 +573,9 @@ public:
     /// Fenstern (15 s), CW und RTTY in kurzen Haeppchen — ein
     /// geteilter Ring haette einen Leser zu wenig.
     void setFt8Tap(AudioTapRing* ring, int sliceId);
+    /// Der Bakenmonitor, wenn er die eigene Scheibe benutzt (2026-12-08).
+    /// Eigener Ring, damit er neben CW- und FT8-Dekoder laufen kann.
+    void setBakenTap(AudioTapRing* ring, int sliceId);
 
     /// ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
     ///
@@ -1358,6 +1364,7 @@ private:
     std::atomic<unsigned> m_rttyTapBusy{0};
     std::atomic<unsigned> m_cwTapBusy{0};
     std::atomic<unsigned> m_ft8TapBusy{0};
+    std::atomic<unsigned> m_bakenTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die
     // Platznummer steht im Kennungsfeld, damit derselbe Schreiber

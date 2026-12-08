@@ -365,6 +365,15 @@ public:
     /// Worauf das Lauschband stehen SOLL (Wahlfrequenz), 0 = frei -- anders
     /// als lauschfrequenzHz() nie die (oft spaete) Meldung des Geraets.
     double lauschWunschHz(int platz = 0) const;
+
+    // ── Ausgeliehene Scheibe (Bakenmonitor, 2026-12-08) ───────────────
+    /// Solange eine Scheibe ausgeliehen ist, wird ihr Stand nicht je Band
+    /// gespeichert, und wer senden, das Band wechseln, einen Speicher
+    /// abrufen oder trennen will, holt sie zuerst zurueck.
+    /// `sliceIndex` < 0 gibt die Leihe auf.
+    void leiheScheibe(int sliceIndex, std::function<void()> zurueck);
+    /// Ruft die Scheibe zurueck. true, wenn eine ausgeliehen war.
+    bool holeScheibeZurueck();
     WdspEngine*       wdspEngine()       { return m_wdspEngine; }
 
     /// Phase 3F Sub-Epic F Task 5: per-ADC wideband FFT engine accessor.
@@ -4807,6 +4816,8 @@ private:
 
     // Settings save coalescing
     bool m_settingsSaveScheduled{false};
+    int m_geliehenScheibe{-1};
+    std::function<void()> m_geliehenZurueck;
     // Phase 3P-I-a — dirty flag for AlexController persistence.
     // AlexController::antennaChanged can fire 14× during load(); the
     // flag + scheduleSettingsSave() timer coalesces them into a single

@@ -14,9 +14,20 @@
 
 #include <QtTest/QtTest>
 
+#include "core/AppSettings.h"
 #include "core/BakenEmpfangZweit.h"
+#include "core/ConnectionState.h"
+#include "core/HpsdrModel.h"
+#include "core/P1RadioConnection.h"
+#include "core/MoxController.h"
+#include "core/WdspTypes.h"
+#include "models/BakenEmpfangAktiv.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/MemoryRecord.h"
 
 #include <QDateTime>
+#include <QSignalSpy>
 #include <QTimeZone>
 
 #include <cmath>
@@ -52,6 +63,58 @@ struct Geraet {
     }
 };
 
+// Die eigene Scheibe, mit allem, was der Monitor verstellt, auf "an".
+struct EigeneScheibe {
+    SliceModel s;
+    QString hindernis;
+    bool tx{false};
+    AudioTapRing* ring{nullptr};
+    int geliehen{-1};
+    std::function<void()> zurueck;
+
+    EigeneScheibe()
+    {
+        s.setDspMode(DSPMode::LSB);
+        s.setFrequency(7123000.0);
+        s.setFilter(-2700, -200);
+        s.setActiveNr(NrSlot::NR2);
+        s.setAnfEnabled(true);
+        s.setApfEnabled(true);
+        s.setRitEnabled(true);
+        s.setSsqlEnabled(true);
+        s.setAmsqEnabled(true);
+        s.setFmsqEnabled(true);
+    }
+    BakenAktivZugang zugang()
+    {
+        BakenAktivZugang z;
+        z.scheibe = [this] { return &s; };
+        z.kannNicht = [this] { return hindernis; };
+        z.abgriff = [this](AudioTapRing* r, int) { ring = r; };
+        z.leihe = [this](int id, std::function<void()> f) {
+            geliehen = id;
+            zurueck = std::move(f);
+        };
+        z.sendet = [this] { return tx; };
+        return z;
+    }
+    bool wieVorher() const
+    {
+        return s.dspMode() == DSPMode::LSB && s.frequency() == 7123000.0
+               && s.filterLow() == -2700 && s.filterHigh() == -200
+               && s.activeNr() == NrSlot::NR2 && s.anfEnabled() && s.apfEnabled()
+               && s.ritEnabled() && s.ssqlEnabled() && s.amsqEnabled()
+               && s.fmsqEnabled();
+    }
+};
+
+// Wie in tst_radio_model_band_save_uses_slice_frequency: erst mit einer
+// Verbindung verdrahtet RadioModel die Scheiben (und damit das Speichern).
+class VerbundenP1 final : public P1RadioConnection {
+public:
+    VerbundenP1() { setState(ConnectionState::Connected); }
+};
+
 } // namespace
 
 class TstBakenempfang : public QObject {
@@ -66,6 +129,14 @@ private slots:
     void ablehnungBeendet();
     void trennungBeendet();
     void ganzerWegMitMonitor();
+    void scheibeNichtWennEsNichtGeht();
+    void scheibeWirdGestelltUndKommtZurueck();
+    void scheibeVonHandVerstimmt();
+    void scheibeWirdZurueckgeholt();
+    void scheibeGesperrt();
+    void radioModelHoltVorDemSenden();
+    void radioModelHoltVorBandUndSpeicher();
+    void geliehenWirdNichtJeBandGespeichert();
 };
 
 void TstBakenempfang::ohneZweitenEmpfaengerNicht()
@@ -235,6 +306,177 @@ void TstBakenempfang::ganzerWegMitMonitor()
     monitor.stoppe();
     QCOMPARE(g.wunsch, 0.0);
     QVERIFY(g.ring == nullptr);
+}
+
+void TstBakenempfang::scheibeNichtWennEsNichtGeht()
+{
+    EigeneScheibe g;
+    BakenEmpfangAktiv e(g.zugang());
+    QString warum;
+    g.hindernis = "On a FLEX use the second receiver";
+    QVERIFY(!e.beginne(&warum));
+    QCOMPARE(warum, g.hindernis);
+    g.hindernis.clear();
+    g.s.setLocked(true);
+    QVERIFY(!e.beginne(&warum));
+    g.s.setLocked(false);
+    g.tx = true;
+    QVERIFY(!e.beginne(&warum));
+    QVERIFY(g.wieVorher());
+    QVERIFY(g.ring == nullptr);
+    QVERIFY(!g.zurueck);
+}
+
+void TstBakenempfang::scheibeWirdGestelltUndKommtZurueck()
+{
+    EigeneScheibe g;
+    BakenEmpfangAktiv e(g.zugang());
+    QVERIFY(e.beginne(nullptr));
+    QVERIFY(g.zurueck);
+    QVERIFY(g.ring != nullptr);
+    e.stimme(14100000.0);
+    QCOMPARE(g.s.frequency(), 14098500.0);
+    QCOMPARE(g.s.dspMode(), DSPMode::USB);
+    QCOMPARE(g.s.filterLow(), 800);
+    QCOMPARE(g.s.filterHigh(), 2200);
+    QCOMPARE(g.s.activeNr(), NrSlot::Off);
+    QVERIFY(!g.s.anfEnabled() && !g.s.apfEnabled() && !g.s.ritEnabled());
+    QVERIFY(!g.s.ssqlEnabled() && !g.s.amsqEnabled() && !g.s.fmsqEnabled());
+    QVERIFY(e.abbruchGrund().isEmpty());
+    // Waehrend eines Sendens wird nicht gestimmt.
+    g.tx = true;
+    e.stimme(18110000.0);
+    QCOMPARE(g.s.frequency(), 14098500.0);
+    g.tx = false;
+    e.stimme(18110000.0);
+    QCOMPARE(g.s.frequency(), 18108500.0);
+    e.beende();
+    QVERIFY(g.wieVorher());
+    QVERIFY(g.ring == nullptr);
+    QVERIFY(!g.zurueck);
+}
+
+void TstBakenempfang::scheibeVonHandVerstimmt()
+{
+    EigeneScheibe g;
+    BakenEmpfangAktiv e(g.zugang());
+    QVERIFY(e.beginne(nullptr));
+    e.stimme(14100000.0);
+    g.s.setFrequency(14074000.0);                 // z.B. ein Spot
+    QVERIFY(e.abbruchGrund().contains("retuned"));
+    e.stimme(18110000.0);                         // nicht mehr verstellen
+    QCOMPARE(g.s.frequency(), 14074000.0);
+    e.beende();
+    QCOMPARE(g.s.frequency(), 14074000.0);        // bleibt, wie gewollt
+    QCOMPARE(g.s.dspMode(), DSPMode::LSB);        // der Rest kommt zurueck
+    QCOMPARE(g.s.filterLow(), -2700);
+    QCOMPARE(g.s.activeNr(), NrSlot::NR2);
+}
+
+void TstBakenempfang::scheibeWirdZurueckgeholt()
+{
+    EigeneScheibe g;
+    BakenEmpfangAktiv e(g.zugang());
+    QVERIFY(e.beginne(nullptr));
+    e.stimme(14100000.0);
+    const auto zurueck = g.zurueck;
+    zurueck();
+    QVERIFY(g.wieVorher());
+    QVERIFY(!e.abbruchGrund().isEmpty());
+    g.s.setFrequency(7040000.0);
+    e.beende();                                   // nichts zweites Mal
+    QCOMPARE(g.s.frequency(), 7040000.0);
+}
+
+void TstBakenempfang::scheibeGesperrt()
+{
+    EigeneScheibe g;
+    BakenEmpfangAktiv e(g.zugang());
+    QVERIFY(e.beginne(nullptr));
+    e.stimme(14100000.0);
+    g.s.setLocked(true);
+    QVERIFY(!e.abbruchGrund().isEmpty());
+    e.beende();
+    QCOMPARE(g.s.frequency(), 7123000.0);
+    QVERIFY(g.s.locked());
+}
+
+void TstBakenempfang::radioModelHoltVorDemSenden()
+{
+    RadioModel m;
+    QVERIFY(m.moxController() != nullptr);
+    m.installBandPlanMoxCheckForTest();
+    int geholt = 0;
+    QSignalSpy abgewiesen(m.moxController(), &MoxController::moxRejected);
+    QSignalSpy tune(&m, &RadioModel::tuneRefused);
+
+    m.leiheScheibe(0, [&geholt] { ++geholt; });
+    // Nur fragen (so macht es FT8) holt nichts zurueck.
+    QVERIFY(m.moxController()->txRefusalReason().contains("Beacon monitor"));
+    QCOMPARE(geholt, 0);
+    m.setMox(true);
+    QCOMPARE(geholt, 1);
+    QVERIFY(!m.mox());
+    QCOMPARE(abgewiesen.count(), 1);
+    QVERIFY(abgewiesen.at(0).at(0).toString().contains("Beacon monitor"));
+
+    m.leiheScheibe(0, [&geholt] { ++geholt; });
+    m.moxController()->setMox(true);              // Mikrofontaste: ohne RadioModel
+    QCOMPARE(geholt, 2);
+    QVERIFY(!m.mox());
+
+    m.leiheScheibe(0, [&geholt] { ++geholt; });
+    m.setTune(true);
+    QCOMPARE(geholt, 3);
+    QVERIFY(!m.mox());
+    QCOMPARE(tune.count(), 1);
+    QVERIFY(tune.at(0).at(0).toString().contains("Beacon monitor"));
+
+    QVERIFY(!m.holeScheibeZurueck());
+}
+
+void TstBakenempfang::radioModelHoltVorBandUndSpeicher()
+{
+    RadioModel m;
+    int geholt = 0;
+    auto leihe = [&m, &geholt] { m.leiheScheibe(0, [&geholt] { ++geholt; }); };
+    leihe();
+    m.onBandButtonClicked(Band::Band20m);
+    QCOMPARE(geholt, 1);
+    leihe();
+    m.recallMemory(MemoryRecord{});
+    QCOMPARE(geholt, 2);
+    leihe();
+    m.memoryQuickRestore();
+    QCOMPARE(geholt, 3);
+}
+
+void TstBakenempfang::geliehenWirdNichtJeBandGespeichert()
+{
+    AppSettings::instance().clear();
+    VerbundenP1 verbindung;
+    verbindung.setBoardForTest(HPSDRHW::HermesII);
+    RadioModel m;
+    m.configureStreamPool(5, 5, 192000);
+    m.injectConnectionForTest(&verbindung);
+    m.addSlice();
+    m.setActiveSlice(0);
+    SliceModel* s = m.activeSlice();
+    QVERIFY(s != nullptr);
+    s->setFrequency(14150000.0);
+    s->setFrequency(14253000.0);                  // sicher eine Aenderung
+    m.flushPendingSettingsSave();                 // 20 m: 14,253
+    QVERIFY(s->hasSettingsFor(Band::Band20m));    // sonst prueft der Fall nichts
+
+    m.leiheScheibe(s->sliceIndex(), [] {});
+    s->setFrequency(14098500.0);
+    m.flushPendingSettingsSave();                 // darf nicht ankommen
+    m.leiheScheibe(-1, {});
+
+    s->setFrequency(14300000.0);                  // ohne Speichern weg ...
+    s->restoreFromSettingsForBandChange(Band::Band20m);
+    QCOMPARE(s->frequency(), 14253000.0);         // ... und wieder her
+    m.injectConnectionForTest(nullptr);
 }
 
 QTEST_GUILESS_MAIN(TstBakenempfang)

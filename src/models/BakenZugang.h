@@ -16,6 +16,7 @@
 // =================================================================
 
 #include "core/BakenEmpfangZweit.h"
+#include "models/BakenEmpfangAktiv.h"
 
 namespace Longpath {
 
@@ -23,5 +24,8 @@ class RadioModel;
 
 /// Zugang zum zweiten Empfaenger (FLEX-Lauschscheibe, Platz 0).
 BakenZweitZugang bakenZweitZugang(RadioModel* model);
+
+/// Zugang zur aktiven Scheibe (nicht an der FLEX, nicht ueber CAT).
+BakenAktivZugang bakenAktivZugang(RadioModel* model);
 
 } // namespace Longpath

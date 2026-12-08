@@ -962,6 +962,12 @@ RadioModel::RadioModel(QObject* parent)
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
 
+    // Jeder abgewiesene Sendewunsch holt eine ausgeliehene Scheibe zurueck
+    // (Bakenmonitor, 2026-12-08): gesendet wird erst beim naechsten Druck,
+    // wenn die alte Frequenz sicher wieder steht.
+    connect(m_moxController, &MoxController::moxRejected, this,
+            [this](const QString&) { holeScheibeZurueck(); });
+
     // ── Sprachspeicher: Senden und Aufnehmen (2026-11-10) ───────────
     //
     // Der Spieler kennt weder Router noch MoxController; er bekommt
@@ -7155,6 +7161,8 @@ void RadioModel::richteSeitenbandAus(SliceModel* slice, Band band)
 
 void RadioModel::onBandButtonClicked(Band band)
 {
+    holeScheibeZurueck();   // sonst landete die Bake im Bandspeicher
+
     SliceModel* slice = activeSlice();
     if (!slice) {
         // Nicht mehr stumm (2026-10-22). Das Schweigen hier hat einen
@@ -10236,6 +10244,24 @@ double RadioModel::lauschfrequenzHz(int platz) const
 double RadioModel::lauschWunschHz(int platz) const
 {
     return m_flexLausch ? m_flexLausch->gewuenschteFrequenzHz(platz) : 0.0;
+}
+
+void RadioModel::leiheScheibe(int sliceIndex, std::function<void()> zurueck)
+{
+    m_geliehenScheibe = sliceIndex;
+    m_geliehenZurueck = sliceIndex < 0 ? std::function<void()>{} : std::move(zurueck);
+}
+
+bool RadioModel::holeScheibeZurueck()
+{
+    if (m_geliehenScheibe < 0 || !m_geliehenZurueck) {
+        return false;
+    }
+    // Kopie: der Rueckruf gibt die Leihe auf, waehrend er laeuft.
+    const std::function<void()> zurueck = m_geliehenZurueck;
+    zurueck();
+    leiheScheibe(-1, {});
+    return true;
 }
 
 void RadioModel::applyFlexAudioSetup()
@@ -14327,6 +14353,15 @@ void RadioModel::installBandPlanMoxCheck()
     }
 
     m_moxController->setMoxCheck([this]() -> safety::BandPlanGuard::MoxCheckResult {
+        // Der Bakenmonitor hat die Scheibe auf eine Bakenfrequenz gestellt:
+        // jetzt nicht senden.  Zurueckgeholt wird sie erst bei einem echten
+        // Sendewunsch (moxRejected, siehe Konstruktor) -- diese Pruefung
+        // wird auch nur gefragt (txRefusalReason), und das darf nichts
+        // veraendern (2026-12-08).
+        if (m_geliehenScheibe >= 0) {
+            return {false, QStringLiteral(
+                "Beacon monitor is using this slice. Press again to transmit.")};
+        }
         // Ein Geraet hinter CAT sendet an seiner eigenen Taste. Die
         // Verbindung koennte ohnehin nicht tasten (CatRigConnection::
         // setMox ist leer); hier bekommt der Betreiber den Grund zu sehen,
@@ -17015,7 +17050,9 @@ void RadioModel::flushPendingSettingsSave()
 // see the antennaChanged / blockTxChanged handlers in wireSliceSignals.
 void RadioModel::saveSliceState(SliceModel* slice)
 {
-    if (slice) {
+    // Eine ausgeliehene Scheibe steht auf einer Bakenfrequenz; das ist
+    // nicht, was der Betreiber auf diesem Band zuletzt hatte.
+    if (slice && slice->sliceIndex() != m_geliehenScheibe) {
         // Compute the band fresh from THIS slice's own current frequency,
         // never from m_lastBand -- that field is shared across every
         // slice's frequencyChanged handler (wireSliceSignals connects it
@@ -17096,6 +17133,8 @@ void RadioModel::beendeCatBetrieb()
 
 void RadioModel::teardownConnection()
 {
+    holeScheibeZurueck();
+
     beendeCatBetrieb();
 
     if (!m_connection) {
@@ -18145,6 +18184,13 @@ void RadioModel::setTune(bool on)
     //     a setTxDisplayMode() setter.  The save/restore slots remain below
     //     as named comments so the H.3 author knows exactly where to plug in.
 
+    // Vor allem, was TUNE selbst umstellt (Betriebsart, Leistung): sonst
+    // merkte es sich den Stand der Bake als "vorher" (2026-12-08).
+    if (on && holeScheibeZurueck()) {
+        emit tuneRefused(QStringLiteral("Beacon monitor stopped. Press TUNE again."));
+        return;
+    }
+
     if (on) {
         // ── Power-on guard ─────────────────────────────────────────────────────
         // Cite: console.cs:29983-29991 [v2.10.3.13].
@@ -18813,6 +18859,7 @@ MemoryRecord RadioModel::captureMemory() const
 //   }
 void RadioModel::recallMemory(const MemoryRecord& record)
 {
+    holeScheibeZurueck();
     SliceModel* slice = m_activeSlice;
     if (!slice) { return; }
 
@@ -18883,6 +18930,7 @@ void RadioModel::memoryQuickSave()
 //   }
 void RadioModel::memoryQuickRestore()
 {
+    holeScheibeZurueck();
     SliceModel* slice = m_activeSlice;
     if (!slice || !m_quickSaveValid) { return; }
     slice->setDspMode(m_quickSaveMode);
