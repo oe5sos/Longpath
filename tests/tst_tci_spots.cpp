@@ -68,7 +68,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -328,6 +328,28 @@ private slots:
         // Das Komma im Land ist kein Trennzeichen.
         QCOMPARE(zeilenMit(QStringLiteral("log_worked_ist:")).first(),
                  QStringLiteral("log_worked_ist:JA1ABC,1,0,1,0,3,2026-11-30,Japan Honshu,\U0001F1EF\U0001F1F5;"));
+        TciServer::setRemoteToken(QString());
+    }
+
+    void rotorZieleWieDasMenue()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        AppSettings& st = AppSettings::instance();
+        st.setValue(QStringLiteral("RotorPreset1Label"), QStringLiteral("JA, kurz"));
+        st.setValue(QStringLiteral("RotorPreset1Deg"), QStringLiteral("40"));
+        st.setValue(QStringLiteral("RotorPreset3Deg"), QStringLiteral("270"));
+        st.setValue(QStringLiteral("RotorParkDeg"), QStringLiteral("180"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("rotor_ziele:;"));
+        QVERIFY(warteAuf(QStringLiteral("rotor_ziele_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("rotor_ziele_ist:")).first(),
+                 QStringLiteral("rotor_ziele_ist:JA kurz,40,,,,270,,,180;"));
+        for (const char* k : {"RotorPreset1Label", "RotorPreset1Deg", "RotorPreset3Deg", "RotorParkDeg"}) {
+            st.remove(QString::fromLatin1(k));
+        }
         TciServer::setRemoteToken(QString());
     }
 

@@ -3930,6 +3930,33 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Gelernte Rotorziele (2026-12-08) ───────────────────────────────
+        //
+        //     rotor_ziele:;  -> rotor_ziele_ist:<name1>,<grad1>,...,<name4>,
+        //                        <grad4>,<park>;
+        //
+        // Die vier Ziele und Park aus dem Rechtsklick-Menue des Rotor/Log-
+        // Panels (RotorLogbookPanel::buildAimMenu, RotorPreset%1Label/Deg,
+        // RotorParkDeg). Leer = nicht gelernt. Nur lesen -- gelernt wird
+        // weiter am Mac; gedreht nur ueber `rotor_to:` mit seiner Freigabe.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("rotor_ziele"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("rotor_ziele:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                AppSettings& st = AppSettings::instance();
+                QStringList f;
+                for (int i = 1; i <= 4; ++i) {
+                    f << TciFeld::sicher(st.value(QStringLiteral("RotorPreset%1Label").arg(i), QString{}).toString(), 40)
+                      << TciFeld::sicher(st.value(QStringLiteral("RotorPreset%1Deg").arg(i), QString{}).toString(), 8);
+                }
+                f << TciFeld::sicher(st.value(QStringLiteral("RotorParkDeg"), QString{}).toString(), 8);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("rotor_ziele_ist:%1;").arg(f.join(QLatin1Char(','))));
+                return;
+            }
+        }
+
         {
             const QString t = trimmed;
             if (t.startsWith(QStringLiteral("rotor_peilung:"), Qt::CaseInsensitive)) {
