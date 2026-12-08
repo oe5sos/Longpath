@@ -27,6 +27,9 @@
 //
 // Die Uhr ist austauschbar; der Pruefstand laesst die Zeit springen.
 //
+// Eine Messung rechnet rund 50 ms -- in einem eigenen Faden, damit der
+// Wasserfall nicht alle zehn Sekunden stockt.
+//
 // =================================================================
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
@@ -45,6 +48,7 @@
 #include <optional>
 #include <vector>
 
+class QThread;
 class QTimer;
 
 namespace Longpath {
@@ -65,6 +69,9 @@ public:
     /// Neuen Ton abholen: Mono, 48 kHz. Gibt die Anzahl zurueck.
     virtual int liesTon(float* mono, int hoechstens) = 0;
     virtual bool sendet() const = 0;
+    /// Nicht leer, sobald der Empfaenger verloren ging (getrennt, von
+    /// anderem belegt): dann beendet sich der Monitor mit diesem Grund.
+    virtual QString abbruchGrund() const { return {}; }
     /// Alles wieder so stellen, wie es vorher war.
     virtual void beende() = 0;
 };
@@ -105,6 +112,10 @@ public:
     /// Nicht besitzend. Nur umstellen, solange der Monitor steht.
     void setEmpfang(BakenEmpfang* empfang);
 
+    /// Im Betrieb rechnet die Messung in einem eigenen Faden; der
+    /// Pruefstand kann sie sofort rechnen lassen.
+    void setImHintergrund(bool an) { m_imHintergrund = an; }
+
     void setBandWahl(int band);
     int bandWahl() const { return m_bandWahl; }
 
@@ -130,6 +141,8 @@ signals:
     void zustandGeaendert();
     void abgestimmt(int band);
     void gemessen(int bake, int band);
+    /// Der Monitor hat sich selbst beendet.
+    void abgebrochen(const QString& grund);
 
 private:
     struct Slot {
@@ -143,7 +156,10 @@ private:
     void stimmeAuf(int band);
     void holeTon(qint64 utcMs);
     void werteAus(const Slot& slot);
+    void uebernimm(Messung m);
 
+    bool m_imHintergrund{true};
+    std::vector<QThread*> m_rechner;
     std::function<qint64()> m_uhr;
     BakenEmpfang* m_empfang{nullptr};
     QTimer* m_takt{nullptr};

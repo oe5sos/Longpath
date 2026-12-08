@@ -18,6 +18,7 @@
 #include "core/Bakenplan.h"
 
 #include <QDateTime>
+#include <QSignalSpy>
 #include <QTimeZone>
 
 #include <cmath>
@@ -39,6 +40,7 @@ public:
     bool tx{false};
     bool stumm{false};
     bool nimmtNicht{false};
+    QString verloren;
 
     int beginnAnzahl{0};
     int endeAnzahl{0};
@@ -61,6 +63,7 @@ public:
     }
     double tonHz() const override { return 1000.0; }
     bool sendet() const override { return tx; }
+    QString abbruchGrund() const override { return verloren; }
     void beende() override { ++endeAnzahl; }
 
     int liesTon(float* mono, int hoechstens) override
@@ -145,6 +148,7 @@ struct Stand {
         empfang.uhr = &uhr;
         monitor.setUhr([this] { return uhr; });
         monitor.setEmpfang(&empfang);
+        monitor.setImHintergrund(false);   // Ergebnis sofort, ohne Faden
     }
     void laufe(qint64 ms)
     {
@@ -171,6 +175,9 @@ private slots:
     void ohneTonKeineAussage();
     void tonLueckeVerschiebtNichtsDanach();
     void startAblehnen();
+    void empfaengerVerlorenBeendet();
+    void rechnetImHintergrund();
+    void verschwindetWaehrendDerRechnung();
 };
 
 void TstBakenmonitor::misstDieBakenDerReiheNach()
@@ -346,6 +353,57 @@ void TstBakenmonitor::startAblehnen()
     QVERIFY(!s.monitor.starte(&warum));
     QCOMPARE(warum, QStringLiteral("belegt"));
     QVERIFY(s.empfang.gestimmt.isEmpty());
+}
+
+void TstBakenmonitor::empfaengerVerlorenBeendet()
+{
+    Stand s;
+    QVERIFY(s.monitor.starte());
+    QSignalSpy abbruch(&s.monitor, &Bakenmonitor::abgebrochen);
+    s.laufe(5000);
+    s.empfang.verloren = QStringLiteral("weg");
+    s.laufe(1000);
+    QVERIFY(!s.monitor.laeuft());
+    QCOMPARE(abbruch.size(), 1);
+    QCOMPARE(abbruch.first().first().toString(), QStringLiteral("weg"));
+    QCOMPARE(s.empfang.endeAnzahl, 1);
+}
+
+void TstBakenmonitor::rechnetImHintergrund()
+{
+    Stand s;
+    s.monitor.setImHintergrund(true);
+    s.empfang.hoerbar = {{"4U1UN", 25.0}, {"VE8AT", 25.0}};
+    QSignalSpy gemessen(&s.monitor, &Bakenmonitor::gemessen);
+    QVERIFY(s.monitor.starte());
+    s.laufe(22000);
+    // Zwei Slots sind abgeschickt; ihre Ergebnisse kommen erst ueber die
+    // Ereignisschleife.
+    QCOMPARE(gemessen.size(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(gemessen.size(), 2, 30000);
+    const auto* m = s.monitor.letzte(s.bake("VE8AT"), 0);
+    QVERIFY(m != nullptr);
+    QCOMPARE(m->ergebnis.befund, Befund::Gehoert);
+    QCOMPARE(m->grund, Ohne::Keiner);
+}
+
+void TstBakenmonitor::verschwindetWaehrendDerRechnung()
+{
+    Nachbildung n;
+    qint64 uhr = zeit(12, 0, 0);
+    n.uhr = &uhr;
+    {
+        Bakenmonitor m;
+        m.setUhr([&uhr] { return uhr; });
+        m.setEmpfang(&n);
+        QVERIFY(m.starte());
+        for (int i = 0; i < 12000 / Bakenmonitor::kTaktMs; ++i) {
+            uhr += Bakenmonitor::kTaktMs;
+            m.tick();
+        }
+    }   // Zerstoeren wartet auf den Faden; nichts greift ins Leere.
+    QCoreApplication::processEvents();
+    QCOMPARE(n.endeAnzahl, 1);
 }
 
 QTEST_GUILESS_MAIN(TstBakenmonitor)

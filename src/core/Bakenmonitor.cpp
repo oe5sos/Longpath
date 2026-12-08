@@ -13,9 +13,11 @@
 #include "core/Bakenmonitor.h"
 
 #include <QDateTime>
+#include <QThread>
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
 
 namespace Longpath {
 
@@ -40,6 +42,10 @@ Bakenmonitor::Bakenmonitor(QObject* parent)
 Bakenmonitor::~Bakenmonitor()
 {
     stoppe();
+    for (QThread* rechner : m_rechner) {
+        rechner->wait();
+        delete rechner;
+    }
 }
 
 void Bakenmonitor::setUhr(std::function<qint64()> utcMs)
@@ -168,6 +174,12 @@ void Bakenmonitor::holeTon(qint64 utcMs)
 void Bakenmonitor::tick()
 {
     if (!m_laeuft) { return; }
+    const QString verloren = m_empfang->abbruchGrund();
+    if (!verloren.isEmpty()) {
+        stoppe();
+        emit abgebrochen(verloren);
+        return;
+    }
     const qint64 t = jetzt();
     const bool sendet = m_empfang->sendet();
     holeTon(t);
@@ -221,12 +233,42 @@ void Bakenmonitor::werteAus(const Slot& slot)
             auftrag.call = QString::fromLatin1(
                 Bakenplan::baken()[static_cast<size_t>(m.bake)].call);
             auftrag.tonHz = m_empfang->tonHz();
-            m.ergebnis = Bakenmessung::messe(m_ton.data() + von,
-                                             static_cast<int>(bis - von), auftrag);
+            std::vector<float> stueck(m_ton.begin() + von, m_ton.begin() + bis);
+            if (!m_imHintergrund) {
+                m.ergebnis = Bakenmessung::messe(
+                    stueck.data(), static_cast<int>(stueck.size()), auftrag);
+                uebernimm(m);
+                return;
+            }
+            // Der Faden bekommt nur Kopien und fasst `this` nicht an.
+            auto ergebnis = std::make_shared<Bakenmessung::Ergebnis>();
+            QThread* rechner = QThread::create(
+                [stueck = std::move(stueck), auftrag, ergebnis]() {
+                    *ergebnis = Bakenmessung::messe(
+                        stueck.data(), static_cast<int>(stueck.size()), auftrag);
+                });
+            m_rechner.push_back(rechner);
+            connect(rechner, &QThread::finished, this,
+                    [this, rechner, ergebnis, m]() mutable {
+                std::erase(m_rechner, rechner);
+                rechner->wait();
+                rechner->deleteLater();
+                if (!m_laeuft) { return; }
+                m.ergebnis = *ergebnis;
+                uebernimm(m);
+            });
+            rechner->start();
+            return;
         }
-        if (m.ergebnis.befund == Bakenmessung::Befund::OhneDaten) {
-            m.grund = OhneGrund::KeinTon;
-        }
+    }
+    uebernimm(m);
+}
+
+void Bakenmonitor::uebernimm(Messung m)
+{
+    if (m.grund == OhneGrund::Keiner
+        && m.ergebnis.befund == Bakenmessung::Befund::OhneDaten) {
+        m.grund = OhneGrund::KeinTon;
     }
 
     // „Keine Messung" verdraengt keine fruehere echte Messung.
