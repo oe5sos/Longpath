@@ -6534,6 +6534,7 @@ longpath_add_test(tst_beam_heading)
 longpath_add_test(tst_bakenmessung)
 longpath_add_test(tst_bakenmonitor)
 longpath_add_test(tst_bakenempfang)
+longpath_add_test(tst_bakenansicht)
 
 # -- Is this contact confirmed? "Non-empty means yes" would read a QSL
 #    you REQUESTED as one you received --

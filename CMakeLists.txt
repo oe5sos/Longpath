@@ -575,6 +575,8 @@ set(CORE_SOURCES
     src/core/Bakenmessung.cpp
     src/core/Bakenmonitor.cpp
     src/core/BakenEmpfangZweit.cpp
+    src/core/BakenStatus.cpp
+    src/core/BakenAnsicht.cpp
     src/models/BakenZugang.cpp
     src/models/BakenEmpfangAktiv.cpp
     src/core/BoardCapabilities.cpp
