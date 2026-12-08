@@ -4213,7 +4213,8 @@ function zeichneFt8() {
     `<b>${x.ruf}</b><span class="ft8M">${x.mode}</span>` +
     (mitText ? `<span class="ft8Db">${x.snr === null ? '' : x.snr}</span>` +
       (mitDt ? `<span class="ft8Dt">${dtText(x.dt)}</span>` : '') +
-      `<span class="ft8N">${escT(x.nachricht || x.ruf)}</span>` : '') +
+      // Ft8Applet::zeilentext: Nachricht auf 19 Zeichen, zwei Luft, Land.
+      `<span class="ft8N">${escT(x.land ? (x.nachricht || x.ruf).padEnd(19) + '  ' + x.land : (x.nachricht || x.ruf))}</span>` : '') +
     `<span class="ft8Df">${dfText(x.df)}</span>` +
     `<span class="ft8A"></span>` +
     // Notebook (Runde 36): Spalten wie Ft8Applet — UTC und Freq (Tonabstand

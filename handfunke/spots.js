@@ -49,6 +49,8 @@ export function spotLesen(args) {
     // schicken sie nicht: neuesGrid false, sendeTon null.
     neuesGrid: (args[12] || '').trim() === '1',
     sendeTon: (() => { const t = parseInt(args[13], 10); return isNaN(t) ? null : t; })(),
+    // Feld 15 (2026-12-08): Land des Absenders (cty.dat, Ft8Applet::landFuer).
+    land: (args[14] || '').trim(),
     nr, hz, ruf,
     mode:   (args[3] || '').trim().toUpperCase(),
     quelle: (args[4] || '').trim().toUpperCase(),
@@ -201,7 +203,7 @@ export function ft8Liste(zeilen, dialHz) {
     const nachricht = k.toUpperCase().startsWith(z.mode + ' ') ? k.slice(z.mode.length + 1) : k;
     je.set(z.ruf, {
       snr: z.snr ?? null, dt: z.dt ?? null, nachricht, farbe: z.farbe || null, anMich: !!z.anMich,
-      neuesGrid: !!z.neuesGrid, sendeTon: z.sendeTon ?? null,
+      neuesGrid: !!z.neuesGrid, sendeTon: z.sendeTon ?? null, land: z.land || '',
       ruf: z.ruf, hz: z.hz, mode: z.mode, alterSek: z.alterSek || 0,
       df: dialHz > 0 ? z.hz - dialHz : null,
     });

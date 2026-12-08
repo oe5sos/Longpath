@@ -57,6 +57,8 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   await warte(300);
   pruefe('My freq: 50 Hz um 1600 + an mich', rufe() === 'DL3XYZ OK1ABC', rufe());
   pille('alles'); await warte(300);
+  const jaN = document.querySelector('#ft8Liste .ft8Z[data-ruf="JA1QRS"] .ft8N');
+  pruefe('Land hinter der Nachricht (Feld 15)', !!jaN && /^CQ JA1QRS PM95 {7}Japan$/.test(jaN.textContent), jaN ? JSON.stringify(jaN.textContent) : 'fehlt');
   pruefe('All zeigt wieder alle', document.querySelectorAll('#ft8Liste .ft8Z').length === n0);
 }
 if (q.get('ft8') === '1') {

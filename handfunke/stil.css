@@ -2824,3 +2824,9 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
 @media (min-width: 900px){
   body.nb #ft8Feld #ft8Anzahl{display:none}
 }
+
+/* Runde 121: das Land hinter der Nachricht (spot_zeile Feld 15), mit den
+   Leerzeichen von zeilentext -- also kein Zusammenziehen. */
+@media (min-width: 900px){
+  body.nb #ft8Feld.mitText .ft8Z .ft8N{white-space:pre}
+}

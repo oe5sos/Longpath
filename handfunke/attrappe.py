@@ -165,6 +165,8 @@ FT8_DT = {'EA7KLM': '0.2', 'DL3XYZ': '-0.4', 'JA1QRS': '1.3', 'OK1ABC': '0.0'}
 # 50 Hz von „My freq", sonst keiner -- DL3XYZ kommt als „an mich" durch.
 FT8_NEUES_GRID = {'JA1QRS', 'W1AW'}
 FT8_SENDETON = 1600
+# Feld 15: Land des Absenders (cty.dat), nur bei eigenen Funden mit Nachricht.
+FT8_LAND = {'EA7KLM': 'Spain', 'DL3XYZ': 'Fed. Rep. of Germany', 'JA1QRS': 'Japan', 'OK1ABC': 'Czech Republic'}
 SPOT_VORRAT = [
     (-18000, 'OE3AAA', 'CW',   'CLUSTER',   30),
     ( -2300, 'DL1BBB', 'SSB',  'CLUSTER',  240),
@@ -683,7 +685,8 @@ class Verbindung(threading.Thread):
                        f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"},'
                        f'{1 if "OE5SOS" in kom.split() else 0},'
                        f'{FT8_DT.get(ruf, "")},'
-                       f'{1 if ruf in FT8_NEUES_GRID else 0},{FT8_SENDETON}') + ';')
+                       f'{1 if ruf in FT8_NEUES_GRID else 0},{FT8_SENDETON},'
+                       f'{FT8_LAND.get(ruf, "") if kom else ""}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')

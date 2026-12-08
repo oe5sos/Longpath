@@ -57,6 +57,7 @@ pruefe('Alter in min', alterText(130) === '2 min');
   const alt = spotLesen('0,14074350,EA1AAA,FT8,LONGPATH,40'.split(','));
   pruefe('aeltere Fassung: kein Grid, kein Sendeton', alt.neuesGrid === false && alt.sendeTon === null);
   const l2 = ft8Liste([s14], 14074000);
+  pruefe('Feld 15 Land', spotLesen([...m, 'Japan']).land === 'Japan' && s14.land === '');
   pruefe('ft8Liste reicht beides durch', l2[0].neuesGrid === true && l2[0].sendeTon === 1230 && l2[0].df === 1230);
 }
 
