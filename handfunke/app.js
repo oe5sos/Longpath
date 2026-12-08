@@ -3246,6 +3246,7 @@ link.addEventListener('audio', (e) => {
   if (e.detail.receiver === state.trx || e.detail.receiver === undefined) {
     const r = e.detail.rate >= 8000 && e.detail.rate <= 96000 ? e.detail.rate : state.audioRate;
     ft8Lokal.ton12k(e.detail.vals, r, e.detail.channels || 1);
+    ft8WfSpeisen(e.detail.vals, r, e.detail.channels || 1);
   }
   if (!state.node) return;
   // Kanalzahl aus dem Rahmen ableiten, nicht raten: wir bitten um mono, aber
@@ -4343,6 +4344,134 @@ function zeichneFt8() {
 }
 link.addEventListener('spotsende', () => { ft8Abruf = performance.now(); zeichneFt8(); });
 link.addEventListener('ft8status', () => zeichneFt8());
+// ── Der FT8-Wasserfall wie Ft8Wasserfall (R140) ────────────────────────
+//
+// 0-3000 Hz, 4096 Punkte Hann, je Spalte die Spitze, Boden = 20-%-Quantil,
+// 45 dB Spanne; oben ein Drittel Spektrum in kAmberText, darunter 120
+// Zeilen Wasserfall in der Farbe des Mac (Rot 1.6v, Gruen 1.2v*170, Blau
+// 70v). Die gruene Marke ist der Sendeton -- nur gezeigt: ein Klick setzt
+// hier nichts, die App sendet nicht. Der Knopf „Waterfall" merkt sich die
+// Wahl (Vorgabe an, wie Ft8/Wasserfall).
+const F8WF_N = 4096, F8WF_ZEILEN = 120, F8WF_MAX_HZ = 3000;
+let ft8WfAn = (() => { try { return localStorage.getItem('handfunke.ft8Wf') !== '0'; } catch (e) { return true; } })();
+const ft8Wf = { sammler: new Float32Array(F8WF_N), gefuellt: 0, rate: 12000, zuletzt: 0, bild: null, spektrum: null };
+const f8wfHann = (() => { const w = new Float32Array(F8WF_N); for (let i = 0; i < F8WF_N; i++) { w[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (F8WF_N - 1))); } return w; })();
+function f8wfFft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) { j ^= bit; }
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const ur = re[i + k], ui = im[i + k];
+        const vr = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci;
+        const vi = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+        re[i + k] = ur + vr; im[i + k] = ui + vi;
+        re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+function ft8WfSpeisen(vals, rate, kanaele) {
+  const cv = $('ft8Wf');
+  if (!cv || cv.hidden || !vals) { return; }
+  ft8Wf.rate = rate;
+  const k = Math.max(1, kanaele | 0), n = Math.floor(vals.length / k);
+  const s = ft8Wf.sammler;
+  if (n >= F8WF_N) { for (let i = 0; i < F8WF_N; i++) { s[i] = vals[(n - F8WF_N + i) * k]; } }
+  else { s.copyWithin(0, n); for (let i = 0; i < n; i++) { s[F8WF_N - n + i] = vals[i * k]; } }
+  ft8Wf.gefuellt = Math.min(F8WF_N, ft8Wf.gefuellt + n);
+  const jetzt = performance.now();
+  if (ft8Wf.gefuellt < F8WF_N || jetzt - ft8Wf.zuletzt < 60) { return; }
+  ft8Wf.zuletzt = jetzt;
+  ft8WfRechnen(cv);
+}
+function ft8WfRechnen(cv) {
+  const breite = Math.max(1, Math.round(cv.clientWidth * (window.devicePixelRatio || 1)));
+  const re = new Float32Array(F8WF_N), im = new Float32Array(F8WF_N);
+  for (let i = 0; i < F8WF_N; i++) { re[i] = ft8Wf.sammler[i] * f8wfHann[i]; }
+  f8wfFft(re, im);
+  const hzJeBin = ft8Wf.rate / F8WF_N, roh = new Float64Array(breite);
+  for (let x = 0; x < breite; x++) {
+    const von = Math.max(0, Math.floor((F8WF_MAX_HZ * x / breite) / hzJeBin));
+    const bis = Math.min(F8WF_N / 2, Math.floor((F8WF_MAX_HZ * (x + 1) / breite) / hzJeBin) + 1);
+    let spitze = 0;
+    for (let b = von; b < bis; b++) { spitze = Math.max(spitze, re[b] * re[b] + im[b] * im[b]); }
+    roh[x] = 10 * Math.log10(spitze + 1e-12);
+  }
+  const sortiert = Float64Array.from(roh).sort();
+  const boden = sortiert[Math.floor(sortiert.length / 5)];
+  const sp = new Float32Array(breite);
+  for (let x = 0; x < breite; x++) { sp[x] = Math.min(1, Math.max(0, (roh[x] - boden) / 45)); }
+  ft8Wf.spektrum = sp;
+  if (!ft8Wf.bild || ft8Wf.bild.width !== breite) {
+    ft8Wf.bild = new ImageData(breite, F8WF_ZEILEN);
+    const d = ft8Wf.bild.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = 5; d[i + 1] = 5; d[i + 2] = 7; d[i + 3] = 255; }
+  }
+  const d = ft8Wf.bild.data;
+  d.copyWithin(breite * 4, 0, breite * 4 * (F8WF_ZEILEN - 1));
+  for (let x = 0; x < breite; x++) {
+    const v = sp[x], o = x * 4;
+    d[o] = Math.round(255 * Math.min(1, v * 1.6)); d[o + 1] = Math.round(170 * Math.min(1, v * 1.2));
+    d[o + 2] = Math.round(70 * v); d[o + 3] = 255;
+  }
+  ft8WfZeichnen(cv);
+}
+function ft8WfZeichnen(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const b = Math.max(1, Math.round(cv.clientWidth * dpr)), h = Math.max(1, Math.round(cv.clientHeight * dpr));
+  if (cv.width !== b || cv.height !== h) { cv.width = b; cv.height = h; }
+  const g = cv.getContext('2d');
+  g.fillStyle = '#050507'; g.fillRect(0, 0, b, h);
+  const sh = Math.max(20 * dpr, Math.floor(h / 3));
+  if (ft8Wf.bild && ft8Wf.bild.width === b) {
+    const tmp = ft8WfZeichnen.tmp || (ft8WfZeichnen.tmp = document.createElement('canvas'));
+    tmp.width = b; tmp.height = F8WF_ZEILEN;
+    tmp.getContext('2d').putImageData(ft8Wf.bild, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(tmp, 0, sh, b, h - sh);
+  }
+  if (ft8Wf.spektrum) {
+    g.strokeStyle = '#d8a55f'; g.lineWidth = 1; g.beginPath();
+    const sp = ft8Wf.spektrum, bis = Math.min(b, sp.length);
+    for (let x = 0; x < bis; x++) { g.moveTo(x + 0.5, sh); g.lineTo(x + 0.5, sh - sp[x] * sh); }
+    g.stroke();
+  }
+  let ton = null;
+  for (const z of alleSpots()) { if (z && z.sendeTon !== null && z.sendeTon !== undefined) { ton = z.sendeTon; break; } }
+  ton = ton ?? 1500;
+  const tx = Math.min(1, Math.max(0, ton / F8WF_MAX_HZ)) * b;
+  g.strokeStyle = '#6fa384'; g.beginPath(); g.moveTo(tx + 0.5, 0); g.lineTo(tx + 0.5, h); g.stroke();
+  g.fillStyle = '#6fa384'; g.font = `${10 * dpr}px Menlo, ui-monospace, monospace`;
+  g.fillText(String(ton), Math.min(b - 44 * dpr, tx + 3 * dpr), 11 * dpr);
+  g.strokeStyle = '#909096'; g.beginPath();
+  for (let hz = 500; hz < F8WF_MAX_HZ; hz += 500) { const gx = hz / F8WF_MAX_HZ * b + 0.5; g.moveTo(gx, h - 4 * dpr); g.lineTo(gx, h); }
+  g.stroke();
+}
+function ft8WfStellen() {
+  const k = $('ft8WfKnopf'), cv = $('ft8Wf');
+  if (k) { k.classList.toggle('on', ft8WfAn); }
+  if (cv) {
+    const soll = !(istNb() && ft8WfAn);
+    if (cv.hidden !== soll) { cv.hidden = soll; if (!soll) { ft8WfZeichnen(cv); } }
+  }
+}
+$('ft8WfKnopf').addEventListener('click', (e) => {
+  e.stopPropagation();
+  ft8WfAn = !ft8WfAn;
+  try { localStorage.setItem('handfunke.ft8Wf', ft8WfAn ? '1' : '0'); } catch (err) { /* privat */ }
+  ft8WfStellen();
+});
+setInterval(ft8WfStellen, 1000);
+ft8WfStellen();
 document.querySelectorAll('#ft8Proto [data-proto]').forEach((b) => b.addEventListener('click', (e) => {
   e.stopPropagation(); digiDruecken(b.dataset.proto); setTimeout(zeichneFt8, 300);
 }));

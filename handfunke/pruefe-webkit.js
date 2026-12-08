@@ -75,6 +75,12 @@ if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
   { const an = [...document.querySelectorAll('#ft8Proto .chip.on')].map((b) => b.textContent).join();
     const oben = document.querySelector('#modes .chip.digi.on');
     pruefe('FT8/FT4/FT2 im Kopf, das laufende eingerastet', !!oben && an === oben.textContent, an + ' / oben ' + (oben ? oben.textContent : '-')); }
+  { const cv = document.querySelector('#ft8Wf'), kn = document.querySelector('#ft8WfKnopf');
+    pruefe('FT8-Wasserfall da, Knopf an (Vorgabe wie Ft8/Wasserfall)', !!cv && !cv.hidden && cv.clientHeight >= 80 && kn && kn.classList.contains('on'),
+      cv ? cv.clientWidth + 'x' + cv.clientHeight : 'fehlt');
+    if (kn) { kn.click(); await warte(200); }
+    pruefe('Waterfall aus blendet den Streifen aus', !!cv && cv.hidden);
+    if (kn) { kn.click(); await warte(200); } }
   const uhr = document.querySelector('#ft8Uhr');
   pruefe('Uhrwarnung im Normalfall aus (Ft8Uhrversatz)', !!uhr && uhr.hidden, uhr ? JSON.stringify(uhr.textContent) : 'fehlt');
   pruefe('UTC auf Periodenbeginn', uz.length > 0 && uz.every((u) => /^\d{4}(00|15|30|45)$/.test(u)) && uz.join() === [...uz].sort().join(), uz.join(' '));

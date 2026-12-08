@@ -2633,6 +2633,11 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #ft8Feld .ft8Proto .chip{width:48px;min-width:0;height:22px;min-height:0;padding:0;justify-content:center}
   body.nb #ft8Feld .ft8KopfZeile .ft8Status{flex:1 1 0;min-width:0;margin:0 0 0 6px}
   .ft8KopfZeile{display:none}
+  body.nb #ft8Feld .ft8WfKnopf{width:72px;min-width:0;height:22px;min-height:0;padding:0;justify-content:center;flex:0 0 auto}
+  /* Der Streifen wie Ft8Wasserfall (R140): 0-3000 Hz, oben ein Drittel Spektrum, darunter 120 Zeilen. */
+  body.nb #ft8Feld .ft8Wf{display:block;width:100%;height:90px;margin:4px 0 0;background:#050507;border-radius:3px}
+  body.nb #ft8Feld .ft8Wf[hidden]{display:none}
+  .ft8Wf{display:none}
   body.nb #ft8Feld .ft8Status{display:block;margin:4px 0 0;font:400 11px/1.3 Menlo,ui-monospace,monospace;color:#a6a6ac;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   body.nb #ft8Feld .ft8Status[hidden]{display:none}
