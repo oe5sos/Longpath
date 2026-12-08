@@ -8,6 +8,9 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Die Zeile sagt, warum eine Bake abgelehnt wurde.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 //   2026-12-08 — Protokollzeilen je Schlitz, Start, Stopp, Bandwechsel.
 //                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
 //                 Claude.
@@ -107,14 +110,44 @@ void Bakenmonitor::protokolliere(const Messung& m) const
             .arg(e.striche).arg(Bakenplan::kStriche)
             .arg(stufen.join(QStringLiteral(", ")));
     } else {
-        befund = QStringLiteral("nicht gehoert");
+        QString woran;
+        switch (e.abgelehnt) {
+        case Bakenmessung::Ablehnung::GueteZuKlein:
+            woran = QStringLiteral("Guete zu klein");
+            break;
+        case Bakenmessung::Ablehnung::OhneRufzeichen:
+            woran = QStringLiteral("Rufzeichen passt nicht");
+            break;
+        case Bakenmessung::Ablehnung::StrichZuSchwach:
+            woran = QStringLiteral("100-W-Strich zu schwach");
+            break;
+        case Bakenmessung::Ablehnung::KeinTreffer:
+        case Bakenmessung::Ablehnung::Keine:
+            woran = QStringLiteral("nichts passt zur Schablone");
+            break;
+        }
+        befund = QStringLiteral("nicht gehoert (%1)").arg(woran);
     }
-    const QString suche = e.guete > 0.0f
-        ? QStringLiteral("; Guete %1 (ab %2), Ton %3 Hz, Versatz %4 ms")
-              .arg(komma(e.guete, 2), komma(Bakenmessung::kSchwelleSchablone, 2),
-                   komma(e.tonHz, 0))
-              .arg(e.versatzMs)
-        : QStringLiteral("; Guete 0 (nichts passt zur Schablone)");
+    QString suche;
+    if (e.guete > 0.0f) {
+        suche = QStringLiteral("; Guete %1 (ab %2), Rufzeichen %3 (ab %4), "
+                               "Ton %5 Hz, Versatz %6 ms")
+                    .arg(komma(e.guete, 2),
+                         komma(Bakenmessung::kSchwelleSchablone, 2),
+                         komma(e.ruf, 2), komma(e.rufNoetig, 2),
+                         komma(e.tonHz, 0))
+                    .arg(e.versatzMs);
+    }
+    if (e.fremdGuete > 0.0f) {
+        suche += QStringLiteral("; verworfen, weil ausserhalb von Ton +-%1 Hz / "
+                                "Versatz %2..%3 ms: Guete %4, Ton %5 Hz, "
+                                "Versatz %6 ms")
+                     .arg(komma(Bakenmessung::kTreffHz, 0))
+                     .arg(Bakenmessung::kTreffVonMs)
+                     .arg(Bakenmessung::kTreffBisMs)
+                     .arg(komma(e.fremdGuete, 2), komma(e.fremdTonHz, 0))
+                     .arg(e.fremdVersatzMs);
+    }
     qCInfo(lcBaken).noquote() << kopf << befund + suche << roh;
 }
 

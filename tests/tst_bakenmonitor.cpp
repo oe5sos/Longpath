@@ -357,10 +357,11 @@ void TstBakenmonitor::protokollJeSchlitz()
         QVERIFY(da("^Bakenmonitor: Start 20m \\(Baken 14\\.100 MHz, Bandwahl Auto\\)"));
         QVERIFY(da("12:00:00 UTC 20m 4U1UN — nicht gemessen: mitten im Schlitz"));
         QVERIFY(da("12:00:10 UTC 20m VE8AT — gehoert, 4/4 Striche, S/N 100 W: "
-                   "[0-9.]+ dB, 10 W: .*Guete [0-9.]+ \\(ab 1\\.60\\), Ton [0-9]+ Hz, "
+                   "[0-9.]+ dB, 10 W: .*Guete [0-9.]+ \\(ab 1\\.60\\), Rufzeichen [0-9.]+ "
+                   "\\(ab [0-9.]+\\), Ton [0-9]+ Hz, "
                    "Versatz [0-9-]+ ms \\| Proben 537600 \\(null [0-9]+\\), "
                    "Spitze -?[0-9.]+ dBFS, Rauschboden -[0-9.]+ dBFS/500 Hz"));
-        QVERIFY(da("12:00:20 UTC 20m W6WX — nicht gehoert; Guete .*\\| Proben 537600"));
+        QVERIFY(da("12:00:20 UTC 20m W6WX — nicht gehoert \\([^)]+\\).*\\| Proben 537600"));
         QVERIFY(da("KH6RS — nicht gemessen: gesendet"));
         QVERIFY(da("nicht gemessen: (Ton ist still|Luecken im Ton|kein Ton im Puffer)"));
         QVERIFY(da("^Bakenmonitor: Bandwahl 10m"));
