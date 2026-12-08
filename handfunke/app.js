@@ -4709,8 +4709,21 @@ function qsoEintragen() {
   // Runde 145: im Notebook wie RotorLogbookPanel::logContact -- fragen,
   // nicht ablehnen. Grundlage ist dieselbe Regel (log_dup: <dupe>), die
   // Longpath fuer den Eintrag benutzt.
-  if (istNb() && dupeBefund && dupeBefund.ruf === ruf && dupeBefund.dupe) {
-    const bnd = bandFuer(((link.st.vfo || [])[state.trx] || [])[0] || 0).replace(' ', '') || 'this band';
+  // Die Regel ist AdifLog::isSameQso: dasselbe Band und dieselbe Betriebsart
+  // UND hoechstens kDuplicateToleranceMinutes = 2 Minuten auseinander.
+  // `dupe` in log_dup_ok heisst nur "schon auf Band und Mode" -- erst mit
+  // der Zeit des juengsten Kontakts wird daraus ein Doppel.
+  const bndHier = bandFuer(((link.st.vfo || [])[state.trx] || [])[0] || 0).replace(' ', '');
+  const vorMin = (() => {
+    const d = dupeBefund;
+    if (!d || !/^\d{8}$/.test(d.datum) || !/^\d{6}$/.test(d.zeit)) { return Infinity; }
+    const t = Date.UTC(+d.datum.slice(0, 4), +d.datum.slice(4, 6) - 1, +d.datum.slice(6, 8),
+      +d.zeit.slice(0, 2), +d.zeit.slice(2, 4), +d.zeit.slice(4, 6));
+    return Math.abs(Date.now() - t) / 60000;
+  })();
+  if (istNb() && dupeBefund && dupeBefund.ruf === ruf && dupeBefund.dupe && vorMin <= 2
+      && (!bndHier || !dupeBefund.band || dupeBefund.band.toLowerCase() === bndHier.toLowerCase())) {
+    const bnd = bndHier || 'this band';
     if (!window.confirm(`You already have ${ruf} on ${bnd} at about this time.\n\nLog it again?`)) {
       $('qsoMeldung').textContent = `Not logged — ${ruf} is already in the log`;
       $('qsoMeldung').className = 'warn';
