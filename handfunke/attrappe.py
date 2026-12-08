@@ -590,7 +590,8 @@ class Verbindung(threading.Thread):
                     v.sende_text(_antenne_ist())
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
-            self.sende_text('tx_fuss_ist:PC mic,SSB Contest,100-2900 Hz · 2.8k BW;')
+            # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).
+            self.sende_text('tx_fuss_ist:PC mic,SSB Contest,100-2900 Hz · 2.8k BW,0,0,1,0,0,0,1,6;')
         elif name in ('rotor', 'rotor_to', 'rotor_stop'):
             # Ein Rotor aus Pappe. Er dreht nicht wirklich, aber er zieht
             # seine gemeldete Stellung langsam nach -- sonst liesse sich am

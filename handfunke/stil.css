@@ -2151,6 +2151,10 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtTxSchalter{display:flex;gap:3px}
   body.nb .dtTxSchalter button{height:20px;overflow:hidden;text-overflow:clip;white-space:nowrap}
   body.nb .dtTxSchalter .dtTxZahn{flex:0 0 26px;width:26px;padding:0}
+  /* eingeschaltet: aktivGelb (quietCheckedStyle), wie .chip.on */
+  body.nb .dtTxSchalter button.an{background:linear-gradient(180deg,#f0b44c 0%,#d18f2a 100%);
+    border-color:#f5c56a;border-top-color:#f7d189;color:#17130a}
+  body.nb .dtTxSchalter button[hidden]{display:none}
   body.nb .dtTxFuss{display:flex;gap:6px;align-items:center;font-size:9px;color:#7e7e85}
   body.nb .dtTxFuss i{font-style:normal;color:#58585e}
   body.nb .dtTxFuss .dtTxLuecke{flex:1}

@@ -1713,12 +1713,14 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
     };
     blind('Tune', '1 W', 10);      // die Bruecke stimmt immer mit 1 W ab
     blind('Mic', '0 dB', 40);      // nur am Flex, wie am Mac
+    const mikZeile = mess.lastElementChild;
     tx.prepend(band1);
     gebaut.push(band1);
     const band2 = mk('<div class="dtTxSchalter"></div>');
     for (const [n, f] of [['VOX', 2], ['MON', 2], ['LEV', 2], ['EQ', 2], ['CFC', 2], ['2-Tone', 3], ['APD', 2]]) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = n; b.title = OHNE; b.style.flex = f + ' 1 0';
+      b.dataset.schalter = n;
       band2.append(b);
     }
     const zahn = document.createElement('button');
@@ -1742,6 +1744,23 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
       if (profT) { setz('.dtTxProfil', profT); }
       setz('.dtTxBreite', brT);
       fuss.querySelector('.dtTxBreitePunkt').hidden = !brT;
+      // Felder 4-11 (Longpath seit 2026-12-08): VOX MON LEV EQ CFC 2-Tone
+      // als 0/1 -- eingeschaltet gelb wie aktivGelb am Mac --, APD (leer =
+      // die Maschine kennt es nicht, dann fehlt der Knopf wie am Mac) und
+      // der Mic-Regler der Flex in dB (-20..30).
+      if (a.length >= 11) {
+        ['VOX', 'MON', 'LEV', 'EQ', 'CFC', '2-Tone'].forEach((n, i) => {
+          band2.querySelector(`[data-schalter="${n}"]`).classList.toggle('an', a[3 + i] === '1');
+        });
+        const apd = band2.querySelector('[data-schalter="APD"]');
+        apd.hidden = a[9] === '';
+        apd.classList.toggle('an', a[9] === '1');
+        const db = parseInt(a[10], 10);
+        if (Number.isFinite(db)) {
+          mikZeile.querySelector('.dtTxWert').textContent = db + ' dB';
+          mikZeile.querySelector('b').style.left = Math.max(0, Math.min(100, (db + 20) * 2)) + '%';
+        }
+      }
     };
     link.addEventListener('txfuss', fussSetzen);
     const fussFragen = () => { if (link.ready) { link.send('tx_fuss:;'); } };

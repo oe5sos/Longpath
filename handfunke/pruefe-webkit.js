@@ -70,6 +70,12 @@ if (fussEl) {
   pruefe('TX-Fuss wie TxApplet', ft === 'PC mic|SSB Contest|100-2900 Hz · 2.8k BW|SWR Prot', ft);
   const br = fussEl.querySelector('.dtTxBreite');
   pruefe('Bandbreite in kTxFilterOverlayLabel', getComputedStyle(br).color === 'rgb(194, 146, 79)', getComputedStyle(br).color);
+  const an = [...document.querySelectorAll('.dtTxSchalter button.an')].map((x) => x.textContent).join(' ');
+  pruefe('TX-Schalter wie Longpath (LEV, APD an)', an === 'LEV APD', an);
+  const lev = document.querySelector('.dtTxSchalter button.an');
+  pruefe('eingeschaltet aktivGelb', !!lev && getComputedStyle(lev).color === 'rgb(23, 19, 10)', lev ? getComputedStyle(lev).color : 'fehlt');
+  const mikW = [...document.querySelectorAll('.dtTxBlind')].map((x) => x.textContent).join('|');
+  pruefe('Mic-Regler der Flex 6 dB', /Mic6 dB/.test(mikW), mikW);
 }
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
