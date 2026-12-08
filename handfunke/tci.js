@@ -178,6 +178,10 @@ export class TciLink extends EventTarget {
       this.schliessCode  = ev && ev.code;
       this.schliessGrund = (ev && ev.reason) || '';
       this.ready = false;
+      // Was nur Longpath meldet (tx/rx_fuss_ist, 2026-12-08), gilt nur fuer
+      // diese Verbindung: die naechste kann die Bruecke oder ein aelteres
+      // Longpath sein, und dann darf kein alter Wert stehen bleiben.
+      this.st.agcT = null; this.st.rxFuss = null; this.st.txFuss = null;
       this.st.angemeldet = false;
       this._emit('state');
       this._retry();

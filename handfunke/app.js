@@ -908,8 +908,10 @@ function zeichneBedienung() {
     // Steht die AGC auf einer Stufe ohne eigene Pille (Long, Off, Custom),
     // sagt es die Ueberschrift — sonst saehe es aus, als sei keine gewaehlt.
     const fremd = m && !AGC_STUFEN.some(([k]) => k === m) ? (AGC_ANDERE[m] || m.toUpperCase()) : '';
-    const gain = s.agcGain[t];
-    const kopf = (fremd ? fremd + ' \u00b7 ' : '') + (gain !== null ? 'T ' + gain : '');
+    // Dieselbe Groesse wie der Regler (reglerBereich): AGC-T-Schwelle,
+    // wenn Longpath sie meldet, sonst agc_gain.
+    const gain = Number.isFinite(s.agcT) ? s.agcT : s.agcGain[t];
+    const kopf = (fremd ? fremd + ' \u00b7 ' : '') + (gain !== null && gain !== undefined ? 'T ' + gain : '');
     if ($('agcWert').textContent !== kopf) { $('agcWert').textContent = kopf; }
   }
 
@@ -6148,7 +6150,7 @@ function reglerBereich(art) {
   // der WDSP-Top und wirkt am Flex nicht. Die Bruecke kennt das nicht.
   if (art === 'agc' && Number.isFinite(link.st.agcT)) {
     return { ...r, min: -160, max: 0, einheit: '', lesen: () => link.st.agcT,
-             senden: (v) => link.send(`agc_t:${v}`) };
+             senden: (v) => link.send(`agc_t:${state.trx},${v}`) };
   }
   return (istFlex() && art !== 'bal') ? { ...r, min: 0, max: 100, einheit: '' } : r;
 }
@@ -6165,6 +6167,10 @@ function reglerSenden(v, endgueltig) {
   else { reglerWartet = setTimeout(() => { reglerZuletzt = performance.now(); r.senden(v); }, 100); }
 }
 function reglerOeffnen(art) {
+  // Frisch fragen: der Wert kann am Mac verstellt worden sein (die breite
+  // Ansicht fragt laufend, die schmale nicht). Ein aelteres Longpath und
+  // die Bruecke schweigen dazu.
+  if (art === 'agc' && link.ready) { link.send(`rx_fuss:${state.trx};`); }
   const r = reglerBereich(art);
   const v = r.lesen();
   if (v === null || v === undefined) { return; }   // Longpath hat noch nichts gemeldet
@@ -6266,7 +6272,7 @@ function bwAusschnitt(vonHz, bisHz, punkte) {
   return aus;
 }
 
-desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
+desktopStarten({ link, $, empfaenger: () => state.trx, schrittHz: () => kFeinHz, logHolen: logListeHolen,
   sMeter: { lesen: () => Object.assign({}, sOpt), setzen: sOptSetzen, zuruecksetzen: () => sOptZurueck() },
   swrMeter: { lesen: () => Object.assign({}, wOpt), setzen: wOptSetzen, zuruecksetzen: () => wOptZurueck() },
   anzeige: { lesen: () => Object.assign({}, anzeigeOpt), setzen: anzeigeSetzen, grund: ANZEIGE_GRUND, schemen: Object.keys(SCHEMEN), msJeZeile: msJeWfZeile, durchlass: DURCHLASS_SCHEMEN },

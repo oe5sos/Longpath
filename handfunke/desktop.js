@@ -26,7 +26,7 @@ const HANDY_QUER = '(orientation: landscape) and (max-height: 500px)';
 let kopfGrad = null;   // gehaltene ganze Grad fuer „FLEX 20°C" im Kopf
 let netzPingZeit = 0;  // letzter ping fuer die Laufzeit in der Kopfzeile
 
-export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter, swrMeter, bw }) {
+export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHolen, spots, spotWaehlen, spotMenue, regler, af, anzeige, sMeter, swrMeter, bw }) {
   const mqT = window.matchMedia(TABLET), mqN = window.matchMedia(NOTEBOOK), mqH = window.matchMedia(HOCH);
   const mqQ = window.matchMedia(HANDY_QUER);
   const platz = new Map();           // Element -> Platzhalter (Rueckweg)
@@ -1419,7 +1419,7 @@ export function desktopStarten({ link, $, schrittHz, logHolen, spots, spotWaehle
         if (au) { au.classList.toggle('on', a[5] === '1'); }
       };
       link.addEventListener('rxfuss', rxFussSetzen);
-      const rxFussFragen = () => { if (link.ready) { link.send('rx_fuss:;'); } };
+      const rxFussFragen = () => { if (link.ready) { link.send(`rx_fuss:${empfaenger()};`); } };
       link.addEventListener('ready', rxFussFragen);
       const rxFussUhr = setInterval(rxFussFragen, 3000);
       rxFussFragen();
