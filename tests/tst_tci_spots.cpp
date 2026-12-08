@@ -269,18 +269,34 @@ private slots:
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("ft8_status:;"));
         QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
-        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:,1;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:,1,%1;").arg(AppSettings::instance().value(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2")).toInt()));
         server.setFt8StatusQuelle([]() { return QStringLiteral("h\u00f6rt, 12; Funde"); });
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("ft8_status:;"));
         QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
-        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:h\u00f6rt 12 Funde,1;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:h\u00f6rt 12 Funde,1,%1;").arg(AppSettings::instance().value(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2")).toInt()));
         AppSettings::instance().setValue(QStringLiteral("Ft8/Wasserfall"), QStringLiteral("False"));
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("ft8_status:;"));
         QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
-        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:h\u00f6rt 12 Funde,0;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:h\u00f6rt 12 Funde,0,%1;").arg(AppSettings::instance().value(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2")).toInt()));
         AppSettings::instance().setValue(QStringLiteral("Ft8/Wasserfall"), QStringLiteral("True"));
+        // „Passes" setzen: ohne Ziel die Einstellung, mit Ziel das Ziel; 9 -> 3.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_durchgaenge:1;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
+        QVERIFY(zeilenMit(QStringLiteral("ft8_status_ist:")).first().endsWith(QStringLiteral(",1,1;")));
+        int gesetzt = 0;
+        server.setFt8DurchgaengeZiel([&gesetzt](int n) {
+            gesetzt = n;
+            AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"), QString::number(n));
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_durchgaenge:9;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
+        QCOMPARE(gesetzt, 3);
+        QVERIFY(zeilenMit(QStringLiteral("ft8_status_ist:")).first().endsWith(QStringLiteral(",1,3;")));
+        AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2"));
         TciServer::setRemoteToken(QString());
     }
 

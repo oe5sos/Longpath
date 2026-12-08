@@ -687,6 +687,7 @@ MainWindow::MainWindow(QWidget* parent)
         connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
                 m_tciServer, &TciServer::meldeFt8Fund);
         m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
+        m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

@@ -125,6 +125,9 @@ public:
     // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
     // kennt die Oberflaeche nicht); ohne Quelle ist der Text leer.
     void setFt8StatusQuelle(std::function<QString()> quelle) { m_ft8StatusQuelle = std::move(quelle); }
+    // `ft8_durchgaenge:<1..3>;` stellt „Passes" (Ft8/Durchgaenge) ueber
+    // dieses Ziel (MainWindow -> FT8-Fenster); ohne Ziel die Einstellung.
+    void setFt8DurchgaengeZiel(std::function<void(int)> ziel) { m_ft8DurchgaengeZiel = std::move(ziel); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -607,6 +610,7 @@ private:
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     std::function<QString()> m_ft8StatusQuelle;
+    std::function<void(int)> m_ft8DurchgaengeZiel;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL

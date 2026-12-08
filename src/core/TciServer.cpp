@@ -3666,24 +3666,44 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // sind beide 0 -- es gibt dann nichts zu drehen.
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
-        //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>;
+        //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;
+        //     ft8_durchgaenge:<1..3>;  -> stellt „Passes", Antwort wie oben
         //
         // Der Text, den Ft8Applet oben im Kopf zeigt, uebersetzt wie dort
         // („hört", „dial is on the FT8 frequency ..."). Nur lesen.
         {
             const QString t = trimmed;
-            if (t.compare(QStringLiteral("ft8_status"), Qt::CaseInsensitive) == 0
+            const bool setzen = t.startsWith(QStringLiteral("ft8_durchgaenge:"), Qt::CaseInsensitive);
+            if (setzen
+                || t.compare(QStringLiteral("ft8_status"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("ft8_status:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
+                if (setzen) {
+                    bool ok = false;
+                    const int n = t.mid(16).trimmed().toInt(&ok);
+                    if (ok) {
+                        const int k = std::clamp(n, 1, 3);
+                        if (m_ft8DurchgaengeZiel) { m_ft8DurchgaengeZiel(k); }
+                        else {
+                            AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"),
+                                                             QString::number(k));
+                        }
+                    }
+                }
                 const QString text = m_ft8StatusQuelle ? m_ft8StatusQuelle() : QString();
                 // Feld 2: ob das FT8-Fenster seinen Wasserfall zeigt
                 // (Ft8/Wasserfall, Vorgabe an wie Ft8Applet).
                 const bool wf = AppSettings::instance()
                                     .value(QStringLiteral("Ft8/Wasserfall"), QStringLiteral("True"))
                                     .toString() == QStringLiteral("True");
+                // Feld 3: „Passes" (Ft8/Durchgaenge, 1..3, Vorgabe 2).
+                const int durch = std::clamp(AppSettings::instance()
+                                                 .value(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2"))
+                                                 .toInt(), 1, 3);
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("ft8_status_ist:%1,%2;")
-                        .arg(TciFeld::sicher(text, 160), wf ? QStringLiteral("1") : QStringLiteral("0")));
+                    QStringLiteral("ft8_status_ist:%1,%2,%3;")
+                        .arg(TciFeld::sicher(text, 160), wf ? QStringLiteral("1") : QStringLiteral("0"),
+                             QString::number(durch)));
                 return;
             }
         }
