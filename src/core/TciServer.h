@@ -115,7 +115,9 @@ public:
     // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
     // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
     void meldeFt8Fund(const Ft8Gehoert& g);
-    static QString ft8FundZeile(const Ft8Gehoert& g);
+    static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
+    static bool ft8AnMich(const QString& nachricht);
+    void appGridsNachlesen();
     static constexpr int kFt8FundVorrat = 400;
     int ft8FundVorrat() const { return m_ft8Funde.size(); }
 

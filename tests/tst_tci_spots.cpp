@@ -234,14 +234,17 @@ private slots:
         client.sendTextMessage(QStringLiteral("ft8_fund:1;"));
         QVERIFY(warteAuf(QStringLiteral("ft8_fund:")));
         QCOMPARE(zeilenMit(QStringLiteral("ft8_fund:")).first(),
-                 QStringLiteral("ft8_fund:%1,FT8,-21,1.3,1235,14.076235,1,Japan Honshu,PM95,CQ JA1QRS PM95;")
+                 QStringLiteral("ft8_fund:%1,FT8,-21,1.3,1235,14.076235,1,Japan Honshu,PM95,0,0,CQ JA1QRS PM95;")
                      .arg(g.zeit.toSecsSinceEpoch()));
         // Zweite Dekodierung derselben Station: eigene Zeile, kein Ersatz.
+        // An mich wie spot_zeile Feld 11.
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QStringLiteral("OE5SOS"));
         g.nachricht = QStringLiteral("OE5SOS JA1QRS -10"); g.neuesLand = false;
         m_antworten.clear();
         server.meldeFt8Fund(g);
         QVERIFY(warteAuf(QStringLiteral("ft8_fund:")));
-        QVERIFY(zeilenMit(QStringLiteral("ft8_fund:")).first().endsWith(QStringLiteral(",0,Japan Honshu,PM95,OE5SOS JA1QRS -10;")));
+        QVERIFY(zeilenMit(QStringLiteral("ft8_fund:")).first().endsWith(QStringLiteral(",0,Japan Honshu,PM95,1,0,OE5SOS JA1QRS -10;")));
+        AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
         // Abbestellt: nichts mehr.
         client.sendTextMessage(QStringLiteral("ft8_fund:0;"));
         QTest::qWait(100);

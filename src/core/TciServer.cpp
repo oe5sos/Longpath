@@ -2719,16 +2719,44 @@ void TciServer::onPong(quint64 elapsedTime, const QByteArray& payload)
 // ── FT8-Funde an die App (2026-12-08) ────────────────────────────────────
 //
 //     ft8_fund:<periode epoch s>,<modus>,<snr>,<dt>,<ton hz>,<freq mhz>,
-//              <neues land 0/1>,<land>,<locator>,<nachricht>;
+//              <neues land 0/1>,<land>,<locator>,<an mich 0/1>,
+//              <neues grid 0/1>,<nachricht>;
 //
 // Bis hierher sah die App FT8 nur ueber den Spot-Speicher: je Station eine
 // Zeile, nach 120 s weg, nur im sichtbaren Ausschnitt, hoechstens 40. Am
 // Mac steht jede Dekodierung als eigene Zeile -- der QSO-Verlauf (CQ,
 // Rapport, RR73) ist zu lesen. Die Felder sind die von Ft8Gehoert, also
 // genau das, was auch die QSO-Karte bekommt. Die Nachricht steht zuletzt.
-QString TciServer::ft8FundZeile(const Ft8Gehoert& g)
+void TciServer::appGridsNachlesen()
 {
-    return QStringLiteral("ft8_fund:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+    const QFileInfo fi(LogbookDatei::pfad());
+    const qint64 gr = fi.exists() ? fi.size() : 0;
+    const qint64 zt = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+    if (gr != m_appGridsGroesse || zt != m_appGridsZeit) {
+        m_appGrids.leeren();
+        if (fi.exists()) { m_appGrids.liesAus(fi.filePath()); }
+        m_appGridsGroesse = gr;
+        m_appGridsZeit = zt;
+    }
+}
+
+// Wie spot_zeile Feld 11: das eigene Rufzeichen als Wort (auch in <...>).
+bool TciServer::ft8AnMich(const QString& nachricht)
+{
+    const QString meinRuf = AppSettings::stationCallsign().toUpper();
+    if (meinRuf.isEmpty()) { return false; }
+    for (QString w : nachricht.toUpper().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (w.size() >= 3 && w.startsWith(QLatin1Char('<')) && w.endsWith(QLatin1Char('>'))) {
+            w = w.mid(1, w.size() - 2);
+        }
+        if (w == meinRuf) { return true; }
+    }
+    return false;
+}
+
+QString TciServer::ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid)
+{
+    return QStringLiteral("ft8_fund:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
         .arg(QString::number(g.zeit.isValid() ? g.zeit.toSecsSinceEpoch() : 0),
              TciFeld::sicher(g.modus),
              QString::number(g.snrDb),
@@ -2738,12 +2766,17 @@ QString TciServer::ft8FundZeile(const Ft8Gehoert& g)
              g.neuesLand ? QStringLiteral("1") : QStringLiteral("0"),
              TciFeld::sicher(g.land),
              TciFeld::sicher(g.locator))
-        .arg(TciFeld::sicher(g.nachricht));
+        .arg(anMich ? QStringLiteral("1") : QStringLiteral("0"),
+             neuesGrid ? QStringLiteral("1") : QStringLiteral("0"),
+             TciFeld::sicher(g.nachricht));
 }
 
 void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
 {
-    const QString zeile = ft8FundZeile(g);
+    appGridsNachlesen();
+    const bool neuesGrid = !m_appGrids.leer() && !g.locator.isEmpty()
+                           && m_appGrids.istNeu(g.locator);
+    const QString zeile = ft8FundZeile(g, ft8AnMich(g.nachricht), neuesGrid);
     m_ft8Funde.append(zeile);
     while (m_ft8Funde.size() > kFt8FundVorrat) { m_ft8Funde.removeFirst(); }
     for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
@@ -3436,17 +3469,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
                 // Logbuch-Felder nachlesen, wenn sich die Datei geaendert
                 // hat (2026-12-08, Feld 13).
-                {
-                    const QFileInfo fi(LogbookDatei::pfad());
-                    const qint64 gr = fi.exists() ? fi.size() : 0;
-                    const qint64 zt = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
-                    if (gr != m_appGridsGroesse || zt != m_appGridsZeit) {
-                        m_appGrids.leeren();
-                        if (fi.exists()) { m_appGrids.liesAus(fi.filePath()); }
-                        m_appGridsGroesse = gr;
-                        m_appGridsZeit = zt;
-                    }
-                }
+                appGridsNachlesen();
                 // Wie Ft8Applet::locatorAusNachricht: das letzte Wort,
                 // zwei Buchstaben und zwei Ziffern.
                 auto locatorAus = [](const QString& n) -> QString {
