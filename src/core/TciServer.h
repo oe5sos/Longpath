@@ -47,6 +47,7 @@
 #include <QStringList>
 #include <QVector>
 #include <array>
+#include <functional>
 #include <memory>
 
 #include "TciClientSession.h"
@@ -120,6 +121,10 @@ public:
     void appGridsNachlesen();
     static constexpr int kFt8FundVorrat = 400;
     int ft8FundVorrat() const { return m_ft8Funde.size(); }
+    // Die Statuszeile des FT8-Fensters (2026-12-08): `ft8_status:;` ->
+    // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
+    // kennt die Oberflaeche nicht); ohne Quelle ist der Text leer.
+    void setFt8StatusQuelle(std::function<QString()> quelle) { m_ft8StatusQuelle = std::move(quelle); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -601,6 +606,7 @@ private:
     // when the SliceModel goes away, so no manual disconnect required).
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
+    std::function<QString()> m_ft8StatusQuelle;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
