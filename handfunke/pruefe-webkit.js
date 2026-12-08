@@ -39,6 +39,26 @@ pruefe('ohne TON EIN kein Ton', !window.__audioCtx && (!still || still.paused),
 const tonKnopf = document.getElementById('tonAn');
 if (tonKnopf) { tonKnopf.click(); await warte(1500); }
 pruefe('TON EIN baut den Ton', !!window.__audioCtx, window.__audioCtx ? window.__audioCtx.state : 'keiner');
+// Runde 117/118: die Pillen New grid / My freq gegen die Attrappe
+// (Felder 13/14: JA1QRS und W1AW neues Grid, Sendeton 1600).
+const sicht = document.querySelector('#ft8Sicht');
+if (sicht && document.body.classList.contains('nb') && q.get('ft8') !== '1') {
+  let n0 = 0; const t2 = Date.now();
+  while (Date.now() - t2 < 15000 && !(n0 = document.querySelectorAll('#ft8Liste .ft8Z').length)) { await warte(500); }
+  const rufe = () => [...document.querySelectorAll('#ft8Liste .ft8Z')].map((z) => z.dataset.ruf).sort().join(' ');
+  const pille = (w) => { const b = sicht.querySelector(`[data-sicht="${w}"]`); if (b) { b.click(); } return !!b; };
+  pruefe('FT8-Liste gefuellt', n0 > 0, String(n0));
+  pruefe('Pille New grid da', pille('grid'));
+  await warte(300);
+  pruefe('New grid: Grid + an mich', rufe() === 'DL3XYZ JA1QRS W1AW', rufe());
+  const ja = document.querySelector('#ft8Liste .ft8Z[data-ruf="W1AW"]'); // JA1QRS ist auch neues Land: Land vor Grid
+  pruefe('neues Grid blau', !!ja && getComputedStyle(ja).color === 'rgb(74, 123, 168)', ja ? getComputedStyle(ja).color : 'fehlt');
+  pruefe('Pille My freq da', pille('freq'));
+  await warte(300);
+  pruefe('My freq: 50 Hz um 1600 + an mich', rufe() === 'DL3XYZ OK1ABC', rufe());
+  pille('alles'); await warte(300);
+  pruefe('All zeigt wieder alle', document.querySelectorAll('#ft8Liste .ft8Z').length === n0);
+}
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
   while (Date.now() - t1 < 100000 && !zahl) {

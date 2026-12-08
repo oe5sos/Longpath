@@ -160,6 +160,11 @@ FT8_NACHRICHT = {
 }
 # Feld 12 (2026-12-05): DT der eigenen Funde, eine Nachkommastelle.
 FT8_DT = {'EA7KLM': '0.2', 'DL3XYZ': '-0.4', 'JA1QRS': '1.3', 'OK1ABC': '0.0'}
+# Felder 13/14 (2026-12-08): neues Grid (Longpath gegen logbook.adi) und der
+# eigene Sendeton (Ft8/SendeTonHz). 1600 Hz: OK1ABC (+1590) liegt in den
+# 50 Hz von „My freq", sonst keiner -- DL3XYZ kommt als „an mich" durch.
+FT8_NEUES_GRID = {'JA1QRS', 'W1AW'}
+FT8_SENDETON = 1600
 SPOT_VORRAT = [
     (-18000, 'OE3AAA', 'CW',   'CLUSTER',   30),
     ( -2300, 'DL1BBB', 'SSB',  'CLUSTER',  240),
@@ -677,7 +682,8 @@ class Verbindung(threading.Thread):
                        f',{farbe},{db},{kom},'
                        f'{"Longpath" if quelle == "LONGPATH" else "OE1XYZ"},'
                        f'{1 if "OE5SOS" in kom.split() else 0},'
-                       f'{FT8_DT.get(ruf, "")}') + ';')
+                       f'{FT8_DT.get(ruf, "")},'
+                       f'{1 if ruf in FT8_NEUES_GRID else 0},{FT8_SENDETON}') + ';')
             print(f'  {self.addr[1]}: spots -> {len(drin)} von '
                   f'{len(SPOT_VORRAT)} (Spanne {spanne} Hz)')
             self.sende_text(f'spots_ok:{len(drin)};')
