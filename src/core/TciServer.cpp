@@ -3705,6 +3705,36 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── QRZ-Stationszeile des Rotor/Log-Panels (2026-12-08) ────────────
+        //
+        //     log_qrz:<ruf>;  -> log_qrz_ist:<ruf>,<stationszeile>,<locator>;
+        //
+        // Die Zeile wie RotorLogbookPanel::stationText („Name · Land · km"),
+        // aber NUR aus dem, was Longpath schon weiss (QRZ-Cache der Sitzung).
+        // Es wird nichts bei QRZ abgefragt -- das Abo zahlt je Abfrage, und
+        // abgefragt wird an einer Stelle (RufzeichenAuskunft.h). Leere
+        // Felder: unbekannt.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("log_qrz:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString ruf = t.mid(8).split(QLatin1Char(',')).value(0).trimmed().toUpper();
+                if (ruf.isEmpty() || ruf.size() > 20 || !m_qrzQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_qrz_err:%1;")
+                            .arg(m_qrzQuelle ? QStringLiteral("rufzeichen fehlt")
+                                             : QStringLiteral("kein logbuch")));
+                    return;
+                }
+                const auto [zeile, loc] = m_qrzQuelle(ruf);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_qrz_ist:%1,%2,%3;")
+                        .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
+                             TciFeld::sicher(loc, 10)));
+                return;
+            }
+        }
+
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
         //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;

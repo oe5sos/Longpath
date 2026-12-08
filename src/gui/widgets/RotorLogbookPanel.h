@@ -39,6 +39,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <utility>
+
 #include <limits>
 
 class QAction;
@@ -236,6 +238,9 @@ public:
     WorkedSummary workedSummary(const QString& call) const;
     // Die Flagge vor der Stationszeile (updateFlagFor), fuer dieselbe Abfrage.
     QString flagFor(const QString& call) const;
+    // Stationszeile und Locator aus dem QRZ-Cache (TCI `log_qrz:`), leer,
+    // wenn das Rufzeichen in dieser Sitzung noch nicht abgefragt wurde.
+    std::pair<QString, QString> qrzZeile(const QString& call) const;
 
 signals:
     void qsoLogged(const LogEntry& entry);

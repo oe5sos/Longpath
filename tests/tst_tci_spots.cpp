@@ -68,7 +68,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -328,6 +328,31 @@ private slots:
         // Das Komma im Land ist kein Trennzeichen.
         QCOMPARE(zeilenMit(QStringLiteral("log_worked_ist:")).first(),
                  QStringLiteral("log_worked_ist:JA1ABC,1,0,1,0,3,2026-11-30,Japan Honshu,\U0001F1EF\U0001F1F5;"));
+        TciServer::setRemoteToken(QString());
+    }
+
+    void qrzZeileAusDemCache()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_qrz:DL1ABC;"));
+        QVERIFY(warteAuf(QStringLiteral("log_qrz_err:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_qrz_err:")).first(), QStringLiteral("log_qrz_err:kein logbuch;"));
+        server.setQrzQuelle([](const QString& ruf) {
+            return ruf == QStringLiteral("DL1ABC")
+                ? std::make_pair(QStringLiteral("Hans Muster, jun. · Germany · 512 km"), QStringLiteral("JO62"))
+                : std::pair<QString, QString>{};
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_qrz:dl1abc;"));
+        client.sendTextMessage(QStringLiteral("log_qrz:JA1XYZ;"));
+        QVERIFY(warteAuf(QStringLiteral("log_qrz_ist:JA1XYZ")));
+        const QStringList z = zeilenMit(QStringLiteral("log_qrz_ist:"));
+        QCOMPARE(z.value(0), QStringLiteral("log_qrz_ist:DL1ABC,Hans Muster jun. · Germany · 512 km,JO62;"));
+        QCOMPARE(z.value(1), QStringLiteral("log_qrz_ist:JA1XYZ,,;"));
         TciServer::setRemoteToken(QString());
     }
 
