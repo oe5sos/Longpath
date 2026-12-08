@@ -107,6 +107,19 @@ public:
     /// beschrieben.
     void applyDefaultSize();
 
+    /// Das Rechteck, das beim ERSTEN Zeigen gelten soll (2026-12-01).
+    ///
+    /// Betreiber an der Flex: das RTTY-Fenster ging als ~160x80 auf,
+    /// obwohl Profil und gemerkte Groesse 525x221 sagten. Es war beim Start
+    /// aus dem Profil angelegt worden, aber verborgen (ohne DIGL ist RTTY
+    /// nicht verfuegbar), und wurde erst Minuten spaeter vom RTTY-Klick
+    /// gezeigt. Unter Cocoa meldet ein natives Fenster beim ersten show()
+    /// spontan eine Groesse um 164x30, Qt uebernimmt sie, die Untergrenze
+    /// macht daraus eine Briefmarke (Befund vom 2026-11-12, damals nur fuer
+    /// das sofortige Zeigen in detachApplet() behoben). Dieses Rechteck
+    /// setzt showEvent() erneut -- gleich und nach einem Umlauf.
+    void setzeSollRechteck(const QRect& r) { m_letzteGute = r; }
+
 signals:
     /// Der Bediener will es zurück in die Spalte (Fenster geschlossen).
     void dockRequested(const QString& appletId);
@@ -121,6 +134,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* ev) override;
+    void showEvent(QShowEvent* ev) override;
     void moveEvent(QMoveEvent* ev) override;
     void resizeEvent(QResizeEvent* ev) override;
     /// Die Platte (Glas & Tiefe): Verlauf und Rahmen, selbst gemalt —
@@ -137,6 +151,11 @@ private:
     QTimer*  m_settleTimer{nullptr};
     WindowTitleBar* m_titleBar{nullptr};
     bool m_sizedOnce{false};
+    // Die letzte Geometrie, die keine Briefmarke war: aus dem Profil
+    // (setzeSollRechteck) und danach aus jedem sichtbaren resizeEvent.
+    QRect m_letzteGute;
+    bool istBriefmarke(const QSize& s) const;
+    void stelleLetzteGuteHer();
     QScrollArea* m_scroll{nullptr};
 
     /// Gleiche Grössenordnung wie StripEqPanel. Lang genug, dass ein

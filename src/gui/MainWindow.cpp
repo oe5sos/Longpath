@@ -442,6 +442,7 @@ warren@wpratt.com
 #include "SetupDialog.h"
 #include "setup/DspSetupPages.h"   // NrAnfSetupPage::selectSubtab
 #include "TitleBar.h"
+#include "DeviceTemperatureFeed.h"
 #include "VaxFirstRunDialog.h"
 #if defined(Q_OS_LINUX)
 #  include "VaxLinuxFirstRunDialog.h"
@@ -626,6 +627,10 @@ void catSetzeSperre(Longpath::SliceModel* sl, bool an)
 }
 
 } // namespace
+
+// Betreiber 2026-11-27: Ein Bandwechsel schaltet NIE das Profil um. Solange
+// dieser Schalter gesetzt ist, lässt profilNachstellen() alles stehen.
+static bool s_bandwechselOhneProfil = false;
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -1061,6 +1066,14 @@ MainWindow::MainWindow(QWidget* parent)
     m_titleBar = new TitleBar(m_radioModel->audioEngine(), this);
     m_titleBar->setMenuBar(menuBar());
     setMenuWidget(m_titleBar);
+
+    // Temperaturen der Geraete im Kopf (Betreiber, 2026-11-18). Die
+    // Verdrahtung wohnt in einer eigenen Klasse und haengt sich nur an
+    // Signale, die es schon gibt -- kein Abfragen, kein Zeitgeber. Sie
+    // gehoert der LEISTE, nicht dem Fenster: so kann beim Abbau kein
+    // spaetes Signal eines Geraets mehr in eine Leiste greifen, die
+    // schon weg ist (die Klasse von Absturz, die es hier schon gab).
+    new DeviceTemperatureFeed(m_radioModel, m_titleBar->deviceTemperatures());
 
     // Wire the MasterOutputWidget device picker → AudioEngine so picking
     // an output device rebuilds the speakers bus. Task 10b exposes only
@@ -1678,6 +1691,12 @@ MainWindow::~MainWindow()
     // showConnectionPanel().
     m_shuttingDown = true;
 
+    // Wird das Fenster OHNE closeEvent() zerstoert, muss ein schwebender
+    // Panadapter weg, solange alle Widgets noch leben: ~PanadapterStack hing
+    // ihn sonst in ein sterbendes Elternfenster zurueck und lief in eine
+    // endlose createWinId()-Rekursion (2026-11-28). Nach closeEvent() leer.
+    if (m_panStack) { m_panStack->shutDownFloating(); }
+
     // Sicherheitsnetz, 2026-09-03: regulaer haelt closeEvent() den
     // SpectrumThread an, lange bevor es hierher kommt. Wird ein
     // MainWindow aber OHNE closeEvent() zerstoert (Ausnahmepfad, Test-
@@ -2134,9 +2153,39 @@ void MainWindow::moveAllAppletsToCanvas()
 }
 
 void MainWindow::detachApplet(AppletWidget* applet, int dockIndex,
-                              const QRect& rect, const QString& screenKey)
+                              const QRect& rectAusProfil, const QString& screenKey)
 {
     if (!applet || !m_appletPanel) { return; }
+    // ── Keine Briefmarke aus dem Profil (2026-12-01) ─────────────────
+    //
+    // Betreiber an der Flex: das RTTY-Fenster ging nach dem RTTY-Klick
+    // als ~160x80 auf -- Kopf, Mark/Space und dB sichtbar, Text, Bedienung
+    // und Senden weg. Das Rechteck kam aus dem Layoutprofil, und das gilt
+    // hier unbesehen („eine gespeicherte Lage gehoert dem Betreiber");
+    // die Startgroesse (applyDefaultSize) wurde dann uebersprungen. Ein so
+    // kleines Rechteck hat der Betreiber nicht gezogen: es entsteht beim
+    // Andocken in ein schmales Combined-Feld, wenn das Fenster kurz
+    // zusammenfaellt -- dieselbe Falle, gegen die AppletFensterMasse::merke
+    // sich schon wehrt.
+    //
+    // Ein Profilrechteck, das deutlich unter dem liegt, was der Inhalt
+    // mindestens braucht, gilt darum als keins. Kleine Instrumente
+    // (Frequenz, S-Meter) bleiben unberuehrt: ihr Inhalt braucht wenig,
+    // ihr gespeichertes Rechteck liegt darueber.
+    QRect rect = rectAusProfil;
+    if (rect.isValid()) {
+        const QSize inhalt = applet->minimumSizeHint();
+        const int kopf = 22;   // Titelleiste des schwebenden Fensters
+        const bool zuSchmal = rect.width() < (inhalt.width() * 3) / 4;
+        const bool zuNiedrig = rect.height() < inhalt.height() / 2 + kopf;
+        if (zuSchmal || zuNiedrig) {
+            qCInfo(lcContainer).noquote()
+                << "Profilrechteck fuer" << applet->appletId() << rect.width() << "x"
+                << rect.height() << "liegt unter dem Inhalt (" << inhalt.width() << "x"
+                << inhalt.height() << ") — Startgroesse statt Briefmarke.";
+            rect = QRect();
+        }
+    }
     // Die PANELKENNUNG, nicht die Eigenkennung. Unter ihr steht die
     // Sichtbarkeit, unter ihr wird das Profil geschrieben — siehe den
     // Abschnitt „EINE Kennung, nicht zwei" in MainWindow.h. Hier stand
@@ -2293,6 +2342,10 @@ void MainWindow::detachApplet(AppletWidget* applet, int dockIndex,
                                                    avail);
             }
             win->setGeometry(clamped);
+            // Und beim ersten echten Zeigen noch einmal -- auch wenn das
+            // erst viel spaeter geschieht (2026-12-01, siehe
+            // AppletFloatingWindow::setzeSollRechteck).
+            win->setzeSollRechteck(clamped);
             gesetztesRechteck = clamped;
             trustedRectApplied = true;
         }
@@ -2908,8 +2961,7 @@ void MainWindow::bringAppletToFront(const QString& id)
         if (id == QLatin1String("WinChannelStrip") && m_stripWindow) {
             m_stripWindow->show();
             fitIntoAvailableScreen(m_stripWindow);
-            m_stripWindow->raise();
-            m_stripWindow->activateWindow();
+            holeKanalzugNachVorne("eingeschaltet");
             qCInfo(lcContainer).nospace()
                 << "bringAppletToFront(" << id << "): own dialog";
             return;
@@ -2967,14 +3019,24 @@ void MainWindow::bringAppletToFront(const QString& id)
 // er soll das Feld holen und keine halb verdeckte Taste ausloesen.
 bool MainWindow::klickHoltNachVorne(QWidget* ziel)
 {
+    // NSFloatingWindowLevel: die Ebene der Paletten unter macOS.
+    constexpr int kSchwebeEbene = 3;
     if (!ziel || m_shuttingDown) { return false; }
     QWidget* fenster = ziel->window();
     if (fenster != this) {
         // Der Kanalzug ist ein Dialog, kein Qt::Tool -- liegt aber auf
         // derselben Ebene wie die Paletten (AuxiliaryWindowLeveler) und
         // blieb nach einem Profilwechsel hinter ihnen, auch beim Klick.
-        if (fenster->windowType() == Qt::Tool
-            || fenster == static_cast<QWidget*>(m_stripWindow.data())) {
+        if (fenster == static_cast<QWidget*>(m_stripWindow.data())) {
+            // Liegt er nicht auf der Ebene der Paletten, kommt raise()
+            // nicht ueber sie: dann die Ebene mit nachsetzen.
+            const int ebene = fensterEbene(fenster);
+            if (ebene >= 0 && ebene < kSchwebeEbene) {
+                holeKanalzugNachVorne("Klick");
+            } else {
+                fenster->raise();
+            }
+        } else if (fenster->windowType() == Qt::Tool) {
             fenster->raise();
         }
         return false;
@@ -3714,6 +3776,24 @@ void MainWindow::wireProfileRail()
         if (name.isNull() || name == old) { return; }
         if (!m_layoutProfiles->rename(old, name)) { complain(name); return; }
         m_layoutProfiles->save();
+    });
+
+    // Kürzel der Pille: höchstens drei Zeichen, leer = erster Buchstabe.
+    connect(m_profileRail, &ProfileRail::kuerzelRequested, this,
+            [this](const QString& name) {
+        // Nicht auf dem Stapel (2026-11-28, tst_kein_kind_auf_dem_stapel):
+        // stirbt das Fenster waehrend exec(), raeumte Qt den Dialog sonst
+        // ein zweites Mal ab. Siehe ScopedChildWidget.h.
+        ScopedChildWidget<QInputDialog> dlgOwner(this);
+        QInputDialog& dlg = *dlgOwner.get();
+        const QPointer<MainWindow> self(this);
+        dlg.setWindowTitle(tr("Short name"));
+        dlg.setLabelText(tr("Up to three characters, shown on the profile "
+                            "button (empty = first letter of the name):"));
+        dlg.setTextValue(m_layoutProfiles->kuerzel(name));
+        if (QLineEdit* le = dlg.findChild<QLineEdit*>()) { le->setMaxLength(3); }
+        if (dlg.exec() != QDialog::Accepted || !self) { return; }
+        m_layoutProfiles->setKuerzel(name, dlg.textValue());
     });
 
     connect(m_profileRail, &ProfileRail::duplicateRequested, this,
@@ -5134,6 +5214,11 @@ void MainWindow::wirePanBadgeHandlers()
         connect(applet, &PanadapterApplet::floatRequested,
                 this, &MainWindow::onPanFloatRequested,
                 Qt::UniqueConnection);
+        connect(applet, &PanadapterApplet::radioMuteToggled,
+                this, &MainWindow::setRadioMutedByUser,
+                Qt::UniqueConnection);
+        // Eine neue Kachel zeigt gleich den geltenden Stand.
+        applet->setRadioMutedActive(m_radioMuted);
         // Der Rueckweg. Ohne ihn ist der Schalter im Kopf der Kachel
         // eine Einbahnstrasse — genau der Zustand, ueber den sich der
         // Betreiber am 2026-08-19 beschwert hat.
@@ -7515,7 +7600,11 @@ void MainWindow::buildUI()
                 const double last =
                     slice->property(kLastFreqProp).toDouble();
                 if (std::abs(last - freq) > kFastAttackFreqJumpHz) {
-                    activeSpectrumWidget()->setNoiseFloorFastAttack(true);
+                    // Beim Schliessen gibt es keinen Panadapter mehr,
+                    // Signale der Scheiben kommen aber noch an.
+                    if (SpectrumWidget* sw = activeSpectrumWidget()) {
+                        sw->setNoiseFloorFastAttack(true);
+                    }
                 }
                 slice->setProperty(kLastFreqProp, freq);
             });
@@ -7650,7 +7739,9 @@ void MainWindow::buildUI()
     if (activeSpectrumWidget()) {
         connect(&m_radioModel->transmitModel(), &TransmitModel::moxChanged,
                 this, [this](bool) {
-            activeSpectrumWidget()->setNoiseFloorFastAttack(true);
+            if (SpectrumWidget* sw = activeSpectrumWidget()) {
+                sw->setNoiseFloorFastAttack(true);
+            }
         });
     }
 
@@ -7996,6 +8087,14 @@ void MainWindow::buildUI()
         RxChannel* rxCh = m_radioModel->rxChannelForSlice(slice->sliceIndex());
         if (rxCh) { m_meterPoller->setRxChannel(rxCh); }
     });
+
+    // ANT3/ANT4 nur, wenn das Gerät sie führt (2026-11-26).
+    if (m_radioModel && m_commandBar) {
+        connect(m_radioModel, &RadioModel::flexApdGeaendert, this, [this]() {
+            m_commandBar->setAntennenVerfuegbar(m_radioModel->flexSendeantennen());
+        });
+        m_commandBar->setAntennenVerfuegbar(m_radioModel->flexSendeantennen());
+    }
 
     // Und einmal jetzt, für den Zustand beim Start: das Signal oben
     // feuert erst beim ersten Wechsel, und bis dahin stünde die Leiste
@@ -12346,6 +12445,7 @@ void MainWindow::buildMenuBar()
             this, [this]() {
                 auto* picker = new KiwiPublicReceiverPicker(this);
                 picker->setAttribute(Qt::WA_DeleteOnClose);
+                picker->setEvictingEndpoints(kiwiEvictingEndpoints());
                 connect(picker, &QDialog::accepted, this, [this, picker]() {
                     addKiwiSdrReceiver(picker->selectedName(),
                                        picker->selectedEndpoint());
@@ -13595,6 +13695,55 @@ void MainWindow::buildMenuBar()
         connect(frei, &QAction::triggered, this, [this]() {
             const int n = sperreAlleFenster(false);
             qInfo() << "[Schloss] alles freigegeben:" << n << "Fenster/Panels";
+        });
+    }
+
+    // ── RX + TX in einem Fenster (2026-11-24) ─────────────────────────
+    //
+    // Betreiber: „ein Window, wo RX und TX zusammen sind." Ein Griff
+    // statt Ziehen und Doppelklicken: RX und TX wandern in Combined 2,
+    // das Feld klappt auf (dort stehen dann nur RX und TX untereinander)
+    // und wird eingeblendet. Was schon in einem Combined liegt, kommt von
+    // dort herüber -- ein Panel hat nur einen Platz.
+    if (m_kombiApplet2 && m_rxApplet && m_txApplet) {
+        QAction* rxtx = containersMenu->addAction(tr("RX + TX in one window"));
+        rxtx->setObjectName(QStringLiteral("actRxTxOneWindow"));
+        rxtx->setToolTip(tr(
+            "Puts RX and TX one above the other in Combined 2."));
+        connect(rxtx, &QAction::triggered, this, [this]() {
+            if (m_shuttingDown || !m_kombiApplet2) { return; }
+            KombiApplet* ziel = m_kombiApplet2;
+            const std::pair<AppletWidget*, QString> beide[] = {
+                {m_rxApplet, QStringLiteral("Rx")},
+                {m_txApplet, QStringLiteral("Tx")}};
+            for (const auto& [applet, id] : beide) {
+                if (!applet || ziel->seiten().contains(applet)) { continue; }
+                KombiApplet* quelle = nullptr;
+                for (KombiApplet* f : kombiFelder()) {
+                    if (f && f != ziel && f->seiten().contains(applet)) {
+                        quelle = f;
+                        break;
+                    }
+                }
+                if (quelle) {
+                    quelle->gibFrei(applet);
+                    uebergibKombiPanel(ziel, applet);
+                } else {
+                    holeInsKombiFeld(ziel, applet, id);
+                }
+            }
+            ziel->setAufgeklappt(true);
+            // ensureVisible(), nicht setVisible(): jenes tut nichts, wenn
+            // der Stand schon „sichtbar" lautet, und der Empfänger
+            // (applyAppletVisibility) ist die einzige Stelle, die das
+            // Fenster wirklich einblendet. Beim ersten Versuch am
+            // laufenden Programm blieb Combined 2 deshalb unsichtbar,
+            // während RX und TX schon darin lagen.
+            if (m_appletVis) {
+                m_appletVis->ensureVisible(QStringLiteral("Kombi2"));
+            }
+            ziel->show();
+            ziel->raise();
         });
     }
 
@@ -16850,7 +16999,9 @@ void MainWindow::wireSliceToSpectrum()
             // pushed by frequencyChanged.  Without this re-sync, a filter
             // change immediately after a CTUN tune could leave the detector
             // pointing at the wrong bins until the user nudges the VFO again.
-            const double ddcCenter = activeSpectrumWidget()->ddcCenterFrequency();
+            const SpectrumWidget* sw = activeSpectrumWidget();
+            if (!sw) { return; }   // 100 ms spaeter kann er schon weg sein
+            const double ddcCenter = sw->ddcCenterFrequency();
             const double sliceFreq = slice ? slice->frequency() : ddcCenter;
             eng->setMaxBinSliceOffsetHz(/*disp=*/0, sliceFreq - ddcCenter);
         });
@@ -17664,7 +17815,9 @@ void MainWindow::bandUmschalten(Band band)
     qCInfo(lcContainer).noquote()
         << "Bandwechsel nach" << bandLabel(band)
         << "— Digi lief, stelle wieder her.";
+    s_bandwechselOhneProfil = true;
     aufDigiStellen(m_letzterDigiModus);
+    s_bandwechselOhneProfil = false;
 }
 
 void MainWindow::bandstapelMarkenNachziehen()
@@ -17788,9 +17941,7 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
     // lcContainer, weil MainWindow in dieser Datei ohnehin darueber
     // meldet; eine eigene Kategorie fuer drei Zeilen waere eine mehr,
     // die man beim Suchen kennen muesste.
-    const QString wasName = (modus == DigiFrequenzen::Digimodus::Ft4)
-                                ? QStringLiteral("FT4")
-                                : QStringLiteral("FT8");
+    const QString wasName = QLatin1String(DigiFrequenzen::name(modus));
 
     // ── Und MERKEN, was gemeint war (2026-10-31) ────────────────────
     //
@@ -17957,9 +18108,13 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
     //    Fenster auf einem Band, das im 7,5-s-Takt sendet. Das Fenster
     //    haette geschwiegen, und niemand haette gewusst, warum.
     if (m_ft8Applet) {
-        m_ft8Applet->setProtocol(modus == DigiFrequenzen::Digimodus::Ft4
-                                     ? Ft8Decoder::Protocol::Ft4
-                                     : Ft8Decoder::Protocol::Ft8);
+        Ft8Decoder::Protocol p = Ft8Decoder::Protocol::Ft8;
+        if (modus == DigiFrequenzen::Digimodus::Ft4) {
+            p = Ft8Decoder::Protocol::Ft4;
+        } else if (modus == DigiFrequenzen::Digimodus::Ft2) {
+            p = Ft8Decoder::Protocol::Ft2;
+        }
+        m_ft8Applet->setProtocol(p);
     }
 
     // Und die Lampe in der Leiste sagt, was der Dekoder tut
@@ -18028,6 +18183,7 @@ void MainWindow::aufDigiStellen(DigiFrequenzen::Digimodus modus)
 void MainWindow::profilNachstellen(
     std::optional<DigiFrequenzen::Digimodus> digi)
 {
+    if (s_bandwechselOhneProfil) { return; }
     if (!m_layoutProfiles || !m_radioModel) { return; }
     SliceModel* slice = m_radioModel->activeSlice();
     if (!slice) { return; }
@@ -18111,8 +18267,7 @@ void MainWindow::profilBetriebsartStellen()
         }
         qCInfo(lcContainer).noquote()
             << "Profil" << name << "ist an"
-            << (*digi == DigiFrequenzen::Digimodus::Ft4
-                    ? QStringLiteral("FT4") : QStringLiteral("FT8"))
+            << QLatin1String(DigiFrequenzen::name(*digi))
             << "gebunden — Betriebsart wird gestellt.";
         aufDigiStellen(*digi);
         return;
@@ -20891,8 +21046,31 @@ void MainWindow::openChannelStrip()
     QTimer::singleShot(0, m_stripWindow.data(), [w = m_stripWindow.data()]() {
         fitIntoAvailableScreen(w);
     });
+    holeKanalzugNachVorne("geoeffnet");
+}
+
+// ── Der Kanalzug nach vorne, mit Protokoll (2026-11-30) ─────────────
+//
+// Betreiber: „kanalzug bleibt nach vergroeszern im hintergrund und kommt
+// nicht nach vorne". Nicht jedes Mal, und das Protokoll sagte nur, dass
+// geholt wurde. Vermutet, nicht gemessen: er verliert die schwebende
+// Ebene, die der AuxiliaryWindowLeveler nur beim Zeigen setzt. Darum
+// wird sie hier nachgesetzt, und beide Werte stehen im Protokoll.
+void MainWindow::holeKanalzugNachVorne(const char* anlass)
+{
+    if (!m_stripWindow) { return; }
+    const bool aktiv =
+        QGuiApplication::applicationState() == Qt::ApplicationActive;
+    const int vorher = fensterEbene(m_stripWindow);
+    if (aktiv) { setPaletteWindowLevel(m_stripWindow, true); }
     m_stripWindow->raise();
     m_stripWindow->activateWindow();
+    qCInfo(lcContainer).nospace()
+        << "Kanalzug nach vorne (" << anlass << "): Ebene " << vorher
+        << " -> " << fensterEbene(m_stripWindow) << ", App aktiv " << aktiv
+        << ", Zustand " << int(m_stripWindow->windowState())
+        << ", Lage " << m_stripWindow->frameGeometry()
+        << ", sichtbar " << m_stripWindow->isVisible();
 }
 
 void MainWindow::openUpdateDialog()
@@ -21086,6 +21264,11 @@ void MainWindow::bereiteContestFensterVor()
 void MainWindow::detachAppletForTest(AppletWidget* applet)
 {
     detachApplet(applet, 0);
+}
+
+void MainWindow::detachAppletMitRechteckForTest(AppletWidget* applet, const QRect& rect)
+{
+    detachApplet(applet, 0, rect, QString());
 }
 
 void MainWindow::fuelleContestPanelMenu(QMenu* menu)
@@ -22962,6 +23145,12 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // oben in diesem closeEvent schon aufgenommen.
     if (m_contestFenster) { m_contestFenster->schliesse(); }
 #endif
+
+    // Laufende Kiwi-Aufnahmen abschliessen: bei Cmd+Q laeuft kein Destruktor
+    // mehr, die WAV-Datei bliebe mit Laenge 0 und das Bild fehlte (2026-11-28).
+    stopKiwiRecording();
+    const QStringList kiwiAufnahmen = m_kiwiGroupRecordings.keys();
+    for (const QString& id : kiwiAufnahmen) { stopKiwiGroupRecording(id); }
 
     if (m_panStack) { m_panStack->shutDownFloating(); }
 
