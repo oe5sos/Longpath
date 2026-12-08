@@ -3616,7 +3616,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Der Rotor (2026-10-05) ──────────────────────────────────────────
         //
-        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>;
+        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>;
         //
         // `<zustand>` ist ein NAME, keine Zahl: getrennt, verbindet, bereit,
         // dreht, fehler. Vorher stand dort die Nummer aus
@@ -4050,10 +4050,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Zustand beim Uebersetzen anmerkt. Ein Fehler ist es
                     // nicht -- der Baum uebersetzt ohne -Werror --, darum
                     // traegt die Vorbelegung oben den zweiten Riegel.
-                    antwort(QStringLiteral("rotor_ist:%1,%2,%3;")
+                    // Feld 4 (2026-12-08): die Beschreibung des Rotors, wie
+                    // sie die Statuszeile des Rotor/Log-Panels nennt
+                    // („Rotator connected — %1"). Alte Gegenstellen lesen
+                    // nur die ersten drei Felder.
+                    antwort(QStringLiteral("rotor_ist:%1,%2,%3,%4;")
                                 .arg(rot->azimuth(), 0, 'f', 1)
                                 .arg(zustand)
-                                .arg(rot->hasFreshPosition() ? 1 : 0));
+                                .arg(rot->hasFreshPosition() ? 1 : 0)
+                                .arg(TciFeld::sicher(rot->description(), 60)));
                     return;
                 }
 
