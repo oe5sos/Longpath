@@ -6533,6 +6533,7 @@ longpath_add_test(tst_beam_heading)
 #    Messung gegen nachgebildete Aussendungen und reines Rauschen --
 longpath_add_test(tst_bakenmessung)
 longpath_add_test(tst_bakenmonitor)
+longpath_add_test(tst_bakenempfang)
 
 # -- Is this contact confirmed? "Non-empty means yes" would read a QSL
 #    you REQUESTED as one you received --

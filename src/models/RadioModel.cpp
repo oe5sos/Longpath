@@ -10233,6 +10233,11 @@ double RadioModel::lauschfrequenzHz(int platz) const
     return gemeldet > 0.0 ? gemeldet : m_flexLausch->gewuenschteFrequenzHz(platz);
 }
 
+double RadioModel::lauschWunschHz(int platz) const
+{
+    return m_flexLausch ? m_flexLausch->gewuenschteFrequenzHz(platz) : 0.0;
+}
+
 void RadioModel::applyFlexAudioSetup()
 {
     if (!m_flexAudioWanted) { return; }

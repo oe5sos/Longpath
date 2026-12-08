@@ -362,6 +362,9 @@ public:
     /// Die Frequenz, die das Geraet fuer das Lauschband meldet, sonst
     /// die gewuenschte; 0 = aus.
     double lauschfrequenzHz(int platz = 0) const;
+    /// Worauf das Lauschband stehen SOLL (Wahlfrequenz), 0 = frei -- anders
+    /// als lauschfrequenzHz() nie die (oft spaete) Meldung des Geraets.
+    double lauschWunschHz(int platz = 0) const;
     WdspEngine*       wdspEngine()       { return m_wdspEngine; }
 
     /// Phase 3F Sub-Epic F Task 5: per-ADC wideband FFT engine accessor.

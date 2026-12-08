@@ -574,6 +574,8 @@ set(CORE_SOURCES
     src/core/Bakenplan.cpp
     src/core/Bakenmessung.cpp
     src/core/Bakenmonitor.cpp
+    src/core/BakenEmpfangZweit.cpp
+    src/models/BakenZugang.cpp
     src/core/BoardCapabilities.cpp
     src/core/CatProtocol.cpp
     src/core/RigctldServer.cpp
