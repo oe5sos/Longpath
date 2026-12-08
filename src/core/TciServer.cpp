@@ -3656,7 +3656,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
-        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>;
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>;
+        //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
         // 0/1, der APF-Versatz in Hz, die ATT-Zeile als Name (ATT / S-ATT /
@@ -3664,14 +3665,32 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // AUTO der AGC-T als 0/1. Nur lesen.
         {
             const QString t = trimmed;
-            if (t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
+            const bool setzeAgcT = t.startsWith(QStringLiteral("agc_t:"), Qt::CaseInsensitive);
+            if (setzeAgcT
+                || t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("rx_fuss:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
+                // agc_t:<schwelle>; setzt den AGC-T-Regler des RxApplet
+                // (SliceModel::agcThreshold, -160..0) der aktiven Scheibe --
+                // dieselbe Groesse, die am Flex als agc_threshold ankommt
+                // (MainWindow_Flex, sendeFlexAgcSchwelle). TCI `agc_gain`
+                // ist etwas anderes (WDSP-Top, rfGain) und wirkt am Flex
+                // nicht. Geantwortet wird mit rx_fuss_ist.
+                if (setzeAgcT && m_model) {
+                    bool ok = false;
+                    const int v = t.mid(6).trimmed().toInt(&ok);
+                    if (ok) {
+                        if (SliceModel* s = m_model->activeSlice()) {
+                            s->setAgcThreshold(std::clamp(v, -160, 0));
+                        }
+                    }
+                }
                 const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
                 QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
-                QString attName = QStringLiteral("ATT"), attWert;
+                QString attName = QStringLiteral("ATT"), attWert, agcT;
                 if (m_model) {
                     if (SliceModel* s = m_model->activeSlice()) {
+                        agcT = QString::number(s->agcThreshold());
                         snb = b(s->snbEnabled());
                         rxl = b(s->rxLevelerMode() != RxLevelerMode::Off);
                         apf = QString::number(s->apfTuneHz());
@@ -3693,8 +3712,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6;")
-                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc));
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7;")
+                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT));
                 return;
             }
         }
