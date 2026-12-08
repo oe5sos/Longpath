@@ -882,6 +882,8 @@ footer #onAir.an{color:var(--tx-border)}
    Zugeklappt eine Zeile wie der Rotor: FT8, Anzahl, die drei neuesten
    Rufzeichen. Aufgeklappt je Station eine Zeile: Rufzeichen, Modus, Abstand
    zur Dial-Frequenz, Alter. Angetippt = orange hinterlegt (wie im Bild). */
+.ft8TitelNb{display:none;font-style:normal}
+body.nb .ft8TitelNb{display:inline}
 #ft8Feld .ft8Kopf{display:flex;align-items:center;gap:10px;cursor:pointer;margin:0}
 #ft8Feld .ft8Kopf b{font:600 var(--f-small)/1 var(--mono);color:var(--orT);letter-spacing:0;white-space:nowrap}
 #ft8Feld .ft8Neu{flex:1;min-width:0;font:var(--f-small)/1 var(--mono);color:#a6a6ac;letter-spacing:.02em;
@@ -2357,6 +2359,7 @@ body.nb #dtPanKopf .dtSliceTitel,body.nb #dtPanKopf > .caps{white-space:nowrap;o
   body.nb #ft8Feld.mitText .ft8Z .ft8N{display:block;order:5;white-space:nowrap;overflow:hidden}
   body.nb #ft8Feld.mitText .ft8Z.cq{color:#d8a55f}
   body.nb #ft8Feld.mitText .ft8Z.land{color:#d4a23c;font-weight:700}
+  body.nb #ft8Feld.mitText .ft8Z.grid{color:#4a7ba8}   /* kAccent, NICHT fett (Ft8Applet) */
   body.nb #ft8Feld.mitText .ft8Z.anmich{color:#6fa384;font-weight:700}   /* kGreenText, fett */
   /* Mit DT (spot_zeile Feld 12): die volle Zeile von zeilentext,
      UTC 6, dB 4, DT 5, Freq 5, Message. */
