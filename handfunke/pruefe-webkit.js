@@ -92,6 +92,8 @@ if (document.querySelector('.dtSnb')) {
   while (Date.now() - t4 < 8000 && !document.querySelector('.dtSnb.on')) { await warte(300); }
   pruefe('SNB an wie Longpath', !!document.querySelector('.dtSnb.on'));
   pruefe('RXL an', !!document.querySelector('.dtRxl.on'));
+  const antK = document.querySelector('.dtSliceZeile .antZeile');
+  pruefe('Antennen im RX-Kopf (Feld 11 = 1)', !!antK && getComputedStyle(antK).display !== 'none', antK ? getComputedStyle(antK).display : 'fehlt');
   const rxlW = document.querySelector('.dtRxlWert');
   pruefe('RXL-Messwert +6 dB bernstein', !!rxlW && rxlW.textContent === '+6 dB' && getComputedStyle(rxlW).color === 'rgb(216, 165, 95)', rxlW ? rxlW.textContent + ' ' + getComputedStyle(rxlW).color : 'fehlt');
   const apfT = (document.querySelector('.dtApfWert') || {}).textContent;

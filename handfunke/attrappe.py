@@ -593,7 +593,7 @@ class Verbindung(threading.Thread):
             # RX-Reiter (Longpath 2026-12-08): SNB an, RXL aus, APF +120 Hz, ATT 0dB, AUTO aus.
             if name == 'agc_t' and args:
                 AGC_T[0] = max(-160, min(0, int(args[-1])))
-            self.sende_text(f'rx_fuss_ist:1,1,120,ATT,0dB,0,{AGC_T[0]},0,2,6;')
+            self.sende_text(f'rx_fuss_ist:1,1,120,ATT,0dB,0,{AGC_T[0]},0,2,6,1;')
         elif name == 'tx_fuss':
             # Fusszeile des TX-Reiters (Longpath 2026-12-08), wie TxApplet.
             # Felder 4-11: VOX MON LEV EQ CFC 2-Tone APD Mic-dB (LEV an wie ab Werk, APD an, Mic 6 dB).

@@ -2100,6 +2100,7 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtSliceZeile .dtSliceFb{flex:1 1 auto}
   body.nb .dtSliceZeile .antZeile{gap:0}
   body.nb .dtSliceZeile .antZeile:not([hidden]){display:flex}
+  body.nb .dtSliceZeile.ohneAnt .antZeile{display:none!important}  /* RxApplet::setBoardCapabilities */
   body.nb .dtSliceZeile .antHinweis{display:none}
   body.nb .dtSliceZeile .antPille,body.nb #dtCombined .dtSliceZeile #antPille.chip{height:20px;min-height:0;padding:0 2px;gap:8px;background:none!important;
     border:0!important;box-shadow:none!important;color:#4a7ba8!important;font:700 11px var(--mono)}

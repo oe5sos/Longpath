@@ -1423,6 +1423,9 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
         if (inp.value !== String(hz)) { inp.value = hz; }
         apfRegler.querySelector('.dtApfWert').textContent = String(hz).replace('-', '\u2212') + ' Hz';
         attZeile.querySelector('.dtAttName').textContent = a[3] || 'ATT';
+        // Feld 11: ohne Alex (Flex, HL2) zeigt RxApplet keine Antennenknoepfe
+        // im Kopf; gewaehlt wird dann ueber die Pillen oben, wie am Mac.
+        { const k = comb.querySelector('.dtSliceZeile'); if (k) { k.classList.toggle('ohneAnt', a.length >= 11 && a[10] === '0'); } }
         // S-ATT / A-ATT: am Mac ein Drehfeld (QSpinBox, ▲▼), ATT eine Klappliste (▾).
         attZeile.classList.toggle('stufe', /-ATT$/.test(a[3] || ''));
         attZeile.querySelector('.dtAttWert').textContent = a[4] || '';
