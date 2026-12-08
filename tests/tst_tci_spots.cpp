@@ -29,6 +29,8 @@
 #include <QColor>
 #include <QSignalSpy>
 #include <QWebSocket>
+#include <QTemporaryDir>
+#include <QFile>
 
 #include "core/AppSettings.h"
 #include "core/DxSpot.h"
@@ -148,7 +150,7 @@ private slots:
         // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.size(), 14);
         QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
         // dB und Kommentar (2026-12-05): ein Cluster-Spot ohne Messung hat
         // ein LEERES dB-Feld, keine erfundene Null.
@@ -187,13 +189,90 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.size(), 14);
         QCOMPARE(f.at(2), QStringLiteral("JA1QRS"));
         QCOMPARE(f.at(7), QStringLiteral("-12"));
         QCOMPARE(f.at(8), QStringLiteral("FT8 CQ JA1QRS PM95 test"));
         QCOMPARE(f.at(9), QStringLiteral("Longpath"));
         QCOMPARE(f.at(10), QStringLiteral("0"));   // CQ, nicht an mich
         QCOMPARE(f.at(11), QStringLiteral("-0.4")); // DT wie im Ft8Applet
+    }
+
+    /// Felder 13 und 14 (2026-12-08): neues Grossfeld wie Ft8Applet
+    /// (Locator der Nachricht, nicht im Logbuch) und der eigene Sendeton.
+    /// Ohne Logbuch ist nichts neu -- "unbekannt" ist kein Fund.
+    void neuesGridUndSendeton()
+    {
+        QTemporaryDir ordner;
+        QVERIFY(ordner.isValid());
+        const QByteArray alt = qgetenv("LONGPATH_CONFIG_DIR");
+        qputenv("LONGPATH_CONFIG_DIR", ordner.path().toUtf8());
+        AppSettings::instance().setValue(QStringLiteral("Ft8/SendeTonHz"), 1230);
+
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotModel* sm = model.spotModel();
+        QVERIFY(sm);
+        auto fund = [&](int nr, const QString& ruf, const QString& mhz,
+                        const QString& text) {
+            QMap<QString, QString> kvs;
+            kvs.insert(QStringLiteral("callsign"), ruf);
+            kvs.insert(QStringLiteral("rx_freq"), mhz);
+            kvs.insert(QStringLiteral("mode"), QStringLiteral("FT8"));
+            kvs.insert(QStringLiteral("source"), QStringLiteral("Longpath"));
+            kvs.insert(QStringLiteral("comment"), text);
+            kvs.insert(QStringLiteral("lifetime_seconds"), QStringLiteral("120"));
+            sm->applySpotStatus(nr, kvs);
+        };
+        fund(1, QStringLiteral("DL3XYZ"), QStringLiteral("14.100870"),
+             QStringLiteral("FT8  CQ DL3XYZ JO62"));     // im Logbuch
+        fund(2, QStringLiteral("JA1QRS"), QStringLiteral("14.101412"),
+             QStringLiteral("FT8  CQ JA1QRS PM95"));     // neu
+        fund(3, QStringLiteral("OK1ABC"), QStringLiteral("14.101590"),
+             QStringLiteral("FT8  OE1AAA OK1ABC -12"));  // kein Locator
+
+        auto felder = [&]() {
+            m_antworten.clear();
+            QMap<QString, QStringList> m;
+            TciServer server(&model);
+            QWebSocket client;
+            if (!aufbauen(server, client)) { return m; }
+            client.sendTextMessage(QStringLiteral("spots:0;"));
+            if (!warteAuf(QStringLiteral("spots_ok:"))) { return m; }
+            for (const QString& z : zeilenMit(QStringLiteral("spot_zeile:"))) {
+                const QStringList f = z.mid(QStringLiteral("spot_zeile:").size())
+                                          .chopped(1).split(QLatin1Char(','));
+                m.insert(f.at(2), f);
+            }
+            TciServer::setRemoteToken(QString());
+            return m;
+        };
+
+        // Ohne Logbuch: nichts ist neu.
+        QMap<QString, QStringList> m = felder();
+        QCOMPARE(m.size(), 3);
+        for (const QStringList& f : m) {
+            QCOMPARE(f.size(), 14);
+            QCOMPARE(f.at(12), QStringLiteral("0"));
+            QCOMPARE(f.at(13), QStringLiteral("1230"));
+        }
+
+        // Mit Logbuch: JO62 gearbeitet, PM95 nicht.
+        {
+            QFile log(ordner.path() + QStringLiteral("/logbook.adi"));
+            QVERIFY(log.open(QIODevice::WriteOnly | QIODevice::Text));
+            log.write("<CALL:6>DL1AAA <GRIDSQUARE:6>JO62QM <MY_GRIDSQUARE:4>PM95 <EOR>\n");
+        }
+        m = felder();
+        QCOMPARE(m.size(), 3);
+        QCOMPARE(m.value(QStringLiteral("DL3XYZ")).at(12), QStringLiteral("0"));
+        QCOMPARE(m.value(QStringLiteral("JA1QRS")).at(12), QStringLiteral("1"));
+        QCOMPARE(m.value(QStringLiteral("OK1ABC")).at(12), QStringLiteral("0"));
+
+        AppSettings::instance().setValue(QStringLiteral("Ft8/SendeTonHz"), 1500);
+        if (alt.isEmpty()) { qunsetenv("LONGPATH_CONFIG_DIR"); }
+        else { qputenv("LONGPATH_CONFIG_DIR", alt); }
     }
 
     /// Steht das eigene Rufzeichen in der Nachricht -- auch in <...> --,
@@ -234,7 +313,7 @@ private slots:
         for (const QString& z : zeilenMit(QStringLiteral("spot_zeile:"))) {
             const QStringList f = z.mid(QStringLiteral("spot_zeile:").size())
                                       .chopped(1).split(QLatin1Char(','));
-            QCOMPARE(f.size(), 12);
+            QCOMPARE(f.size(), 14);
             art.insert(f.at(2), f.at(10));
         }
         AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
@@ -348,7 +427,7 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.size(), 14);
         QCOMPARE(f.at(7), QStringLiteral("-7"));
         QCOMPARE(f.at(11), QStringLiteral("0.3"));
     }

@@ -29,6 +29,7 @@
 #include "TciProtocol.h"
 #include "TciSendQueue.h"
 #include "core/LogbookDatei.h"
+#include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
 #include "core/SpotAuswahl.h"
 #include <QColor>
@@ -3388,6 +3389,33 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 // die App die Zeile gruen und fett wie haengeAn. Entschieden
                 // wird HIER, damit die Seite das Rufzeichen nicht kennen muss.
                 const QString meinRuf = AppSettings::stationCallsign().toUpper();
+
+                // Logbuch-Felder nachlesen, wenn sich die Datei geaendert
+                // hat (2026-12-08, Feld 13).
+                {
+                    const QFileInfo fi(LogbookDatei::pfad());
+                    const qint64 gr = fi.exists() ? fi.size() : 0;
+                    const qint64 zt = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+                    if (gr != m_appGridsGroesse || zt != m_appGridsZeit) {
+                        m_appGrids.leeren();
+                        if (fi.exists()) { m_appGrids.liesAus(fi.filePath()); }
+                        m_appGridsGroesse = gr;
+                        m_appGridsZeit = zt;
+                    }
+                }
+                // Wie Ft8Applet::locatorAusNachricht: das letzte Wort,
+                // zwei Buchstaben und zwei Ziffern.
+                auto locatorAus = [](const QString& n) -> QString {
+                    const QString l = n.simplified().section(QLatin1Char(' '), -1).toUpper();
+                    if (l.size() != 4) { return {}; }
+                    if (!l.at(0).isLetter() || !l.at(1).isLetter()) { return {}; }
+                    if (!l.at(2).isDigit() || !l.at(3).isDigit()) { return {}; }
+                    return l;
+                };
+                // Wie Ft8Applet (kSendeTonSchluessel, 200..2800, Vorgabe 1500).
+                int sendeTon = AppSettings::instance()
+                                   .value(QStringLiteral("Ft8/SendeTonHz"), 1500).toInt();
+                if (sendeTon < 200 || sendeTon > 2800) { sendeTon = 1500; }
                 auto anMich = [&](const QString& kommentar) {
                     if (meinRuf.isEmpty()) { return false; }
                     const QStringList woerter = kommentar.toUpper().split(
@@ -3465,7 +3493,19 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // (eine Nachkommastelle), leer, wenn ihn niemand misst.
                     const QString dt = (sp != alle.constEnd() && sp->dtGemessen)
                         ? QString::number(sp->dtSek, 'f', 1) : QString();
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
+                    // Feld 13 (2026-12-08): neues Grossfeld wie
+                    // Ft8Applet::Fundzeile::neuesGrid (Locator aus der
+                    // Nachricht, nicht im Logbuch; ohne gelesenes Logbuch nie).
+                    // Feld 14: der eigene Sendeton (Ft8/SendeTonHz) fuer die
+                    // Sicht „My freq" -- je Zeile, damit eine aeltere Seite,
+                    // die nur 12 Felder liest, nichts merkt.
+                    const QString nachricht = kommentar.startsWith(QStringLiteral("FT"))
+                        ? kommentar.section(QLatin1Char(' '), 1, -1, QString::SectionSkipEmpty)
+                        : QString();
+                    const QString loc = locatorAus(nachricht);
+                    const bool neuesGrid = !m_appGrids.leer() && !loc.isEmpty()
+                                           && m_appGrids.istNeu(loc);
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3479,7 +3519,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                      TciFeld::sicher(spotter),
                                      anMich(kommentar) ? QStringLiteral("1")
                                                        : QStringLiteral("0"),
-                                     dt));
+                                     dt)
+                                .arg(neuesGrid ? QStringLiteral("1") : QStringLiteral("0"))
+                                .arg(sendeTon));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;

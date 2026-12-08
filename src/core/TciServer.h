@@ -49,6 +49,7 @@
 #include <memory>
 
 #include "TciClientSession.h"
+#include "core/GridsGearbeitet.h"
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
@@ -450,6 +451,17 @@ private:
     // implicit conversion to T* for member access.
     QPointer<RadioModel> m_model;
     QWebSocketServer*  m_server{nullptr};
+
+    // ── Gearbeitete Grossfelder fuer die App (2026-12-08) ───────────────────
+    //
+    // spot_zeile Feld 13 sagt der App, ob ein FT8-Locator noch nicht im
+    // Logbuch steht -- dieselbe Frage wie Ft8Applet::m_grids. Gelesen wird
+    // beim ersten spots:-Abruf und wieder, sobald sich logbook.adi aendert
+    // (Groesse oder Zeitstempel); ein neues QSO ist damit beim naechsten
+    // Abruf drin, ohne die Datei je Abruf zu lesen.
+    GridsGearbeitet m_appGrids;
+    qint64          m_appGridsGroesse{-1};
+    qint64          m_appGridsZeit{-1};
 
     // ── Wiederversuch nach gescheitertem listen() ───────────────────────────
     //
