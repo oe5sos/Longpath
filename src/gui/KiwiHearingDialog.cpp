@@ -555,6 +555,15 @@ void KiwiHearingDialog::setRows(const QVector<KiwiHearingRow>& rows)
         QStringList sub;
         if (r.km >= 0.0) { sub << tr("%1 km").arg(qRound(r.km)); }
         sub << r.stateText;
+        if (r.playing) {
+            // Wiedergabe: Stand und Laenge, mm:ss (Betreiber 2026-12-08: Fortschritt).
+            const auto mmss = [](qint64 ms) {
+                const qint64 s = qMax<qint64>(0, ms) / 1000;
+                return QStringLiteral("%1:%2")
+                    .arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+            };
+            sub << tr("playing %1 / %2").arg(mmss(r.playPosMs), mmss(r.playDurMs));
+        }
         if (r.result.delayMs > 0) {
             sub << tr("delay %1 s").arg(r.result.delayMs / 1000.0, 0, 'f', 1);
         }

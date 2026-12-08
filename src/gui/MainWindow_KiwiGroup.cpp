@@ -1483,6 +1483,10 @@ void MainWindow::refreshKiwiHearingDialog()
         r.recording = m_kiwiRecording && m_kiwiRecording->isRecording();
         r.playable = kiwiHasPlayableRecording(m_kiwiOwnProfileId);
         r.playing = m_kiwiPlayingId == m_kiwiOwnProfileId;
+        if (r.playing && m_kiwiPlayer) {
+            r.playPosMs = m_kiwiPlayer->position();
+            r.playDurMs = m_kiwiPlayer->duration();
+        }
         rows.append(r);
     }
     for (const KiwiGroupMember& m : m_kiwiGroup.members()) {
@@ -1492,6 +1496,10 @@ void MainWindow::refreshKiwiHearingDialog()
         r.recording = rec && rec->isRecording();
         r.playable = kiwiHasPlayableRecording(m.id);
         r.playing = m_kiwiPlayingId == m.id;
+        if (r.playing && m_kiwiPlayer) {
+            r.playPosMs = m_kiwiPlayer->position();
+            r.playDurMs = m_kiwiPlayer->duration();
+        }
         rows.append(r);
     }
     m_kiwiHearingDialog->setSlotsFree(
