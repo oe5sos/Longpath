@@ -34,6 +34,9 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Protokollzeilen je Schlitz, Start, Stopp, Bandwechsel.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 #include "core/Bakenmessung.h"
@@ -72,6 +75,8 @@ public:
     /// Nicht leer, sobald der Empfaenger verloren ging (getrennt, von
     /// anderem belegt): dann beendet sich der Monitor mit diesem Grund.
     virtual QString abbruchGrund() const { return {}; }
+    /// Wie der Empfaenger im Protokoll heisst.
+    virtual QString name() const { return QStringLiteral("Empfaenger"); }
     /// Alles wieder so stellen, wie es vorher war.
     virtual void beende() = 0;
 };
@@ -157,6 +162,10 @@ private:
     void holeTon(qint64 utcMs);
     void werteAus(const Slot& slot);
     void uebernimm(Messung m);
+    /// Eine INF-Zeile zu einem fertigen Schlitz.
+    void protokolliere(const Messung& m) const;
+    /// „20m 14.098500 MHz" plus Bandwahl, fuer Start und Bandwechsel.
+    QString bandText() const;
 
     bool m_imHintergrund{true};
     std::vector<QThread*> m_rechner;

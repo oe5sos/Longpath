@@ -8,16 +8,23 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Protokollzeilen je Schlitz, Start, Stopp, Bandwechsel.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 #include "core/Bakenmonitor.h"
 
+#include "core/LogCategories.h"
+
 #include <QDateTime>
+#include <QStringList>
 #include <QThread>
 #include <QTimer>
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 namespace Longpath {
 
@@ -29,7 +36,87 @@ constexpr int kPufferMs = 25000;
 /// die Zeitzuordnung danach weiter stimmt (die Messung erkennt die Stille
 /// und sagt „keine Messung").
 constexpr int kLueckeMs = 400;
+
+QString uhrzeit(qint64 utcMs)
+{
+    return QDateTime::fromMSecsSinceEpoch(utcMs).toUTC()
+        .toString(QStringLiteral("HH:mm:ss"));
+}
+
+QString komma(double wert, int stellen = 1)
+{
+    return QString::number(wert, 'f', stellen);
+}
+
+/// -200 heisst: gar nicht gemessen.
+QString pegel(float dbfs)
+{
+    return dbfs <= -199.0f ? QStringLiteral("?") : komma(dbfs);
+}
 } // namespace
+
+QString Bakenmonitor::bandText() const
+{
+    const double traegerHz = Bakenplan::kFrequenzHz[static_cast<size_t>(m_band)];
+    return QStringLiteral("%1 (Baken %2 MHz, Bandwahl %3)")
+        .arg(Bakenplan::bandName(m_band), komma(traegerHz / 1.0e6, 3),
+             m_bandWahl == kReihum ? QStringLiteral("Auto")
+                                   : Bakenplan::bandName(m_bandWahl));
+}
+
+void Bakenmonitor::protokolliere(const Messung& m) const
+{
+    const Bakenmessung::Ergebnis& e = m.ergebnis;
+    const QString kopf = QStringLiteral("Bakenmonitor: Schlitz %1 UTC %2 %3 —")
+        .arg(uhrzeit(m.slotBeginnMs), Bakenplan::bandName(m.band),
+             QString::fromLatin1(Bakenplan::baken()[static_cast<size_t>(m.bake)].call));
+    const QString roh = QStringLiteral(
+        "| Proben %1 (null %2), Spitze %3 dBFS, Rauschboden %4 dBFS/500 Hz")
+        .arg(e.proben).arg(e.nullProben)
+        .arg(pegel(e.spitzeDbfs), pegel(e.rauschenDbfs));
+
+    if (m.grund == OhneGrund::Angefangen) {
+        qCInfo(lcBaken).noquote() << kopf
+            << "nicht gemessen: mitten im Schlitz gestartet oder umgestellt";
+        return;
+    }
+    if (m.grund == OhneGrund::Gesendet) {
+        qCInfo(lcBaken).noquote() << kopf << "nicht gemessen: gesendet";
+        return;
+    }
+    if (e.befund == Bakenmessung::Befund::OhneDaten) {
+        const QString warum = *e.ohneDaten != '\0'
+            ? QString::fromLatin1(e.ohneDaten)
+            : QStringLiteral("kein Ton im Puffer");
+        qCInfo(lcBaken).noquote() << kopf
+            << QStringLiteral("nicht gemessen: %1").arg(warum) << roh;
+        return;
+    }
+
+    QString befund;
+    if (e.befund == Bakenmessung::Befund::Gehoert) {
+        static const char* const kStufen[Bakenplan::kStriche] = {
+            "100 W", "10 W", "1 W", "0.1 W"};
+        QStringList stufen;
+        for (int k = 0; k < e.striche; ++k) {
+            stufen << QStringLiteral("%1: %2 dB")
+                          .arg(QLatin1String(kStufen[k]),
+                               komma(e.strichDb[static_cast<size_t>(k)]));
+        }
+        befund = QStringLiteral("gehoert, %1/%2 Striche, S/N %3")
+            .arg(e.striche).arg(Bakenplan::kStriche)
+            .arg(stufen.join(QStringLiteral(", ")));
+    } else {
+        befund = QStringLiteral("nicht gehoert");
+    }
+    const QString suche = e.guete > 0.0f
+        ? QStringLiteral("; Guete %1 (ab %2), Ton %3 Hz, Versatz %4 ms")
+              .arg(komma(e.guete, 2), komma(Bakenmessung::kSchwelleSchablone, 2),
+                   komma(e.tonHz, 0))
+              .arg(e.versatzMs)
+        : QStringLiteral("; Guete 0 (nichts passt zur Schablone)");
+    qCInfo(lcBaken).noquote() << kopf << befund + suche << roh;
+}
 
 Bakenmonitor::Bakenmonitor(QObject* parent)
     : QObject(parent)
@@ -78,6 +165,8 @@ void Bakenmonitor::setBandWahl(int band)
     if (neu == m_bandWahl) { return; }
     m_bandWahl = neu;
     if (m_laeuft) {
+        qCInfo(lcBaken).noquote() << "Bakenmonitor: Bandwahl"
+            << (neu == kReihum ? QStringLiteral("Auto") : Bakenplan::bandName(neu));
         const qint64 t = jetzt();
         // Reihum faengt wieder auf dem Band an, das gerade steht.
         if (m_bandWahl == kReihum) {
@@ -87,6 +176,8 @@ void Bakenmonitor::setBandWahl(int band)
         const int ziel = gewuenschtesBand(t);
         if (ziel != m_band && !m_empfang->sendet()) {
             stimmeAuf(ziel);
+            qCInfo(lcBaken).noquote() << "Bakenmonitor: Bandwechsel auf"
+                << bandText() << "—" << m_empfang->name();
             m_slot.band = ziel;
             m_slot.grund = OhneGrund::Angefangen;
         }
@@ -110,9 +201,15 @@ bool Bakenmonitor::starte(QString* warum)
     }
     if (m_empfang->sendet()) {
         if (warum) { *warum = QStringLiteral("Transmitting"); }
+        qCInfo(lcBaken).noquote() << "Bakenmonitor: Start abgelehnt — es wird gesendet";
         return false;
     }
-    if (!m_empfang->beginne(warum)) { return false; }
+    QString grund;
+    if (!m_empfang->beginne(&grund)) {
+        qCInfo(lcBaken).noquote() << "Bakenmonitor: Start abgelehnt —" << grund;
+        if (warum) { *warum = grund; }
+        return false;
+    }
 
     const qint64 t = jetzt();
     m_laeuft = true;
@@ -127,6 +224,9 @@ bool Bakenmonitor::starte(QString* warum)
     // Mitten hinein gestartet: dieser Slot ist keine Messung.
     if (t - m_slot.beginnMs > 100) { m_slot.grund = OhneGrund::Angefangen; }
     stimmeAuf(m_slot.band);
+    qCInfo(lcBaken).noquote()
+        << QStringLiteral("Bakenmonitor: Start %1 — %2, Ton erwartet bei %3 Hz")
+               .arg(bandText(), m_empfang->name(), komma(m_empfang->tonHz(), 0));
     m_takt->start();
     emit zustandGeaendert();
     return true;
@@ -137,6 +237,11 @@ void Bakenmonitor::stoppe()
     if (!m_laeuft) { return; }
     m_takt->stop();
     m_laeuft = false;
+    qCInfo(lcBaken).noquote()
+        << QStringLiteral("Bakenmonitor: Stopp %1 — %2, offene Schlitze "
+                          "verworfen: %3")
+               .arg(Bakenplan::bandName(m_band), m_empfang->name())
+               .arg(m_wartend.size() + 1);
     m_wartend.clear();
     m_ton.clear();
     m_empfang->beende();
@@ -176,6 +281,7 @@ void Bakenmonitor::tick()
     if (!m_laeuft) { return; }
     const QString verloren = m_empfang->abbruchGrund();
     if (!verloren.isEmpty()) {
+        qCInfo(lcBaken).noquote() << "Bakenmonitor: abgebrochen —" << verloren;
         stoppe();
         emit abgebrochen(verloren);
         return;
@@ -194,6 +300,12 @@ void Bakenmonitor::tick()
             && m_slot.grund == OhneGrund::Keiner) {
             m_slot.grund = OhneGrund::KeinTon;
         }
+        if (beginn - m_slot.beginnMs > Bakenplan::kSlotMs) {
+            qCInfo(lcBaken).noquote()
+                << QStringLiteral("Bakenmonitor: %1 s ohne Takt (Rechner geschlafen "
+                                  "oder Uhr gesprungen) — Schlitze dazwischen fehlen")
+                       .arg((beginn - m_slot.beginnMs) / 1000);
+        }
         m_wartend.push_back(m_slot);
 
         m_slot = Slot{};
@@ -203,6 +315,8 @@ void Bakenmonitor::tick()
             m_slot.grund = OhneGrund::Gesendet;   // und nicht umstimmen
         } else if (ziel != m_band) {
             stimmeAuf(ziel);
+            qCInfo(lcBaken).noquote() << "Bakenmonitor: Bandwechsel auf"
+                << bandText() << "—" << m_empfang->name();
         }
         m_slot.band = m_band;
     }
@@ -253,7 +367,12 @@ void Bakenmonitor::werteAus(const Slot& slot)
                 std::erase(m_rechner, rechner);
                 rechner->wait();
                 rechner->deleteLater();
-                if (!m_laeuft) { return; }
+                if (!m_laeuft) {
+                    qCInfo(lcBaken).noquote() << "Bakenmonitor: Schlitz"
+                        << uhrzeit(m.slotBeginnMs)
+                        << "UTC verworfen: Monitor angehalten";
+                    return;
+                }
                 m.ergebnis = *ergebnis;
                 uebernimm(m);
             });
@@ -280,6 +399,7 @@ void Bakenmonitor::uebernimm(Messung m)
     }
     m_verlauf.append(m);
     if (m_verlauf.size() > kVerlaufMax) { m_verlauf.removeFirst(); }
+    protokolliere(m);
     emit gemessen(m.bake, m.band);
 }
 

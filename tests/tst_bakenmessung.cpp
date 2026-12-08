@@ -13,6 +13,8 @@
 // Modification history (Longpath):
 //   2026-12-08 — Original fuer Longpath von Martin Fischer (OE5SOS),
 //                 KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-08 — Rohwerte fuers Protokoll.  Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -127,6 +129,7 @@ private slots:
     void fremdesCwQsoMeldetFastNie();
     void stillerTonIstKeineMessung();
     void zuKurzIstKeineMessung();
+    void rohwerteFuersProtokoll();
 };
 
 void TstBakenmessung::planStimmtMitDerTabelle()
@@ -399,6 +402,35 @@ void TstBakenmessung::zuKurzIstKeineMessung()
     s.sekunden = 6.0;
     const auto e = messe(s);
     QCOMPARE(e.befund, Bakenmessung::Befund::OhneDaten);
+}
+
+void TstBakenmessung::rohwerteFuersProtokoll()
+{
+    // Rauschen mit 0,1 Standardabweichung bei 48 kHz: in 500 Hz sind das
+    // 10 log10(0,01 * 500 / 24000) = -36,8 dBFS.
+    Sendung s;
+    const auto e = messe(s);
+    QCOMPARE(e.proben, static_cast<int>(11.4 * kRate));
+    QVERIFY(e.nullProben < 10);
+    QVERIFY2(std::abs(e.rauschenDbfs + 36.8f) < 1.0f,
+             qPrintable(QString::number(e.rauschenDbfs)));
+    QVERIFY2(e.spitzeDbfs > -12.0f && e.spitzeDbfs < -3.0f,
+             qPrintable(QString::number(e.spitzeDbfs)));
+
+    // Der Rauschboden geht mit der Verstaerkung mit.
+    s.verstaerkung = 0.1;
+    QVERIFY(std::abs(messe(s).rauschenDbfs + 56.8f) < 1.0f);
+
+    const std::vector<float> still(static_cast<size_t>(11 * kRate), 0.0f);
+    Bakenmessung::Auftrag a;
+    a.call = "OH2B";
+    const auto stumm =
+        Bakenmessung::messe(still.data(), static_cast<int>(still.size()), a);
+    QCOMPARE(stumm.nullProben, stumm.proben);
+    QCOMPARE(QString::fromLatin1(stumm.ohneDaten), QStringLiteral("Ton ist still"));
+
+    s.sekunden = 6.0;
+    QCOMPARE(QString::fromLatin1(messe(s).ohneDaten), QStringLiteral("zu wenig Ton"));
 }
 
 QTEST_APPLESS_MAIN(TstBakenmessung)
