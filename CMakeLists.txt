@@ -1013,6 +1013,10 @@ set(GUI_SOURCES
     src/gui/widgets/ResetSlider.h
     src/gui/AntennaWindow.h
     src/gui/AntennaWindow.cpp
+    src/gui/BakenFenster.h
+    src/gui/BakenFenster.cpp
+    src/gui/widgets/BakenAnzeige.h
+    src/gui/widgets/BakenAnzeige.cpp
     src/gui/widgets/TxSpectrumWidget.h
     src/gui/widgets/TxSpectrumWidget.cpp
     src/gui/widgets/SwrCurveWidget.h
