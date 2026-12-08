@@ -2776,6 +2776,7 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
 {
     appGridsNachlesen();
     const bool neuesGrid = !m_appGrids.leer() && !g.locator.isEmpty()
+                           && g.locator.compare(QStringLiteral("RR73"), Qt::CaseInsensitive) != 0
                            && m_appGrids.istNeu(g.locator);
     const QString zeile = ft8FundZeile(g, ft8AnMich(g.nachricht), neuesGrid);
     m_ft8Funde.append(zeile);
@@ -3478,6 +3479,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     if (l.size() != 4) { return {}; }
                     if (!l.at(0).isLetter() || !l.at(1).isLetter()) { return {}; }
                     if (!l.at(2).isDigit() || !l.at(3).isDigit()) { return {}; }
+                    if (l == QStringLiteral("RR73")) { return {}; }   // Schlussgruss, kein Feld
                     return l;
                 };
                 // Wie Ft8Applet (kSendeTonSchluessel, 200..2800, Vorgabe 1500).

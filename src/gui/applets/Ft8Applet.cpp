@@ -2701,6 +2701,10 @@ QString Ft8Applet::locatorAusNachricht(const QString& nachricht)
     if (letztes.size() != 4) { return {}; }
     if (!letztes.at(0).isLetter() || !letztes.at(1).isLetter()) { return {}; }
     if (!letztes.at(2).isDigit() || !letztes.at(3).isDigit()) { return {}; }
+    // „RR73" sieht aus wie ein Feld (zwei Buchstaben, zwei Ziffern), ist
+    // aber der Schlussgruss -- WSJT-X schliesst ihn ebenso aus. Ohne das
+    // galt jedes QSO-Ende als neues Grid (2026-12-08, Gegenlesen).
+    if (letztes == QStringLiteral("RR73")) { return {}; }
     return letztes;
 }
 
