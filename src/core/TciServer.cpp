@@ -2720,7 +2720,7 @@ void TciServer::onPong(quint64 elapsedTime, const QByteArray& payload)
 //
 //     ft8_fund:<periode epoch s>,<modus>,<snr>,<dt>,<ton hz>,<freq mhz>,
 //              <neues land 0/1>,<land>,<locator>,<an mich 0/1>,
-//              <neues grid 0/1>,<nachricht>;
+//              <neues grid 0/1>,<rufzeichen>,<nachricht>;
 //
 // Bis hierher sah die App FT8 nur ueber den Spot-Speicher: je Station eine
 // Zeile, nach 120 s weg, nur im sichtbaren Ausschnitt, hoechstens 40. Am
@@ -2756,7 +2756,7 @@ bool TciServer::ft8AnMich(const QString& nachricht)
 
 QString TciServer::ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid)
 {
-    return QStringLiteral("ft8_fund:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
+    return QStringLiteral("ft8_fund:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13;")
         .arg(QString::number(g.zeit.isValid() ? g.zeit.toSecsSinceEpoch() : 0),
              TciFeld::sicher(g.modus),
              QString::number(g.snrDb),
@@ -2768,6 +2768,7 @@ QString TciServer::ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid
              TciFeld::sicher(g.locator))
         .arg(anMich ? QStringLiteral("1") : QStringLiteral("0"),
              neuesGrid ? QStringLiteral("1") : QStringLiteral("0"),
+             TciFeld::sicher(g.rufzeichen),
              TciFeld::sicher(g.nachricht));
 }
 
