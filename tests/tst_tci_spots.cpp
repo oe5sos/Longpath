@@ -150,7 +150,7 @@ private slots:
         // Override ist Cyan wie in SpectrumWidget::drawSpotMarkers.
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 14);
+        QCOMPARE(f.size(), 15);
         QCOMPARE(f.at(6), QStringLiteral("#00b4d8"));
         // dB und Kommentar (2026-12-05): ein Cluster-Spot ohne Messung hat
         // ein LEERES dB-Feld, keine erfundene Null.
@@ -189,7 +189,7 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 14);
+        QCOMPARE(f.size(), 15);
         QCOMPARE(f.at(2), QStringLiteral("JA1QRS"));
         QCOMPARE(f.at(7), QStringLiteral("-12"));
         QCOMPARE(f.at(8), QStringLiteral("FT8 CQ JA1QRS PM95 test"));
@@ -253,7 +253,7 @@ private slots:
         QMap<QString, QStringList> m = felder();
         QCOMPARE(m.size(), 3);
         for (const QStringList& f : m) {
-            QCOMPARE(f.size(), 14);
+            QCOMPARE(f.size(), 15);
             QCOMPARE(f.at(12), QStringLiteral("0"));
             QCOMPARE(f.at(13), QStringLiteral("1230"));
         }
@@ -269,6 +269,11 @@ private slots:
         QCOMPARE(m.value(QStringLiteral("DL3XYZ")).at(12), QStringLiteral("0"));
         QCOMPARE(m.value(QStringLiteral("JA1QRS")).at(12), QStringLiteral("1"));
         QCOMPARE(m.value(QStringLiteral("OK1ABC")).at(12), QStringLiteral("0"));
+
+        // Feld 15: das Land des Absenders aus cty.dat, wie Ft8Applet::landFuer.
+        QCOMPARE(m.value(QStringLiteral("JA1QRS")).at(14), QStringLiteral("Japan"));
+        QCOMPARE(m.value(QStringLiteral("DL3XYZ")).at(14), QStringLiteral("Fed. Rep. of Germany"));
+        QCOMPARE(m.value(QStringLiteral("OK1ABC")).at(14), QStringLiteral("Czech Republic"));
 
         AppSettings::instance().setValue(QStringLiteral("Ft8/SendeTonHz"), 1500);
         if (alt.isEmpty()) { qunsetenv("LONGPATH_CONFIG_DIR"); }
@@ -313,7 +318,7 @@ private slots:
         for (const QString& z : zeilenMit(QStringLiteral("spot_zeile:"))) {
             const QStringList f = z.mid(QStringLiteral("spot_zeile:").size())
                                       .chopped(1).split(QLatin1Char(','));
-            QCOMPARE(f.size(), 14);
+            QCOMPARE(f.size(), 15);
             art.insert(f.at(2), f.at(10));
         }
         AppSettings::instance().setValue(QStringLiteral("StationCallsign"), QString());
@@ -427,7 +432,7 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.at(0).mid(QStringLiteral("spot_zeile:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 14);
+        QCOMPARE(f.size(), 15);
         QCOMPARE(f.at(7), QStringLiteral("-7"));
         QCOMPARE(f.at(11), QStringLiteral("0.3"));
     }
