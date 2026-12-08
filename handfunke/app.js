@@ -4353,7 +4353,10 @@ link.addEventListener('ft8status', () => zeichneFt8());
 // hier nichts, die App sendet nicht. Der Knopf „Waterfall" merkt sich die
 // Wahl (Vorgabe an, wie Ft8/Wasserfall).
 const F8WF_N = 4096, F8WF_ZEILEN = 120, F8WF_MAX_HZ = 3000;
-let ft8WfAn = (() => { try { return localStorage.getItem('handfunke.ft8Wf') !== '0'; } catch (e) { return true; } })();
+// Wie am Mac (Ft8/Wasserfall, ft8_status_ist Feld 2), bis man hier selbst
+// umschaltet; ohne Angabe an wie Ft8Applet.
+let ft8WfWahl = (() => { try { const v = localStorage.getItem('handfunke.ft8Wf'); return v === null ? null : v !== '0'; } catch (e) { return null; } })();
+const ft8WfIstAn = () => ft8WfWahl !== null ? ft8WfWahl : (link.st.ft8WfMac !== null && link.st.ft8WfMac !== undefined ? link.st.ft8WfMac : true);
 const ft8Wf = { sammler: new Float32Array(F8WF_N), gefuellt: 0, rate: 12000, zuletzt: 0, bild: null, spektrum: null };
 const f8wfHann = (() => { const w = new Float32Array(F8WF_N); for (let i = 0; i < F8WF_N; i++) { w[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (F8WF_N - 1))); } return w; })();
 function f8wfFft(re, im) {
@@ -4458,16 +4461,17 @@ function ft8WfZeichnen(cv) {
 }
 function ft8WfStellen() {
   const k = $('ft8WfKnopf'), cv = $('ft8Wf');
-  if (k) { k.classList.toggle('on', ft8WfAn); }
+  const an = ft8WfIstAn();
+  if (k) { k.classList.toggle('on', an); }
   if (cv) {
-    const soll = !(istNb() && ft8WfAn);
+    const soll = !(istNb() && an);
     if (cv.hidden !== soll) { cv.hidden = soll; if (!soll) { ft8WfZeichnen(cv); } }
   }
 }
 $('ft8WfKnopf').addEventListener('click', (e) => {
   e.stopPropagation();
-  ft8WfAn = !ft8WfAn;
-  try { localStorage.setItem('handfunke.ft8Wf', ft8WfAn ? '1' : '0'); } catch (err) { /* privat */ }
+  ft8WfWahl = !ft8WfIstAn();
+  try { localStorage.setItem('handfunke.ft8Wf', ft8WfWahl ? '1' : '0'); } catch (err) { /* privat */ }
   ft8WfStellen();
 });
 setInterval(ft8WfStellen, 1000);
