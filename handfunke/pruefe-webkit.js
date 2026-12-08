@@ -26,6 +26,19 @@ for (const id of ['pan', 'wf']) {
   pruefe(`#${id} gezeichnet`, bunt > 50, String(bunt));
 }
 pruefe('Worker und AudioDecoder da', typeof Worker === 'function' && typeof AudioDecoder === 'function');
+// Runde 116: ohne TON EIN nie Ton. Klicks irgendwo (Seite, Kopf, Modus)
+// duerfen keinen AudioContext bauen und kein <audio> starten.
+document.body.click();
+document.dispatchEvent(new Event('touchend'));
+for (const el of [...document.querySelectorAll('#modes .chip, .dtReiter')].slice(0, 6)) { if (el.id !== 'tonAn' && !el.classList.contains('dtTon')) { el.click(); } }
+await warte(800);
+const still = document.getElementById('stillhalter');
+pruefe('ohne TON EIN kein Ton', !window.__audioCtx && (!still || still.paused),
+  `ctx ${window.__audioCtx ? window.__audioCtx.state : 'keiner'}, stillhalter ${still ? (still.paused ? 'steht' : 'spielt') : 'fehlt'}`);
+// Gegenprobe: TON EIN baut die Kette.
+const tonKnopf = document.getElementById('tonAn');
+if (tonKnopf) { tonKnopf.click(); await warte(1500); }
+pruefe('TON EIN baut den Ton', !!window.__audioCtx, window.__audioCtx ? window.__audioCtx.state : 'keiner');
 if (q.get('ft8') === '1') {
   const t1 = Date.now(); let zahl = 0;
   while (Date.now() - t1 < 100000 && !zahl) {

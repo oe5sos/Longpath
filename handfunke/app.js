@@ -3155,9 +3155,10 @@ async function tonStarten() {
     state.tonStartLaeuft = false;
   }
 }
-// Der sichtbare Weg: ein Knopf, der sagt, was er tut. Die Beruehrung
-// irgendwo auf der Seite bleibt zusaetzlich — sie schadet nicht und hilft
-// dem, der ohnehin tippt.
+// Der sichtbare Weg: ein Knopf, der sagt, was er tut -- und der EINZIGE
+// (Runde 116, 2026-12-08, Martin: ohne TON EIN nie Ton). Bis dahin startete
+// jede Beruehrung irgendwo auf der Seite den Ton mit; am Notebook spielte so
+// der FT8-Ton, nachdem nur ein Moduskopf angeklickt war.
 $('tonAn').addEventListener('click', async () => {
   // Steht ein alter Kontext still (iOS: 'interrupted' nach Anruf oder
   // fremder Ton-App, oder 'suspended' nach langem Schlaf), weckt ihn ein
@@ -3185,10 +3186,12 @@ $('tonAn').addEventListener('click', async () => {
     // `tonStarten` steigt bei vorhandenem `state.node` sofort wieder aus.
     // Ein stiller Kontext braucht genau eines: ein `resume()` im Fingertipp.
     // Darum SYNCHRON und vor jedem await, sonst ist die Berechtigung weg.
+    // Nur ein Kontext, den TON EIN schon gebaut hat, wird hier geweckt --
+    // gestartet wird nie (Runde 116).
     if (state.audio && state.audio.state !== 'running') {
       try { state.audio.resume(); } catch (e) { /* beim naechsten Tipp wieder */ }
     }
-    await tonStarten(); zeichneTonKnopf();
+    zeichneTonKnopf();
   }, { passive: true }));
 
 // Testton: ein Sinus durch DIESELBE Kette (Regler, Begrenzer, Ausgang).
