@@ -319,7 +319,7 @@ private slots:
             w.knownEntity = true; w.newEntity = false; w.newBand = true; w.newMode = false;
             w.timesWorked = 3;
             w.lastWorked = QDateTime(QDate(2026, 11, 30), QTime(12, 0), QTimeZone::UTC);
-            return w;
+            return std::make_pair(w, QStringLiteral("\U0001F1EF\U0001F1F5"));
         });
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("log_worked:ja1abc;"));
@@ -327,7 +327,7 @@ private slots:
         QCOMPARE(gefragt, QStringLiteral("JA1ABC"));
         // Das Komma im Land ist kein Trennzeichen.
         QCOMPARE(zeilenMit(QStringLiteral("log_worked_ist:")).first(),
-                 QStringLiteral("log_worked_ist:JA1ABC,1,0,1,0,3,2026-11-30,Japan Honshu;"));
+                 QStringLiteral("log_worked_ist:JA1ABC,1,0,1,0,3,2026-11-30,Japan Honshu,\U0001F1EF\U0001F1F5;"));
         TciServer::setRemoteToken(QString());
     }
 

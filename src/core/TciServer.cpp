@@ -3671,14 +3671,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //     log_worked:<ruf>;  -> log_worked_ist:<ruf>,<land bekannt 0/1>,
         //                             <neues Land 0/1>,<neues Band 0/1>,
         //                             <neuer Mode 0/1>,<anzahl>,<zuletzt
-        //                             yyyy-MM-dd>,<land>;
+        //                             yyyy-MM-dd>,<land>,<flagge>;
         //
         // Dieselbe Rechnung wie RotorLogbookPanel::updateWorkedLine
         // (WorkedBefore::lookup auf Band und Betriebsart der aktiven
         // Scheibe); die App setzt daraus denselben Satz zusammen
         // („NEW DXCC", „new band for Japan", „worked 3×, last …"). Als
         // Einzelfelder, weil das Komma in „worked 3×, last …" sonst ein
-        // Trennzeichen waere. Das Land kommt zuletzt. Nur lesen.
+        // Trennzeichen waere. Die Flagge (updateFlagFor, Emoji aus dem
+        // DXCC-Prefix) steht vor der Stationszeile. Nur lesen.
         {
             const QString t = trimmed;
             if (t.startsWith(QStringLiteral("log_worked:"), Qt::CaseInsensitive)) {
@@ -3691,15 +3692,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                                 : QStringLiteral("kein logbuch")));
                     return;
                 }
-                const WorkedSummary w = m_workedQuelle(ruf);
+                const auto [w, flagge] = m_workedQuelle(ruf);
                 const auto b01 = [](bool b) { return b ? QStringLiteral("1") : QStringLiteral("0"); };
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("log_worked_ist:%1,%2,%3,%4,%5,%6,%7,%8;")
+                    QStringLiteral("log_worked_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
                         .arg(TciFeld::sicher(ruf), b01(w.knownEntity), b01(w.newEntity),
                              b01(w.newBand), b01(w.newMode), QString::number(w.timesWorked),
                              w.lastWorked.isValid()
                                  ? w.lastWorked.toString(QStringLiteral("yyyy-MM-dd")) : QString(),
-                             TciFeld::sicher(w.entity, 80)));
+                             TciFeld::sicher(w.entity, 80), TciFeld::sicher(flagge, 8)));
                 return;
             }
         }

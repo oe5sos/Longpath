@@ -49,6 +49,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <utility>
 
 #include "TciClientSession.h"
 #include "core/GridsGearbeitet.h"
@@ -130,8 +131,9 @@ public:
     // dieses Ziel (MainWindow -> FT8-Fenster); ohne Ziel die Einstellung.
     void setFt8DurchgaengeZiel(std::function<void(int)> ziel) { m_ft8DurchgaengeZiel = std::move(ziel); }
     // `log_worked:<ruf>;` (2026-12-08): die „worked"-Zeile des Rotor/Log-
-    // Panels (RotorLogbookPanel::workedSummary). Quelle setzt MainWindow.
-    void setWorkedQuelle(std::function<WorkedSummary(const QString&)> quelle) { m_workedQuelle = std::move(quelle); }
+    // Panels (RotorLogbookPanel::workedSummary) und die Flagge (flagFor).
+    // Quelle setzt MainWindow.
+    void setWorkedQuelle(std::function<std::pair<WorkedSummary, QString>(const QString&)> quelle) { m_workedQuelle = std::move(quelle); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -615,7 +617,7 @@ private:
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
-    std::function<WorkedSummary(const QString&)> m_workedQuelle;
+    std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
