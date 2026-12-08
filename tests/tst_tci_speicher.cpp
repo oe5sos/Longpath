@@ -134,6 +134,41 @@ private slots:
         QVERIFY2(warteAuf(c, QStringLiteral("memory_err:kein speicher 5;")), qPrintable(alle(c)));
     }
 
+    /// Add/Copy/Delete wie die Knoepfe im Memories-Fenster (2026-12-08).
+    void anlegenKopierenLoeschen()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.slices().at(0);
+        QVERIFY(model.setActiveSliceById(s->sliceIndex()));
+        s->setFrequency(10136000.0);
+        model.memories()->clear();
+        model.memories()->add(platz(7.155, DSPMode::LSB, QStringLiteral("OE Runde")));
+
+        TciServer server(&model);
+        QVERIFY(starte(server));
+        Client c;
+        QVERIFY2(verbinde(server, c), "Aufbau gescheitert");
+
+        c.ws.sendTextMessage(QStringLiteral("memory_add:;"));
+        QVERIFY2(warteAuf(c, QStringLiteral("memory_add_ok:1;")), qPrintable(alle(c)));
+        QCOMPARE(model.memories()->count(), 2);
+        QCOMPARE(qRound64(model.memories()->at(1).rxFreqMHz * 1e6), qint64(10136000));
+
+        c.ws.sendTextMessage(QStringLiteral("memory_copy:0;"));
+        QVERIFY2(warteAuf(c, QStringLiteral("memory_copy_ok:2;")), qPrintable(alle(c)));
+        QCOMPARE(model.memories()->at(2).name, QStringLiteral("OE Runde"));
+
+        c.ws.sendTextMessage(QStringLiteral("memory_delete:0;"));
+        QVERIFY2(warteAuf(c, QStringLiteral("memory_delete_ok:0;")), qPrintable(alle(c)));
+        QCOMPARE(model.memories()->count(), 2);
+        QCOMPARE(qRound64(model.memories()->at(0).rxFreqMHz * 1e6), qint64(10136000));
+
+        c.ws.sendTextMessage(QStringLiteral("memory_delete:9;"));
+        QVERIFY2(warteAuf(c, QStringLiteral("memory_err:kein speicher 9;")), qPrintable(alle(c)));
+        QCOMPARE(model.memories()->count(), 2);
+    }
+
     void gesperrtBleibtStehen()
     {
         RadioModel model;

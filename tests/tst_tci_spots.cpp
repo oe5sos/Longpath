@@ -40,6 +40,7 @@
 
 #include "core/AppSettings.h"
 #include "core/DxSpot.h"
+#include "models/SpotTableModel.h"
 #include "core/TciServer.h"
 #include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
@@ -643,6 +644,79 @@ private slots:
         QCOMPARE(zeilenMit(QStringLiteral("spot_zeile:")).size(), 0);
         QCOMPARE(zeilenMit(QStringLiteral("spots_ok:")).first(),
                  QStringLiteral("spots_ok:0;"));
+    }
+
+    /// spot_liste: (2026-12-08) ist die Spot List am Mac: SpotTableModel,
+    /// alle Baender, neueste oben, die DisplayRole-Texte je Spalte. Gleicher
+    /// Stand -> eine Zeile; Clear leert die Liste, nicht die Marken.
+    void spotListeWieSpotHub()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotTableModel* tab = model.spotTableModel();
+        QVERIFY(tab);
+        tab->clear();
+        tab->setOurGridSquare(QStringLiteral("JN67"));
+        DxSpot a;
+        a.dxCall = QStringLiteral("JA1ABC"); a.freqMhz = 7.0255; a.spotterCall = QStringLiteral("W3LPL");
+        a.comment = QStringLiteral("CW 599, big"); a.utcTime = QTime(18, 24); a.source = QStringLiteral("Cluster");
+        tab->addSpot(a);
+        DxSpot b;
+        b.dxCall = QStringLiteral("K1ABC"); b.freqMhz = 14.2855; b.spotterCall = QStringLiteral("POTA");
+        b.comment = QStringLiteral("SSB"); b.utcTime = QTime(18, 30); b.source = QStringLiteral("POTA");
+        b.reference = QStringLiteral("US-4558"); b.entity = QStringLiteral("US"); b.grid = QStringLiteral("FN42");
+        tab->addSpot(b);
+        spotten(model.spotModel(), 1, QStringLiteral("OE1DX"), 14.100);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        auto zeilen = [this](const QString& anfang) {
+            QStringList l;
+            for (const QString& m : m_antworten) {
+                for (const QString& z : m.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+                    if (z.startsWith(anfang)) { l << z; }
+                }
+            }
+            return l;
+        };
+
+        client.sendTextMessage(QStringLiteral("spot_liste:500,;"));
+        QVERIFY2(warteAuf(QStringLiteral("spot_liste_ok:")) || !zeilen(QStringLiteral("spot_liste_ok:")).isEmpty(),
+                 qPrintable(m_antworten.join(QLatin1Char(' '))));
+        const QStringList lz = zeilen(QStringLiteral("spot_lz:"));
+        QCOMPARE(lz.size(), 2);
+        const QStringList f0 = lz.at(0).mid(8).split(QLatin1Char(','));
+        QCOMPARE(f0.size(), 12);
+        QCOMPARE(f0.at(0), QStringLiteral("18:30"));
+        QCOMPARE(f0.at(1), QStringLiteral("14285.5"));
+        QCOMPARE(f0.at(2), QStringLiteral("K1ABC"));
+        QCOMPARE(f0.at(5), QStringLiteral("20m"));
+        QCOMPARE(f0.at(6), QStringLiteral("SSB"));
+        QCOMPARE(f0.at(7), QStringLiteral("US-4558"));
+        QCOMPARE(f0.at(8), QStringLiteral("US"));
+        QVERIFY2(!f0.at(9).isEmpty() && !f0.at(10).isEmpty(), qPrintable(lz.at(0)));
+        QCOMPARE(f0.at(11), QStringLiteral("POTA"));
+        // Das Komma im Kommentar ist ein Feldtrenner und faellt heraus.
+        QCOMPARE(lz.at(1), QStringLiteral("spot_lz:18:24,7025.5,JA1ABC,CW 599 big,W3LPL,40m,CW,,,,,Cluster"));
+        const QStringList ok = zeilen(QStringLiteral("spot_liste_ok:"));
+        const QString stand = ok.first().mid(14).section(QLatin1Char(','), 0, 0);
+        QCOMPARE(ok.first().section(QLatin1Char(','), 1), QStringLiteral("2"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_liste:500,%1;").arg(stand));
+        QVERIFY(warteAuf(QStringLiteral("spot_liste_gleich:")) || !zeilen(QStringLiteral("spot_liste_gleich:")).isEmpty());
+        QCOMPARE(zeilen(QStringLiteral("spot_lz:")).size(), 0);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_liste_clear:;"));
+        QElapsedTimer uhr; uhr.start();
+        while (zeilen(QStringLiteral("spot_liste_ok:")).isEmpty() && uhr.elapsed() < 4000) { QTest::qWait(25); }
+        QVERIFY2(!zeilen(QStringLiteral("spot_liste_ok:")).isEmpty(), "Clear ohne Antwort");
+        QVERIFY(zeilen(QStringLiteral("spot_liste_ok:")).first().endsWith(QStringLiteral(",0")));
+        QCOMPARE(tab->rowCount(), 0);
+        QCOMPARE(model.spotModel()->spots().size(), 1);   // die Marke im Bild bleibt
     }
 
     /// Ohne Anmeldung passiert NICHTS — auch keine Antwort.
