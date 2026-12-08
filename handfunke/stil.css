@@ -2798,3 +2798,23 @@ body.nb #dtBar .dtGruppe[hidden]{display:none!important}
   body.nb #panSwrW{font-weight:400}
   body.nb .vfo .panSwr{margin-right:0}
 }
+
+/* ═══ Runde 119 (2026-12-08) — Panadapter-Kopf nach PanadapterApplet ═══
+   Offscreen gezeichnet und vermessen: Kopf fest 22 hoch mit dem Verlauf
+   von titleBarStyle (eingebaute Palette, kein titlebar-glow); die Knoepfe
+   sind 24 hoch und werden im 22er-Kopf oben und unten abgeschnitten --
+   sie fuellen ihn ganz, ohne Ober- und Unterkante. kKopfKnopf: Schrift
+   normal, 2D 12 px, MAG/Ton 11 px, Zahnrad 17 px; Breiten 34/38/46/30.
+   m_btnFloat 22x18 mit Kanten, 11 px. Rand rechts 3 (setContentsMargins). */
+@media (min-width: 900px){
+  body.nb #dtPanKopf{background:linear-gradient(180deg,#26262b 0%,#1c1c20 50%,#141417 100%)!important;
+    padding-right:3px!important}
+  body.nb #dtPanKopf .dtReiter,body.nb #dtPanKopf .dtPanKnopf.dtPanOpt{height:22px!important;
+    border-top-width:0!important;border-bottom-width:0!important;padding:0!important;min-width:0!important;
+    font-weight:400!important}
+  body.nb #dtPanKopf .dtRaum{width:34px;font-size:12px!important}
+  body.nb #dtPanKopf .dtLupe{width:38px;font-size:11px!important}
+  body.nb #dtPanKopf .dtTon{width:46px;font-size:11px!important}
+  body.nb #dtPanKopf .dtPanKnopf.dtPanOpt{width:30px!important;font-size:17px!important}
+  body.nb #dtPanKopf .dtPanKnopf:not(.dtPanOpt){width:22px!important;height:18px!important;font-size:11px!important;font-weight:400!important}
+}
