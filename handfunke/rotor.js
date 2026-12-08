@@ -38,6 +38,8 @@ export function standLesen(args) {
     // Feld 4 (Runde 154): RotorController::description(); alte Longpaths
     // schicken es nicht.
     name: String(args[3] || '').trim(),
+    // Feld 5: die letzte Fehlermeldung (errorOccurred), leer ohne Fehler.
+    fehler: String(args[4] || '').trim(),
   };
 }
 
@@ -46,11 +48,17 @@ export function standLesen(args) {
  * RotorLogbookPanel an RotorController::stateChanged (setStatus):
  * bereit -> "Rotator connected — %1", verbindet -> "Connecting to %1…",
  * getrennt -> "Rotator disconnected" (Warnung). „dreht" setzt am Mac nichts;
- * „fehler" traegt dort errorOccurred mit dem Wortlaut, den TCI nicht hat.
+ * eine neue Meldung in Feld 5 wird "Rotator: %1" wie errorOccurred.
  * Gibt null, wenn sich nichts zu sagen aendert.
  */
 export function statusZeile(alt, neu) {
-  if (!neu || (alt && alt.zustand === neu.zustand)) { return null; }
+  if (!neu) { return null; }
+  // Eine NEUE Fehlermeldung wie errorOccurred -> "Rotator: %1". Beim ersten
+  // Stand nicht: eine alte Meldung von vorhin waere keine Nachricht.
+  if (alt && neu.fehler && neu.fehler !== alt.fehler) {
+    return { text: `Rotator: ${neu.fehler}`, warn: true };
+  }
+  if (alt && alt.zustand === neu.zustand) { return null; }
   const n = neu.name || 'rotator';
   switch (neu.zustand) {
     case BEREIT:    return { text: neu.name ? `Rotator connected — ${neu.name}` : 'Rotator connected', warn: false };

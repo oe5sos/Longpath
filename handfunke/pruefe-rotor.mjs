@@ -189,6 +189,11 @@ console.log('\nDie Sicherung');
   const g = statusZeile(st('bereit'), st('getrennt'));
   pruefe('getrennt als Warnung', g.text === 'Rotator disconnected' && g.warn);
   pruefe('dreht und fehler: nichts (wie am Mac)', statusZeile(st('bereit'), st('dreht')) === null && statusZeile(st('bereit'), st('fehler')) === null);
+  const f0 = standLesen(['10', 'bereit', '1', 'x', '']), f1 = standLesen(['10', 'fehler', '1', 'x', 'Not turned — 200°']);
+  const fz = statusZeile(f0, f1);
+  pruefe('neue Fehlermeldung: "Rotator: …" als Warnung', fz && fz.text === 'Rotator: Not turned — 200°' && fz.warn, JSON.stringify(fz));
+  pruefe('dieselbe Meldung nicht noch einmal', statusZeile(f1, f1) === null);
+  pruefe('alte Meldung beim ersten Stand: Zustand statt Fehler', statusZeile(null, standLesen(['10', 'bereit', '1', 'x', 'alt'])).text === 'Rotator connected — x');
   pruefe('nach dem Drehen wieder "connected"', statusZeile(st('dreht'), st('bereit')).text === 'Rotator connected — rotctld x');
 }
 
