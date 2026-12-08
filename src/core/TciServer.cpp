@@ -3666,7 +3666,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // sind beide 0 -- es gibt dann nichts zu drehen.
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
-        //     ft8_status:;  -> ft8_status_ist:<text>;
+        //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>;
         //
         // Der Text, den Ft8Applet oben im Kopf zeigt, uebersetzt wie dort
         // („hört", „dial is on the FT8 frequency ..."). Nur lesen.
@@ -3676,8 +3676,14 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 || t.startsWith(QStringLiteral("ft8_status:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
                 const QString text = m_ft8StatusQuelle ? m_ft8StatusQuelle() : QString();
+                // Feld 2: ob das FT8-Fenster seinen Wasserfall zeigt
+                // (Ft8/Wasserfall, Vorgabe an wie Ft8Applet).
+                const bool wf = AppSettings::instance()
+                                    .value(QStringLiteral("Ft8/Wasserfall"), QStringLiteral("True"))
+                                    .toString() == QStringLiteral("True");
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("ft8_status_ist:%1;").arg(TciFeld::sicher(text, 160)));
+                    QStringLiteral("ft8_status_ist:%1,%2;")
+                        .arg(TciFeld::sicher(text, 160), wf ? QStringLiteral("1") : QStringLiteral("0")));
                 return;
             }
         }
