@@ -271,10 +271,13 @@ private slots:
                 .mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
         };
         QStringList f = frage();
-        QCOMPARE(f.size(), 10);
+        QCOMPARE(f.size(), 11);
         QCOMPARE(f.at(7), QStringLiteral("0"));   // TNF ab Werk aus (D-a)
         QCOMPARE(f.at(8), QStringLiteral("0"));
         QVERIFY2(f.at(9).isEmpty(), qPrintable(f.at(9)));   // RXL aus: „——“
+        // Ohne Alex (Flex, HL2): keine Antennenknoepfe im Kopf.
+        model.setCapsForTest(false);
+        QCOMPARE(frage().value(10), QStringLiteral("0"));
         QCOMPARE(f.at(6), QString::number(s->agcThreshold()));
         QCOMPARE(f.at(0), QStringLiteral("0"));
         QCOMPARE(f.at(2), QString::number(s->apfTuneHz()));
@@ -289,7 +292,7 @@ private slots:
         f = frage();
         QCOMPARE(f.at(1), QStringLiteral("1"));
         QCOMPARE(f.at(9), QStringLiteral("6"));
-        QCOMPARE(f.size(), 10);
+        QCOMPARE(f.size(), 11);
         QCOMPARE(f.at(7), QStringLiteral("1"));
         QCOMPARE(f.at(0), QStringLiteral("1"));
         QCOMPARE(f.at(2), QStringLiteral("120"));
