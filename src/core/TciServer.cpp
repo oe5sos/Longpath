@@ -47,6 +47,8 @@
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
+#include "core/StepAttenuatorController.h"
+#include "core/BoardCapabilities.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
 #include "MoxController.h"         // Phase 3J-1 closeout (review P2): MOX broadcast wireup.
 #include "TxSliceArbiter.h"        // Codex review round 6: tx_frequency follows the TX-bound slice.
@@ -3648,6 +3650,51 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
                              TciFeld::sicher(breite), schalter));
+                return;
+            }
+        }
+
+        // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
+        //
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>;
+        //
+        // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
+        // 0/1, der APF-Versatz in Hz, die ATT-Zeile als Name (ATT / S-ATT /
+        // A-ATT) und Wert (Vorverstaerker-Eintrag wie "0dB" oder "12 dB"),
+        // AUTO der AGC-T als 0/1. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("rx_fuss:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
+                QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
+                QString attName = QStringLiteral("ATT"), attWert;
+                if (m_model) {
+                    if (SliceModel* s = m_model->activeSlice()) {
+                        snb = b(s->snbEnabled());
+                        rxl = b(s->rxLevelerMode() != RxLevelerMode::Off);
+                        apf = QString::number(s->apfTuneHz());
+                        autoAgc = b(s->autoAgcEnabled());
+                    }
+                    if (StepAttenuatorController* att = m_model->stepAttController()) {
+                        if (att->stepAttEnabled()) {
+                            attName = att->autoAttEnabled() ? QStringLiteral("A-ATT") : QStringLiteral("S-ATT");
+                            attWert = QStringLiteral("%1 dB").arg(att->attenuatorDb());
+                        } else {
+                            const int modus = static_cast<int>(att->preampMode());
+                            const auto liste = BoardCapsTable::preampItemsForBoard(
+                                m_model->hardwareProfile().effectiveBoard,
+                                m_model->boardCapabilities().hasAlexFilters);
+                            for (const auto& e : liste) {
+                                if (e.modeInt == modus) { attWert = QString::fromLatin1(e.label); break; }
+                            }
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6;")
+                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc));
                 return;
             }
         }

@@ -63,7 +63,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -239,6 +239,39 @@ private slots:
         QCOMPARE(f.at(1), profil);
         QCOMPARE(f.at(2), model.transmitModel().filterDisplayText(DSPMode::USB));
         QVERIFY2(f.at(2).contains(QStringLiteral("BW")), qPrintable(f.at(2)));
+        TciServer::setRemoteToken(QString());
+    }
+
+    // rx_fuss: (2026-12-08): SNB, RXL, APF-Hz, ATT-Zeile und AGC-AUTO
+    // der aktiven Scheibe, wie RxApplet sie zeigt.
+    void rxFussWieDasRxApplet()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto frage = [&]() -> QStringList {
+            m_antworten.clear();
+            client.sendTextMessage(QStringLiteral("rx_fuss:;"));
+            if (!warteAuf(QStringLiteral("rx_fuss_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("rx_fuss_ist:")).first()
+                .mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
+        };
+        QStringList f = frage();
+        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.at(0), QStringLiteral("0"));
+        QCOMPARE(f.at(2), QString::number(s->apfTuneHz()));
+        QVERIFY2(f.at(3) == QStringLiteral("ATT") || f.at(3).endsWith(QStringLiteral("-ATT")), qPrintable(f.at(3)));
+        s->setSnbEnabled(true);
+        s->setApfTuneHz(120);
+        s->setAutoAgcEnabled(true);
+        f = frage();
+        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.at(0), QStringLiteral("1"));
+        QCOMPARE(f.at(2), QStringLiteral("120"));
+        QCOMPARE(f.at(5), QStringLiteral("1"));
         TciServer::setRemoteToken(QString());
     }
 
