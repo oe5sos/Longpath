@@ -3599,7 +3599,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // sind beide 0 -- es gibt dann nichts zu drehen.
         // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
         //
-        //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>;
+        //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
+        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>;
         //
         // Dieselben drei Angaben, die TxApplet unten zeigt: die
         // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
@@ -3614,6 +3615,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 QString mikro = QStringLiteral("PC mic");
                 QString profil;
                 QString breite;
+                QString schalter;
                 if (m_model) {
                     const TransmitModel& tx = m_model->transmitModel();
                     switch (tx.micSource()) {
@@ -3626,11 +3628,26 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                     SliceModel* slice = m_model->activeSlice();
                     breite = tx.filterDisplayText(slice ? slice->dspMode() : DSPMode::USB);
+                    // Felder 4-11 (angehaengt): die Schalter, wie TxApplet
+                    // sie setzt -- VOX, MON, LEV, EQ, CFC, 2-Tone, APD
+                    // (leer, solange die Maschine APD nicht kennt) und der
+                    // Mic-Regler der Flex in dB (leer ohne Flex).
+                    const bool flex = m_model->istFlexVerbunden();
+                    const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
+                    const FlexApdState& apd = m_model->flexApd();
+                    schalter = QStringList{
+                        b(tx.voxEnabled()), b(tx.monEnabled()), b(tx.txLevelerOn()),
+                        b(tx.txEqEnabled()), b(tx.cfcEnabled()),
+                        b(flex ? m_model->flexZweitonKnopfAn() : tx.isTwoToneActive()),
+                        apd.bekannt() ? b(apd.eingeschaltet()) : QString(),
+                        flex ? QString::number(m_model->flexMikGainDb()) : QString()
+                    }.join(QLatin1Char(','));
                 }
+                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,"); }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("tx_fuss_ist:%1,%2,%3;")
+                    QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
-                             TciFeld::sicher(breite)));
+                             TciFeld::sicher(breite), schalter));
                 return;
             }
         }

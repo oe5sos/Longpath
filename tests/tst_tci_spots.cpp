@@ -220,7 +220,19 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 3);
+        QCOMPARE(f.size(), 11);
+        // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne Flex leer.
+        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,"));
+        // Umschalten kommt an (VOX, EQ an; LEV aus).
+        model.transmitModel().setVoxEnabled(true);
+        model.transmitModel().setTxEqEnabled(true);
+        model.transmitModel().setTxLevelerOn(false);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("tx_fuss:;"));
+        QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
+        const QStringList f2 = zeilenMit(QStringLiteral("tx_fuss_ist:")).first()
+            .mid(QStringLiteral("tx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,"));
         QCOMPARE(f.at(0), QStringLiteral("PC mic"));
         const QString profil = model.micProfileManager()
             ? model.micProfileManager()->activeProfileName() : QString();
