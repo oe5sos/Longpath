@@ -260,7 +260,8 @@ private slots:
                 .mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
         };
         QStringList f = frage();
-        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.size(), 7);
+        QCOMPARE(f.at(6), QString::number(s->agcThreshold()));
         QCOMPARE(f.at(0), QStringLiteral("0"));
         QCOMPARE(f.at(2), QString::number(s->apfTuneHz()));
         QVERIFY2(f.at(3) == QStringLiteral("ATT") || f.at(3).endsWith(QStringLiteral("-ATT")), qPrintable(f.at(3)));
@@ -268,10 +269,20 @@ private slots:
         s->setApfTuneHz(120);
         s->setAutoAgcEnabled(true);
         f = frage();
-        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.size(), 7);
         QCOMPARE(f.at(0), QStringLiteral("1"));
         QCOMPARE(f.at(2), QStringLiteral("120"));
         QCOMPARE(f.at(5), QStringLiteral("1"));
+        // agc_t: setzt die Schwelle wie der AGC-T-Regler, geklemmt auf -160..0.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("agc_t:-55;"));
+        QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
+        QCOMPARE(s->agcThreshold(), -55);
+        QCOMPARE(zeilenMit(QStringLiteral("rx_fuss_ist:")).first().section(QLatin1Char(','), 6).chopped(1), QStringLiteral("-55"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("agc_t:40;"));
+        QVERIFY(warteAuf(QStringLiteral("rx_fuss_ist:")));
+        QCOMPARE(s->agcThreshold(), 0);
         TciServer::setRemoteToken(QString());
     }
 
