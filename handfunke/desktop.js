@@ -1217,7 +1217,7 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
         // Runde 151: Rechtsklick auf die Rose wie RotorLogbookPanel::buildAimMenu.
         // Ein dort gewaehltes Ziel gilt, bis das Rufzeichen sich aendert --
         // am Mac setzt das Rufzeichen das Rosenziel ebenso neu (setTargetBearing).
-        let menuZiel = null, rosenZiel = null;
+        let menuZiel = null, rosenZiel = null, letzteLage;
         const rosenMenue = menueTafel(roseBox || kompass, () => (window.__zielMenue ? window.__zielMenue(rosenZiel) : [])
           .map(function wandle(e) {
             if (e === '-' || !e) { return e; }
@@ -1284,6 +1284,13 @@ export function desktopStarten({ link, $, empfaenger = () => 0, schrittHz, logHo
             // Am Mac setzt das Rufzeichen das Rosenziel auf die kurze Peilung
             // (RotorLogbookPanel.cpp:2574, setTargetBearing); ohne Station
             // gilt das im Rotorblatt gewaehlte Ziel.
+            // Ein neu im Rotorblatt gewaehltes Ziel loest das Menueziel ab --
+            // am Mac gibt es nur ein Rosenziel, das letzte gewinnt.
+            // (Nur ein NEUES Ziel zaehlt: dass die Wahl ablaeuft, und das
+            // Ziel, das Rotate selbst gesetzt hat, loesen nichts ab.)
+            if (letzteLage !== undefined && lage.ziel !== null && lage.ziel !== letzteLage
+                && lage.ziel !== menuZiel) { menuZiel = null; }
+            letzteLage = lage.ziel;
             const rz = menuZiel !== null ? menuZiel : gut ? p.grad : lage.ziel;
             rosenZiel = rz;
             if (window.__kompassZiel) { window.__kompassZiel(rz); }
