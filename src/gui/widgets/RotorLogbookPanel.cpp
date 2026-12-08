@@ -2661,6 +2661,13 @@ void RotorLogbookPanel::updateWorkedLine(const QString& call)
         "QLabel { color: %1; font-size: 11px; }").arg(colour));
 }
 
+std::pair<QString, QString> RotorLogbookPanel::qrzZeile(const QString& call) const
+{
+    const auto it = m_qrzCache.constFind(Callsigns::normalized(call));
+    if (it == m_qrzCache.constEnd()) { return {}; }
+    return {stationText(*it), it->grid.trimmed().toUpper()};
+}
+
 QString RotorLogbookPanel::flagFor(const QString& call) const
 {
     if (!m_radio) { return QString(); }

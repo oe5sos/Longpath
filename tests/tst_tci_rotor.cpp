@@ -4,7 +4,7 @@
 // dreht minutenlang ohne weiteres Zutun, und niemand steht daneben. Darum
 // gilt hier dieselbe Strenge wie beim Senden und nicht die beim Loggen:
 //
-//     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>;
+//     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>,<letzter fehler>;
 //
 // `<zustand>` ist seit dem 2026-10-07 ein NAME (getrennt, verbindet, bereit,
 // dreht, fehler). Vorher war es die Nummer aus RotorController::State, und
@@ -283,11 +283,29 @@ private slots:
         const QStringList f = ersteMit(QStringLiteral("rotor_ist:"))
                                   .mid(QStringLiteral("rotor_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 3);
+        QCOMPARE(f.size(), 5);
         QCOMPARE(f.at(0), QStringLiteral("143.5"));
         QCOMPARE(f.at(1), QStringLiteral("bereit"));     // ein NAME, keine Zahl
         QCOMPARE(f.at(2), QStringLiteral("1"));          // frisch
+        QCOMPARE(f.at(3), QStringLiteral("Attrappe"));   // wie „Rotator connected — %1"
+        QCOMPARE(f.at(4), QString());                    // noch kein Fehler
         QVERIFY(rot.m_ziele.isEmpty());                  // nichts gedreht
+    }
+
+    /// Feld 5 traegt die letzte Fehlermeldung wie „Rotator: %1" am Mac.
+    void letzterFehlerInFeldFuenf()
+    {
+        RadioModel model;
+        RotorAttrappe rot;
+        model.setRotor(&rot);
+        emit rot.errorOccurred(QStringLiteral("rotctld: RPRT -1, then ok"));
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, false));
+        client.sendTextMessage(QStringLiteral("rotor:;"));
+        QVERIFY(warteAuf(QStringLiteral("rotor_ist:")));
+        QCOMPARE(ersteMit(QStringLiteral("rotor_ist:")),
+                 QStringLiteral("rotor_ist:143.0,bereit,1,Attrappe,rotctld: RPRT -1 then ok;"));
     }
 
     /// Eine alte Stellung wird als alt gemeldet. Eine Nadel, die eine
@@ -305,7 +323,7 @@ private slots:
         QVERIFY(aufbauen(server, client, false));
         client.sendTextMessage(QStringLiteral("rotor:;"));
         QVERIFY(warteAuf(QStringLiteral("rotor_ist:")));
-        QVERIFY2(ersteMit(QStringLiteral("rotor_ist:")).endsWith(QStringLiteral(",0;")),
+        QVERIFY2(ersteMit(QStringLiteral("rotor_ist:")).endsWith(QStringLiteral(",0,Attrappe,;")),
                  qPrintable(ersteMit(QStringLiteral("rotor_ist:"))));
     }
 
@@ -346,7 +364,7 @@ private slots:
             const QStringList f = ersteMit(QStringLiteral("rotor_ist:"))
                                       .mid(QStringLiteral("rotor_ist:").size())
                                       .chopped(1).split(QLatin1Char(','));
-            QCOMPARE(f.size(), 3);
+            QCOMPARE(f.size(), 5);
             QCOMPARE(f.at(1), name);
         }
     }

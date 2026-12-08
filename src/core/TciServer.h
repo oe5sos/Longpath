@@ -134,6 +134,10 @@ public:
     // Panels (RotorLogbookPanel::workedSummary) und die Flagge (flagFor).
     // Quelle setzt MainWindow.
     void setWorkedQuelle(std::function<std::pair<WorkedSummary, QString>(const QString&)> quelle) { m_workedQuelle = std::move(quelle); }
+    // TCI `log_qrz:` (2026-12-08): was das Rotor/Log-Panel schon ueber ein
+    // Rufzeichen weiss (QRZ-Cache) -> (Stationszeile, Locator); leer = nichts.
+    // Fragt QRZ NICHT selbst (RufzeichenAuskunft.h: eine Stelle fragt).
+    void setQrzQuelle(std::function<std::pair<QString, QString>(const QString&)> quelle) { m_qrzQuelle = std::move(quelle); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -618,6 +622,7 @@ private:
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
+    std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL

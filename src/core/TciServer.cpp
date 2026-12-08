@@ -45,6 +45,8 @@
 #include "TciSensorManager.h"
 #include "LogCategories.h"
 #include "models/RadioModel.h"
+#include "models/MemoryList.h"    // memory_list: (2026-11-30)
+#include "models/MemoryRecord.h"
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
@@ -3614,9 +3616,80 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Speicherkanaele (2026-11-30, Longpath-eigen, fuer die App) ─────
+        //
+        //     memory_list:;           -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
+        //                                memory_list_ok:<anzahl>;
+        //     memory_recall:<trx>,<nr>; -> memory_recall_ok:<nr>;
+        //                                oder memory_err:<grund>;
+        //
+        // Dieselben Zeilen wie die Flex-Bruecke (handfunke/flex-server), damit
+        // die App beide gleich liest. Die Liste ist RadioModel::memories()
+        // (memory.xml, Thetis MemoryList); `<nr>` ist die Zeile darin. Der
+        // Abruf geht ueber RadioModel::recallMemory -- denselben Weg wie das
+        // Speicherfenster am Mac (Thetis console.cs RecallMemory) --, auf die
+        // AKTIVE Scheibe, wie dort.
+        {
+            const QString t = trimmed;
+            const bool istListe =
+                t.compare(QStringLiteral("memory_list"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("memory_list:"), Qt::CaseInsensitive);
+            const bool istAbruf =
+                t.startsWith(QStringLiteral("memory_recall:"), Qt::CaseInsensitive);
+            if (istListe || istAbruf) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                MemoryList* liste = m_model ? m_model->memories() : nullptr;
+                if (!liste) {
+                    antwort(QStringLiteral("memory_err:keine speicher;"));
+                    return;
+                }
+                if (istListe) {
+                    int n = 0;
+                    for (int i = 0; i < liste->count(); ++i) {
+                        const MemoryRecord& r = liste->at(i);
+                        const qint64 hz = qRound64(r.rxFreqMHz * 1.0e6);
+                        if (hz <= 0) { continue; }
+                        const QString mode = TciProtocol::tciModeForWire(
+                            SliceModel::modeName(r.dspMode)).toLower();
+                        antwort(QStringLiteral("memory_zeile:%1,%2,%3,%4;")
+                                    .arg(i).arg(hz).arg(mode,
+                                         TciFeld::sicher(r.name, 32)));
+                        ++n;
+                    }
+                    antwort(QStringLiteral("memory_list_ok:%1;").arg(n));
+                    return;
+                }
+                const QStringList felder =
+                    t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = false;
+                const int nr = felder.value(1).trimmed().toInt(&ok);
+                if (!ok || nr < 0 || nr >= liste->count()) {
+                    antwort(QStringLiteral("memory_err:kein speicher %1;")
+                                .arg(TciFeld::sicher(felder.value(1).trimmed())));
+                    return;
+                }
+                SliceModel* aktiv = m_model->activeSlice();
+                if (!aktiv) {
+                    antwort(QStringLiteral("memory_err:keine aktive scheibe;"));
+                    return;
+                }
+                if (aktiv->locked()) {
+                    antwort(QStringLiteral("memory_err:gesperrt;"));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: Speicher" << nr << "von" << session->peer;
+                m_model->recallMemory(liste->at(nr));
+                antwort(QStringLiteral("memory_recall_ok:%1;").arg(nr));
+                return;
+            }
+        }
+
         // ── Der Rotor (2026-10-05) ──────────────────────────────────────────
         //
-        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>;
+        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>,<letzter fehler>;
         //
         // `<zustand>` ist ein NAME, keine Zahl: getrennt, verbindet, bereit,
         // dreht, fehler. Vorher stand dort die Nummer aus
@@ -3701,6 +3774,36 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                              w.lastWorked.isValid()
                                  ? w.lastWorked.toString(QStringLiteral("yyyy-MM-dd")) : QString(),
                              TciFeld::sicher(w.entity, 80), TciFeld::sicher(flagge, 8)));
+                return;
+            }
+        }
+
+        // ── QRZ-Stationszeile des Rotor/Log-Panels (2026-12-08) ────────────
+        //
+        //     log_qrz:<ruf>;  -> log_qrz_ist:<ruf>,<stationszeile>,<locator>;
+        //
+        // Die Zeile wie RotorLogbookPanel::stationText („Name · Land · km"),
+        // aber NUR aus dem, was Longpath schon weiss (QRZ-Cache der Sitzung).
+        // Es wird nichts bei QRZ abgefragt -- das Abo zahlt je Abfrage, und
+        // abgefragt wird an einer Stelle (RufzeichenAuskunft.h). Leere
+        // Felder: unbekannt.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("log_qrz:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString ruf = t.mid(8).split(QLatin1Char(',')).value(0).trimmed().toUpper();
+                if (ruf.isEmpty() || ruf.size() > 20 || !m_qrzQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_qrz_err:%1;")
+                            .arg(m_qrzQuelle ? QStringLiteral("rufzeichen fehlt")
+                                             : QStringLiteral("kein logbuch")));
+                    return;
+                }
+                const auto [zeile, loc] = m_qrzQuelle(ruf);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_qrz_ist:%1,%2,%3;")
+                        .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
+                             TciFeld::sicher(loc, 10)));
                 return;
             }
         }
@@ -4050,10 +4153,18 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Zustand beim Uebersetzen anmerkt. Ein Fehler ist es
                     // nicht -- der Baum uebersetzt ohne -Werror --, darum
                     // traegt die Vorbelegung oben den zweiten Riegel.
-                    antwort(QStringLiteral("rotor_ist:%1,%2,%3;")
+                    // Feld 4 (2026-12-08): die Beschreibung des Rotors, wie
+                    // sie die Statuszeile des Rotor/Log-Panels nennt
+                    // („Rotator connected — %1"). Alte Gegenstellen lesen
+                    // nur die ersten drei Felder.
+                    // Feld 5: die letzte Fehlermeldung des Rotors
+                    // („Rotator: %1" am Mac), leer, solange keine kam.
+                    antwort(QStringLiteral("rotor_ist:%1,%2,%3,%4,%5;")
                                 .arg(rot->azimuth(), 0, 'f', 1)
                                 .arg(zustand)
-                                .arg(rot->hasFreshPosition() ? 1 : 0));
+                                .arg(rot->hasFreshPosition() ? 1 : 0)
+                                .arg(TciFeld::sicher(rot->description(), 60),
+                                     TciFeld::sicher(rot->letzterFehler(), 160)));
                     return;
                 }
 
