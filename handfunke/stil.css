@@ -1619,6 +1619,9 @@ body.nb .dtDspZeile .chip[hidden]{display:none}
   body.nb .dtSchieber input::-moz-range-track{height:3px;background:#1a1a1e;border-radius:3px}
   body.nb .dtSchieber input::-moz-range-thumb{width:12px;height:16px;border-radius:5px;background:#0c0c0e;border:1.5px solid #4a7ba8}
   body.nb .dtSchieber .dtW{min-width:44px;text-align:right}
+  /* SQL wie RxApplet (R134): Knopf nur „SQL“, Regler ohne Zahl daneben. */
+  body.nb [data-spiegel="sql"] .pWert,body.nb [data-spiegel="sql"] ~ .dtSchieber .dtW{display:none}
+  body.nb .dtDspZeile .chip[data-spiegel="sql"]{flex:0 0 auto;min-width:46px;padding:0 10px}
   body.nb .dtPnl > .dtSchieber{margin:2px 0 6px}
 }
 
