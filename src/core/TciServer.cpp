@@ -47,6 +47,7 @@
 #include "models/RadioModel.h"
 #include "models/MemoryList.h"    // memory_list: (2026-11-30)
 #include "models/MemoryRecord.h"
+#include "models/SpotTableModel.h"  // spot_liste: (2026-12-08)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
@@ -3616,6 +3617,86 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Die Spot List fuer die App (2026-12-08, Longpath-eigen) ─────────
+        //
+        //     spot_liste:<hoechstens>,<stand>;
+        //         -> spot_lz:<Time>,<Freq kHz>,<DX Call>,<Comment>,<Spotter>,
+        //                    <Band>,<Mode>,<Ref>,<Entity>,<Dist>,<Brg>,<Source>;
+        //            je Zeile, neueste oben, dann spot_liste_ok:<stand>,<anzahl>;
+        //         -> spot_liste_gleich:<stand>;  wenn sich nichts geaendert hat
+        //     spot_liste_clear:;  -> spot_liste_ok:<stand>,0;
+        //
+        // `spots:` oben liefert die Marken im SICHTBAREN AUSSCHNITT aus
+        // SpotModel. Die Spot List am Mac (SpotHubDialog) zeigt etwas anderes:
+        // SpotTableModel, alle Baender, neueste oben, hoechstens 500 Zeilen.
+        // Die Felder sind genau die DisplayRole-Texte des Modells, damit die
+        // App nichts nachrechnet (Mode, Band, Dist, Brg kommen fertig).
+        //
+        // Der Stand ist ein Fingerabdruck (Zeilenzahl, erste und letzte
+        // Zeile): SpotTableModel fuegt nur oben an und schneidet unten ab,
+        // also aendert jede Aenderung ihn. Ist er gleich, kommt eine Zeile
+        // statt bis zu 500 -- dieselbe Steuerleitung traegt Frequenz und
+        // Sendeabbruch.
+        //
+        // Clear wie der Knopf unter der Spot List: SpotTableModel::clear(),
+        // die Marken im Panadapter (SpotModel) bleiben.
+        {
+            const QString t = trimmed;
+            const bool istListe = t.compare(QStringLiteral("spot_liste"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("spot_liste:"), Qt::CaseInsensitive);
+            const bool istLeeren = t.startsWith(QStringLiteral("spot_liste_clear"), Qt::CaseInsensitive);
+            if (istListe || istLeeren) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                SpotTableModel* tab = m_model ? m_model->spotTableModel() : nullptr;
+                if (!tab) {
+                    antwort(QStringLiteral("spot_liste_err:keine liste;"));
+                    return;
+                }
+                auto text = [tab](int row, int col) {
+                    return tab->data(tab->index(row, col), Qt::DisplayRole).toString();
+                };
+                auto stand = [&]() -> QString {
+                    const int n = tab->rowCount();
+                    QString f = QString::number(n);
+                    for (int row : {0, n - 1}) {
+                        if (row < 0 || row >= n) { continue; }
+                        for (int col = 0; col < SpotTableModel::ColCount; ++col) {
+                            f += QLatin1Char('|') + text(row, col);
+                        }
+                    }
+                    return QString::number(qHash(f), 16);
+                };
+                if (istLeeren) {
+                    qCInfo(lcTci) << "TciServer: Spot List geleert von" << session->peer;
+                    tab->clear();
+                    antwort(QStringLiteral("spot_liste_ok:%1,0;").arg(stand()));
+                    return;
+                }
+                const QStringList felder = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = false;
+                int hoechstens = felder.value(0).trimmed().toInt(&ok);
+                if (!ok || hoechstens <= 0 || hoechstens > 500) { hoechstens = 500; }
+                const QString jetzt = stand();
+                if (felder.value(1).trimmed() == jetzt) {
+                    antwort(QStringLiteral("spot_liste_gleich:%1;").arg(jetzt));
+                    return;
+                }
+                const int n = qMin(tab->rowCount(), hoechstens);
+                for (int row = 0; row < n; ++row) {
+                    QStringList z;
+                    for (int col = 0; col < SpotTableModel::ColCount; ++col) {
+                        z << TciFeld::sicher(text(row, col));
+                    }
+                    antwort(QStringLiteral("spot_lz:%1;").arg(z.join(QLatin1Char(','))));
+                }
+                antwort(QStringLiteral("spot_liste_ok:%1,%2;").arg(jetzt).arg(tab->rowCount()));
+                return;
+            }
+        }
+
         // ── Speicherkanaele (2026-11-30, Longpath-eigen, fuer die App) ─────
         //
         //     memory_list:;           -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
@@ -3636,6 +3717,61 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 || t.startsWith(QStringLiteral("memory_list:"), Qt::CaseInsensitive);
             const bool istAbruf =
                 t.startsWith(QStringLiteral("memory_recall:"), Qt::CaseInsensitive);
+            // Add/Copy/Delete wie die Knoepfe im Memories-Fenster
+            // (MemoryDialog::addCurrent/copySelected/deleteSelected,
+            // Thetis MemoryForm.cs). Gespeichert wird wie dort sofort
+            // (RadioModel::saveMemories). Die Rueckfrage vor dem Loeschen
+            // stellt die App, wie askOperator am Mac.
+            //     memory_add:;        -> memory_add_ok:<nr>;
+            //     memory_copy:<nr>;   -> memory_copy_ok:<neue nr>;
+            //     memory_delete:<nr>; -> memory_delete_ok:<nr>;
+            const bool istNeu =
+                t.compare(QStringLiteral("memory_add"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("memory_add:"), Qt::CaseInsensitive);
+            const bool istKopie = t.startsWith(QStringLiteral("memory_copy:"), Qt::CaseInsensitive);
+            const bool istWeg = t.startsWith(QStringLiteral("memory_delete:"), Qt::CaseInsensitive);
+            if (istNeu || istKopie || istWeg) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                MemoryList* liste = m_model ? m_model->memories() : nullptr;
+                if (!liste) {
+                    antwort(QStringLiteral("memory_err:keine speicher;"));
+                    return;
+                }
+                auto sichern = [&]() {
+                    QString err;
+                    if (!m_model->saveMemories(&err)) {
+                        qCWarning(lcTci) << "TciServer: memory.xml nicht gespeichert:" << err;
+                    }
+                };
+                if (istNeu) {
+                    const int nr = liste->add(m_model->captureMemory());
+                    sichern();
+                    qCInfo(lcTci) << "TciServer: Speicher" << nr << "angelegt von" << session->peer;
+                    antwort(QStringLiteral("memory_add_ok:%1;").arg(nr));
+                    return;
+                }
+                const QString roh = t.section(QLatin1Char(':'), 1).split(QLatin1Char(',')).value(0).trimmed();
+                bool ok = false;
+                const int nr = roh.toInt(&ok);
+                if (!ok || nr < 0 || nr >= liste->count()) {
+                    antwort(QStringLiteral("memory_err:kein speicher %1;").arg(TciFeld::sicher(roh)));
+                    return;
+                }
+                if (istKopie) {
+                    const int neu = liste->add(liste->at(nr));
+                    sichern();
+                    antwort(QStringLiteral("memory_copy_ok:%1;").arg(neu));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: Speicher" << nr << "geloescht von" << session->peer;
+                liste->removeAt(nr);
+                sichern();
+                antwort(QStringLiteral("memory_delete_ok:%1;").arg(nr));
+                return;
+            }
             if (istListe || istAbruf) {
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
