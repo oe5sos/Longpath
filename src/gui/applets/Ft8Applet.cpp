@@ -4158,6 +4158,11 @@ static QString ohneSpitzeKlammern(const QString& feld)
     return feld;
 }
 
+QString Ft8Applet::statusText() const
+{
+    return m_status ? m_status->text() : QString();
+}
+
 QString Ft8Applet::senderCallsign(const QString& message)
 {
     const QStringList felder =

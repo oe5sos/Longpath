@@ -68,7 +68,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -255,6 +255,26 @@ private slots:
         // Vorrat gedeckelt.
         for (int i = 0; i < TciServer::kFt8FundVorrat + 10; ++i) { server.meldeFt8Fund(g); }
         QCOMPARE(server.ft8FundVorrat(), TciServer::kFt8FundVorrat);
+        TciServer::setRemoteToken(QString());
+    }
+
+    // FT8-Statuszeile (2026-12-08): ohne Quelle leer, mit Quelle ihr Text,
+    // Kommas und Semikolons heraus.
+    void ft8StatusWieDerKopf()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_status:;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:;"));
+        server.setFt8StatusQuelle([]() { return QStringLiteral("h\u00f6rt, 12; Funde"); });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_status:;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_status_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_status_ist:")).first(), QStringLiteral("ft8_status_ist:h\u00f6rt 12 Funde;"));
         TciServer::setRemoteToken(QString());
     }
 

@@ -32,6 +32,11 @@ void Ft8KartenBruecke::verbinde(Ft8Applet* applet)
     }
 }
 
+QString Ft8KartenBruecke::status() const
+{
+    return m_applet.isNull() ? QString() : m_applet->statusText();
+}
+
 QString Ft8KartenBruecke::rufe(const Ft8Gehoert& g)
 {
     if (m_applet.isNull()) {

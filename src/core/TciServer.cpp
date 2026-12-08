@@ -3664,6 +3664,24 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // durch einen Berg verstellt; nach Japan geht es nur ueber den langen
         // Weg, und die App soll das zeigen, bevor jemand drueckt. Ohne Rotor
         // sind beide 0 -- es gibt dann nichts zu drehen.
+        // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
+        //
+        //     ft8_status:;  -> ft8_status_ist:<text>;
+        //
+        // Der Text, den Ft8Applet oben im Kopf zeigt, uebersetzt wie dort
+        // („hört", „dial is on the FT8 frequency ..."). Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("ft8_status"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("ft8_status:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString text = m_ft8StatusQuelle ? m_ft8StatusQuelle() : QString();
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("ft8_status_ist:%1;").arg(TciFeld::sicher(text, 160)));
+                return;
+            }
+        }
+
         // ── FT8-Funde abonnieren (2026-12-08) ──────────────────────────────
         //
         //     ft8_fund:1;  -> erst der Vorrat (bis 400 Zeilen), dann jede

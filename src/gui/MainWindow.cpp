@@ -686,6 +686,7 @@ MainWindow::MainWindow(QWidget* parent)
         // QSO-Karte bekommt, geht als ft8_fund: an angemeldete Clients.
         connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
                 m_tciServer, &TciServer::meldeFt8Fund);
+        m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,
