@@ -29,9 +29,13 @@ KiwiLostOverlay::KiwiLostOverlay(QWidget* parent) : QWidget(parent)
     m_label->setObjectName(QStringLiteral("kiwiLostTitle"));
     m_label->setTextFormat(Qt::PlainText);
     m_label->setAlignment(Qt::AlignCenter);
-    // Schmale Streifen: der Text darf abgeschnitten werden, statt den
-    // Streifen breiter zu zwingen.
-    m_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    // Schmale Streifen: der Text bricht um, statt abgeschnitten zu werden
+    // oder den Streifen breiter zu zwingen (Betreiber 2026-12-01: „alles
+    // müssen sich immer an die breite grundsätzlich anpassen").
+    m_label->setWordWrap(true);
+    QSizePolicy umbruch(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    umbruch.setHeightForWidth(true);
+    m_label->setSizePolicy(umbruch);
     m_label->setStyleSheet(QStringLiteral(
         "QLabel { color: %1; background: transparent; font-size: 13px; font-weight: 600; }")
             .arg(QString::fromLatin1(Style::kTextPrimary)));
