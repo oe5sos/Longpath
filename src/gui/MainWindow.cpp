@@ -688,6 +688,10 @@ MainWindow::MainWindow(QWidget* parent)
                 m_tciServer, &TciServer::meldeFt8Fund);
         m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
         m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
+        m_tciServer->setWorkedQuelle([this](const QString& ruf) {
+            RotorLogbookPanel* panel = ensureRotorPanel();
+            return panel ? panel->workedSummary(ruf) : WorkedSummary{};
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

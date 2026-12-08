@@ -68,7 +68,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -297,6 +297,37 @@ private slots:
         QCOMPARE(gesetzt, 3);
         QVERIFY(zeilenMit(QStringLiteral("ft8_status_ist:")).first().endsWith(QStringLiteral(",1,3;")));
         AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2"));
+        TciServer::setRemoteToken(QString());
+    }
+
+    void workedWieDiePanelZeile()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        // Ohne Quelle: kein Logbuch.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_worked:JA1ABC;"));
+        QVERIFY(warteAuf(QStringLiteral("log_worked_err:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_worked_err:")).first(), QStringLiteral("log_worked_err:kein logbuch;"));
+        QString gefragt;
+        server.setWorkedQuelle([&gefragt](const QString& ruf) {
+            gefragt = ruf;
+            WorkedSummary w;
+            w.entity = QStringLiteral("Japan, Honshu");
+            w.knownEntity = true; w.newEntity = false; w.newBand = true; w.newMode = false;
+            w.timesWorked = 3;
+            w.lastWorked = QDateTime(QDate(2026, 11, 30), QTime(12, 0), QTimeZone::UTC);
+            return w;
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_worked:ja1abc;"));
+        QVERIFY(warteAuf(QStringLiteral("log_worked_ist:")));
+        QCOMPARE(gefragt, QStringLiteral("JA1ABC"));
+        // Das Komma im Land ist kein Trennzeichen.
+        QCOMPARE(zeilenMit(QStringLiteral("log_worked_ist:")).first(),
+                 QStringLiteral("log_worked_ist:JA1ABC,1,0,1,0,3,2026-11-30,Japan Honshu;"));
         TciServer::setRemoteToken(QString());
     }
 
