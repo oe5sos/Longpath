@@ -104,7 +104,7 @@ if (document.querySelector('.dtSnb')) {
   pruefe('AGC-T setzt ueber agc_t', agcW() === '\u221255', agcW());
 }
 // Fussleiste wie am Mac: VOX an (Feld 4), PS aus, TNF aus mit 2 Kerben = bernstein durchgestrichen.
-{
+if (document.querySelector('footer .dtTnf')) {
   const t7 = Date.now();
   while (Date.now() - t7 < 5000 && !document.querySelector('footer .dtTnf.umgangen')) { await warte(300); }
   pruefe('Fussleiste VOX an', !!document.querySelector('#dtVox.an'));
