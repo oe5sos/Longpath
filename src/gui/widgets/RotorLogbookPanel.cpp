@@ -2601,14 +2601,8 @@ void RotorLogbookPanel::currentBandMode(QString& band, QString& mode) const
     }
 }
 
-void RotorLogbookPanel::updateWorkedLine(const QString& call)
+WorkedSummary RotorLogbookPanel::workedSummary(const QString& call) const
 {
-    if (call.trimmed().isEmpty()) {
-        m_workedLine->clear();
-        m_workedLine->setVisible(false);
-        return;
-    }
-
     WorkedBefore::PrefixResolver resolver;
     if (m_radio) {
         if (DxccColorProvider* dxcc = m_radio->dxccColorProvider()) {
@@ -2620,7 +2614,18 @@ void RotorLogbookPanel::updateWorkedLine(const QString& call)
 
     QString band, mode;
     currentBandMode(band, mode);
-    const WorkedSummary s = m_worked.lookup(call, band, mode, resolver);
+    return m_worked.lookup(call, band, mode, resolver);
+}
+
+void RotorLogbookPanel::updateWorkedLine(const QString& call)
+{
+    if (call.trimmed().isEmpty()) {
+        m_workedLine->clear();
+        m_workedLine->setVisible(false);
+        return;
+    }
+
+    const WorkedSummary s = workedSummary(call);
 
     QStringList bits;
     QString colour = QString::fromLatin1(Style::kTextSecondary);
@@ -2654,6 +2659,14 @@ void RotorLogbookPanel::updateWorkedLine(const QString& call)
     m_workedLine->setVisible(!bits.isEmpty());
     m_workedLine->setStyleSheet(QStringLiteral(
         "QLabel { color: %1; font-size: 11px; }").arg(colour));
+}
+
+QString RotorLogbookPanel::flagFor(const QString& call) const
+{
+    if (!m_radio) { return QString(); }
+    DxccColorProvider* dxcc = m_radio->dxccColorProvider();
+    if (!dxcc) { return QString(); }
+    return dxccFlagEmoji(dxcc->ctyDat().resolvePrimaryPrefix(call));
 }
 
 void RotorLogbookPanel::updateFlagFor(const QString& call)

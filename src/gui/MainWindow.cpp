@@ -702,6 +702,17 @@ MainWindow::MainWindow(QWidget* parent)
                 }
             }
         });
+        // FT8-Funde an die App (2026-12-08): jede Dekodierung, die auch die
+        // QSO-Karte bekommt, geht als ft8_fund: an angemeldete Clients.
+        connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
+                m_tciServer, &TciServer::meldeFt8Fund);
+        m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
+        m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
+        m_tciServer->setWorkedQuelle([this](const QString& ruf) {
+            RotorLogbookPanel* panel = ensureRotorPanel();
+            return panel ? std::make_pair(panel->workedSummary(ruf), panel->flagFor(ruf))
+                         : std::make_pair(WorkedSummary{}, QString());
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

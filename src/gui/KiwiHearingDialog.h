@@ -43,6 +43,8 @@ struct KiwiHearingRow {
     bool recording{false};
     bool playable{false};              // es gibt eine fertige Aufnahme zum Abspielen
     bool playing{false};               // wird gerade abgespielt
+    qint64 playPosMs{0};               // Stand der Wiedergabe (nur wenn playing)
+    qint64 playDurMs{0};
 };
 
 // Ein kleiner Wasserfall: neueste Zeile oben, Marke auf der Sendefrequenz.

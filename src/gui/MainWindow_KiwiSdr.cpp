@@ -393,12 +393,8 @@ void MainWindow::syncKiwiSdrTransmitMute()
         // darf ihre Sendesperre nicht mehr von einem KiwiSDR-Profil
         // bekommen.
         if (!kiwiControllableSlice(sliceId)) { continue; }
-        if (m_kiwiUserMuted.contains(profile.id)) {
-            audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
-            continue;
-        }
-        // Eine Kiwi-Aufnahme laeuft: alle Kiwis bleiben ruhend (Betreiber 2026-12-06).
-        if (!m_kiwiPlayingId.isEmpty()) {
+        // Stumm, aus, oder eine Kiwi-Aufnahme laeuft (Betreiber 2026-12-06).
+        if (!kiwiMayBeAudible(profile.id)) {
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             continue;
         }
@@ -853,9 +849,8 @@ void MainWindow::wireKiwiSdr()
         if (!kiwiControllableSlice(sliceId)) { return; }
         AudioEngine* audio = m_radioModel->audioEngine();
         if (!audio) { return; }
-        if (enabled && (m_kiwiUserMuted.contains(profileId)
-                        || !m_kiwiPlayingId.isEmpty())) {
-            // Stumm durch den Betreiber oder waehrend einer Kiwi-Aufnahme.
+        if (enabled && !kiwiMayBeAudible(profileId)) {
+            // Stumm durch den Betreiber, aus, oder waehrend einer Kiwi-Aufnahme.
             audio->setKiwiSdrAudioSourceEnabled(sliceId, false);
             return;
         }

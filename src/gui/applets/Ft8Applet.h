@@ -549,6 +549,12 @@ public:
     /// Der Rufzeichen-Absender aus einer FT8-Nachricht, oder leer.
     /// Oeffentlich, weil er sonst nicht einzeln pruefbar waere.
     static QString senderCallsign(const QString& message);
+    /// Was die Statuszeile im Kopf gerade sagt (fuer die App ueber TCI,
+    /// 2026-12-08). Schon uebersetzt, so wie der Betreiber es liest.
+    QString statusText() const;
+    /// „Passes" von aussen (App ueber TCI, 2026-12-08): stellt das Feld,
+    /// das Feld schreibt Ft8/Durchgaenge wie bei einem Klick.
+    void setzeDurchgaenge(int n);
 
 signals:
     /// Der Stand der Plaetze hat sich geaendert. `Ft8PlaetzeApplet`

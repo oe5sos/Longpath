@@ -314,6 +314,7 @@ public:
     void setRadioMutedForTest(bool on) { setRadioMutedByUser(on); }
     bool radioMutedForTest() const { return m_radioMuted; }
     void setKiwiSoundForTest(const QString& id, bool on) { setKiwiSound(id, on); }
+    bool kiwiMayBeAudibleForTest(const QString& id) const { return kiwiMayBeAudible(id); }
     void retireKiwiForTest(const QString& id) { retireKiwi(id); }
     int kiwiVolumeDbForTest(const QString& id) const { return kiwiVolumeDb(id); }
     void zoomKiwiStripForTest(const QString& id, int dir) { zoomKiwiStrip(id, dir); }
@@ -1859,6 +1860,8 @@ private:
     void updateKiwiGroupCapacity();
     void setKiwiSolo(bool on);
     void setKiwiSound(const QString& profileId, bool on);
+    void soloKiwiStrip(const QString& profileId);
+    bool kiwiMayBeAudible(const QString& profileId) const;
     void zeigeKiwiFenster(const QString& profileId = QString());   // KIWI-WASSERFAELLE erzwungen einblenden, nach vorn
     void refreshKiwiSoundButtons();
     void syncKiwiWindowStrips();   // offenes Fenster: Streifen je laufendem Kiwi

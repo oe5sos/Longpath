@@ -234,6 +234,8 @@ void MainWindow::wireKiwiGroup()
         });
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::soundToggled, this,
                 [this](const QString& id, bool on) { setKiwiSound(id, on); });
+        connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::soloRequested, this,
+                [this](const QString& id) { soloKiwiStrip(id); });
         // Ein/Aus je Kiwi (Betreiber 2026-12-06): Aus trennt ihn und nimmt den Ton
         // weg; der Streifen bleibt. Ein verbindet wieder, der Ton kommt nicht von selbst.
         connect(m_kiwiWaterfallPanel, &KiwiWaterfallPanel::powerToggled, this,
@@ -515,6 +517,8 @@ void MainWindow::zeigeKiwiFenster(const QString& profileId)
         && m_kiwiSdrManager->hasProfile(profileId)) {
         m_kiwiWaterfallPanel->setStripEnabled(
             profileId, true, m_kiwiSdrManager->displayName(profileId));
+        // Ein frisch gebauter Streifen zeigt sonst "an", auch bei aus (2026-12-08).
+        refreshKiwiSoundButtons();
     }
     if (m_appletVis) {
         m_appletVis->ensureVisible(QStringLiteral("KiwiWaterfalls"));
@@ -548,6 +552,23 @@ void MainWindow::zeigeKiwiFenster(const QString& profileId)
         }
     }
     kiwiFensterNachVorn(m_kiwiWaterfallPanel, this);
+}
+
+// Solo am Streifen: dieser Kiwi allein auf Ton, alle anderen Streifen stumm.
+// Nutzt nur setKiwiSound, damit alle Sperren (Senden, Aufnahme-Wiedergabe,
+// Stummschaltung je Kiwi) dort greifen. Ohne Strom kein Solo.
+void MainWindow::soloKiwiStrip(const QString& profileId)
+{
+    if (!m_kiwiSdrManager || !m_kiwiSdrManager->hasProfile(profileId)) { return; }
+    if (!m_kiwiSdrManager->isProfilePowered(profileId)) {
+        showToast(tr("Switch this Kiwi on first."), ToastSeverity::Info, 4000);
+        return;
+    }
+    for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+        if (pr.id != profileId) { setKiwiSound(pr.id, false); }
+    }
+    setKiwiSound(profileId, true);
+    refreshKiwiSoundButtons();
 }
 
 void MainWindow::setKiwiSound(const QString& profileId, bool on)
@@ -1462,6 +1483,10 @@ void MainWindow::refreshKiwiHearingDialog()
         r.recording = m_kiwiRecording && m_kiwiRecording->isRecording();
         r.playable = kiwiHasPlayableRecording(m_kiwiOwnProfileId);
         r.playing = m_kiwiPlayingId == m_kiwiOwnProfileId;
+        if (r.playing && m_kiwiPlayer) {
+            r.playPosMs = m_kiwiPlayer->position();
+            r.playDurMs = m_kiwiPlayer->duration();
+        }
         rows.append(r);
     }
     for (const KiwiGroupMember& m : m_kiwiGroup.members()) {
@@ -1471,6 +1496,10 @@ void MainWindow::refreshKiwiHearingDialog()
         r.recording = rec && rec->isRecording();
         r.playable = kiwiHasPlayableRecording(m.id);
         r.playing = m_kiwiPlayingId == m.id;
+        if (r.playing && m_kiwiPlayer) {
+            r.playPosMs = m_kiwiPlayer->position();
+            r.playDurMs = m_kiwiPlayer->duration();
+        }
         rows.append(r);
     }
     m_kiwiHearingDialog->setSlotsFree(
@@ -1552,6 +1581,16 @@ void MainWindow::startKiwiRecordingPlayback(const QString& profileId)
     refreshKiwiHearingDialog();
 }
 
+// Die eine Regel: darf dieser Kiwi jetzt Ton haben? Nein bei Stummschaltung
+// durch den Betreiber, bei ausgeschaltetem Kiwi oder waehrend einer
+// Kiwi-Aufnahme. Senden (MOX) wird in syncKiwiSdrTransmitMute geprueft.
+bool MainWindow::kiwiMayBeAudible(const QString& profileId) const
+{
+    if (!m_kiwiSdrManager || !m_kiwiPlayingId.isEmpty()) { return false; }
+    if (m_kiwiUserMuted.contains(profileId)) { return false; }
+    return m_kiwiSdrManager->isProfilePowered(profileId);
+}
+
 void MainWindow::stopKiwiRecordingPlayback()
 {
     if (m_kiwiPlayingId.isEmpty()) { return; }   // schon gestoppt (auch aus dem Rueckruf)
@@ -1561,8 +1600,7 @@ void MainWindow::stopKiwiRecordingPlayback()
         if (AudioEngine* audio = m_radioModel->audioEngine()) {
             for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
                 const int slice = m_kiwiSdrManager->assignedSliceForProfile(pr.id);
-                if (slice >= 0 && !m_kiwiUserMuted.contains(pr.id)
-                    && m_kiwiSdrManager->isProfilePowered(pr.id)) {
+                if (slice >= 0 && kiwiMayBeAudible(pr.id)) {
                     audio->setKiwiSdrAudioSourceEnabled(slice, true);
                 }
             }

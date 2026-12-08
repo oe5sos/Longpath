@@ -230,6 +230,13 @@ public:
     // however the contact arrived.
     void logExternalQso(const LogEntry& entry);
 
+    // Was die „worked"-Zeile unter dem Rufzeichen sagt, fuer die App
+    // (TCI `log_worked:`, 2026-12-08): dieselbe Rechnung wie
+    // updateWorkedLine, auf Band und Betriebsart der aktiven Scheibe.
+    WorkedSummary workedSummary(const QString& call) const;
+    // Die Flagge vor der Stationszeile (updateFlagFor), fuer dieselbe Abfrage.
+    QString flagFor(const QString& call) const;
+
 signals:
     void qsoLogged(const LogEntry& entry);
     /// Was die Karte ueber ein Rufzeichen weiss und wie weit die QRZ-

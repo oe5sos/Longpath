@@ -324,6 +324,10 @@ struct TciClientSession {
     // From Thetis handleRxSensorsEnable (TCIServer.cs:4449-4459 [v2.10.3.13]).
     bool rxSensorsEnabled{false};
 
+    // FT8-Funde fuer die App (2026-12-08): `ft8_fund:1;` meldet an, dann
+    // kommt jede Dekodierung als eigene Zeile -- wie die Fundliste am Mac.
+    bool ft8FundAbo{false};
+
     // From Thetis handleTxSensorsEnable (TCIServer.cs:4460-4469 [v2.10.3.13]).
     bool txSensorsEnabled{false};
     // Longpath-eigen (2026-11-26): zusaetzlich `tx_alc:` im Takt von tx_sensors.

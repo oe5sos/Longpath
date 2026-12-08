@@ -1074,6 +1074,9 @@ private slots:
                     QStringLiteral("OE5SOS DL1ABC R-09")).isEmpty());
         QVERIFY(Ft8Applet::locatorAusNachricht(
                     QStringLiteral("OE5SOS DL1ABC -12")).isEmpty());
+        // RR73 ist der Schlussgruss, kein Feld (2026-12-08).
+        QVERIFY(Ft8Applet::locatorAusNachricht(
+                    QStringLiteral("OE5SOS DL1ABC RR73")).isEmpty());
 
         // Auch die Antwort darf das Land nicht mitnehmen.
         QCOMPARE(Ft8Applet::antwortAuf(mitLand, QStringLiteral("OE5SOS"),

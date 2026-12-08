@@ -29,6 +29,7 @@
 #include "TciProtocol.h"
 #include "TciSendQueue.h"
 #include "core/LogbookDatei.h"
+#include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
 #include "core/SpotAuswahl.h"
 #include <QColor>
@@ -36,6 +37,7 @@
 #include "core/RufPeilung.h"
 #include "core/DxccColorProvider.h"
 #include "core/TciFeld.h"
+#include "core/LocatorJagd.h"   // Ft8Gehoert
 #include "core/RotorController.h"
 #include "models/SpotModel.h"
 #include "models/LogEntry.h"
@@ -48,6 +50,12 @@
 #include "models/MemoryRecord.h"
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
+#include "core/MicProfileManager.h"
+#include "core/dsp/RxLeveler.h"
+#include "core/PureSignal.h"
+#include "core/safety/SwrProtectionController.h"
+#include "core/StepAttenuatorController.h"
+#include "core/BoardCapabilities.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
 #include "MoxController.h"         // Phase 3J-1 closeout (review P2): MOX broadcast wireup.
 #include "TxSliceArbiter.h"        // Codex review round 6: tx_frequency follows the TX-bound slice.
@@ -2822,6 +2830,78 @@ void TciServer::onPong(quint64 elapsedTime, const QByteArray& payload)
 // Phase 16 Task 16.3 (sub-commit b): sums audioResamplers.size() across all
 // connected sessions. Exposed for lifecycle test assertions and future
 // diagnostic tooling (Phase 22 ClientChainApplet).
+// ── FT8-Funde an die App (2026-12-08) ────────────────────────────────────
+//
+//     ft8_fund:<periode epoch s>,<modus>,<snr>,<dt>,<ton hz>,<freq mhz>,
+//              <neues land 0/1>,<land>,<locator>,<an mich 0/1>,
+//              <neues grid 0/1>,<rufzeichen>,<nachricht>;
+//
+// Bis hierher sah die App FT8 nur ueber den Spot-Speicher: je Station eine
+// Zeile, nach 120 s weg, nur im sichtbaren Ausschnitt, hoechstens 40. Am
+// Mac steht jede Dekodierung als eigene Zeile -- der QSO-Verlauf (CQ,
+// Rapport, RR73) ist zu lesen. Die Felder sind die von Ft8Gehoert, also
+// genau das, was auch die QSO-Karte bekommt. Die Nachricht steht zuletzt.
+void TciServer::appGridsNachlesen()
+{
+    const QFileInfo fi(LogbookDatei::pfad());
+    const qint64 gr = fi.exists() ? fi.size() : 0;
+    const qint64 zt = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+    if (gr != m_appGridsGroesse || zt != m_appGridsZeit) {
+        m_appGrids.leeren();
+        if (fi.exists()) { m_appGrids.liesAus(fi.filePath()); }
+        m_appGridsGroesse = gr;
+        m_appGridsZeit = zt;
+    }
+}
+
+// Wie spot_zeile Feld 11: das eigene Rufzeichen als Wort (auch in <...>).
+bool TciServer::ft8AnMich(const QString& nachricht)
+{
+    const QString meinRuf = AppSettings::stationCallsign().toUpper();
+    if (meinRuf.isEmpty()) { return false; }
+    for (QString w : nachricht.toUpper().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (w.size() >= 3 && w.startsWith(QLatin1Char('<')) && w.endsWith(QLatin1Char('>'))) {
+            w = w.mid(1, w.size() - 2);
+        }
+        if (w == meinRuf) { return true; }
+    }
+    return false;
+}
+
+QString TciServer::ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid)
+{
+    return QStringLiteral("ft8_fund:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13;")
+        .arg(QString::number(g.zeit.isValid() ? g.zeit.toSecsSinceEpoch() : 0),
+             TciFeld::sicher(g.modus),
+             QString::number(g.snrDb),
+             QString::number(g.dtSek, 'f', 1),
+             QString::number(g.tonHz),
+             QString::number(g.freqMHz, 'f', 6),
+             g.neuesLand ? QStringLiteral("1") : QStringLiteral("0"),
+             TciFeld::sicher(g.land),
+             TciFeld::sicher(g.locator))
+        .arg(anMich ? QStringLiteral("1") : QStringLiteral("0"),
+             neuesGrid ? QStringLiteral("1") : QStringLiteral("0"),
+             TciFeld::sicher(g.rufzeichen),
+             TciFeld::sicher(g.nachricht));
+}
+
+void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
+{
+    appGridsNachlesen();
+    const bool neuesGrid = !m_appGrids.leer() && !g.locator.isEmpty()
+                           && g.locator.compare(QStringLiteral("RR73"), Qt::CaseInsensitive) != 0
+                           && m_appGrids.istNeu(g.locator);
+    const QString zeile = ft8FundZeile(g, ft8AnMich(g.nachricht), neuesGrid);
+    m_ft8Funde.append(zeile);
+    while (m_ft8Funde.size() > kFt8FundVorrat) { m_ft8Funde.removeFirst(); }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->ft8FundAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+    }
+}
+
 int TciServer::totalResamplerInstances() const
 {
     int total = 0;
@@ -3502,6 +3582,24 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 // die App die Zeile gruen und fett wie haengeAn. Entschieden
                 // wird HIER, damit die Seite das Rufzeichen nicht kennen muss.
                 const QString meinRuf = AppSettings::stationCallsign().toUpper();
+
+                // Logbuch-Felder nachlesen, wenn sich die Datei geaendert
+                // hat (2026-12-08, Feld 13).
+                appGridsNachlesen();
+                // Wie Ft8Applet::locatorAusNachricht: das letzte Wort,
+                // zwei Buchstaben und zwei Ziffern.
+                auto locatorAus = [](const QString& n) -> QString {
+                    const QString l = n.simplified().section(QLatin1Char(' '), -1).toUpper();
+                    if (l.size() != 4) { return {}; }
+                    if (!l.at(0).isLetter() || !l.at(1).isLetter()) { return {}; }
+                    if (!l.at(2).isDigit() || !l.at(3).isDigit()) { return {}; }
+                    if (l == QStringLiteral("RR73")) { return {}; }   // Schlussgruss, kein Feld
+                    return l;
+                };
+                // Wie Ft8Applet (kSendeTonSchluessel, 200..2800, Vorgabe 1500).
+                int sendeTon = AppSettings::instance()
+                                   .value(QStringLiteral("Ft8/SendeTonHz"), 1500).toInt();
+                if (sendeTon < 200 || sendeTon > 2800) { sendeTon = 1500; }
                 auto anMich = [&](const QString& kommentar) {
                     if (meinRuf.isEmpty()) { return false; }
                     const QStringList woerter = kommentar.toUpper().split(
@@ -3579,7 +3677,34 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // (eine Nachkommastelle), leer, wenn ihn niemand misst.
                     const QString dt = (sp != alle.constEnd() && sp->dtGemessen)
                         ? QString::number(sp->dtSek, 'f', 1) : QString();
-                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
+                    // Feld 13 (2026-12-08): neues Grossfeld wie
+                    // Ft8Applet::Fundzeile::neuesGrid (Locator aus der
+                    // Nachricht, nicht im Logbuch; ohne gelesenes Logbuch nie).
+                    // Feld 14: der eigene Sendeton (Ft8/SendeTonHz) fuer die
+                    // Sicht „My freq" -- je Zeile, damit eine aeltere Seite,
+                    // die nur 12 Felder liest, nichts merkt.
+                    const QString nachricht = kommentar.startsWith(QStringLiteral("FT"))
+                        ? kommentar.section(QLatin1Char(' '), 1, -1, QString::SectionSkipEmpty)
+                        : QString();
+                    const QString loc = locatorAus(nachricht);
+                    const bool neuesGrid = !m_appGrids.leer() && !loc.isEmpty()
+                                           && m_appGrids.istNeu(loc);
+                    // Feld 15 (2026-12-08): das Land des Absenders wie
+                    // Ft8Applet::landFuer (cty.dat, bewusst NICHT an
+                    // isEnabled() gebunden -- das ist der Farbschalter).
+                    // Nur fuer eigene Funde mit Nachricht; sonst leer.
+                    QString land;
+                    if (dxcc && !nachricht.isEmpty() && !x.ruf.isEmpty()) {
+                        const QString praefix =
+                            dxcc->ctyDat().resolvePrimaryPrefix(x.ruf);
+                        if (!praefix.isEmpty()) {
+                            if (const DxccEntity* e =
+                                    dxcc->ctyDat().entityByPrefix(praefix)) {
+                                land = e->name;
+                            }
+                        }
+                    }
+                    antwort(QStringLiteral("spot_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15;")
                                 .arg(i)
                                 .arg(x.hz)
                                 .arg(TciFeld::sicher(x.ruf),
@@ -3593,7 +3718,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                      TciFeld::sicher(spotter),
                                      anMich(kommentar) ? QStringLiteral("1")
                                                        : QStringLiteral("0"),
-                                     dt));
+                                     dt)
+                                .arg(neuesGrid ? QStringLiteral("1") : QStringLiteral("0"))
+                                .arg(sendeTon)
+                                .arg(TciFeld::sicher(land)));
                 }
                 antwort(QStringLiteral("spots_ok:%1;").arg(z.size()));
                 return;
@@ -3882,7 +4010,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Der Rotor (2026-10-05) ──────────────────────────────────────────
         //
-        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>;
+        //     rotor:;           -> rotor_ist:<grad>,<zustand>,<frisch 0|1>,<beschreibung>,<letzter fehler>;
         //
         // `<zustand>` ist ein NAME, keine Zahl: getrennt, verbindet, bereit,
         // dreht, fehler. Vorher stand dort die Nummer aus
@@ -3932,6 +4060,297 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // durch einen Berg verstellt; nach Japan geht es nur ueber den langen
         // Weg, und die App soll das zeigen, bevor jemand drueckt. Ohne Rotor
         // sind beide 0 -- es gibt dann nichts zu drehen.
+        // ── „worked"-Zeile des Rotor/Log-Panels (2026-12-08) ───────────────
+        //
+        //     log_worked:<ruf>;  -> log_worked_ist:<ruf>,<land bekannt 0/1>,
+        //                             <neues Land 0/1>,<neues Band 0/1>,
+        //                             <neuer Mode 0/1>,<anzahl>,<zuletzt
+        //                             yyyy-MM-dd>,<land>,<flagge>;
+        //
+        // Dieselbe Rechnung wie RotorLogbookPanel::updateWorkedLine
+        // (WorkedBefore::lookup auf Band und Betriebsart der aktiven
+        // Scheibe); die App setzt daraus denselben Satz zusammen
+        // („NEW DXCC", „new band for Japan", „worked 3×, last …"). Als
+        // Einzelfelder, weil das Komma in „worked 3×, last …" sonst ein
+        // Trennzeichen waere. Die Flagge (updateFlagFor, Emoji aus dem
+        // DXCC-Prefix) steht vor der Stationszeile. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("log_worked:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString ruf = t.mid(11).split(QLatin1Char(',')).value(0).trimmed().toUpper();
+                if (ruf.isEmpty() || ruf.size() > 20 || !m_workedQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_worked_err:%1;")
+                            .arg(m_workedQuelle ? QStringLiteral("rufzeichen fehlt")
+                                                : QStringLiteral("kein logbuch")));
+                    return;
+                }
+                const auto [w, flagge] = m_workedQuelle(ruf);
+                const auto b01 = [](bool b) { return b ? QStringLiteral("1") : QStringLiteral("0"); };
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_worked_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+                        .arg(TciFeld::sicher(ruf), b01(w.knownEntity), b01(w.newEntity),
+                             b01(w.newBand), b01(w.newMode), QString::number(w.timesWorked),
+                             w.lastWorked.isValid()
+                                 ? w.lastWorked.toString(QStringLiteral("yyyy-MM-dd")) : QString(),
+                             TciFeld::sicher(w.entity, 80), TciFeld::sicher(flagge, 8)));
+                return;
+            }
+        }
+
+        // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
+        //
+        //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;
+        //     ft8_durchgaenge:<1..3>;  -> stellt „Passes", Antwort wie oben
+        //
+        // Der Text, den Ft8Applet oben im Kopf zeigt, uebersetzt wie dort
+        // („hört", „dial is on the FT8 frequency ..."). Nur lesen.
+        {
+            const QString t = trimmed;
+            const bool setzen = t.startsWith(QStringLiteral("ft8_durchgaenge:"), Qt::CaseInsensitive);
+            if (setzen
+                || t.compare(QStringLiteral("ft8_status"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("ft8_status:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                if (setzen) {
+                    bool ok = false;
+                    const int n = t.mid(16).trimmed().toInt(&ok);
+                    if (ok) {
+                        const int k = std::clamp(n, 1, 3);
+                        if (m_ft8DurchgaengeZiel) { m_ft8DurchgaengeZiel(k); }
+                        else {
+                            AppSettings::instance().setValue(QStringLiteral("Ft8/Durchgaenge"),
+                                                             QString::number(k));
+                        }
+                    }
+                }
+                const QString text = m_ft8StatusQuelle ? m_ft8StatusQuelle() : QString();
+                // Feld 2: ob das FT8-Fenster seinen Wasserfall zeigt
+                // (Ft8/Wasserfall, Vorgabe an wie Ft8Applet).
+                const bool wf = AppSettings::instance()
+                                    .value(QStringLiteral("Ft8/Wasserfall"), QStringLiteral("True"))
+                                    .toString() == QStringLiteral("True");
+                // Feld 3: „Passes" (Ft8/Durchgaenge, 1..3, Vorgabe 2).
+                const int durch = std::clamp(AppSettings::instance()
+                                                 .value(QStringLiteral("Ft8/Durchgaenge"), QStringLiteral("2"))
+                                                 .toInt(), 1, 3);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("ft8_status_ist:%1,%2,%3;")
+                        .arg(TciFeld::sicher(text, 160), wf ? QStringLiteral("1") : QStringLiteral("0"),
+                             QString::number(durch)));
+                return;
+            }
+        }
+
+        // ── FT8-Funde abonnieren (2026-12-08) ──────────────────────────────
+        //
+        //     ft8_fund:1;  -> erst der Vorrat (bis 400 Zeilen), dann jede
+        //                     neue Dekodierung als ft8_fund:...;
+        //     ft8_fund:0;  -> abbestellen
+        //
+        // Siehe TciServer::ft8FundZeile. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("ft8_fund:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(9).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->ft8FundAbo;
+                session->ft8FundAbo = an;
+                if (neu) {
+                    for (const QString& z : std::as_const(m_ft8Funde)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                }
+                return;
+            }
+        }
+
+        // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
+        //
+        //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
+        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>,<ps>;
+        //
+        // Dieselben drei Angaben, die TxApplet unten zeigt: die
+        // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
+        // der Name des aktiven Profils und TransmitModel::filterDisplayText
+        // fuer die Betriebsart der aktiven Scheibe ("100-2900 Hz · 2.8k BW").
+        // Nur lesen -- an der Sendekette aendert die Abfrage nichts.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("tx_fuss"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("tx_fuss:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                QString mikro = QStringLiteral("PC mic");
+                QString profil;
+                QString breite;
+                QString schalter;
+                if (m_model) {
+                    const TransmitModel& tx = m_model->transmitModel();
+                    switch (tx.micSource()) {
+                    case MicSource::Radio: mikro = QStringLiteral("Radio mic"); break;
+                    case MicSource::Vax:   mikro = QStringLiteral("VAX");       break;
+                    default:               mikro = QStringLiteral("PC mic");    break;
+                    }
+                    if (MicProfileManager* mp = m_model->micProfileManager()) {
+                        profil = mp->activeProfileName();
+                    }
+                    SliceModel* slice = m_model->activeSlice();
+                    breite = tx.filterDisplayText(slice ? slice->dspMode() : DSPMode::USB);
+                    // Felder 4-11 (angehaengt): die Schalter, wie TxApplet
+                    // sie setzt -- VOX, MON, LEV, EQ, CFC, 2-Tone, APD
+                    // (leer, solange die Maschine APD nicht kennt) und der
+                    // Mic-Regler der Flex in dB (leer ohne Flex).
+                    const bool flex = m_model->istFlexVerbunden();
+                    const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
+                    const FlexApdState& apd = m_model->flexApd();
+                    schalter = QStringList{
+                        b(tx.voxEnabled()), b(tx.monEnabled()), b(tx.txLevelerOn()),
+                        b(tx.txEqEnabled()), b(tx.cfcEnabled()),
+                        b(flex ? m_model->flexZweitonKnopfAn() : tx.isTwoToneActive()),
+                        apd.bekannt() ? b(apd.eingeschaltet()) : QString(),
+                        flex ? QString::number(m_model->flexMikGainDb()) : QString(),
+                        // Feld 12: SWR Prot leuchtet (highSwrChanged, wie TxApplet).
+                        b(m_model->swrProt().highSwr()),
+                        // Feld 13: PS in der Fussleiste (TxSwitch Kind::Ps).
+                        b(m_model->pureSignal() && m_model->pureSignal()->isEnabled())
+                    }.join(QLatin1Char(','));
+                }
+                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0,0"); }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
+                        .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
+                             TciFeld::sicher(breite), schalter));
+                return;
+            }
+        }
+
+        // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
+        //
+        //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
+        //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
+        //
+        // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
+        // 0/1, der APF-Versatz in Hz, die ATT-Zeile als Name (ATT / S-ATT /
+        // A-ATT) und Wert (Vorverstaerker-Eintrag wie "0dB" oder "12 dB"),
+        // AUTO der AGC-T als 0/1. Nur lesen.
+        {
+            const QString t = trimmed;
+            const bool setzeAgcT = t.startsWith(QStringLiteral("agc_t:"), Qt::CaseInsensitive);
+            if (setzeAgcT
+                || t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("rx_fuss:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                // agc_t:<schwelle>; setzt den AGC-T-Regler des RxApplet
+                // (SliceModel::agcThreshold, -160..0) der aktiven Scheibe --
+                // dieselbe Groesse, die am Flex als agc_threshold ankommt
+                // (MainWindow_Flex, sendeFlexAgcSchwelle). TCI `agc_gain`
+                // ist etwas anderes (WDSP-Top, rfGain) und wirkt am Flex
+                // nicht. Geantwortet wird mit rx_fuss_ist.
+                //
+                // Mit Empfaengernummer wie die TCI-Befehle sonst:
+                // rx_fuss:<rx>; und agc_t:<rx>,<schwelle>; -- ohne sie
+                // (rx_fuss:; / agc_t:<schwelle>;) gilt die aktive Scheibe.
+                const int dp = t.indexOf(QLatin1Char(':'));
+                const QStringList teile = dp < 0 ? QStringList()
+                    : t.mid(dp + 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                SliceModel* scheibe = nullptr;
+                if (m_model) {
+                    const bool mitRx = setzeAgcT ? teile.size() >= 2 : teile.size() >= 1;
+                    if (mitRx) {
+                        bool okRx = false;
+                        const int rx = teile.at(0).trimmed().toInt(&okRx);
+                        if (okRx) { scheibe = m_model->sliceById(rx); }
+                    }
+                    if (!scheibe) { scheibe = m_model->activeSlice(); }
+                }
+                if (setzeAgcT && scheibe && !teile.isEmpty()) {
+                    bool ok = false;
+                    const int v = teile.last().trimmed().toInt(&ok);
+                    if (ok) { scheibe->setAgcThreshold(std::clamp(v, -160, 0)); }
+                }
+                const auto b = [](bool an) { return an ? QStringLiteral("1") : QStringLiteral("0"); };
+                QString snb = b(false), rxl = b(false), apf = QStringLiteral("0"), autoAgc = b(false);
+                QString attName = QStringLiteral("ATT"), attWert, agcT;
+                QString tnf = b(false), kerben = QStringLiteral("0");
+                QString rxlDb;   // Feld 10: leer = „——“ wie refreshRxlReadout
+                // Feld 11: Antennenknoepfe im Kopf sichtbar -- dieselbe Regel
+                // wie RxApplet::setBoardCapabilities (Alex und >= 3 Eingaenge).
+                QString antSicht = b(false);
+                if (m_model) {
+                    const BoardCapabilities& caps = m_model->boardCapabilities();
+                    antSicht = b(caps.hasAlex && caps.antennaInputCount >= 3);
+                }
+                if (m_model) {
+                    // Felder 8/9: TNF der Fussleiste (MainWindow::refreshTnfIndicator):
+                    // Hauptschalter und Zahl der Kerben -- aus und Kerben da
+                    // heisst am Mac bernsteinfarben durchgestrichen.
+                    if (NotchModel* n = m_model->notchModel()) {
+                        tnf = b(n->globalEnabled());
+                        kerben = QString::number(n->notches().size());
+                    }
+                    if (SliceModel* s = scheibe) {
+                        agcT = QString::number(s->agcThreshold());
+                        snb = b(s->snbEnabled());
+                        rxl = b(s->rxLevelerMode() != RxLevelerMode::Off);
+                        if (s->rxLevelerMode() != RxLevelerMode::Off
+                            && RxLeveler::modeAllows(s->dspMode())) {
+                            const double dB = s->rxLevelerGainDb();
+                            rxlDb = QString::number(std::isfinite(dB) ? std::lround(dB) : 0L);
+                        }
+                        apf = QString::number(s->apfTuneHz());
+                        autoAgc = b(s->autoAgcEnabled());
+                    }
+                    if (StepAttenuatorController* att = m_model->stepAttController()) {
+                        if (att->stepAttEnabled()) {
+                            attName = att->autoAttEnabled() ? QStringLiteral("A-ATT") : QStringLiteral("S-ATT");
+                            attWert = QStringLiteral("%1 dB").arg(att->attenuatorDb());
+                        } else {
+                            const int modus = static_cast<int>(att->preampMode());
+                            const auto liste = BoardCapsTable::preampItemsForBoard(
+                                m_model->hardwareProfile().effectiveBoard,
+                                m_model->boardCapabilities().hasAlexFilters);
+                            for (const auto& e : liste) {
+                                if (e.modeInt == modus) { attWert = QString::fromLatin1(e.label); break; }
+                            }
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
+                        .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
+                        .arg(rxlDb, antSicht));
+                return;
+            }
+        }
+
+        // ── Gelernte Rotorziele (2026-12-08) ───────────────────────────────
+        //
+        //     rotor_ziele:;  -> rotor_ziele_ist:<name1>,<grad1>,...,<name4>,
+        //                        <grad4>,<park>;
+        //
+        // Die vier Ziele und Park aus dem Rechtsklick-Menue des Rotor/Log-
+        // Panels (RotorLogbookPanel::buildAimMenu, RotorPreset%1Label/Deg,
+        // RotorParkDeg). Leer = nicht gelernt. Nur lesen -- gelernt wird
+        // weiter am Mac; gedreht nur ueber `rotor_to:` mit seiner Freigabe.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("rotor_ziele"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("rotor_ziele:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                AppSettings& st = AppSettings::instance();
+                QStringList f;
+                for (int i = 1; i <= 4; ++i) {
+                    f << TciFeld::sicher(st.value(QStringLiteral("RotorPreset%1Label").arg(i), QString{}).toString(), 40)
+                      << TciFeld::sicher(st.value(QStringLiteral("RotorPreset%1Deg").arg(i), QString{}).toString(), 8);
+                }
+                f << TciFeld::sicher(st.value(QStringLiteral("RotorParkDeg"), QString{}).toString(), 8);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("rotor_ziele_ist:%1;").arg(f.join(QLatin1Char(','))));
+                return;
+            }
+        }
+
         {
             const QString t = trimmed;
             if (t.startsWith(QStringLiteral("rotor_peilung:"), Qt::CaseInsensitive)) {
@@ -4025,10 +4444,18 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     // Zustand beim Uebersetzen anmerkt. Ein Fehler ist es
                     // nicht -- der Baum uebersetzt ohne -Werror --, darum
                     // traegt die Vorbelegung oben den zweiten Riegel.
-                    antwort(QStringLiteral("rotor_ist:%1,%2,%3;")
+                    // Feld 4 (2026-12-08): die Beschreibung des Rotors, wie
+                    // sie die Statuszeile des Rotor/Log-Panels nennt
+                    // („Rotator connected — %1"). Alte Gegenstellen lesen
+                    // nur die ersten drei Felder.
+                    // Feld 5: die letzte Fehlermeldung des Rotors
+                    // („Rotator: %1" am Mac), leer, solange keine kam.
+                    antwort(QStringLiteral("rotor_ist:%1,%2,%3,%4,%5;")
                                 .arg(rot->azimuth(), 0, 'f', 1)
                                 .arg(zustand)
-                                .arg(rot->hasFreshPosition() ? 1 : 0));
+                                .arg(rot->hasFreshPosition() ? 1 : 0)
+                                .arg(TciFeld::sicher(rot->description(), 60),
+                                     TciFeld::sicher(rot->letzterFehler(), 160)));
                     return;
                 }
 

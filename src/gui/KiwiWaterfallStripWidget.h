@@ -74,6 +74,7 @@ public:
     // Ein/Aus-Knopf nachziehen (nur Anzeige; ob der Kiwi laeuft, sagt der Manager).
     void setPowered(bool on);
     QToolButton* soundButtonForTest() const { return m_soundButton; }
+    QToolButton* soloButtonForTest() const { return m_soloButton; }
     QToolButton* zoomInButtonForTest() const { return m_zoomIn; }
     QToolButton* zoomOutButtonForTest() const { return m_zoomOut; }
     // Breite des gezeigten Bereichs in Hz (aus der letzten Zeile), 0 = unbekannt.
@@ -96,6 +97,8 @@ signals:
     void expandToggled(const QString& profileId, bool expanded);   ///< gross / wieder alle
     void renameRequested(const QString& profileId);
     void soundToggled(const QString& profileId, bool on);
+    // Solo: nur dieser Kiwi ist zu hoeren, alle anderen werden stumm geschaltet.
+    void soloRequested(const QString& profileId);
     // Ein/Aus dieses Kiwi (trennen bzw. verbinden); der Streifen bleibt.
     void powerToggled(const QString& profileId, bool on);
     // +1 = naeher heran (kleinerer Bereich), -1 = weiter weg.
@@ -134,6 +137,7 @@ private:
     // Tempo, Pegelbereich usw. -- Zahnrad und Rechtsklick.
     void showOptionsMenu(const QPoint& globalPos);
     QToolButton* m_soundButton{nullptr};
+    QToolButton* m_soloButton{nullptr};
     QToolButton* m_powerButton{nullptr};
     QToolButton* m_zoomIn{nullptr};
     QToolButton* m_zoomOut{nullptr};

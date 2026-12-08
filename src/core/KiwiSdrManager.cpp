@@ -889,6 +889,8 @@ void KiwiSdrManager::removeProfile(const QString& id)
     // The client deletion is already scheduled above, so no further audio will
     // be fed for this id; free its audio-engine source state (disable alone
     // leaves the per-source entry allocated — #3668 review).
+    m_poweredOff.remove(id);
+    saveSettings();
     emit audioSourceRemoved(id);
     emit profilesChanged();
 }
@@ -900,9 +902,11 @@ void KiwiSdrManager::setProfilePowered(const QString& id, bool on)
     }
     if (on) {
         m_poweredOff.remove(id);
+        saveSettings();
         connectProfile(id);
     } else {
         m_poweredOff.insert(id);
+        saveSettings();
         disconnectProfile(id);
     }
 }
@@ -1659,6 +1663,11 @@ void KiwiSdrManager::loadSettings()
         }
         if (!merged) {
             m_profiles.append(p);
+            // Aus-Stand ueber den Neustart (Betreiber 2026-12-08): ein
+            // ausgeschalteter Kiwi bleibt aus, bis man ihn wieder einschaltet.
+            if (obj.value(QStringLiteral("poweredOff")).toBool(false)) {
+                m_poweredOff.insert(p.id);
+            }
         }
     }
 }
@@ -1677,6 +1686,7 @@ void KiwiSdrManager::saveSettings() const
                    p.resumeAudioAfterTxDelay);
         obj.insert(QStringLiteral("waterfallPreviewEnabled"),
                    p.waterfallPreviewEnabled);
+        obj.insert(QStringLiteral("poweredOff"), m_poweredOff.contains(p.id));
         obj.insert(QStringLiteral("waterfallAutoScale"), p.waterfallAutoScale);
         const int waterfallMinDbm = std::clamp(
             p.waterfallMinDbm,

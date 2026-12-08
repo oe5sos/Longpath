@@ -2701,6 +2701,10 @@ QString Ft8Applet::locatorAusNachricht(const QString& nachricht)
     if (letztes.size() != 4) { return {}; }
     if (!letztes.at(0).isLetter() || !letztes.at(1).isLetter()) { return {}; }
     if (!letztes.at(2).isDigit() || !letztes.at(3).isDigit()) { return {}; }
+    // „RR73" sieht aus wie ein Feld (zwei Buchstaben, zwei Ziffern), ist
+    // aber der Schlussgruss -- WSJT-X schliesst ihn ebenso aus. Ohne das
+    // galt jedes QSO-Ende als neues Grid (2026-12-08, Gegenlesen).
+    if (letztes == QStringLiteral("RR73")) { return {}; }
     return letztes;
 }
 
@@ -4156,6 +4160,16 @@ static QString ohneSpitzeKlammern(const QString& feld)
         return feld.mid(1, feld.size() - 2);
     }
     return feld;
+}
+
+void Ft8Applet::setzeDurchgaenge(int n)
+{
+    if (m_rundenFeld) { m_rundenFeld->setValue(std::clamp(n, 1, 3)); }
+}
+
+QString Ft8Applet::statusText() const
+{
+    return m_status ? m_status->text() : QString();
 }
 
 QString Ft8Applet::senderCallsign(const QString& message)
