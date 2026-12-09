@@ -86,7 +86,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("rotor"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("rotor")) || m.startsWith(QStringLiteral("station_grid"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -458,6 +458,27 @@ private slots:
         QTest::qWait(600);
         QVERIFY2(m_antworten.isEmpty(), qPrintable(m_antworten.join(QLatin1Char(' '))));
         QVERIFY(rot.m_ziele.isEmpty());
+    }
+
+    /// Der eigene Locator fuer den Globus der App (2026-12-09): derselbe
+    /// Schluessel wie HOME auf der Kugel am Mac, gross geschrieben; leer,
+    /// wenn keiner gesetzt ist -- nie ein erfundener.
+    void eigenerLocatorFuerDenGlobus()
+    {
+        auto& s = AppSettings::instance();
+        s.setValue(QStringLiteral("StationGridSquare"), QStringLiteral("jn67ma"));
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, false));
+        client.sendTextMessage(QStringLiteral("station_grid:;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:JN67MA;"));
+        m_antworten.clear();
+        s.setValue(QStringLiteral("StationGridSquare"), QString());
+        client.sendTextMessage(QStringLiteral("station_grid:;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:;"));
     }
 
     /// "Kein Rotor da" ist eine andere Auskunft als "er steht auf 0 Grad".

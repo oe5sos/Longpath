@@ -4169,6 +4169,26 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Eigener Locator (2026-12-09) ───────────────────────────────────
+        //
+        //     station_grid:;  -> station_grid:<locator>;   (leer = nicht gesetzt)
+        //
+        // Fuer den Globus der App (Rotor/Log ⚙ „Show the globe“): die Kugel
+        // am Mac setzt HOME aus demselben Schluessel (RotorLogbookPanel::
+        // updateGlobeFromLocators, kMyGridKey = StationGridSquare). Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("station_grid"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("station_grid:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString g = TciFeld::sicher(AppSettings::instance()
+                    .value(QStringLiteral("StationGridSquare"), QString{}).toString(), 10).toUpper();
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("station_grid:%1;").arg(g));
+                return;
+            }
+        }
+
         // ── Gelernte Rotorziele (2026-12-08) ───────────────────────────────
         //
         //     rotor_ziele:;  -> rotor_ziele_ist:<name1>,<grad1>,...,<name4>,
