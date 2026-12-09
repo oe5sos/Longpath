@@ -144,6 +144,17 @@ public:
     // (eine gekuerzte Adresse waere eine andere).
     void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
 
+    // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
+    // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
+    // 1 = Signal Max Bin, 2 = Rauschflur. Nur frische Werte (< 1 s) gehen
+    // hinaus; ohne sie bleibt alles wie vorher (Avg in allen Feldern).
+    void setRxMesswert(int art, double dbm);
+    // Die Rahmen nach rx_channel_sensors fuer einen Avg-Wert: `_ex` mit
+    // sig/avg/peak_bin wie Thetis TCIServer.cs:909-911 [v2.10.3.15]
+    // (SIGNAL_STRENGTH, AVG_SIGNAL_STRENGTH, SIGNAL_MAX_BIN), dazu
+    // `rx_rauschflur:0,<dBm>;` (Longpath), wenn ein Rauschflur vorliegt.
+    QStringList rxZusatzRahmen(double avgDbm) const;
+
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
     // Returns 1 when m_txAudioActiveClient is set and still connected;
@@ -629,6 +640,8 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    double m_rxMess[3]{0.0, 0.0, 0.0};
+    qint64 m_rxMessMs[3]{0, 0, 0};   // 0 = nie gesetzt
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL

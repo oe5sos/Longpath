@@ -433,6 +433,23 @@ private slots:
         TciServer::setRemoteToken(QString());
     }
 
+    // rx_channel_sensors_ex (2026-12-09): Peak/Avg/Max Bin wie Thetis
+    // TCIServer.cs:909-911, Rauschflur als eigener Rahmen.
+    void rxSensorenMitPeakUndMaxBin()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QCOMPARE(server.rxZusatzRahmen(-97.1),
+                 QStringList{QStringLiteral("rx_channel_sensors_ex:0,0,-97.1,-97.1,-97.1;")});
+        server.setRxMesswert(0, -93.2);
+        server.setRxMesswert(1, -88.0);
+        server.setRxMesswert(2, -121.46);
+        server.setRxMesswert(5, -1.0);   // unbekannt: ignoriert
+        QCOMPARE(server.rxZusatzRahmen(-97.1),
+                 (QStringList{QStringLiteral("rx_channel_sensors_ex:0,0,-93.2,-97.1,-88.0;"),
+                              QStringLiteral("rx_rauschflur:0,-121.5;")}));
+    }
+
     // rx_fuss: (2026-12-08): SNB, RXL, APF-Hz, ATT-Zeile und AGC-AUTO
     // der aktiven Scheibe, wie RxApplet sie zeigt.
     void rxFussWieDasRxApplet()
