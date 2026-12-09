@@ -654,6 +654,35 @@ private slots:
         QCOMPARE(art.value(QStringLiteral("OK1ABC")), QStringLiteral("0"));
     }
 
+    /// spot_remove (2026-12-09): „Remove Spot" wie spotRemoveRequested --
+    /// nur der Spot mit diesem Ruf auf dieser Frequenz verschwindet.
+    void spotRemoveWieDasMenue()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotModel* sm = model.spotModel();
+        spotten(sm, 1, QStringLiteral("OE1DX"), 14.110);
+        spotten(sm, 2, QStringLiteral("OE2DX"), 14.090);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+
+        client.sendTextMessage(QStringLiteral("spot_remove:14110000,oe1dx;"));
+        QVERIFY2(warteAuf(QStringLiteral("spot_remove_ok:")), "Keine Antwort");
+        QCOMPARE(zeilenMit(QStringLiteral("spot_remove_ok:")).first(), QStringLiteral("spot_remove_ok:1;"));
+        QCOMPARE(sm->spots().size(), 1);
+        QCOMPARE(sm->spots().first().callsign, QStringLiteral("OE2DX"));
+
+        // Falsche Frequenz: nichts weg.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_remove:14091000,OE2DX;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_remove_ok:")));
+        QCOMPARE(zeilenMit(QStringLiteral("spot_remove_ok:")).first(), QStringLiteral("spot_remove_ok:0;"));
+        QCOMPARE(sm->spots().size(), 1);
+    }
+
     /// Ein leeres Band ist eine Antwort, kein Schweigen.
     void keineSpotsSagtNull()
     {
