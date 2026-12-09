@@ -5766,7 +5766,7 @@ QWebSocket* TciServer::moxOwnerForTest() const
 
 void TciServer::setRxMesswert(int art, double dbm)
 {
-    if (art < 0 || art > 2 || !std::isfinite(dbm)) { return; }
+    if (art < 0 || art > 3 || !std::isfinite(dbm)) { return; }
     m_rxMess[art] = dbm;
     m_rxMessMs[art] = QDateTime::currentMSecsSinceEpoch();
 }
@@ -5775,7 +5775,7 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
 {
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
     const auto frisch = [&](int art) {
-        return m_rxMessMs[art] > 0 && jetzt - m_rxMessMs[art] < 1000;
+        return m_rxMessMs[art] > 0 && jetzt - m_rxMessMs[art] < (art == 3 ? 3000 : 1000);
     };
     const double peak   = frisch(0) ? m_rxMess[0] : avgDbm;
     const double maxBin = frisch(1) ? m_rxMess[1] : avgDbm;
@@ -5785,6 +5785,9 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
     r << TciSensorManager::formatRxChannelSensorsEx(0, 0, peak, avgDbm, maxBin);
     if (frisch(2)) {
         r << QStringLiteral("rx_rauschflur:0,%1;").arg(QString::number(m_rxMess[2], 'f', 1));
+    }
+    if (frisch(3)) {
+        r << QStringLiteral("rx_rade_snr:0,%1;").arg(QString::number(m_rxMess[3], 'f', 1));
     }
     return r;
 }

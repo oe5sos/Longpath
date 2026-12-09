@@ -146,7 +146,9 @@ public:
 
     // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
     // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
-    // 1 = Signal Max Bin, 2 = Rauschflur. Nur frische Werte (< 1 s) gehen
+    // 1 = Signal Max Bin, 2 = Rauschflur, 3 = RADE-SNR in dB (seit
+    // 2026-12-09 abends, `rx_rade_snr:0,<dB>;`, frisch < 3 s -- der
+    // Decoder meldet nur, solange er synchron ist). Nur frische Werte (< 1 s) gehen
     // hinaus; ohne sie bleibt alles wie vorher (Avg in allen Feldern).
     void setRxMesswert(int art, double dbm);
     // Die Rahmen nach rx_channel_sensors fuer einen Avg-Wert: `_ex` mit
@@ -640,8 +642,8 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
-    double m_rxMess[3]{0.0, 0.0, 0.0};
-    qint64 m_rxMessMs[3]{0, 0, 0};   // 0 = nie gesetzt
+    double m_rxMess[4]{0.0, 0.0, 0.0, 0.0};
+    qint64 m_rxMessMs[4]{0, 0, 0, 0};   // 0 = nie gesetzt
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL

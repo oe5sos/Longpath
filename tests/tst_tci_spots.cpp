@@ -448,6 +448,8 @@ private slots:
         QCOMPARE(server.rxZusatzRahmen(-97.1),
                  (QStringList{QStringLiteral("rx_channel_sensors_ex:0,0,-93.2,-97.1,-88.0;"),
                               QStringLiteral("rx_rauschflur:0,-121.5;")}));
+        server.setRxMesswert(3, 7.26);   // RADE-SNR
+        QCOMPARE(server.rxZusatzRahmen(-97.1).value(2), QStringLiteral("rx_rade_snr:0,7.3;"));
     }
 
     // rx_fuss: (2026-12-08): SNB, RXL, APF-Hz, ATT-Zeile und AGC-AUTO

@@ -6495,6 +6495,7 @@ void MainWindow::buildUI()
             if (bindingId == MeterBinding::SignalPeak)        { m_tciServer->setRxMesswert(0, value); }
             else if (bindingId == MeterBinding::SignalMaxBin) { m_tciServer->setRxMesswert(1, value); }
             else if (bindingId == MeterBinding::NoiseFloor)   { m_tciServer->setRxMesswert(2, value); }
+            else if (bindingId == MeterBinding::RadeSnr)      { m_tciServer->setRxMesswert(3, value); }
         }
 #endif
         // Die Anzeigezeile im Panadapter: dieselbe Verteilung, dieselbe Zahl.
