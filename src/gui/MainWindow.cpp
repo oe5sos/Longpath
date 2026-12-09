@@ -6489,6 +6489,14 @@ void MainWindow::buildUI()
         // nicht alle" -- das Frequenz-Widget ist seither die EINZIGE
         // Stelle dafuer.
         if (m_frequencyApplet)  { m_frequencyApplet->onReading(bindingId, value); }
+#ifdef HAVE_WEBSOCKETS
+        // Peak / Max Bin / Rauschflur fuer TCI (rx_channel_sensors_ex, 2026-12-09).
+        if (m_tciServer) {
+            if (bindingId == MeterBinding::SignalPeak)        { m_tciServer->setRxMesswert(0, value); }
+            else if (bindingId == MeterBinding::SignalMaxBin) { m_tciServer->setRxMesswert(1, value); }
+            else if (bindingId == MeterBinding::NoiseFloor)   { m_tciServer->setRxMesswert(2, value); }
+        }
+#endif
         // Die Anzeigezeile im Panadapter: dieselbe Verteilung, dieselbe Zahl.
         if (m_panStack) {
             for (PanadapterApplet* pan : m_panStack->allApplets()) {

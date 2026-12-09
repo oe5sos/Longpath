@@ -95,6 +95,7 @@ void  destroy_resampleFV(void* ptr);
 #include <QWebSocketCorsAuthenticator>  // Herkunftsprüfung, siehe start()
 #include <QWebSocketServer>
 #include <QDateTime>
+#include <cmath>
 #include <QRandomGenerator>          // Token aus der Systemquelle
 
 #include <algorithm>  // std::clamp — drive:/tune_drive:-Broadcasts
@@ -679,9 +680,11 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
             const QString chanFrame = TciSensorManager::formatRxChannelSensors(0, 0, rx1Dbm);
             session->sendQueue.push(TciSendQueue::Priority::Control, chanFrame);
 
-            const QString chanExFrame =
-                TciSensorManager::formatRxChannelSensorsEx(0, 0, rx1Dbm, rx1Dbm, rx1Dbm);
-            session->sendQueue.push(TciSendQueue::Priority::Control, chanExFrame);
+            // Signal Peak / Max Bin / Rauschflur aus dem MeterPoller
+            // (2026-12-09), vorher dreimal Avg.
+            for (const QString& f : rxZusatzRahmen(rx1Dbm)) {
+                session->sendQueue.push(TciSendQueue::Priority::Control, f);
+            }
         }
     });
 
@@ -5717,6 +5720,31 @@ int TciServer::activeIqSubscriberCount(int receiver) const
 QWebSocket* TciServer::moxOwnerForTest() const
 {
     return m_moxOwner.data();
+}
+
+void TciServer::setRxMesswert(int art, double dbm)
+{
+    if (art < 0 || art > 2 || !std::isfinite(dbm)) { return; }
+    m_rxMess[art] = dbm;
+    m_rxMessMs[art] = QDateTime::currentMSecsSinceEpoch();
+}
+
+QStringList TciServer::rxZusatzRahmen(double avgDbm) const
+{
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    const auto frisch = [&](int art) {
+        return m_rxMessMs[art] > 0 && jetzt - m_rxMessMs[art] < 1000;
+    };
+    const double peak   = frisch(0) ? m_rxMess[0] : avgDbm;
+    const double maxBin = frisch(1) ? m_rxMess[1] : avgDbm;
+    QStringList r;
+    // From Thetis TCIServer.cs:909-911 [v2.10.3.15] -- SetRxChannelReading(
+    // receiver, 0, signal, avg_signal, peak_bin_signal).
+    r << TciSensorManager::formatRxChannelSensorsEx(0, 0, peak, avgDbm, maxBin);
+    if (frisch(2)) {
+        r << QStringLiteral("rx_rauschflur:0,%1;").arg(QString::number(m_rxMess[2], 'f', 1));
+    }
+    return r;
 }
 
 } // namespace Longpath
