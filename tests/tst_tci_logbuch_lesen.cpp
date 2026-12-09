@@ -333,6 +333,16 @@ private slots:
         QVERIFY(QString::fromUtf8(QByteArray::fromBase64(c.mid(16).chopped(1).split(QLatin1Char(',')).at(4).toLatin1())).contains(QStringLiteral("DL2BBB")));
 
         m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_export:cbr,0;"));
+        QVERIFY(warteAuf(QStringLiteral("log_export_teil:")));
+        const QStringList cb = zeilenMit(QStringLiteral("log_export_teil:")).first().mid(16).chopped(1).split(QLatin1Char(','));
+        const QString cbr = QString::fromUtf8(QByteArray::fromBase64(cb.at(4).toLatin1()));
+        QVERIFY2(cbr.startsWith(QStringLiteral("START-OF-LOG: 3.0\nCREATED-BY: Longpath\n")), qPrintable(cbr.left(80)));
+        QVERIFY(cbr.endsWith(QStringLiteral("END-OF-LOG:\n")));
+        QCOMPARE(cbr.count(QStringLiteral("\nQSO: ")), 2);
+        QCOMPARE(cb.at(3), QStringLiteral("2"));
+
+        m_antworten.clear();
         client.sendTextMessage(QStringLiteral("log_export:adif,7;"));
         QVERIFY(warteAuf(QStringLiteral("log_export_err:")));
     }
