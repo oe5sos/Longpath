@@ -3819,6 +3819,13 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //            je Zeile, neueste oben, dann spot_liste_ok:<stand>,<anzahl>;
         //         -> spot_liste_gleich:<stand>;  wenn sich nichts geaendert hat
         //     spot_liste_clear:;  -> spot_liste_ok:<stand>,0;
+        //     spot_remove:<hz>,<ruf>;  -> spot_remove_ok:<entfernt>;
+        //         (2026-12-09) „Remove Spot" aus dem Spot-Menue des
+        //         Panadapters: SpotModel::removeSpot fuer den Spot mit
+        //         diesem Rufzeichen auf dieser Frequenz (Hz wie spot_zeile
+        //         Feld 2, gerundet wie SpotAuswahl) -- dasselbe wie
+        //         spotRemoveRequested am Mac. Der Index aus SpotModel geht
+        //         nie ueber die Leitung; spot_zeile Feld 1 ist nur die Reihe.
         //
         // `spots:` oben liefert die Marken im SICHTBAREN AUSSCHNITT aus
         // SpotModel. Die Spot List am Mac (SpotHubDialog) zeigt etwas anderes:
@@ -3839,6 +3846,30 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             const bool istListe = t.compare(QStringLiteral("spot_liste"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("spot_liste:"), Qt::CaseInsensitive);
             const bool istLeeren = t.startsWith(QStringLiteral("spot_liste_clear"), Qt::CaseInsensitive);
+            if (t.startsWith(QStringLiteral("spot_remove:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                SpotModel* modell = m_model ? m_model->spotModel() : nullptr;
+                QString rest = t.mid(12);
+                if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                const qint64 hz = rest.section(QLatin1Char(','), 0, 0).trimmed().toLongLong();
+                const QString ruf = rest.section(QLatin1Char(','), 1, 1).trimmed();
+                QList<int> weg;
+                if (modell && hz > 0 && !ruf.isEmpty()) {
+                    const QMap<int, SpotData>& alle = modell->spots();
+                    for (auto it = alle.constBegin(); it != alle.constEnd(); ++it) {
+                        const SpotData& s = it.value();
+                        const double mhz = (s.rxFreqMhz > 0.0) ? s.rxFreqMhz : s.txFreqMhz;
+                        if (s.callsign.compare(ruf, Qt::CaseInsensitive) == 0
+                            && static_cast<qint64>(std::llround(mhz * 1e6)) == hz) {
+                            weg.append(it.key());
+                        }
+                    }
+                }
+                for (int i : weg) { modell->removeSpot(i); }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("spot_remove_ok:%1;").arg(weg.size()));
+                return;
+            }
             if (istListe || istLeeren) {
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
