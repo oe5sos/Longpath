@@ -77,6 +77,12 @@ double bandSortKeyMHz(const QString& band);
 // is entirely normal.
 QString toCsv(const QVector<LogEntry>& entries);
 
+// Cabrillo 3.0 as LogbookWindow::exportCabrillo writes it (moved here
+// 2026-12-09 so the app's export over TCI produces the same file).
+// `written` gets the number of QSO lines.
+QString toCabrillo(const QVector<LogEntry>& entries, const QString& myCall,
+                   int* written = nullptr);
+
 // How far two records' timestamps may differ and still be the same
 // contact. Clocks disagree, and the two ends of a QSO log it seconds
 // or a minute apart; the same contact re-imported from a friend's log

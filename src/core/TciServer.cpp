@@ -3423,7 +3423,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     const QStringList a = rest.split(QLatin1Char(','));
                     const QString was = a.value(0).trimmed().toLower();
                     const int teil = a.value(1).trimmed().toInt();
-                    if (was != QStringLiteral("adif") && was != QStringLiteral("csv")) {
+                    if (was != QStringLiteral("adif") && was != QStringLiteral("csv")
+                        && was != QStringLiteral("cbr")) {
                         antwort(QStringLiteral("log_export_err:art unbekannt;"));
                         return;
                     }
@@ -3440,6 +3441,14 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         if (was == QStringLiteral("adif")) {
                             text = QStringLiteral("Longpath logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>Longpath <EOH>\n");
                             for (const LogEntry& e : alle) { text += e.toAdifRecord() + QLatin1Char('\n'); }
+                        } else if (was == QStringLiteral("cbr")) {
+                            // Wie exportCabrillo: eigenes Rufzeichen aus
+                            // User/Callsign; Kontakte = geschriebene Zeilen.
+                            int zeilen = 0;
+                            text = AdifLog::toCabrillo(alle,
+                                AppSettings::instance().value(QStringLiteral("User/Callsign"), QString{}).toString(),
+                                &zeilen);
+                            alle.resize(zeilen);
                         } else {
                             text = AdifLog::toCsv(alle);
                         }

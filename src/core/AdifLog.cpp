@@ -488,6 +488,79 @@ double bandSortKeyMHz(const QString& band)
     return 299.792458 / metres;
 }
 
+QString toCabrillo(const QVector<LogEntry>& entries, const QString& myCallIn,
+                   int* written)
+{
+    const QString myCall = myCallIn.trimmed().toUpper();
+
+    // Mode → Cabrillo's two letters. Everything digital is DG except
+    // RTTY, which contests treat as its own thing.
+    auto cbrMode = [](const LogEntry& e) {
+        const QString m = e.mode.trimmed().toUpper();
+        if (m == QLatin1String("CW"))  { return QStringLiteral("CW"); }
+        if (m == QLatin1String("SSB") || m == QLatin1String("USB")
+            || m == QLatin1String("LSB") || m == QLatin1String("AM")
+            || m == QLatin1String("FM")) { return QStringLiteral("PH"); }
+        if (m == QLatin1String("RTTY")) { return QStringLiteral("RY"); }
+        return QStringLiteral("DG");
+    };
+    // Frequency in kHz; when only the band is known, its lower edge —
+    // Cabrillo robots accept a band-representative figure.
+    auto cbrFreq = [](const LogEntry& e) {
+        if (e.freqMHz > 0.0) {
+            return QString::number(qRound(e.freqMHz * 1000.0));
+        }
+        static const QHash<QString, int> kEdge = {
+            {QStringLiteral("160m"), 1800}, {QStringLiteral("80m"), 3500},
+            {QStringLiteral("60m"), 5330},  {QStringLiteral("40m"), 7000},
+            {QStringLiteral("30m"), 10100}, {QStringLiteral("20m"), 14000},
+            {QStringLiteral("17m"), 18068}, {QStringLiteral("15m"), 21000},
+            {QStringLiteral("12m"), 24890}, {QStringLiteral("10m"), 28000},
+            {QStringLiteral("6m"), 50000},  {QStringLiteral("2m"), 144000},
+        };
+        return QString::number(
+            kEdge.value(e.band.trimmed().toLower(), 0));
+    };
+
+    QString out;
+    out += QStringLiteral("START-OF-LOG: 3.0\n")
+         + QStringLiteral("CREATED-BY: Longpath\n")
+         + QStringLiteral("CALLSIGN: ") + (myCall.isEmpty()
+                                ? QStringLiteral("NOCALL") : myCall)
+         + QStringLiteral("\n");
+
+    int n = 0;
+    for (const LogEntry& e : entries) {
+        const QDateTime u = e.timeOn.toUTC();
+        if (!u.isValid() || e.call.trimmed().isEmpty()) { continue; }
+
+        // Exchange: the grid where one is known, a placeholder where
+        // not. Contests differ; the caller says to check this.
+        const QString sentX = QStringLiteral("---");
+        const QString rcvdX = e.gridSquare.trimmed().isEmpty()
+            ? QStringLiteral("---")
+            : e.gridSquare.trimmed().toUpper().left(4);
+
+        out += QStringLiteral("QSO: %1 %2 %3 %4 %5 %6 %7 %8 %9 %10\n")
+            .arg(cbrFreq(e), 5)
+            .arg(cbrMode(e))
+            .arg(u.toString(QStringLiteral("yyyy-MM-dd")))
+            .arg(u.toString(QStringLiteral("hhmm")))
+            .arg(myCall.isEmpty() ? QStringLiteral("NOCALL") : myCall, -10)
+            .arg(e.rstSent.trimmed().isEmpty()
+                     ? QStringLiteral("59") : e.rstSent.trimmed(), 3)
+            .arg(sentX, 6)
+            .arg(e.call.trimmed().toUpper(), -10)
+            .arg(e.rstRcvd.trimmed().isEmpty()
+                     ? QStringLiteral("59") : e.rstRcvd.trimmed(), 3)
+            .arg(rcvdX, 6);
+        ++n;
+    }
+    out += QStringLiteral("END-OF-LOG:\n");
+    if (written) { *written = n; }
+    return out;
+}
+
 QString toCsv(const QVector<LogEntry>& entries)
 {
     auto q = [](const QString& s) {
