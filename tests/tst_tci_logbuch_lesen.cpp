@@ -281,6 +281,38 @@ private slots:
         QVERIFY(zeilenMit(QStringLiteral("log_seite_zeile:")).first().contains(QStringLiteral("OE3CCC")));
     }
 
+    /// log_stats (2026-12-09): LogbookStats ueber das ganze Logbuch.
+    void statistikWieLogbookStats()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"), QStringLiteral("DL2BBB"), QStringLiteral("OE1AAA")}));
+        client.sendTextMessage(QStringLiteral("log_stats;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_stats_ok:")), "Keine Abschlusszeile");
+        const QStringList k = zeilenMit(QStringLiteral("log_stats_kopf:"));
+        QCOMPARE(k.size(), 1);
+        const QStringList f = k.first().mid(15).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.at(0), QStringLiteral("3"));   // total
+        QCOMPARE(f.at(1), QStringLiteral("2"));   // calls
+        QCOMPARE(f.at(5), QStringLiteral("3"));   // 7 Tage
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_woche:")).size(), 1);
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_woche:")).first().count(QLatin1Char(',')), 25);
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_award:")).size(), 1);
+        QVERIFY(!zeilenMit(QStringLiteral("log_stats_mode:")).isEmpty());
+    }
+
+    void statistikGesperrt()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_stats;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_stats_err:")), "Eine abgelehnte Statistik blieb stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_kopf:")).size(), 0);
+    }
+
     void seiteGesperrtWieLogLast()
     {
         TciServer server(nullptr);
