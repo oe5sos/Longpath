@@ -241,6 +241,9 @@ public:
     // Stationszeile und Locator aus dem QRZ-Cache (TCI `log_qrz:`), leer,
     // wenn das Rufzeichen in dieser Sitzung noch nicht abgefragt wurde.
     std::pair<QString, QString> qrzZeile(const QString& call) const;
+    // Die Foto-Adresse aus demselben Cache (TCI `log_qrz:`, viertes Feld,
+    // 2026-12-09) -- nur https, wie StationPhoto sie annimmt; sonst leer.
+    QString qrzFoto(const QString& call) const;
 
 signals:
     void qsoLogged(const LogEntry& entry);
