@@ -257,6 +257,40 @@ private slots:
                  "Eine abgelehnte Dupe-Frage blieb stumm");
     }
 
+    /// log_seite (2026-12-09): Seite mit Versatz, Gesamtzahl, Suche;
+    /// gesperrt wie log_last.
+    void seiteMitVersatzUndSuche()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"),
+                                   QStringLiteral("DL2BBB"),
+                                   QStringLiteral("OE3CCC")}));
+        client.sendTextMessage(QStringLiteral("log_seite:1,1;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_seite_ok:")), "Keine Abschlusszeile");
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_ok:")).first(), QStringLiteral("log_seite_ok:1,1,3;"));
+        const QStringList z = zeilenMit(QStringLiteral("log_seite_zeile:"));
+        QCOMPARE(z.size(), 1);
+        QVERIFY2(z.first().startsWith(QStringLiteral("log_seite_zeile:1,")) && z.first().contains(QStringLiteral("DL2BBB")), qPrintable(z.first()));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_seite:0,50,oe;"));
+        QVERIFY(warteAuf(QStringLiteral("log_seite_ok:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_ok:")).first(), QStringLiteral("log_seite_ok:0,2,2;"));
+        QVERIFY(zeilenMit(QStringLiteral("log_seite_zeile:")).first().contains(QStringLiteral("OE3CCC")));
+    }
+
+    void seiteGesperrtWieLogLast()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_seite:0,10;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_seite_err:")), "Eine abgelehnte Seite blieb stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_zeile:")).size(), 0);
+    }
+
     /// Die Obergrenze. `log_last:100000` darf die Steuerleitung nicht
     /// fluten — und `log_last:0` muss trotzdem etwas liefern, statt mit
     /// einer leeren Liste wie ein leeres Logbuch zu wirken.

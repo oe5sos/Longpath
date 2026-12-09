@@ -86,6 +86,14 @@ Befund fasseZusammen(const QVector<LogEntry>& treffer, const QString& rufzeichen
 QVector<LogEntry> letzte(int n, const QString& pfad = QString());
 
 /// Rückschau auf ein Rufzeichen, aus der Logbuchdatei.
+/// Eine Seite des ganzen Logbuchs, juengster zuerst (2026-12-09, fuer
+/// „Open logbook…" der App): Eintraege [ab, ab+n). `suche` (leer = alle)
+/// filtert auf Rufzeichen, die die Zeichenfolge enthalten, ohne Gross-/
+/// Kleinschreibung. `gesamt` bekommt die Zahl aller Treffer.
+/// Liest die ganze Datei -- nur auf Anfrage, nie im Takt.
+QVector<LogEntry> seite(int ab, int n, const QString& suche, int* gesamt,
+                        const QString& pfad = QString());
+
 Befund rueckschau(const QString& rufzeichen, const QString& band,
                   const QString& mode, const QString& pfad = QString());
 
