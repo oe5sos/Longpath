@@ -34,6 +34,7 @@
 #include "core/AdifLog.h"
 #include "core/LogbookStats.h"
 #include "core/Maidenhead.h"
+#include "core/DxccFlag.h"
 #include <QFile>
 #include "core/SpotAuswahl.h"
 #include <QColor>
@@ -3334,7 +3335,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             //   log_stats_band:<band>,<n>,<confirmed>;   je Band (Skalenfolge)
             //   log_stats_mode:<mode>,<n>,<confirmed>;   je Mode (haeufigste zuerst)
             //   log_stats_woche:<n0>,...,<n25>;          aelteste zuerst
-            //   log_stats_land:<prefix>,<name>,<kont>,<n>,<confirmed>;  die ersten 10
+            //   log_stats_land:<prefix>,<name>,<kont>,<n>,<confirmed>,<flagge>;
+            //       die ersten 10 (Flagge wie LogbookStatsWidget: dxccFlagEmoji)
             //   log_stats_award:<dxccW>,<dxccTotal>,<dxccC>,<wasW>,<wasC>,
             //       <gridsW>,<gridsC>,<kontinente>,<cqZonen>;
             //   log_stats_dxccband:<band>,<worked>,<confirmed>;
@@ -3448,9 +3450,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     antwort(QStringLiteral("log_stats_woche:%1;").arg(w.join(QLatin1Char(','))));
                     for (int i = 0; i < qMin(10, static_cast<int>(s.countries.size())); ++i) {
                         const auto& c = s.countries.at(i);
-                        antwort(QStringLiteral("log_stats_land:%1,%2,%3,%4,%5;")
+                        antwort(QStringLiteral("log_stats_land:%1,%2,%3,%4,%5,%6;")
                                     .arg(TciFeld::sicher(c.prefix), TciFeld::sicher(c.name), TciFeld::sicher(c.continent))
-                                    .arg(c.count).arg(c.confirmed));
+                                    .arg(c.count).arg(c.confirmed)
+                                    .arg(c.prefix.startsWith(QLatin1Char('#')) ? QString() : dxccFlagEmoji(c.prefix)));
                     }
                     antwort(QStringLiteral("log_stats_award:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
                                 .arg(s.dxccWorked).arg(s.dxccTotal).arg(s.dxccConfirmed)
