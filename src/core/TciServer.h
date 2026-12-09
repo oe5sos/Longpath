@@ -642,6 +642,12 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
+    // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
+    QByteArray m_exportDaten;
+    QString    m_exportArt;
+    qint64     m_exportMs{0};
+    int        m_exportKontakte{0};
     double m_rxMess[4]{0.0, 0.0, 0.0, 0.0};
     qint64 m_rxMessMs[4]{0, 0, 0, 0};   // 0 = nie gesetzt
 
