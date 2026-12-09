@@ -698,6 +698,10 @@ MainWindow::MainWindow(QWidget* parent)
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzZeile(ruf) : std::pair<QString, QString>{};
         });
+        m_tciServer->setQrzFotoQuelle([this](const QString& ruf) {
+            RotorLogbookPanel* panel = ensureRotorPanel();
+            return panel ? panel->qrzFoto(ruf) : QString();
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,

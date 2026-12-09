@@ -347,13 +347,21 @@ private slots:
                 ? std::make_pair(QStringLiteral("Hans Muster, jun. · Germany · 512 km"), QStringLiteral("JO62"))
                 : std::pair<QString, QString>{};
         });
+        server.setQrzFotoQuelle([](const QString& ruf) {
+            if (ruf == QStringLiteral("DL1ABC")) { return QStringLiteral("https://cdn-xml.qrz.com/c/dl1abc/foto.jpg"); }
+            if (ruf == QStringLiteral("OE1BAD")) { return QStringLiteral("http://example.org/a,b.jpg"); }
+            return QString();
+        });
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("log_qrz:dl1abc;"));
+        client.sendTextMessage(QStringLiteral("log_qrz:OE1BAD;"));
         client.sendTextMessage(QStringLiteral("log_qrz:JA1XYZ;"));
         QVERIFY(warteAuf(QStringLiteral("log_qrz_ist:JA1XYZ")));
         const QStringList z = zeilenMit(QStringLiteral("log_qrz_ist:"));
-        QCOMPARE(z.value(0), QStringLiteral("log_qrz_ist:DL1ABC,Hans Muster jun. · Germany · 512 km,JO62;"));
-        QCOMPARE(z.value(1), QStringLiteral("log_qrz_ist:JA1XYZ,,;"));
+        QCOMPARE(z.value(0), QStringLiteral("log_qrz_ist:DL1ABC,Hans Muster jun. · Germany · 512 km,JO62,https://cdn-xml.qrz.com/c/dl1abc/foto.jpg;"));
+        // http statt https und ein Komma: leer, nicht gekuerzt.
+        QCOMPARE(z.value(1), QStringLiteral("log_qrz_ist:OE1BAD,,,;"));
+        QCOMPARE(z.value(2), QStringLiteral("log_qrz_ist:JA1XYZ,,,;"));
         TciServer::setRemoteToken(QString());
     }
 

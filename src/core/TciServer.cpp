@@ -3916,7 +3916,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── QRZ-Stationszeile des Rotor/Log-Panels (2026-12-08) ────────────
         //
-        //     log_qrz:<ruf>;  -> log_qrz_ist:<ruf>,<stationszeile>,<locator>;
+        //     log_qrz:<ruf>;  -> log_qrz_ist:<ruf>,<stationszeile>,<locator>,<foto>;
         //
         // Die Zeile wie RotorLogbookPanel::stationText („Name · Land · km"),
         // aber NUR aus dem, was Longpath schon weiss (QRZ-Cache der Sitzung).
@@ -3936,10 +3936,17 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     return;
                 }
                 const auto [zeile, loc] = m_qrzQuelle(ruf);
+                QString foto = m_qrzFotoQuelle ? m_qrzFotoQuelle(ruf).trimmed() : QString();
+                if (!foto.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) || foto.size() > 300
+                    || foto.contains(QLatin1Char(',')) || foto.contains(QLatin1Char(';'))
+                    || foto.contains(QLatin1Char('\n')) || foto.contains(QLatin1Char('\r'))
+                    || foto.contains(QLatin1Char(' '))) {
+                    foto.clear();
+                }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("log_qrz_ist:%1,%2,%3;")
+                    QStringLiteral("log_qrz_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
-                             TciFeld::sicher(loc, 10)));
+                             TciFeld::sicher(loc, 10), foto));
                 return;
             }
         }

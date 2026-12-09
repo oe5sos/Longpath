@@ -138,6 +138,11 @@ public:
     // Rufzeichen weiss (QRZ-Cache) -> (Stationszeile, Locator); leer = nichts.
     // Fragt QRZ NICHT selbst (RufzeichenAuskunft.h: eine Stelle fragt).
     void setQrzQuelle(std::function<std::pair<QString, QString>(const QString&)> quelle) { m_qrzQuelle = std::move(quelle); }
+    // Viertes Feld von `log_qrz_ist` (2026-12-09): die QRZ-Foto-Adresse aus
+    // demselben Cache, fuer „Show QRZ photos" der App. Nur https, ohne
+    // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
+    // (eine gekuerzte Adresse waere eine andere).
+    void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -623,6 +628,7 @@ private:
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
+    std::function<QString(const QString&)> m_qrzFotoQuelle;
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL
