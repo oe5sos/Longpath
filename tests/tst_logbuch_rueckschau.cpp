@@ -90,6 +90,7 @@ private slots:
     void leeresBandMeldetKeinenDupe();
     void gleicherModeGiltNurAufGleichemBand();
     void rueckschauFindetDenKontaktInDerDatei();
+    void seiteBlaettertUndSucht();
 };
 
 // ── Die Gegenprobe: ohne Grenzschnitt entsteht ein Kontakt aus nichts ──────
@@ -160,6 +161,40 @@ void TstLogbuchRueckschau::grenzeOhneJedeMarkeGibtNichtsZurueck()
 }
 
 // ── Die letzten n ──────────────────────────────────────────────────────────
+// log_seite der App (2026-12-09): Seiten juengster zuerst, Suche nur im
+// Rufzeichen (ein Treffer in der Bemerkung zaehlt nicht).
+void TstLogbuchRueckschau::seiteBlaettertUndSucht()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString p = dir.filePath(QStringLiteral("logbook.adi"));
+    QStringList d;
+    for (int i = 0; i < 40; ++i) {
+        d << datensatz(QStringLiteral("OE%1TST").arg(i, 3, 10, QLatin1Char('0')),
+                       kStart.addSecs(i * 600), QStringLiteral("40m"), QStringLiteral("SSB"),
+                       i == 3 ? QStringLiteral("met DL1ABC") : QString());
+    }
+    d << datensatz(QStringLiteral("DL1ABC"), kStart.addSecs(41 * 600), QStringLiteral("20m"), QStringLiteral("CW"));
+    QVERIFY(!schreibeLogbuch(p, d).isEmpty());
+
+    int gesamt = -1;
+    QVector<LogEntry> l = seite(0, 10, QString(), &gesamt, p);
+    QCOMPARE(gesamt, 41);
+    QCOMPARE(l.size(), 10);
+    QCOMPARE(l.at(0).call, QStringLiteral("DL1ABC"));
+    QCOMPARE(l.at(1).call, QStringLiteral("OE039TST"));
+    l = seite(35, 10, QString(), &gesamt, p);
+    QCOMPARE(l.size(), 6);
+    QCOMPARE(l.last().call, QStringLiteral("OE000TST"));
+    QCOMPARE(seite(41, 10, QString(), &gesamt, p).size(), 0);
+
+    l = seite(0, 50, QStringLiteral("dl1"), &gesamt, p);
+    QCOMPARE(gesamt, 1);
+    QCOMPARE(l.at(0).call, QStringLiteral("DL1ABC"));
+    l = seite(0, 50, QStringLiteral("02"), &gesamt, p);
+    QCOMPARE(gesamt, 11);   // OE002 und OE020..OE029
+}
+
 void TstLogbuchRueckschau::letzteKommenJuengsterZuerst()
 {
     QTemporaryDir dir;

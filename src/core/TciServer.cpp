@@ -3313,8 +3313,17 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 t.startsWith(QStringLiteral("log_last:"), Qt::CaseInsensitive);
             const bool istDup =
                 t.startsWith(QStringLiteral("log_dup:"), Qt::CaseInsensitive);
-            if (istLast || istDup) {
+            // log_seite:<ab>,<n>[,<suche>]; (2026-12-09) -- „Open logbook…"
+            // der App: das GANZE Logbuch seitenweise, juengster zuerst.
+            //   -> log_seite_zeile:<nr>,<yyyymmdd>,<hhmmss>,<ruf>,<band>,
+            //          <mode>,<rst_s>,<rst_r>,<freq mhz>,<submode>;  je Kontakt
+            //      log_seite_ok:<ab>,<anzahl>,<gesamt>;
+            // Hoechstens 50 je Seite wie log_last; die Suche nur A-Z 0-9 /.
+            const bool istSeite =
+                t.startsWith(QStringLiteral("log_seite:"), Qt::CaseInsensitive);
+            if (istLast || istDup || istSeite) {
                 const QString art = istLast ? QStringLiteral("log_last")
+                                  : istSeite ? QStringLiteral("log_seite")
                                             : QStringLiteral("log_dup");
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
@@ -3368,6 +3377,39 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                          TciFeld::sicher(e.submode)));
                     }
                     antwort(QStringLiteral("log_last_ok:%1;").arg(l.size()));
+                    return;
+                }
+
+                if (istSeite) {
+                    const QStringList a = t.mid(10).chopped(t.endsWith(QLatin1Char(';')) ? 1 : 0)
+                                              .split(QLatin1Char(','));
+                    const int ab = qMax(0, a.value(0).trimmed().toInt());
+                    int n = a.value(1).trimmed().toInt();
+                    if (n <= 0) { n = 50; }
+                    n = qMin(n, 50);
+                    QString suche;
+                    for (const QChar c : a.value(2).trimmed().toUpper()) {
+                        if ((c >= QLatin1Char('A') && c <= QLatin1Char('Z'))
+                            || (c >= QLatin1Char('0') && c <= QLatin1Char('9'))
+                            || c == QLatin1Char('/')) { suche.append(c); }
+                    }
+                    suche.truncate(12);
+                    int gesamt = 0;
+                    const QVector<LogEntry> l = LogbuchRueckschau::seite(ab, n, suche, &gesamt);
+                    for (int i = 0; i < l.size(); ++i) {
+                        const LogEntry& e = l.at(i);
+                        const QDateTime u = e.timeOn.toUTC();
+                        antwort(QStringLiteral("log_seite_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+                                    .arg(ab + i)
+                                    .arg(u.isValid() ? u.toString(QStringLiteral("yyyyMMdd")) : QString())
+                                    .arg(u.isValid() ? u.toString(QStringLiteral("hhmmss")) : QString())
+                                    .arg(TciFeld::sicher(e.call), TciFeld::sicher(e.band),
+                                         TciFeld::sicher(e.mode), TciFeld::sicher(e.rstSent),
+                                         TciFeld::sicher(e.rstRcvd))
+                                    .arg(e.freqMHz > 0.0 ? QString::number(e.freqMHz, 'f', 6) : QString(),
+                                         TciFeld::sicher(e.submode)));
+                    }
+                    antwort(QStringLiteral("log_seite_ok:%1,%2,%3;").arg(ab).arg(l.size()).arg(gesamt));
                     return;
                 }
 
