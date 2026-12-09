@@ -31,6 +31,11 @@
 #include "core/LogbookDatei.h"
 #include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
+#include "core/AdifLog.h"
+#include "core/LogbookStats.h"
+#include "core/Maidenhead.h"
+#include "core/DxccFlag.h"
+#include <QFile>
 #include "core/SpotAuswahl.h"
 #include <QColor>
 #include "core/RotorPeilung.h"
@@ -3321,9 +3326,30 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             // Hoechstens 50 je Seite wie log_last; die Suche nur A-Z 0-9 /.
             const bool istSeite =
                 t.startsWith(QStringLiteral("log_seite:"), Qt::CaseInsensitive);
-            if (istLast || istDup || istSeite) {
+            // log_stats; (2026-12-09) -- „Statistics in their own window…"
+            // der App: LogbookStats::compute ueber das ganze Logbuch, wie
+            // LogbookWindow::refreshStatsView (cty.dat aus dem
+            // DxccColorProvider, eigenes Feld wie LogbookWindow::meinFeld).
+            //   log_stats_kopf:<total>,<calls>,<confirmed>,<first yyyymmdd>,
+            //       <last>,<7d>,<30d>,<365d>,<km>,<ruf>,<grey>,<greyJudged>;
+            //   log_stats_band:<band>,<n>,<confirmed>;   je Band (Skalenfolge)
+            //   log_stats_mode:<mode>,<n>,<confirmed>;   je Mode (haeufigste zuerst)
+            //   log_stats_woche:<n0>,...,<n25>;          aelteste zuerst
+            //   log_stats_land:<prefix>,<name>,<kont>,<n>,<confirmed>,<flagge>;
+            //       die ersten 10 (Flagge wie LogbookStatsWidget: dxccFlagEmoji)
+            //   log_stats_award:<dxccW>,<dxccTotal>,<dxccC>,<wasW>,<wasC>,
+            //       <gridsW>,<gridsC>,<kontinente>,<cqZonen>;
+            //   log_stats_dxccband:<band>,<worked>,<confirmed>;
+            //   log_stats_ok:<laender gesamt>;
+            // Gesperrt wie log_last; liest die Datei nur auf Anfrage.
+            const bool istStats =
+                t.compare(QStringLiteral("log_stats"), Qt::CaseInsensitive) == 0
+                || t.compare(QStringLiteral("log_stats;"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("log_stats:"), Qt::CaseInsensitive);
+            if (istLast || istDup || istSeite || istStats) {
                 const QString art = istLast ? QStringLiteral("log_last")
                                   : istSeite ? QStringLiteral("log_seite")
+                                  : istStats ? QStringLiteral("log_stats")
                                             : QStringLiteral("log_dup");
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
@@ -3377,6 +3403,67 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                          TciFeld::sicher(e.submode)));
                     }
                     antwort(QStringLiteral("log_last_ok:%1;").arg(l.size()));
+                    return;
+                }
+
+                if (istStats) {
+                    QVector<LogEntry> alle;
+                    {
+                        QFile f(LogbookDatei::pfad());
+                        if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                    }
+                    std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                        if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                        return x.timeOn > y.timeOn;
+                    });
+                    QString feld;
+                    for (const LogEntry& e : alle) {
+                        if (!e.mySotaRef.trimmed().isEmpty()) { continue; }
+                        if (isValidGridSquare(e.myGridSquare.trimmed())) { feld = e.myGridSquare.trimmed(); break; }
+                    }
+                    if (feld.isEmpty()) {
+                        feld = AppSettings::instance().value(QStringLiteral("StationGridSquare")).toString().trimmed();
+                    }
+                    const CtyDatParser* cty = nullptr;
+                    if (m_model) {
+                        if (DxccColorProvider* d = m_model->dxccColorProvider()) { cty = &d->ctyDat(); }
+                    }
+                    const LogbookStats s = LogbookStats::compute(alle, cty, QDateTime::currentDateTimeUtc(), feld);
+                    const auto tag = [](const QDateTime& d) {
+                        return d.isValid() ? d.toUTC().toString(QStringLiteral("yyyyMMdd")) : QString();
+                    };
+                    antwort(QStringLiteral("log_stats_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
+                                .arg(s.total).arg(s.uniqueCalls).arg(s.confirmed)
+                                .arg(tag(s.first), tag(s.last))
+                                .arg(s.last7Days).arg(s.last30Days).arg(s.last365Days)
+                                .arg(static_cast<int>(s.longestKm))
+                                .arg(TciFeld::sicher(s.longestCall))
+                                .arg(s.greyLine).arg(s.greyLineJudged));
+                    for (const auto& b : s.byBand) {
+                        antwort(QStringLiteral("log_stats_band:%1,%2,%3;").arg(TciFeld::sicher(b.key)).arg(b.count).arg(b.confirmed));
+                    }
+                    for (const auto& b : s.byMode) {
+                        antwort(QStringLiteral("log_stats_mode:%1,%2,%3;").arg(TciFeld::sicher(b.key)).arg(b.count).arg(b.confirmed));
+                    }
+                    QStringList w;
+                    for (int n : s.weekly) { w << QString::number(n); }
+                    antwort(QStringLiteral("log_stats_woche:%1;").arg(w.join(QLatin1Char(','))));
+                    for (int i = 0; i < qMin(10, static_cast<int>(s.countries.size())); ++i) {
+                        const auto& c = s.countries.at(i);
+                        antwort(QStringLiteral("log_stats_land:%1,%2,%3,%4,%5,%6;")
+                                    .arg(TciFeld::sicher(c.prefix), TciFeld::sicher(c.name), TciFeld::sicher(c.continent))
+                                    .arg(c.count).arg(c.confirmed)
+                                    .arg(c.prefix.startsWith(QLatin1Char('#')) ? QString() : dxccFlagEmoji(c.prefix)));
+                    }
+                    antwort(QStringLiteral("log_stats_award:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+                                .arg(s.dxccWorked).arg(s.dxccTotal).arg(s.dxccConfirmed)
+                                .arg(s.wasWorked).arg(s.wasConfirmed)
+                                .arg(s.gridsWorked).arg(s.gridsConfirmed)
+                                .arg(s.continentsWorked).arg(s.cqZonesWorked));
+                    for (const auto& b : s.dxccByBand) {
+                        antwort(QStringLiteral("log_stats_dxccband:%1,%2,%3;").arg(TciFeld::sicher(b.band)).arg(b.worked).arg(b.confirmed));
+                    }
+                    antwort(QStringLiteral("log_stats_ok:%1;").arg(s.countries.size()));
                     return;
                 }
 
