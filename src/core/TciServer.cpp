@@ -3342,14 +3342,24 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             //   log_stats_dxccband:<band>,<worked>,<confirmed>;
             //   log_stats_ok:<laender gesamt>;
             // Gesperrt wie log_last; liest die Datei nur auf Anfrage.
+            // log_export:<adif|csv>,<teil>; (2026-12-09) -- „Export ADIF…" /
+            // „Export CSV…" der App: dieselbe Datei wie LogbookWindow::
+            // exportAdif (AdifLog-Kopf + toAdifRecord) bzw. exportCsv
+            // (AdifLog::toCsv), ungefiltert, juengster zuerst wie die
+            // Tabelle. In Teilen zu 48 kB, Base64, weil die Steuerleitung
+            // keine 6 MB am Stueck vertraegt -- die App holt Teil um Teil.
+            //   -> log_export_teil:<art>,<teil>,<teile>,<kontakte>,<base64>;
+            const bool istExport =
+                t.startsWith(QStringLiteral("log_export:"), Qt::CaseInsensitive);
             const bool istStats =
                 t.compare(QStringLiteral("log_stats"), Qt::CaseInsensitive) == 0
                 || t.compare(QStringLiteral("log_stats;"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("log_stats:"), Qt::CaseInsensitive);
-            if (istLast || istDup || istSeite || istStats) {
+            if (istLast || istDup || istSeite || istStats || istExport) {
                 const QString art = istLast ? QStringLiteral("log_last")
                                   : istSeite ? QStringLiteral("log_seite")
                                   : istStats ? QStringLiteral("log_stats")
+                                  : istExport ? QStringLiteral("log_export")
                                             : QStringLiteral("log_dup");
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
@@ -3403,6 +3413,49 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                          TciFeld::sicher(e.submode)));
                     }
                     antwort(QStringLiteral("log_last_ok:%1;").arg(l.size()));
+                    return;
+                }
+
+                if (istExport) {
+                    constexpr int kTeil = 48000;
+                    QString rest = t.mid(11);
+                    if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                    const QStringList a = rest.split(QLatin1Char(','));
+                    const QString was = a.value(0).trimmed().toLower();
+                    const int teil = a.value(1).trimmed().toInt();
+                    if (was != QStringLiteral("adif") && was != QStringLiteral("csv")) {
+                        antwort(QStringLiteral("log_export_err:art unbekannt;"));
+                        return;
+                    }
+                    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                    if (teil == 0 || m_exportArt != was || jetzt - m_exportMs > 60000) {
+                        QVector<LogEntry> alle;
+                        QFile f(LogbookDatei::pfad());
+                        if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                        std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                            if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                            return x.timeOn > y.timeOn;
+                        });
+                        QString text;
+                        if (was == QStringLiteral("adif")) {
+                            text = QStringLiteral("Longpath logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>Longpath <EOH>\n");
+                            for (const LogEntry& e : alle) { text += e.toAdifRecord() + QLatin1Char('\n'); }
+                        } else {
+                            text = AdifLog::toCsv(alle);
+                        }
+                        m_exportDaten = text.toUtf8();
+                        m_exportArt = was;
+                        m_exportKontakte = static_cast<int>(alle.size());
+                    }
+                    m_exportMs = jetzt;
+                    const int teile = qMax(1, static_cast<int>((m_exportDaten.size() + kTeil - 1) / kTeil));
+                    if (teil < 0 || teil >= teile) {
+                        antwort(QStringLiteral("log_export_err:teil ausserhalb;"));
+                        return;
+                    }
+                    antwort(QStringLiteral("log_export_teil:%1,%2,%3,%4,%5;")
+                                .arg(was).arg(teil).arg(teile).arg(m_exportKontakte)
+                                .arg(QString::fromLatin1(m_exportDaten.mid(static_cast<qsizetype>(teil) * kTeil, kTeil).toBase64())));
                     return;
                 }
 
