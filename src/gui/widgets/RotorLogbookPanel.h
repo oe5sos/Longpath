@@ -44,6 +44,7 @@
 #include <limits>
 
 class QAction;
+class QDialog;
 class QTimer;
 
 class QLabel;
@@ -282,6 +283,12 @@ private:
     // operator has typed one themselves.
     void adoptGridFromQrz(const CallsignInfo& info);
     void onLogQso();
+    // ── Spot ins DX-Cluster (2026-12-10) ────────────────────────────
+    // Das Blatt zeigt Frequenz, Rufzeichen und Kommentar; gesendet wird
+    // erst mit „Send spot" -- ein Spot ist oeffentlich und nicht
+    // zurueckzuholen.
+    void openSpotDialog();
+    void sendSpot(const QString& line, const QString& call);
     // Rotator: set up the link, and start or stop a turn. With nothing
     // connected these fall back to the simulated needle, so the dial
     // stays demonstrable — but the status line says which it is.
@@ -414,6 +421,7 @@ private:
     // up should not open a network stack.
     QNetworkAccessManager* m_net{nullptr};
     QLineEdit* m_callEdit{nullptr};
+    QPointer<QDialog> m_spotDialog;
     QLineEdit* m_myGrid{nullptr};
     QLineEdit* m_dxGrid{nullptr};
     QLineEdit* m_rstSent{nullptr};

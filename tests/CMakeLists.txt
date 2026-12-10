@@ -6011,6 +6011,8 @@ longpath_add_test(tst_absturzberichte)
 # Die Treppe stieg nicht, weil onConnected() den Zaehler zuruecksetzte --
 # ein offener Socket ist aber noch keine brauchbare Sitzung.
 longpath_add_test(tst_dxcluster_wiederanlauf)
+# Spot ins DX-Cluster (2026-12-10), gegen ein nachgestelltes Cluster.
+longpath_add_test(tst_dx_spot)
 # 2026-10-15: „theme wechsel funktioniert nicht" -- im Menue stand ein
 # toter Schalter, die echte Auswahl lag acht Klicks tief, und die Wahl
 # wirkt erst beim Start. Dieser Lauf haelt beides nach.

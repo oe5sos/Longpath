@@ -59,6 +59,9 @@
 
 #include "core/AdifLog.h"
 #include "core/AppSettings.h"
+#include "core/DxClusterClient.h"
+#include "core/DxSpotCommand.h"
+#include "core/LogCategories.h"
 #include "core/LogbookDatei.h"
 #include "core/CtyDatParser.h"
 #include "core/DxccColorProvider.h"
@@ -684,7 +687,18 @@ void RotorLogbookPanel::buildUi()
                           + QStringLiteral("QPushButton { color: %1; border-color: %2; }")
                                 .arg(Style::kAmberText, Style::kAmberBorder));
     logBtn->setMinimumHeight(30);
-    logRow->addWidget(logBtn, 1);
+    logRow->addWidget(logBtn, 3);
+
+    // Spot ins DX-Cluster (2026-12-10), in derselben Zeile wie „Log QSO":
+    // beides ist „diese Station, jetzt". Ein Klick oeffnet das Blatt.
+    auto* spotBtn = new QPushButton(QStringLiteral("Spot…"), this);
+    spotBtn->setObjectName(QStringLiteral("rotorLogSpot"));
+    spotBtn->setStyleSheet(Style::buttonBaseStyle());
+    spotBtn->setMinimumHeight(30);
+    spotBtn->setToolTip(QStringLiteral(
+        "Report this station to the DX cluster — you see the line first"));
+    logRow->addWidget(spotBtn, 1);
+    connect(spotBtn, &QPushButton::clicked, this, &RotorLogbookPanel::openSpotDialog);
     // „Logbook…" steht hinter dem Zahnrad (Entwurf R).
     m_rowLog = addShedRow(col, logRow, this);
 
@@ -3663,6 +3677,7 @@ void RotorLogbookPanel::zeigeOptionen()
     foto->setCheckable(true);
     foto->setChecked(AppSettings::instance().value(kShowPhotoKey, true).toBool());
     menu.addSeparator();
+    QAction* spot = menu.addAction(QStringLiteral("Spot this station…"));
     QAction* buch = menu.addAction(QStringLiteral("Open logbook…"));
 
     const QPoint at = m_optionenBtn->mapToGlobal(
@@ -3692,9 +3707,150 @@ void RotorLogbookPanel::zeigeOptionen()
         }
         setStatus(foto->isChecked() ? QStringLiteral("QRZ photos on — from the next lookup")
                                     : QStringLiteral("QRZ photos off"));
+    } else if (gewaehlt == spot) {
+        openSpotDialog();
     } else if (gewaehlt == buch) {
         openLogbookWindow();
     }
+}
+
+// ── Spot ins DX-Cluster (2026-12-10) ────────────────────────────────
+//
+// Betreiber: aus den Vorschlaegen die Nummer 3 -- „die Station, die du
+// gerade hoerst, mit einem Klick ins DX-Cluster melden".
+//
+// Rufzeichen aus dem Feld, Frequenz von der aktiven Scheibe (dieselbe
+// Rechnung wie beim Loggen, also mit Transverter). Was im Blatt steht,
+// geht hinaus -- auch wenn der VFO inzwischen weitergedreht wurde.
+void RotorLogbookPanel::openSpotDialog()
+{
+    if (m_spotDialog) {
+        m_spotDialog->raise();
+        m_spotDialog->activateWindow();
+        return;
+    }
+
+    const LogEntry e = draftFromRadio(m_callEdit->text());
+    const QString call = DxSpotCommand::cleanCall(e.call);
+    if (call.isEmpty()) {
+        setStatus(QStringLiteral("Spot: type the callsign first"), true);
+        m_callEdit->setFocus();
+        return;
+    }
+    if (DxSpotCommand::build(e.freqMHz, call, QString()).isEmpty()) {
+        setStatus(QStringLiteral("Spot: no frequency from the radio"), true);
+        return;
+    }
+
+    DxClusterClient* cluster = m_radio ? m_radio->dxCluster() : nullptr;
+    const bool bereit = cluster && cluster->isLoggedIn();
+
+    auto* dlg = new QDialog(this);
+    m_spotDialog = dlg;
+    dlg->setObjectName(QStringLiteral("spotDialog"));
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("Spot to DX cluster"));
+    dlg->setStyleSheet(QStringLiteral("QDialog { background: %1; }").arg(Style::kAppBg));
+    dlg->setMinimumWidth(340);
+
+    auto* col = new QVBoxLayout(dlg);
+    col->setContentsMargins(14, 12, 14, 12);
+    col->setSpacing(9);
+
+    auto* was = new QLabel(QStringLiteral("%1 kHz   %2")
+                               .arg(DxSpotCommand::frequencyKhz(e.freqMHz), call), dlg);
+    was->setObjectName(QStringLiteral("spotReadout"));
+    was->setAlignment(Qt::AlignCenter);
+    was->setStyleSheet(Style::insetValueStyle()
+                       + QStringLiteral("QLabel { font-size: 18px; }"));
+    was->setMinimumHeight(34);
+    col->addWidget(was);
+
+    // Vorbelegt mit der Betriebsart, wenn sie dem Leser etwas sagt.
+    const bool sagtEtwas = e.mode == QLatin1String("CW") || e.mode == QLatin1String("SSB")
+                        || e.mode == QLatin1String("FM") || e.mode == QLatin1String("AM");
+    auto* kommentar = new QLineEdit(sagtEtwas ? e.mode : QString(), dlg);
+    kommentar->setObjectName(QStringLiteral("spotComment"));
+    kommentar->setPlaceholderText(QStringLiteral("comment (optional)"));
+    kommentar->setMaxLength(DxSpotCommand::kMaxComment);
+    kommentar->setStyleSheet(Style::lineEditStyle());
+    col->addWidget(kommentar);
+
+    auto* wohin = new QLabel(bereit
+        ? QStringLiteral("To %1 as %2").arg(cluster->host(), cluster->callsign())
+        : QStringLiteral("DX cluster not connected — Tools → Spot Hub"), dlg);
+    wohin->setObjectName(QStringLiteral("spotTarget"));
+    wohin->setWordWrap(true);
+    wohin->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 11px; }")
+        .arg(QString::fromLatin1(bereit ? Style::kTextSecondary : Style::kAmberText)));
+    col->addWidget(wohin);
+
+    auto* knoepfe = new QHBoxLayout;
+    knoepfe->setSpacing(6);
+    knoepfe->addStretch(1);
+    auto* abbrechen = new QPushButton(QStringLiteral("Cancel"), dlg);
+    abbrechen->setStyleSheet(Style::buttonBaseStyle());
+    abbrechen->setAutoDefault(false);
+    knoepfe->addWidget(abbrechen);
+    auto* senden = new QPushButton(QStringLiteral("Send spot"), dlg);
+    senden->setObjectName(QStringLiteral("spotSend"));
+    senden->setStyleSheet(Style::buttonBaseStyle()
+                          + QStringLiteral("QPushButton:enabled { color: %1; border-color: %2; }"
+                                           "QPushButton:disabled { color: %3; border-color: %4; }")
+                                .arg(Style::kAmberText, Style::kAmberBorder,
+                                     Style::kDisabledText, Style::kDisabledBorder));
+    senden->setDefault(true);
+    senden->setEnabled(bereit);
+    knoepfe->addWidget(senden);
+    col->addLayout(knoepfe);
+
+    connect(abbrechen, &QPushButton::clicked, dlg, &QDialog::reject);
+    const double freqMHz = e.freqMHz;
+    connect(senden, &QPushButton::clicked, this, [this, dlg, kommentar, call, freqMHz]() {
+        sendSpot(DxSpotCommand::build(freqMHz, call, kommentar->text()), call);
+        dlg->accept();
+    });
+
+    kommentar->setFocus();
+    dlg->open();
+}
+
+void RotorLogbookPanel::sendSpot(const QString& line, const QString& call)
+{
+    DxClusterClient* cluster = m_radio ? m_radio->dxCluster() : nullptr;
+    if (line.isEmpty() || !cluster || !cluster->isLoggedIn()) {
+        setStatus(QStringLiteral("Spot not sent — DX cluster not connected"), true);
+        return;
+    }
+
+    // Auf das Echo warten, bevor gesendet wird: der Knoten schickt den
+    // eigenen Spot als „DX de"-Zeile zurueck, wenn er ihn angenommen
+    // hat. Bleibt es aus, sagt das Feld genau das und nicht mehr.
+    auto* warten = new QObject(this);
+    auto* frist = new QTimer(warten);
+    frist->setSingleShot(true);
+    auto ohneZusatz = [](const QString& c) { return c.section(QLatin1Char('-'), 0, 0).toUpper(); };
+    const QString ich = ohneZusatz(cluster->callsign());
+    connect(cluster, &DxClusterClient::spotReceived, warten,
+            [this, warten, frist, call, ich, ohneZusatz](const DxSpot& s) {
+        if (s.dxCall.compare(call, Qt::CaseInsensitive) != 0
+            || ohneZusatz(s.spotterCall) != ich) {
+            return;
+        }
+        frist->stop();
+        setStatus(QStringLiteral("Spot is on the cluster: %1").arg(call));
+        warten->deleteLater();
+    });
+    connect(frist, &QTimer::timeout, warten, [this, warten, call]() {
+        setStatus(QStringLiteral("Spot sent, but the cluster has not shown %1 back — see Spot Hub")
+                      .arg(call), true);
+        warten->deleteLater();
+    });
+    frist->start(15000);
+
+    setStatus(QStringLiteral("Spot sent: %1").arg(line.mid(3)));
+    qCInfo(lcSpots).noquote() << "Spot gesendet:" << line;
+    QMetaObject::invokeMethod(cluster, [cluster, line] { cluster->sendCommand(line); });
 }
 
 } // namespace Longpath
