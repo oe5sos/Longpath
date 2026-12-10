@@ -4473,6 +4473,7 @@ private:
     bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     std::optional<double> m_flexSwrGerechnet;      // aus Vor-/Ruecklauf, je Sendung
     qint64               m_flexAnt1AbbruchMs{0};
+    double               m_flexSweepStartHz{0.0};
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;

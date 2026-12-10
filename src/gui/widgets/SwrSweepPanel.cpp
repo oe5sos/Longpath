@@ -565,7 +565,10 @@ void SwrSweepPanel::refreshTunePowerLabel()
 {
     // The coupler readout rides the same one-second poll.
     if (m_couplerLabel) {
-        if (m_backend.rawAdc) {
+        const bool radioMeters = m_backend.tuneDrive && m_bandBox
+            && m_backend.tuneDrive(static_cast<Band>(
+                   m_bandBox->currentData().toInt())).radioMeters;
+        if (m_backend.rawAdc && !radioMeters) {
             const auto raw = m_backend.rawAdc();
             QString text =
                 tr("   Coupler ADC:  FWD %1  ·  REV %2")
@@ -618,7 +621,7 @@ void SwrSweepPanel::refreshTunePowerLabel()
     // happened.
     QString note;
     QString colour = QString::fromLatin1(Style::kTextPrimary);
-    if (watts < SwrSweepController::kMinUsefulTuneW) {
+    if (watts < SwrSweepController::kMinUsefulTuneW && !drive.radioMeters) {
         note   = tr("⚠ little -- if nothing comes out, the reason "
                                 "appears below");
         colour = QString::fromLatin1(Style::kAmberText);

@@ -21004,6 +21004,12 @@ void MainWindow::openAntennaWindow()
             // instead of silent.
             backend.tuneDrive =
                 [rm = m_radioModel](Band b) -> SwrSweepPanel::TuneDrive {
+                // Die Flex tunt auf ihr eigenes Watt-Ziel
+                // (FlexAbstimmRegler), nicht nach den Reglern hier.
+                if (rm->istFlexVerbunden()) {
+                    return { qRound(rm->flexAbstimmRegler().zielWatt()),
+                             tr("FlexRadio tune target"), true };
+                }
                 const TransmitModel& tx = rm->transmitModel();
                 // Same ceiling RadioModel::setTune applies before it
                 // keys, so the panel shows what will actually go out

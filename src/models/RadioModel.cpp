@@ -1529,6 +1529,15 @@ RadioModel::RadioModel(QObject* parent)
         }
     }
     m_swrSweep->setTxFrequencyFn([this](quint64 hz) {
+        // FlexRadio: wie AetherSDR (MainWindow_SwrSweep.cpp
+        // commandSwrSweepFrequency [@d58e2b8a]) -- der Traeger bleibt an,
+        // die Sendescheibe wird Schritt fuer Schritt verstellt.
+        if (istFlexVerbunden()) {
+            if (SliceModel* s = txBoundSlice()) {
+                s->setFrequency(static_cast<double>(hz));
+            }
+            return;
+        }
         if (!m_connection) {
             return;
         }
@@ -1538,9 +1547,57 @@ RadioModel::RadioModel(QObject* parent)
         });
     });
     m_swrSweep->setTxFreqRestoreFn([this]() {
+        if (istFlexVerbunden()) {
+            SliceModel* s = txBoundSlice();
+            if (s && m_flexSweepStartHz > 0.0) {
+                s->setFrequency(m_flexSweepStartHz);
+            }
+            return;
+        }
         pushTxFrequencyFromTxSlice();
     });
+    connect(m_swrSweep, &SwrSweepController::sweepStarted, this,
+            [this](const SwrSweepPlan&) {
+                const SliceModel* s = txBoundSlice();
+                m_flexSweepStartHz = s ? s->frequency() : 0.0;
+            });
+    // Die Sicherungen der Flex gelten auch beim Messen: greift eine,
+    // endet der Sweep dort.
+    connect(this, &RadioModel::flexSwrGesperrt, m_swrSweep,
+            [this](float swr, float grenze) {
+                const SliceModel* s = txBoundSlice();
+                m_swrSweep->abortSweep(
+                    tr("Sweep stopped: SWR %1 is above the %2 limit at %3 MHz")
+                        .arg(swr, 0, 'f', 1)
+                        .arg(grenze, 0, 'f', 1)
+                        .arg(s ? s->frequency() / 1.0e6 : 0.0, 0, 'f', 3));
+            });
+    connect(this, &RadioModel::flexAnt1Gesperrt, m_swrSweep, [this]() {
+        m_swrSweep->abortSweep(tr("Sweep stopped: ANT1 is locked on this band"));
+    });
+    m_swrSweep->setRefusalFn([this]() -> QString {
+        if (!istFlexVerbunden()) { return QString(); }
+        if (flexAntenneSperrtSenden()) {
+            return tr("ANT1 is locked on this band (Setup, Power) — sweep refused");
+        }
+        const SliceModel* s = txBoundSlice();
+        if (!s) { return tr("No transmit slice — sweep refused"); }
+        if (s->locked()) {
+            return tr("The transmit slice is locked — sweep refused");
+        }
+        if (m_tunerModel && m_tunerModel->isPresent()
+            && m_tunerModel->isOperate() && !m_tunerModel->isBypass()) {
+            return tr("Put the tuner into bypass first — sweep refused");
+        }
+        return QString();
+    });
     m_swrSweep->setReadyFn([this]() {
+        if (istFlexVerbunden()) {
+            // Die Flex meldet nur Watt, und seltener als eine ANAN.
+            m_swrSweep->setStationProfile(0.1, 200, 350);
+            return true;
+        }
+        m_swrSweep->setStationProfile(0.5, 0, 0);
         return m_connection != nullptr
                && m_connectionState == ConnectionState::Connected;
     });
@@ -9595,6 +9652,10 @@ void RadioModel::startFlexStreams()
                 // Ruecklauf zuerst: `setForwardPower` rechnet die
                 // Stehwelle aus beiden, und so steht beim Emittieren
                 // der neue Ruecklauf schon drin.
+                // Der Sweep bekommt nur Paare aus EINEM Paket.
+                if (m_swrSweep && fwdW && refW) {
+                    m_swrSweep->ingestTelemetry(*fwdW, *refW, 0, 0);
+                }
                 if (refW) { m_radioStatus.setReflectedPower(*refW); }
                 if (fwdW) { m_radioStatus.setForwardPower(*fwdW); }
                 // Und die gemessene Zahl, wo sie dabei ist: ab hier

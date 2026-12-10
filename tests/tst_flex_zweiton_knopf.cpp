@@ -36,6 +36,7 @@
 #include "core/FlexVitaStream.h"
 #include "flex_vita_golden.h"
 #include "core/MoxController.h"
+#include "core/SwrSweepController.h"
 #include "core/TxInterlockPolicy.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
@@ -745,6 +746,89 @@ private slots:
         strom->ingestDatagramForTesting(messwerte({{2, 1 * 128}}));
         QTest::qWait(200);
         QVERIFY(std::abs(s.model->radioStatus().swrRatio() - 1.50) < 0.02);
+    }
+
+    // 2026-12-10: der SWR-Sweep lehnte an der Flex mit „Not connected" ab.
+    // Traeger an, Sendescheibe schrittweise verstellen, Watt-Paare messen.
+    void swrSweepAnDerFlex_data()
+    {
+        QTest::addColumn<int>("rueckDbm");   // Ruecklauf bei 33 dBm Vorlauf
+        QTest::addColumn<bool>("ganz");
+        QTest::newRow("gute Antenne") << 19 << true;   // SWR 1,5
+        QTest::newRow("SWR ueber der Grenze") << 30 << false;  // SWR 5,8
+    }
+
+    void swrSweepAnDerFlex()
+    {
+        QFETCH(int, rueckDbm);
+        QFETCH(bool, ganz);
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.radio.zustand(QStringLiteral(
+            "meter 1.src=TX-#1.num=1#1.nam=FWDPWR#1.unit=dBm#"
+            "3.src=TX-#3.num=3#3.nam=REFPWR#3.unit=dBm#"));
+        QTest::qWait(200);
+        auto* strom = s.model->findChild<FlexVitaStream*>();
+        QVERIFY(strom);
+        SwrSweepController* sweep = s.model->swrSweepController();
+        QVERIFY(sweep);
+        const double vorher = s.model->activeSlice()->frequency();
+
+        QTimer messen;
+        connect(&messen, &QTimer::timeout, this, [&] {
+            if (!s.model->transmitModel().isTune()) { return; }
+            strom->ingestDatagramForTesting(messwerte(
+                {{1, 33 * 128}, {3, qint16(rueckDbm * 128)}}));
+        });
+        messen.start(40);
+
+        SwrSweepResult ergebnis;
+        bool fertig = false;
+        connect(sweep, &SwrSweepController::sweepFinished, this,
+                [&](const SwrSweepResult& r) { ergebnis = r; fertig = true; });
+        QString grund;
+        connect(sweep, &SwrSweepController::reasonChanged, this,
+                [&](const QString& r) { grund = r; });
+        SwrSweepPlan plan = SwrSweepPlan::forBand(Band::Band20m);
+        plan.points = SwrSweepPlan::kMinPoints;
+        const int ab = int(s.radio.befehle.size());
+        QVERIFY2(sweep->startSweep(plan), qPrintable(grund));
+        QTRY_VERIFY_WITH_TIMEOUT(fertig, 30000);
+
+        QVERIFY(s.radio.stelle(kAn, ab) >= 0);
+        QTRY_VERIFY(s.radio.stelle(kAus, ab) >= 0);
+        QCOMPARE(ergebnis.completed, ganz);
+        if (ganz) {
+            QCOMPARE(ergebnis.validPoints(), plan.points);
+            QVERIFY(std::abs(ergebnis.minSwr() - 1.50) < 0.03);
+            int verstellt = 0;
+            for (int i = ab; i < s.radio.befehle.size(); ++i) {
+                if (s.radio.befehle[i].startsWith(QLatin1String("slice tune 0 "))) {
+                    ++verstellt;
+                }
+            }
+            QVERIFY2(verstellt >= plan.points, qPrintable(QString::number(verstellt)));
+        } else {
+            QVERIFY2(ergebnis.abortReason.contains(QStringLiteral("SWR")),
+                     qPrintable(ergebnis.abortReason));
+        }
+        QTRY_VERIFY(!s.model->transmitModel().isTune());
+        QTRY_VERIFY(std::abs(s.model->activeSlice()->frequency() - vorher) < 10.0);
+    }
+
+    void swrSweepAufGesperrtemAnt1SendetNicht()
+    {
+        RadioModel::setFlexAnt1SperrBaender({QStringLiteral("20m")});
+        Stand s;
+        QVERIFY(s.aufbauen());
+        s.model->activeSlice()->setTxAntenna(QStringLiteral("ANT1"));
+        SwrSweepController* sweep = s.model->swrSweepController();
+        const int ab = int(s.radio.befehle.size());
+        SwrSweepPlan plan = SwrSweepPlan::forBand(Band::Band20m);
+        plan.points = SwrSweepPlan::kMinPoints;
+        QVERIFY(!sweep->startSweep(plan));
+        QTest::qWait(300);
+        QCOMPARE(s.radio.stelle(kAn, ab), -1);
     }
 
     // TUNE ging an der Flex hinaus, BEVOR die Sperren des MoxControllers

@@ -50,6 +50,9 @@ public:
     struct TuneDrive {
         int     watts{0};
         QString sourceLabel;     // "RF-Power-Regler", "Tune-Pwr-Regler", …
+        /// The radio meters watts itself (FlexRadio): no coupler ADC to
+        /// show, and a low tune power is no cause for a warning.
+        bool    radioMeters{false};
     };
 
     struct Backend {
