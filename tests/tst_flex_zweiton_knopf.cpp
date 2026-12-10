@@ -805,6 +805,13 @@ private slots:
             for (int i = ab; i < s.radio.befehle.size(); ++i) {
                 if (s.radio.befehle[i].startsWith(QLatin1String("slice tune 0 "))) {
                     ++verstellt;
+                    // Nie auf den Bandrand selbst (TX_FAULT am Geraet).
+                    const double mhz = s.radio.befehle[i]
+                        .section(QLatin1Char(' '), 3, 3).toDouble();
+                    if (std::abs(mhz * 1.0e6 - vorher) > 10.0) {
+                        QVERIFY2(mhz >= 14.0049 && mhz <= 14.3451,
+                                 qPrintable(s.radio.befehle[i]));
+                    }
                 }
             }
             QVERIFY2(verstellt >= plan.points, qPrintable(QString::number(verstellt)));

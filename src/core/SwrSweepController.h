@@ -413,8 +413,11 @@ public:
     { m_refusalFn = std::move(fn); }
     /// Meter profile of the connected radio. A radio that reports watts
     /// only (FlexRadio) needs a lower forward floor and slower steps.
-    void setStationProfile(double minFwdW, int minSettleMs, int minDwellMs)
+    /// edgeGuardHz keeps the carrier that far inside both ends.
+    void setStationProfile(double minFwdW, int minSettleMs, int minDwellMs,
+                           quint64 edgeGuardHz)
     {
+        m_edgeGuardHz = edgeGuardHz;
         m_minFwdW = minFwdW;
         m_minSettleMs = minSettleMs;
         m_minDwellMs = minDwellMs;
@@ -611,6 +614,7 @@ private:
     double m_minFwdW{kMinFwdW};
     int    m_minSettleMs{0};
     int    m_minDwellMs{0};
+    quint64 m_edgeGuardHz{0};
     std::function<QString()>     m_antennaLabelFn;
 
     State          m_state{State::Idle};

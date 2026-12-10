@@ -447,6 +447,14 @@ bool SwrSweepController::startSweep(const SwrSweepPlan& plan)
     m_plan   = plan;
     m_plan.settleMs = std::max(m_plan.settleMs, m_minSettleMs);
     m_plan.dwellMs  = std::max(m_plan.dwellMs, m_minDwellMs);
+    if (m_edgeGuardHz > 0
+        && m_plan.stopHz > m_plan.startHz + 3 * m_edgeGuardHz) {
+        m_plan.startHz += m_edgeGuardHz;
+        m_plan.stopHz  -= m_edgeGuardHz;
+        for (quint64& f : m_plan.freqs) {
+            f = std::clamp(f, m_plan.startHz, m_plan.stopHz);
+        }
+    }
     m_result = SwrSweepResult{};
     m_result.band = plan.band;
     m_result.startedAt = QDateTime::currentDateTime();

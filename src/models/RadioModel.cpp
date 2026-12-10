@@ -1594,10 +1594,14 @@ RadioModel::RadioModel(QObject* parent)
     m_swrSweep->setReadyFn([this]() {
         if (istFlexVerbunden()) {
             // Die Flex meldet nur Watt, und seltener als eine ANAN.
-            m_swrSweep->setStationProfile(0.1, 200, 350);
+            // 5 kHz Abstand zum Rand: auf 14.350 selbst meldete die
+            // Flex am 2026-12-10 TX_FAULT (OUT_OF_BAND). Wert aus
+            // AetherSDR MainWindowHelpers.h
+            // kSwrSweepEdgeGuardMhz [@d58e2b8a].
+            m_swrSweep->setStationProfile(0.1, 200, 350, 5000);
             return true;
         }
-        m_swrSweep->setStationProfile(0.5, 0, 0);
+        m_swrSweep->setStationProfile(0.5, 0, 0, 0);
         return m_connection != nullptr
                && m_connectionState == ConnectionState::Connected;
     });
