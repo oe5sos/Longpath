@@ -2498,6 +2498,14 @@ public slots:
     /// From Thetis TCIServer.cs:3555-3558 [v2.10.3.13] — sendMOX.
     Q_INVOKABLE bool mox() const;
 
+    /// Longpath-original (2026-12-11): the voice keyer over rigctld
+    /// (`send_voice_mem` / `stop_voice_mem`, see RigctldServer.h) -- the
+    /// contest program's F1–F6 in SSB. `channel` is 1-based as in Hamlib.
+    /// Empty when the message went out, else the reason, which is also
+    /// shown to the operator (VoiceKeyerPlayer::notice).
+    Q_INVOKABLE QString sendVoiceMemory(int channel);
+    Q_INVOKABLE void stopVoiceMemory();
+
     /// Set VFO frequency for receiver `rx`, channel `chan` (0=A, 1=B).
     /// Longpath has one frequency per slice; `chan==1` (VFO B) is silently
     /// ignored because the second VFO concept maps to a separate slice, not
