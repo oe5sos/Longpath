@@ -37,6 +37,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QStandardPaths>
 #include <QTimer>
 #include "gui/StyleConstants.h"
 
@@ -164,7 +165,11 @@ MasterOutputWidget::MasterOutputWidget(AudioEngine* audio, QWidget* parent)
     // Funkprogramm, um nichts zu hoeren. Also beim Start loesen.
     // Waehrend des Betriebs wird NICHT gestellt, nur gemeldet -- wer
     // dann stumm schaltet, kann es gewollt haben.
-    if (SystemOutputMute::isMuted() == SystemOutputMute::Muted) {
+    // Pruefstaende (2026-12-11): ein offscreen gebautes MainWindow schaltete
+    // den bewusst stummen Mac nachts laut. Im Testmodus bleibt der Mac,
+    // wie er ist -- dort startet niemand ein Funkprogramm zum Hoeren.
+    if (!QStandardPaths::isTestModeEnabled()
+        && SystemOutputMute::isMuted() == SystemOutputMute::Muted) {
         const bool geloest = SystemOutputMute::setMuted(false);
         // Zwei getrennte Rufe statt eines Fragezeichens: der
         // Englisch-Pruefstand neutralisiert Protokollzeilen nur, wenn
