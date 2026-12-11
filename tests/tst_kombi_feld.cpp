@@ -850,6 +850,9 @@ private slots:
     void derDoppelklickKlapptAufUndZu()
     {
         QFETCH(bool, pillen);
+        // Der Doppelklick auf RX/TX wird seit 2026-12-11 gemerkt.
+        AppSettings::instance().setValue(QStringLiteral("Kombi/RxTxGemeinsam"),
+                                         QStringLiteral("False"));
         QWidget fenster;
         fenster.resize(320, 600);
         auto* k = new KombiApplet(nullptr, &fenster);
@@ -918,10 +921,15 @@ private slots:
         QCOMPARE(k->aktuelleSeiteForTest(), static_cast<QWidget*>(rx));
         QCOMPARE(k->seiten().size(), 2);
 
-        // Aufgeklappt, ein einfacher Klick: zu und diese Seite (wie bisher).
+        // RX und TX uebereinander sind EINE Seite (Betreiber, 2026-12-11):
+        // ein einfacher Klick laesst beide stehen, erst der Doppelklick
+        // trennt sie wieder.
         QVERIFY(doppelklick(QStringLiteral("TX")));
         QVERIFY(k->aufgeklappt());
         QVERIFY(klick(QStringLiteral("TX")));
+        QVERIFY(k->aufgeklappt());
+        QVERIFY(tx->isVisible() && rx->isVisible());
+        QVERIFY(doppelklick(QStringLiteral("TX")));
         QVERIFY(!k->aufgeklappt());
         QCOMPARE(k->aktuelleSeiteForTest(), static_cast<QWidget*>(tx));
     }

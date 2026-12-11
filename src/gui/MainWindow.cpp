@@ -13880,7 +13880,7 @@ void MainWindow::buildMenuBar()
                     holeInsKombiFeld(ziel, applet, id);
                 }
             }
-            ziel->setAufgeklappt(true);
+            ziel->setRxTxGemeinsam(true);
             // ensureVisible(), nicht setVisible(): jenes tut nichts, wenn
             // der Stand schon „sichtbar" lautet, und der Empfänger
             // (applyAppletVisibility) ist die einzige Stelle, die das
