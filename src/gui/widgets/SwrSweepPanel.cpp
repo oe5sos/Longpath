@@ -35,6 +35,10 @@
 #include <QFile>
 #include <QMessageBox>
 #include <QTimer>
+#include <QSignalBlocker>
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace Longpath {
 
@@ -76,6 +80,37 @@ void SwrSweepPanel::buildUi()
     }
     m_bandBox->setCurrentIndex(4);   // 20 m
     row->addWidget(m_bandBox);
+
+    // ── Von / Bis (2026-12-11) ───────────────────────────────────────
+    //
+    // OE5SOS: „ich moechte hier auch manuell eingeben, von wo bis wohin
+    // der sweep laeuft!" Innerhalb des Bandes, in MHz; beim Bandwechsel
+    // stehen sie wieder auf den Bandgrenzen. Was der Bandplan nicht
+    // erlaubt, schneidet clipToGuard wie bisher ab.
+    {
+        auto feld = [this](const QString& cap, const QString& tip) {
+            auto* l = new QLabel(cap, this);
+            l->setStyleSheet(Style::themed(QStringLiteral("color:#8090a0;font-size:11px;")));
+            auto* b = new QDoubleSpinBox(this);
+            b->setDecimals(3);
+            b->setSingleStep(0.005);
+            b->setSuffix(QStringLiteral(" MHz"));
+            b->setKeyboardTracking(false);
+            b->setToolTip(tip);
+            return std::make_pair(l, b);
+        };
+        auto [vonCap, von] = feld(QStringLiteral("VON"),
+            tr("Sweep start inside the chosen band (MHz)."));
+        auto [bisCap, bis] = feld(QStringLiteral("BIS"),
+            tr("Sweep end inside the chosen band (MHz)."));
+        m_vonBox = von;
+        m_bisBox = bis;
+        row->addWidget(vonCap);
+        row->addWidget(m_vonBox);
+        row->addWidget(bisCap);
+        row->addWidget(m_bisBox);
+        bereichAufBand();
+    }
 
     // ── Ein Band, und nur ein Band ───────────────────────────────────
     //
@@ -213,7 +248,7 @@ void SwrSweepPanel::buildUi()
         }
     });
     connect(m_bandBox, &QComboBox::currentIndexChanged, this,
-            [this](int) { refreshTunePowerLabel(); });
+            [this](int) { refreshTunePowerLabel(); bereichAufBand(); });
 
     // Die drei Schlüssel der alten Bereichsauswahl räumen wir mit ab.
     // Ein Schlüssel ohne Verbraucher ist genau das, was in Aufgabe #81
@@ -464,13 +499,19 @@ void SwrSweepPanel::startClicked()
     // Er ist mit der Auswahl im Kopf des Fensters weggefallen;
     // SwrSweepPlan::forRange bleibt bestehen und weist mehrbandige
     // Bereiche zurück, wird von hier aus aber nicht mehr aufgerufen.
-    SwrSweepPlan plan = SwrSweepPlan::forBand(band);
-    plan.points = m_pointsBox->value();
+    SwrSweepPlan plan = planAusFeldernForTest();
+    if (SwrSweepPlan::forBand(band).isValid() && !plan.isValid()) {
+        m_status->setText(tr("VON must be below BIS."));
+        return;
+    }
 
     if (!plan.isValid()
         || !plan.clipToGuard(*m_backend.guard, region, mode)) {
-        m_status->setText(tr("Band %1 cannot be swept with the "
-                                         "current band plan and mode.").arg(bandLabel(band)));
+        m_status->setText(tr("%1 to %2 MHz on %3 cannot be swept with the "
+                                         "current band plan and mode.")
+                .arg(m_vonBox ? m_vonBox->value() : 0.0, 0, 'f', 3)
+                .arg(m_bisBox ? m_bisBox->value() : 0.0, 0, 'f', 3)
+                .arg(bandLabel(band)));
         return;
     }
 
@@ -535,6 +576,37 @@ void SwrSweepPanel::startClicked()
     }
 
     m_backend.controller->startSweep(plan);
+}
+
+void SwrSweepPanel::bereichAufBand()
+{
+    if (!m_vonBox || !m_bisBox || !m_bandBox) { return; }
+    const SwrSweepPlan p =
+        SwrSweepPlan::forBand(static_cast<Band>(m_bandBox->currentData().toInt()));
+    if (!p.isValid()) { return; }
+    const double a = p.startHz / 1e6, b = p.stopHz / 1e6;
+    for (QDoubleSpinBox* x : {m_vonBox, m_bisBox}) {
+        const QSignalBlocker block(x);
+        x->setRange(a, b);
+    }
+    const QSignalBlocker b1(m_vonBox), b2(m_bisBox);
+    m_vonBox->setValue(a);
+    m_bisBox->setValue(b);
+}
+
+SwrSweepPlan SwrSweepPanel::planAusFeldernForTest() const
+{
+    const Band band = static_cast<Band>(m_bandBox->currentData().toInt());
+    SwrSweepPlan plan = SwrSweepPlan::forBand(band);
+    plan.points = m_pointsBox->value();
+    if (!plan.isValid() || !m_vonBox || !m_bisBox) { return plan; }
+    // Nur enger, nie ueber das Band hinaus; vertauscht wird geordnet.
+    quint64 von = quint64(std::llround(m_vonBox->value() * 1e6));
+    quint64 bis = quint64(std::llround(m_bisBox->value() * 1e6));
+    if (von > bis) { std::swap(von, bis); }
+    plan.startHz = std::clamp(von, plan.startHz, plan.stopHz);
+    plan.stopHz  = std::clamp(bis, plan.startHz, plan.stopHz);
+    return plan;   // stop == start -> isValid() false, Start meldet es
 }
 
 bool SwrSweepPanel::sweepRunning() const

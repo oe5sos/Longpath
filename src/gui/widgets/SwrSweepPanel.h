@@ -45,6 +45,12 @@ class SwrSweepPanel : public QWidget
     Q_OBJECT
 
 public:
+    // Pruefstand (tst_swr_sweep_bereich).
+    QComboBox*      bandBoxForTest() const { return m_bandBox; }
+    QDoubleSpinBox* vonBoxForTest()  const { return m_vonBox; }
+    QDoubleSpinBox* bisBoxForTest()  const { return m_bisBox; }
+    /// Der Plan, den Start jetzt bauen wuerde (ohne Bandplan-Schnitt).
+    SwrSweepPlan    planAusFeldernForTest() const;
     /// The power TUNE will actually use, and which control it came
     /// from. Both halves matter — see the note on tuneDrive().
     struct TuneDrive {
@@ -241,6 +247,13 @@ private:
     // Entfernt am 2026-08-15 auf Wunsch von OE5SOS: „Die Mehrband bitte
     // weg. Die Solo-Band bitte lassen."
 
+    // Von/Bis innerhalb des gewaehlten Bandes (OE5SOS 2026-12-11: „ich
+    // moechte hier auch manuell eingeben, von wo bis wohin der sweep
+    // laeuft"). Beim Bandwechsel auf die Bandgrenzen; nie ueber das Band
+    // hinaus -- die Mehrband-Absage vom 2026-08-15 gilt weiter.
+    QDoubleSpinBox* m_vonBox{nullptr};
+    QDoubleSpinBox* m_bisBox{nullptr};
+    void bereichAufBand();
     QSpinBox*     m_pointsBox{nullptr};
     QLabel*       m_powerLabel{nullptr};
     QLabel*       m_couplerLabel{nullptr};

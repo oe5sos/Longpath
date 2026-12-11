@@ -6561,6 +6561,10 @@ longpath_add_test(tst_callsign_cache)
 #    anti-resonance is NOT offered as something to trim towards --
 longpath_add_test(tst_antenna_sweep)
 
+# ── 2026-12-11 Sweep: VON/BIS im Fenster ─────────────────────────────────────
+# Felder auf Bandgrenzen beim Bandwechsel, Plan folgt ihnen, nie ueber das Band.
+longpath_add_test(tst_swr_sweep_bereich)
+
 # ── The window that stayed on the previous band ─────────────────────────────
 # A 40 m sweep defaulted the target to 7.100; the 20 m sweep that followed was
 # then labelled and tabulated as 40 m, and could not recover because the window
