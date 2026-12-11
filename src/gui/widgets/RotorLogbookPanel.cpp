@@ -2682,6 +2682,13 @@ std::pair<QString, QString> RotorLogbookPanel::qrzZeile(const QString& call) con
     return {stationText(*it), it->grid.trimmed().toUpper()};
 }
 
+void RotorLogbookPanel::setzeEigenenLocator(const QString& grid)
+{
+    const QString neu = grid.trimmed().toUpper();
+    if (neu.isEmpty() || neu == m_myGrid->text().trimmed().toUpper()) { return; }
+    m_myGrid->setText(neu);   // textChanged -> applyLocators -> StationGridSquare
+}
+
 QString RotorLogbookPanel::qrzFoto(const QString& call) const
 {
     const auto it = m_qrzCache.constFind(Callsigns::normalized(call));

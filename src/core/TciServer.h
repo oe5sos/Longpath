@@ -143,6 +143,9 @@ public:
     // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
     // (eine gekuerzte Adresse waere eine andere).
     void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
+    // Eigenen Locator setzen (`station_grid:<loc>;`, 2026-12-11): ins Rotor/Log-
+    // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
+    void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
 
     // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
     // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
@@ -642,6 +645,7 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    std::function<void(const QString&)> m_eigenerLocatorZiel;
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
     QByteArray m_exportDaten;

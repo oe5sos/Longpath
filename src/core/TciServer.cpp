@@ -4403,7 +4403,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Eigener Locator (2026-12-09) ───────────────────────────────────
         //
-        //     station_grid:;  -> station_grid:<locator>;   (leer = nicht gesetzt)
+        //     station_grid:;       -> station_grid:<locator>;   (leer = nicht gesetzt)
+        //     station_grid:<loc>;  -> setzt ihn (seit 2026-12-11), dann dieselbe Antwort
         //
         // Fuer den Globus der App (Rotor/Log ⚙ „Show the globe“): die Kugel
         // am Mac setzt HOME aus demselben Schluessel (RotorLogbookPanel::
@@ -4413,6 +4414,16 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             if (t.compare(QStringLiteral("station_grid"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("station_grid:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
+                // Setzen (2026-12-11): `station_grid:<loc>;` wie „Your
+                // locator…" im ⚙-Menue des Rotor/Log-Panels. Nur ein
+                // gueltiger Locator (4 oder 6 Zeichen); sonst bleibt der alte
+                // und die Antwort nennt ihn. Leer = nur abfragen, wie bisher.
+                const QString arg = t.section(QLatin1Char(':'), 1).trimmed().toUpper();
+                if (!arg.isEmpty() && (arg.size() == 4 || arg.size() == 6)
+                    && isValidGridSquare(arg)) {
+                    if (m_eigenerLocatorZiel) { m_eigenerLocatorZiel(arg); }
+                    else { AppSettings::instance().setValue(QStringLiteral("StationGridSquare"), arg); }
+                }
                 const QString g = TciFeld::sicher(AppSettings::instance()
                     .value(QStringLiteral("StationGridSquare"), QString{}).toString(), 10).toUpper();
                 session->sendQueue.push(TciSendQueue::Priority::Control,

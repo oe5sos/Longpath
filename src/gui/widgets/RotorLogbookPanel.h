@@ -245,6 +245,9 @@ public:
     // Die Foto-Adresse aus demselben Cache (TCI `log_qrz:`, viertes Feld,
     // 2026-12-09) -- nur https, wie StationPhoto sie annimmt; sonst leer.
     QString qrzFoto(const QString& call) const;
+    // Eigener Locator von aussen (TCI `station_grid:<loc>;`, 2026-12-11): wie
+    // „Your locator…" im ⚙-Menue -- ins Feld, applyLocators() merkt ihn.
+    void setzeEigenenLocator(const QString& grid);
 
 signals:
     void qsoLogged(const LogEntry& entry);

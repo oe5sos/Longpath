@@ -705,6 +705,10 @@ MainWindow::MainWindow(QWidget* parent)
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzFoto(ruf) : QString();
         });
+        m_tciServer->setEigenerLocatorZiel([this](const QString& grid) {
+            if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->setzeEigenenLocator(grid); }
+            else { AppSettings::instance().setValue(QStringLiteral("StationGridSquare"), grid); }
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,
