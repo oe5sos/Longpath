@@ -157,7 +157,7 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
     m_soloButton->setFixedHeight(18);
     m_soloButton->setStyleSheet(QStringLiteral(
         "QToolButton { color: %1; background: transparent; border: 1px solid %2; "
-        "border-radius: 6px; padding: 0 8px; font-size: 9px; }"
+        "border-radius: 6px; padding: 0 6px; font-size: 9px; }"
         "QToolButton:hover { color: %3; border-color: %4; }")
             .arg(QString::fromLatin1(Style::kTextSecondary),
                  QString::fromLatin1(Style::kBorderMuted), ink(),
