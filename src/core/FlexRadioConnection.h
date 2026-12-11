@@ -98,9 +98,16 @@
 //                 Vorgabescheibe, wenn keine da ist (portiert aus
 //                 RadioModel::createPanadapter / createDefaultSliceOnPan
 //                 und SliceRecreatePolicy, alle [@d58e2b8a]).
+//   2026-11-30 — Fremde Scheiben und Panadapter: der Besitzer
+//                 (`client_handle`) wird gemerkt, fremde liefern keine
+//                 Frequenz, und gehoeren alle Scheiben anderen, wird eine
+//                 eigene angelegt (aus RadioModel::handleSliceStatus und
+//                 dem `slice list`-Rueckruf, [@d58e2b8a]). Martin
+//                 Fischer (OE5SOS), KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include <QByteArray>
+#include <QHash>
 #include <QHostAddress>
 #include <QMap>
 #include <QObject>
@@ -559,8 +566,24 @@ public:
     QString radioVersion() const { return m_version; }
 
     // Letzte gelesene Frequenz je Scheibe, in Hz. Leer, solange die
-    // Maschine nichts gemeldet hat.
+    // Maschine nichts gemeldet hat. Nur eigene (oder noch unbekannte)
+    // Scheiben -- fremde stehen hier nie.
     QMap<int, double> sliceFrequenciesHz() const { return m_sliceFreqHz; }
+
+    // ── Fremde Scheiben (2026-11-30) ─────────────────────────────────
+    //
+    // Mit `sub slice all` meldet die Maschine die Scheiben und
+    // Panadapter ALLER angemeldeten Bediener. Wem eins gehoert, steht in
+    // `client_handle` -- nicht in jeder Meldung, darum wird es gemerkt.
+    // Am 29.11. uebernahm Longpath am Mac die Scheibe 0 der Server-
+    // Bruecke (iPhone-App): beide stellten dieselbe Scheibe.
+    //
+    // true = die Maschine hat gesagt, dass es einem ANDEREN gehoert.
+    // Unbekannt gilt als eigen (aeltere Maschinen nennen keinen
+    // Besitzer). Objektname wie in statusReceived: „slice 0",
+    // „display pan 0x40000000", „display waterfall 0x42000000".
+    bool gehoertAnderem(const QString& object) const;
+    bool istFremdeScheibe(int sliceId) const;
 
     void connectToRadio(const QHostAddress& address, quint16 port = FlexCommandWire::kPort);
     void disconnectFromRadio();
@@ -665,6 +688,11 @@ private:
     quint32    m_nextSeq{1};
     QString    m_version;
     QMap<int, double> m_sliceFreqHz;
+    // Besitzer je Objekt („slice 0", „display pan 0x40000000"),
+    // aus `client_handle`. Fehlt ein Eintrag, ist er unbekannt.
+    QHash<QString, quint32> m_besitzer;
+    void merkeBesitzer(const QString& object, const QMap<QString, QString>& kvs);
+    void entscheideUeberFremdeScheiben(const QList<int>& ids);
 
     QString m_guiClientId;
     QString m_stationName{QStringLiteral("Longpath")};
