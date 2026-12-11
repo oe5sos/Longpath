@@ -58,6 +58,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QShowEvent>
 #include <QComboBox>
 #include <QScreen>
 #include <QGuiApplication>
@@ -207,6 +208,17 @@ void LogbookWindow::closeEvent(QCloseEvent* event)
     // instead of Qt's default QDialog(parent) placement.
     saveGeometryState();
     QDialog::closeEvent(event);
+}
+
+void LogbookWindow::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    // Wer die Karte auch immer ausgeblendet hat (2026-12-11: Mitte leer,
+    // „zuerst hat es funktioniert") -- in Log und Browse gehoert sie da.
+    if (m_mapPanel && m_modus != ModusStats && !m_mapPanel->isVisibleTo(this)) {
+        m_mapPanel->show();
+        refreshMapPanel();
+    }
 }
 
 void LogbookWindow::moveEvent(QMoveEvent* event)

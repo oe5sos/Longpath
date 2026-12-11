@@ -115,6 +115,38 @@ private slots:
         QVERIFY2(getroffen == pfeil, "ueber dem Pfeil liegt etwas");
     }
 
+    // ── Die eingebettete Karte laesst sich nicht wegschliessen ───────
+    //
+    // OE5SOS 2026-12-11: „warum sehe ich hier keine 3d landkarte" --
+    // Mitte leer, „zuerst hat es funktioniert". Die Karte ist ein
+    // QDialog; Esc/Cmd+. (reject) oder close() blendeten sie aus, und
+    // nichts zeigte sie wieder.
+    void eingebettet_bleibt_sichtbar()
+    {
+        QTemporaryDir dir;
+        LogbookWindow w(writeAdif(QDir(dir.path())));
+        w.resize(1400, 760);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
+        QsoMapWindow* karte = w.mapPanelForTest();
+        QVERIFY(karte);
+        QTRY_VERIFY(karte->isVisible());
+
+        karte->reject();
+        QVERIFY2(karte->isVisible(), "reject() blendet die eingebettete Karte aus");
+        karte->accept();
+        QVERIFY2(karte->isVisible(), "accept() blendet die eingebettete Karte aus");
+        karte->close();
+        QVERIFY2(karte->isVisible(), "close() blendet die eingebettete Karte aus");
+
+        // Und wenn doch jemand hide() ruft: das naechste Zeigen holt sie.
+        karte->hide();
+        w.hide();
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
+        QTRY_VERIFY2(karte->isVisible(), "Zeigen des Logbuchs holt die Karte nicht zurueck");
+    }
+
     // ── Ein echter Mausklick oeffnet das eigene Kartenfenster ────────
     void mausklick_oeffnet_das_eigene_fenster()
     {

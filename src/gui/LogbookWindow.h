@@ -96,6 +96,7 @@ protected:
     // policy put it. Standard Qt idiom: capture on close, apply on
     // construction (see restoreGeometryState() call in the constructor).
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
     // 2026-08-31: closeEvent() alone only caught a CLEAN close. A crash
     // or force-quit between a drag/resize and the next clean close lost
