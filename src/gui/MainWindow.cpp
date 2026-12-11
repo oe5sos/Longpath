@@ -24,6 +24,9 @@
 //                 layout (contestPanels, contestLogbook) of a layout profile
 //                 instead of dropping it on capture. Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude Code.
+//   2026-12-11 -- Toast when a voice message over rigctld is refused by its
+//                 switch. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1008,6 +1011,15 @@ MainWindow::MainWindow(QWidget* parent)
     {
         auto& s = AppSettings::instance();
         m_rigctldServer = new RigctldServer(m_radioModel, this);
+        // F1 im Contestprogramm tut sonst stumm nichts (2026-12-11).
+        connect(m_rigctldServer, &RigctldServer::voiceMemRefused, this, [this]() {
+            if (m_shuttingDown) {
+                return;
+            }
+            showToast(QStringLiteral("A program asked for a voice message over rigctld, but that "
+                                     "is turned off (Setup → TCP/IP CAT → Allow voice messages)."),
+                      ToastSeverity::Warning, 6000);
+        });
 
         const bool enabled = s.value(QStringLiteral("RigctldEnabled"),
                                      QStringLiteral("False")).toString()

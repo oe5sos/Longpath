@@ -23,6 +23,18 @@
 //     the request then takes the same MOX path as every other transmit
 //     source, with BandPlanGuard still in front of it.
 //
+// Voice messages (2026-12-11): `\send_voice_mem <ch>` / `\stop_voice_mem`
+// play Longpath's voice keyer slot <ch> (1-based, as in Hamlib) -- the
+// contest program sends them for F1–F6 in SSB. They have their OWN
+// switch, `RigctldAllowVoiceMem` (on by default), read on every request:
+// the operator decided on 2026-11-01 that the contest program only READS
+// over rigctld ("Nein, nur lesen"), so the PTT gate stays shut, and on
+// 2026-12-11 asked for F1–F6 there to send the announcements ("Ja,
+// bauen"). A voice message is a key press of the operator routed over
+// rigctld, not a program keying the radio on its own -- and the voice
+// keyer's own guards (band plan, the TS-590's transverter/DRV checks)
+// still stand in front of the transmitter.
+//
 // AI tooling: Anthropic Claude Code.
 
 #pragma once
@@ -85,6 +97,10 @@ signals:
     /// nothing instead of guessing.
     void pttRefused();
 
+    /// A client asked for a voice message while RigctldAllowVoiceMem is
+    /// off -- same reason as pttRefused: say why F1 does nothing.
+    void voiceMemRefused();
+
 private slots:
     void onNewConnection();
     void onClientReadyRead();
@@ -105,6 +121,8 @@ private:
     QString handleGetSplitFreq();
     QString handleSetSplitFreq(const QStringList& args);
     QString handleGetLevel(const QStringList& args);
+    QString handleSendVoiceMem(const QStringList& args);
+    QString handleStopVoiceMem();
     QString dumpState() const;
 
     // Der Sendeversatz, den ein Client als „Split" bestellt, wird auf
@@ -122,6 +140,12 @@ private:
     QTcpServer  m_server;
     QList<QTcpSocket*> m_clients;
     bool        m_pttAllowed{false};
+
+public:
+    /// The voice keyer has ten slots; Hamlib counts channels from 1.
+    static constexpr int kVoiceMemChannels = 10;
+    /// The setting behind the voice-message switch, and its default.
+    static bool voiceMemAllowed();
 };
 
 }  // namespace Longpath

@@ -1140,10 +1140,27 @@ void CatTcpIpPage::buildUI()
         "stop of the server."));
     grid->addWidget(m_pttCheck, 3, 0, 1, 2);
 
+    // -- Voice messages (2026-12-11) --------------------------------------
+    // Ein eigener Schalter, nicht das Sendetor darueber: das bleibt fuer
+    // das Contestprogramm zu ("nur lesen", 2026-11-01), dessen F1–F6 in
+    // SSB aber die Ansagen schicken sollen. Der Server liest ihn bei
+    // jeder Anfrage selbst (RigctldServer::voiceMemAllowed).
+    m_voiceMemCheck = new QCheckBox(QStringLiteral("Allow voice messages over rigctld"), group);
+    m_voiceMemCheck->setStyleSheet(QString::fromLatin1(Style::kCheckBoxStyle));
+    m_voiceMemCheck->setChecked(
+        settings.value(QStringLiteral("RigctldAllowVoiceMem"),
+                       QStringLiteral("True")).toString() == QStringLiteral("True"));
+    m_voiceMemCheck->setToolTip(QStringLiteral(
+        "On: a client may play a voice keyer message (send_voice_mem 1–10) and "
+        "stop it -- the contest program does this for F1–F6 in SSB. The message "
+        "goes out the same way as F1 in Longpath, band-plan and radio checks "
+        "included. Independent of PTT above. Stopping is always allowed."));
+    grid->addWidget(m_voiceMemCheck, 4, 0, 1, 2);
+
     // -- Status ------------------------------------------------------------
     m_statusLabel = new QLabel(QStringLiteral("Status: stopped"), group);
     m_statusLabel->setStyleSheet(QString::fromLatin1(Style::kSecondaryLabelStyle));
-    grid->addWidget(m_statusLabel, 4, 0, 1, 2);
+    grid->addWidget(m_statusLabel, 5, 0, 1, 2);
 
     // -- Wo der Kenwood-Kanal steht ----------------------------------------
     // Nicht hier: seine Schalter sitzen im CAT-Applet (TCP + Pseudo-
@@ -1187,6 +1204,12 @@ void CatTcpIpPage::buildUI()
             QStringLiteral("RigctldAllowPtt"),
             on ? QStringLiteral("True") : QStringLiteral("False"));
         emit rigctldPttAllowedToggled(on);
+    });
+
+    connect(m_voiceMemCheck, &QCheckBox::toggled, this, [](bool on) {
+        AppSettings::instance().setValue(
+            QStringLiteral("RigctldAllowVoiceMem"),
+            on ? QStringLiteral("True") : QStringLiteral("False"));
     });
 
     // SetupPage legt im Konstruktor schon einen Stretch ans Ende des

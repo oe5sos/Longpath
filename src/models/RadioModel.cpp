@@ -47,6 +47,9 @@
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-11 -- sendVoiceMemory / stopVoiceMemory: the voice keyer over
+//                 rigctld for the contest program. Martin Fischer (OE5SOS),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -18182,6 +18185,28 @@ bool RadioModel::mox() const
         return m_moxController->isMox();
     }
     return m_transmitModel.isMox();
+}
+
+// Longpath-original (2026-12-11), see RigctldServer.h. The same path as
+// F1 in Longpath itself; a refusal is also shown, because the operator
+// pressed the key in the contest program and would otherwise see nothing.
+QString RadioModel::sendVoiceMemory(int channel)
+{
+    if (!m_voiceKeyerPlayer) {
+        return QStringLiteral("There is no voice keyer.");
+    }
+    const QString refusal = m_voiceKeyerPlayer->play(channel - 1);
+    if (!refusal.isEmpty()) {
+        emit m_voiceKeyerPlayer->notice(refusal);
+    }
+    return refusal;
+}
+
+void RadioModel::stopVoiceMemory()
+{
+    if (m_voiceKeyerPlayer) {
+        m_voiceKeyerPlayer->stop();
+    }
 }
 
 void RadioModel::setVfoHz(int rx, int chan, qint64 hz)
