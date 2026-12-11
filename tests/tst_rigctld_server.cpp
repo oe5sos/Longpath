@@ -18,7 +18,10 @@
 #include <QtTest/QtTest>
 #include <QtNetwork/QTcpSocket>
 
+#include "core/AppSettings.h"
 #include "core/RigctldServer.h"
+#include "core/audio/VoiceKeyer.h"
+#include "core/audio/VoiceKeyerPlayer.h"
 #include "core/WdspTypes.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -181,6 +184,79 @@ private slots:
         QVERIFY(mock.mox());
         QCOMPARE(s.handleLine(QStringLiteral("t")), QStringLiteral("1\n"));
         QCOMPARE(refused.count(), 1);         // no new refusal
+    }
+
+    // ── Voice messages (2026-12-11) ─────────────────────────────────────
+    //
+    // The contest program sends F1–F6 in SSB as `\\send_voice_mem <ch>`,
+    // Esc as `\\stop_voice_mem`. Their own switch, NOT the PTT gate: the
+    // operator keeps PTT over rigctld off ("nur lesen", 2026-11-01).
+
+    void voice_message_plays_with_the_ptt_gate_shut()
+    {
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"));
+        TestMockRadioModel mock;
+        RigctldServer s(&mock);
+        QVERIFY(!s.pttAllowed());
+        QCOMPARE(s.handleLine(QStringLiteral("\\send_voice_mem 1")), QStringLiteral("RPRT 0\n"));
+        QCOMPARE(s.handleLine(QStringLiteral("+\\send_voice_mem 6")), QStringLiteral("RPRT 0\n"));
+        QCOMPARE(mock.voiceMemChannels(), QList<int>({1, 6}));
+        QVERIFY(!mock.mox());                  // nothing on the PTT path
+        QCOMPARE(s.handleLine(QStringLiteral("\\stop_voice_mem")), QStringLiteral("RPRT 0\n"));
+        QCOMPARE(mock.voiceMemStops(), 1);
+    }
+
+    void voice_message_out_of_range_or_malformed_is_refused()
+    {
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"));
+        TestMockRadioModel mock;
+        RigctldServer s(&mock);
+        for (const char* zeile : {"\\send_voice_mem", "\\send_voice_mem 0", "\\send_voice_mem 11",
+                                  "\\send_voice_mem x"}) {
+            QCOMPARE(s.handleLine(QString::fromLatin1(zeile)), QStringLiteral("RPRT -1\n"));
+        }
+        QVERIFY(mock.voiceMemChannels().isEmpty());
+    }
+
+    void voice_message_refused_by_the_radio_says_so()
+    {
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"));
+        TestMockRadioModel mock;
+        mock.voiceMemRefusal = QStringLiteral("Voice message 2 is empty — record it first.");
+        RigctldServer s(&mock);
+        QCOMPARE(s.handleLine(QStringLiteral("\\send_voice_mem 2")), QStringLiteral("RPRT -9\n"));
+    }
+
+    void voice_message_switch_off_refuses_but_stop_still_works()
+    {
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("False"));
+        TestMockRadioModel mock;
+        RigctldServer s(&mock);
+        s.setPttAllowed(true);                 // the PTT gate does not open it
+        QSignalSpy refused(&s, &RigctldServer::voiceMemRefused);
+        QCOMPARE(s.handleLine(QStringLiteral("\\send_voice_mem 1")), QStringLiteral("RPRT -1\n"));
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(mock.voiceMemChannels().isEmpty());
+        QCOMPARE(s.handleLine(QStringLiteral("\\stop_voice_mem")), QStringLiteral("RPRT 0\n"));
+        QCOMPARE(mock.voiceMemStops(), 1);
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"));
+    }
+
+    // Through the real RadioModel: the method names must match what the
+    // server invokes, or the call silently goes nowhere.
+    void voice_message_reaches_the_real_voice_keyer()
+    {
+        AppSettings::instance().setValue(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"));
+        RadioModel radio;
+        RigctldServer s(&radio);
+        QVERIFY(radio.voiceKeyerPlayer() != nullptr);
+        QSignalSpy hinweis(radio.voiceKeyerPlayer(), &VoiceKeyerPlayer::notice);
+        radio.voiceKeyer().clearSlot(2);
+        QCOMPARE(s.handleLine(QStringLiteral("\\send_voice_mem 3")), QStringLiteral("RPRT -9\n"));
+        QCOMPARE(hinweis.count(), 1);
+        QVERIFY2(hinweis.first().first().toString().contains(QStringLiteral("Voice message 3")),
+                 qPrintable(hinweis.first().first().toString()));
+        QCOMPARE(s.handleLine(QStringLiteral("\\stop_voice_mem")), QStringLiteral("RPRT 0\n"));
     }
 
     void unkeying_works_even_with_the_gate_closed()
