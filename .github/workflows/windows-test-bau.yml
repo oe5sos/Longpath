@@ -1,0 +1,190 @@
+# Windows-Test-Bau (Longpath-original, 2026-12-12)
+#
+# Baut NUR den Windows-Installer eines Zweiges und legt ihn als Artefakt ab.
+# Keine Veroeffentlichung, kein Release, kein Tag, kein Updater-Eintrag:
+# der Lauf hat nur Leserechte auf das Repository.
+#
+# Wozu: release.yml baut immer alle drei Systeme und veroeffentlicht am Ende
+# öffentlich. Um einen noch ungetesteten Stand (Dock) am Windows-Rechner
+# auszuprobieren, bevor er in main und in eine Veroeffentlichung geht, braucht
+# es einen Bau ohne dieses Ende.
+#
+# Ausgeloest wird er nur durch einen Push auf einen Zweig `windows-test/...`.
+# Der Bauauftrag ist der von `build-windows` in release.yml, mit drei
+# Unterschieden: Version aus CMakeLists + Zweig-Hash (statt aus einem Tag),
+# kein ctest (Prueflaeufe stehen im Dock-Stand ohnehin auf dem Mac), und die
+# Artefakte leben sieben Tage.
+
+name: Windows Test-Bau
+
+on:
+  push:
+    branches: ['windows-test/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Version bestimmen
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=$(grep -oE 'project\(Longpath VERSION [0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | awk '{print $3}')
+          SHORT=$(git rev-parse --short=7 HEAD)
+          echo "version=${BASE}-test.${SHORT}" >> "$GITHUB_OUTPUT"
+          echo "numeric=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${BASE}-test.${SHORT}"
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtmultimedia qtserialport qtwebsockets qtshadertools qtimageformats'
+          cache: true
+
+      - name: Install Ninja and NSIS
+        run: |
+          choco install ninja -y
+          choco install nsis -y
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Set up DeepFilterNet3 library
+        shell: pwsh
+        run: pwsh -File setup-deepfilter.ps1
+
+      - name: Setup FFTW3
+        shell: pwsh
+        run: |
+          $fftw_dir = "third_party/fftw3"
+          New-Item -ItemType Directory -Force -Path "$fftw_dir/include", "$fftw_dir/lib", "$fftw_dir/bin"
+          Invoke-WebRequest -Uri "https://fftw.org/pub/fftw/fftw-3.3.5-dll64.zip" -OutFile fftw.zip
+          Expand-Archive -Path fftw.zip -DestinationPath fftw-tmp
+          Copy-Item fftw-tmp/fftw3.h "$fftw_dir/include/"
+          Copy-Item fftw-tmp/libfftw3-3.dll "$fftw_dir/bin/"
+          cd fftw-tmp
+          lib /def:libfftw3-3.def /out:fftw3.lib /machine:x64
+          cd ..
+          Copy-Item fftw-tmp/fftw3.lib "$fftw_dir/lib/"
+
+      - name: zlib via vcpkg
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install zlib:x64-windows-static-md
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLONGPATH_GPU_SPECTRUM=ON \
+            -DZLIB_ROOT="$VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md" \
+            -DZLIB_USE_STATIC_LIBS=ON
+
+      - name: Build
+        shell: bash
+        run: cmake --build build -j${NUMBER_OF_PROCESSORS}
+
+      - name: Deploy Qt
+        shell: pwsh
+        run: |
+          mkdir deploy
+          copy build\Longpath.exe deploy\
+          windeployqt deploy\Longpath.exe --release --no-translations --no-system-d3d-compiler
+          if (Test-Path "third_party\fftw3\bin\libfftw3-3.dll") {
+            copy third_party\fftw3\bin\libfftw3-3.dll deploy\
+          }
+          if (Test-Path "third_party\fftw3\bin\libfftw3f-3.dll") {
+            copy third_party\fftw3\bin\libfftw3f-3.dll deploy\
+          } else {
+            Write-Error "libfftw3f-3.dll missing from third_party\fftw3\bin\ — Windows artifact would ship broken"
+            exit 1
+          }
+          $dfnrDll = "third_party\deepfilter\lib\windows-x86_64\deepfilter.dll"
+          if (Test-Path $dfnrDll) {
+            Copy-Item $dfnrDll deploy\
+          } else {
+            Write-Error "deepfilter.dll missing from third_party\deepfilter\lib\windows-x86_64\ — Windows artifact would ship broken"
+            exit 1
+          }
+          $radeDll = "build\third_party\rade\src\rade.dll"
+          if (Test-Path $radeDll) {
+            Copy-Item $radeDll deploy\
+          } else {
+            Write-Error "rade.dll missing from build\third_party\rade\src\ (Windows artifact would ship broken)"
+            exit 1
+          }
+          Copy-Item -Recurse packaging\third-party-licenses deploy\licenses
+          Copy-Item LICENSE deploy\licenses\
+          Copy-Item LICENSE-DUAL-LICENSING deploy\licenses\
+          New-Item -ItemType Directory -Force -Path deploy\licenses\deepfilter | Out-Null
+          Copy-Item third_party\deepfilter\LICENSE        deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\LICENSE-APACHE deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\LICENSE-MIT    deploy\licenses\deepfilter\
+          Copy-Item third_party\deepfilter\COMMIT         deploy\licenses\deepfilter\
+          New-Item -ItemType Directory -Force -Path deploy\licenses\rnnoise | Out-Null
+          Copy-Item third_party\rnnoise\LICENSE           deploy\licenses\rnnoise\
+          New-Item -ItemType Directory -Force -Path deploy\models\rnnoise | Out-Null
+          Copy-Item third_party\rnnoise\models\Default_large.bin deploy\models\rnnoise\
+          Copy-Item third_party\rnnoise\models\Default_small.bin deploy\models\rnnoise\
+          New-Item -ItemType Directory -Force -Path deploy\models\dfnet3 | Out-Null
+          Copy-Item third_party\deepfilter\models\DeepFilterNet3_onnx.tar.gz deploy\models\dfnet3\
+          New-Item -ItemType Directory -Force -Path deploy\models\nnr | Out-Null
+          Copy-Item third_party\wdsp\models\wdsp_nnr_0.bin deploy\models\nnr\
+          Copy-Item third_party\wdsp\models\wdsp_nnr_1.bin deploy\models\nnr\
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          $name = "Longpath-${{ steps.meta.outputs.version }}-Windows-x64-portable.zip"
+          Compress-Archive -Path deploy\* -DestinationPath $name
+
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $versionNumeric = "${{ steps.meta.outputs.numeric }}"
+          $deploy  = (Resolve-Path deploy).Path
+          $repoRoot = (Resolve-Path .).Path
+          $outfile  = Join-Path $repoRoot "Longpath-$version-Windows-x64-setup.exe"
+          & "C:\Program Files (x86)\NSIS\makensis.exe" `
+              /DNSDR_VERSION=$version `
+              /DNSDR_VERSION_NUMERIC=$versionNumeric `
+              /DNSDR_DEPLOYDIR=$deploy `
+              /DNSDR_OUTFILE=$outfile `
+              scripts\windows\installer.nsi
+          if (-not (Test-Path $outfile)) {
+            Write-Error "NSIS did not produce $outfile"
+            exit 1
+          }
+          Get-Item $outfile
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-test
+          path: |
+            Longpath-*.zip
+            Longpath-*-setup.exe
+          retention-days: 7
