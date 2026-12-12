@@ -3627,7 +3627,13 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                               + (QsoConfirmation::isConfirmed(e) ? QStringLiteral(":1") : QStringLiteral(":0"))
                               // 6. Feld: Betriebsart -- fuer „FT8 only" der Locator-Jagd
                               // (LocatorMosaik::baue zaehlt dann nur FT8).
-                              + QLatin1Char(':') + rein(e.mode.trimmed().toUpper());
+                              // Wie QsoMapWindow::anzeigeModus: FT4 statt MFSK, aber SSB statt USB/LSB
+                              // -- fuer den Betriebsart-Filter der Karte (2026-12-12).
+                              + QLatin1Char(':') + rein([&e]() {
+                                    const QString sub = e.submode.trimmed().toUpper();
+                                    return (!sub.isEmpty() && sub != QLatin1String("USB") && sub != QLatin1String("LSB"))
+                                               ? sub : e.mode.trimmed().toUpper();
+                                }());
                 }
                 antwort(QStringLiteral("log_karte_ist:%1,%2,%3;")
                             .arg(alle.size()).arg(ohne).arg(punkte.join(QLatin1Char('|'))));

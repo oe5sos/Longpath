@@ -369,13 +369,22 @@ private slots:
             QVERIFY(LogbookDatei::anhaengen(w));
         }
         QVERIFY(LogbookDatei::anhaengen(neu("XX9X", "ZZ99", 4)));   // kein Locator
+        {
+            Longpath::LogEntry f = neu("JA1ZZZ", "PM95", 5);   // FT4 steht im ADIF als MFSK + SUBMODE
+            f.mode = QStringLiteral("MFSK"); f.submode = QStringLiteral("FT4");
+            QVERIFY(LogbookDatei::anhaengen(f));
+            Longpath::LogEntry u = neu("G4AAA", "IO91", 6);    // USB bleibt SSB
+            u.submode = QStringLiteral("USB");
+            QVERIFY(LogbookDatei::anhaengen(u));
+        }
         TciServer server(nullptr);
         QWebSocket client;
         QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
         client.sendTextMessage(QStringLiteral("log_karte;"));
         QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
         QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
-                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203:1:SSB|JN88EE:OE1AAA:20m:20261201:0:SSB;"));
+                 QStringLiteral("log_karte_ist:6,2,IO91:G4AAA:20m:20261206:0:SSB|PM95:JA1ZZZ:20m:20261205:0:FT4|"
+                                "FN31PR:W1AW:20m:20261203:1:SSB|JN88EE:OE1AAA:20m:20261201:0:SSB;"));
     }
 
     /// sat_sicht (2026-12-12): Satelliten fuer die QSO Map der App,
