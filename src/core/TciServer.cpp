@@ -24,6 +24,7 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include "TciServer.h"
+#include "QsoConfirmation.h"
 #include "core/TransverterSetup.h"
 #include "TciClientSession.h"
 #include "TciProtocol.h"
@@ -3620,7 +3621,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     punkte << loc.toUpper() + QLatin1Char(':') + rein(e.call) + QLatin1Char(':')
                               + rein(e.band) + QLatin1Char(':')
                               + (e.timeOn.isValid() ? e.timeOn.toUTC().toString(QStringLiteral("yyyyMMdd"))
-                                                    : QString());
+                                                    : QString())
+                              // 5. Feld: bestaetigt (QSL, LoTW oder eQSL) -- fuer das
+                              // Gitter wie LocatorMosaik::baue (2026-12-12).
+                              + (QsoConfirmation::isConfirmed(e) ? QStringLiteral(":1") : QStringLiteral(":0"));
                 }
                 antwort(QStringLiteral("log_karte_ist:%1,%2,%3;")
                             .arg(alle.size()).arg(ohne).arg(punkte.join(QLatin1Char('|'))));

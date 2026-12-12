@@ -363,7 +363,11 @@ private slots:
         };
         QVERIFY(LogbookDatei::anhaengen(neu("OE1AAA", "JN88ee", 1)));
         QVERIFY(LogbookDatei::anhaengen(neu("DL2BBB", "", 2)));
-        QVERIFY(LogbookDatei::anhaengen(neu("W1AW", "FN31pr", 3)));
+        {
+            Longpath::LogEntry w = neu("W1AW", "FN31pr", 3);
+            w.extras.append({QStringLiteral("LOTW_QSL_RCVD"), QStringLiteral("Y")});   // bestaetigt
+            QVERIFY(LogbookDatei::anhaengen(w));
+        }
         QVERIFY(LogbookDatei::anhaengen(neu("XX9X", "ZZ99", 4)));   // kein Locator
         TciServer server(nullptr);
         QWebSocket client;
@@ -371,7 +375,7 @@ private slots:
         client.sendTextMessage(QStringLiteral("log_karte;"));
         QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
         QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
-                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203|JN88EE:OE1AAA:20m:20261201;"));
+                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203:1|JN88EE:OE1AAA:20m:20261201:0;"));
     }
 
     /// log_profil (2026-12-12): das Hoehenprofil eines 2-m-QSOs, Hoehen
