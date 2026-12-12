@@ -327,6 +327,8 @@ struct TciClientSession {
     // FT8-Funde fuer die App (2026-12-08): `ft8_fund:1;` meldet an, dann
     // kommt jede Dekodierung als eigene Zeile -- wie die Fundliste am Mac.
     bool ft8FundAbo{false};
+    // Kiwi-Streifen fuer die App (2026-12-12): `kiwi_wf:1;` -> Liste und Zeilen.
+    bool kiwiWfAbo{false};
 
     // From Thetis handleTxSensorsEnable (TCIServer.cs:4460-4469 [v2.10.3.13]).
     bool txSensorsEnabled{false};

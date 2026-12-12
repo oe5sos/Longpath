@@ -2799,6 +2799,111 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
     }
 }
 
+// ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────
+//
+//     kiwi_wf:1;   -> Liste (siehe unten), dann jede Zeile jedes Streifens
+//     kiwi_wf:0;   -> abbestellen
+//     kiwi_strips:;  -> nur die Liste
+//
+// Liste: je Streifen  kiwi_strip:<nr>,<id>,<name>,<lowHz>,<highHz>,<ton 0/1>,
+//        <an 0/1>,<eigen 0/1>;   dann als Schluss  kiwi_strips:<anzahl>;
+// Zeile: kiwi_wf:<id>,<lowHz>,<highHz>,<base64 von 256 Bytes, dBm+200>;
+//
+// Bedienung wie die Knoepfe des Streifens am Mac (nichts davon sendet):
+//     kiwi_sound:<id>,1|0;  kiwi_solo:<id>;  kiwi_power:<id>,1|0;
+//     kiwi_zoom:<id>,+1|-1;
+//  -> kiwi_ok:<befehl>,<id>;  oder  kiwi_err:<befehl>,<id>,<grund>;
+//     danach die Liste neu an alle Abonnenten.
+QString TciServer::kiwiZeileRahmen(const QString& id, const QVector<float>& binsDbm,
+                                   double lowHz, double highHz)
+{
+    QByteArray werte(kKiwiWerte, char(0));
+    const int n = binsDbm.size();
+    if (n > 0) {
+        for (int i = 0; i < kKiwiWerte; ++i) {
+            // Maximum je Abschnitt: ein schmales Signal darf nicht verschwinden.
+            int a = int(qint64(i) * n / kKiwiWerte);
+            int b = int(qint64(i + 1) * n / kKiwiWerte);
+            if (b <= a) { b = a + 1; }
+            float m = -1000.0f;
+            for (int k = a; k < b && k < n; ++k) { m = std::max(m, binsDbm[k]); }
+            const int byte = std::clamp(int(std::lround(m)) + 200, 0, 255);
+            werte[i] = char(uchar(byte));
+        }
+    }
+    return QStringLiteral("kiwi_wf:%1,%2,%3,%4;")
+        .arg(TciFeld::sicher(id),
+             QString::number(qint64(std::llround(lowHz))),
+             QString::number(qint64(std::llround(highHz))),
+             QString::fromLatin1(werte.toBase64()));
+}
+
+void TciServer::kiwiZeile(const QString& id, const QVector<float>& binsDbm,
+                          double lowHz, double highHz)
+{
+    if (highHz > lowHz) {
+        const auto alt = m_kiwiBereich.value(id, qMakePair(0.0, 0.0));
+        m_kiwiBereich.insert(id, qMakePair(lowHz, highHz));
+        // Neuer Bereich (Zoom): die Liste nennt ihn.
+        if (std::abs(alt.second - alt.first - (highHz - lowHz)) > 1.0) { kiwiStreifenGeaendert(); }
+    }
+    bool jemand = false;
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        if (it.value()->kiwiWfAbo && it.value()->authenticated) { jemand = true; break; }
+    }
+    if (!jemand || binsDbm.isEmpty()) { return; }
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    const qint64 zuletzt = m_kiwiLetzteZeileMs.value(id, 0);
+    if (jetzt - zuletzt < kKiwiZeileMs) { return; }
+    m_kiwiLetzteZeileMs.insert(id, jetzt);
+    const QString rahmen = kiwiZeileRahmen(id, binsDbm, lowHz, highHz);
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->kiwiWfAbo || !session->authenticated) { continue; }
+        // Zeilen sind ersetzbar: ein voller Puffer verliert lieber eine.
+        session->sendQueue.push(TciSendQueue::Priority::Control, rahmen);
+    }
+}
+
+void TciServer::kiwiStreifenGeaendert()
+{
+    if (!m_kiwiListeTimer) {
+        m_kiwiListeTimer = new QTimer(this);
+        m_kiwiListeTimer->setSingleShot(true);
+        m_kiwiListeTimer->setInterval(200);
+        connect(m_kiwiListeTimer, &QTimer::timeout, this, [this]() { kiwiListeSenden(nullptr); });
+    }
+    if (!m_kiwiListeTimer->isActive()) { m_kiwiListeTimer->start(); }
+}
+
+void TciServer::kiwiListeSenden(TciClientSession* nur)
+{
+    QStringList rahmen;
+    const QVector<KiwiStreifen> liste = m_kiwiStreifenQuelle ? m_kiwiStreifenQuelle()
+                                                             : QVector<KiwiStreifen>{};
+    int nr = 0;
+    for (const KiwiStreifen& k : liste) {
+        const auto b = m_kiwiBereich.value(k.id, qMakePair(0.0, 0.0));
+        rahmen << QStringLiteral("kiwi_strip:%1,%2,%3,%4,%5,%6,%7,%8;")
+            .arg(QString::number(nr++), TciFeld::sicher(k.id), TciFeld::sicher(k.name),
+                 QString::number(qint64(std::llround(b.first))),
+                 QString::number(qint64(std::llround(b.second))),
+                 k.ton ? QStringLiteral("1") : QStringLiteral("0"),
+                 k.an ? QStringLiteral("1") : QStringLiteral("0"),
+                 k.eigen ? QStringLiteral("1") : QStringLiteral("0"));
+    }
+    rahmen << QStringLiteral("kiwi_strips:%1;").arg(liste.size());
+    const auto schicke = [&rahmen](TciClientSession* s) {
+        for (const QString& r : std::as_const(rahmen)) {
+            s->sendQueue.push(TciSendQueue::Priority::Control, r);
+        }
+    };
+    if (nur) { schicke(nur); return; }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        if (it.value()->kiwiWfAbo && it.value()->authenticated) { schicke(it.value().get()); }
+    }
+}
+
 int TciServer::totalResamplerInstances() const
 {
     int total = 0;
@@ -4397,6 +4502,64 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
                         .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
                         .arg(rxlDb, antSicht));
+                return;
+            }
+        }
+
+        // ── Kiwi-Wasserfallstreifen (2026-12-12) ──────────────────────────
+        //
+        // Siehe TciServer::kiwiZeileRahmen. Abo/Liste nur lesen; die
+        // Knoepfe tun, was die Knoepfe am Streifen tun -- nichts davon sendet.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("kiwi_wf") || kopf == QStringLiteral("kiwi_strips")
+                || kopf == QStringLiteral("kiwi_sound") || kopf == QStringLiteral("kiwi_solo")
+                || kopf == QStringLiteral("kiwi_power") || kopf == QStringLiteral("kiwi_zoom")) {
+                if (!session->authenticated) { return; }
+                const QStringList teile = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const QString id = teile.value(0).trimmed();
+                if (kopf == QStringLiteral("kiwi_wf")) {
+                    session->kiwiWfAbo = id != QStringLiteral("0");
+                    if (session->kiwiWfAbo) { kiwiListeSenden(session.get()); }
+                    return;
+                }
+                if (kopf == QStringLiteral("kiwi_strips")) {
+                    kiwiListeSenden(session.get());
+                    return;
+                }
+                const QString befehl = kopf.mid(5);
+                const QString w = teile.value(1).trimmed();
+                int wert = 0;
+                if (befehl == QStringLiteral("zoom")) {
+                    wert = (w == QStringLiteral("+1") || w == QStringLiteral("1")
+                            || w == QStringLiteral("in")) ? 1
+                         : (w == QStringLiteral("-1") || w == QStringLiteral("out")) ? -1 : 0;
+                } else if (befehl != QStringLiteral("solo")) {
+                    wert = (w == QStringLiteral("1") || w.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0
+                            || w.compare(QStringLiteral("on"), Qt::CaseInsensitive) == 0) ? 1
+                         : (w == QStringLiteral("0") || w.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0
+                            || w.compare(QStringLiteral("off"), Qt::CaseInsensitive) == 0) ? 0 : -1;
+                }
+                QString grund;
+                if (id.isEmpty()) { grund = QStringLiteral("kein Kiwi"); }
+                else if (befehl == QStringLiteral("zoom") ? wert == 0 : wert < 0) { grund = QStringLiteral("falscher Wert"); }
+                else if (!m_kiwiStreifenZiel) { grund = QStringLiteral("keine Kiwis"); }
+                else {
+                    bool bekannt = false;
+                    if (m_kiwiStreifenQuelle) {
+                        for (const KiwiStreifen& k : m_kiwiStreifenQuelle()) {
+                            if (k.id == id) { bekannt = true; break; }
+                        }
+                    }
+                    grund = bekannt ? m_kiwiStreifenZiel(befehl, id, wert)
+                                    : QStringLiteral("kein solcher Streifen");
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, grund.isEmpty()
+                    ? QStringLiteral("kiwi_ok:%1,%2;").arg(befehl, TciFeld::sicher(id))
+                    : QStringLiteral("kiwi_err:%1,%2,%3;").arg(befehl, TciFeld::sicher(id),
+                                                               TciFeld::sicher(grund, 200)));
+                if (grund.isEmpty()) { kiwiStreifenGeaendert(); }
                 return;
             }
         }

@@ -48,6 +48,9 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#ifdef HAVE_WEBSOCKETS
+#include "core/TciServer.h"
+#endif
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -909,6 +912,10 @@ void MainWindow::setKiwiVolumeDb(const QString& profileId, int db)
 
 void MainWindow::refreshKiwiSoundButtons()
 {
+#ifdef HAVE_WEBSOCKETS
+    // Ton und Strom auch in der App nachziehen (zusammengefasst, 200 ms).
+    if (m_tciServer) { m_tciServer->kiwiStreifenGeaendert(); }
+#endif
     // Ton ein an einem schon laufenden Kiwi aendert keinen Zustand.
     noteKiwiHeardWhileMuted();
     // Ein/Aus-Knopf jedes Streifens nach dem Manager richten (auch nach Trennung von aussen).
@@ -1652,6 +1659,96 @@ void MainWindow::stopKiwiGroupRecording(const QString& profileId)
     m_kiwiGroupRecordings.remove(profileId);
     rec->deleteLater();
     refreshKiwiHearingDialog();
+}
+
+} // namespace Longpath
+
+namespace Longpath {
+
+// ── Kiwi-Streifen an die App (TCI, 2026-12-12) ───────────────────────────
+//
+// Dieselben Streifen wie am Mac: jeder im Fenster KIWI WATERFALLS und der
+// von „Mein Signal am Kiwi“ unter dem Panadapter. Die Knoepfe der App gehen
+// genau die Wege der Knoepfe hier (setKiwiSound, soloKiwiStrip, Ein/Aus,
+// zoomKiwiStrip) -- dieselben Sperren, nichts davon sendet.
+QVector<QString> MainWindow::kiwiTciStreifenIds() const
+{
+    QVector<QString> ids;
+    if (!m_kiwiSdrManager) { return ids; }
+    for (const KiwiSdrAntennaProfile& pr : m_kiwiSdrManager->profiles()) {
+        const bool eigen = m_kiwiOwnSignalOn && pr.id == m_kiwiOwnProfileId;
+        const bool imFenster = m_kiwiWaterfallPanel
+                               && m_kiwiWaterfallPanel->stripForTest(pr.id) != nullptr;
+        if (eigen || imFenster) { ids << pr.id; }
+    }
+    return ids;
+}
+
+void MainWindow::wireKiwiTci()
+{
+#ifdef HAVE_WEBSOCKETS
+    if (!m_tciServer || !m_kiwiSdrManager) { return; }
+    m_tciServer->setKiwiStreifenQuelle([this]() {
+        QVector<TciServer::KiwiStreifen> liste;
+        for (const QString& id : kiwiTciStreifenIds()) {
+            TciServer::KiwiStreifen k;
+            k.id = id;
+            k.name = m_kiwiSdrManager->displayName(id);
+            k.ton = kiwiSoundWanted(id);
+            k.an = m_kiwiSdrManager->isProfilePowered(id);
+            k.eigen = m_kiwiOwnSignalOn && id == m_kiwiOwnProfileId;
+            liste << k;
+        }
+        return liste;
+    });
+    m_tciServer->setKiwiStreifenZiel([this](const QString& befehl, const QString& id, int wert) -> QString {
+        if (!m_kiwiSdrManager->hasProfile(id)) { return QStringLiteral("kein solcher Kiwi"); }
+        if (befehl == QStringLiteral("sound")) {
+            if (wert && !m_kiwiSdrManager->isProfilePowered(id)) { return QStringLiteral("erst einschalten"); }
+            setKiwiSound(id, wert != 0);
+            refreshKiwiSoundButtons();
+            return {};
+        }
+        if (befehl == QStringLiteral("solo")) {
+            if (!m_kiwiSdrManager->isProfilePowered(id)) { return QStringLiteral("erst einschalten"); }
+            soloKiwiStrip(id);
+            return {};
+        }
+        if (befehl == QStringLiteral("power")) {
+            // Wie der ⏻-Knopf am Streifen: Aus trennt und nimmt den Ton weg.
+            if (!wert) { setKiwiSound(id, false); }
+            m_kiwiSdrManager->setProfilePowered(id, wert != 0);
+            refreshKiwiSoundButtons();
+            return {};
+        }
+        if (befehl == QStringLiteral("zoom")) {
+            zoomKiwiStrip(id, wert);
+            return {};
+        }
+        return QStringLiteral("unbekannt");
+    });
+    connect(m_kiwiSdrManager, &KiwiSdrManager::waterfallRowReady, this,
+            [this](const QString& id, const QString&, const QVector<float>& bins,
+                   double lowMhz, double highMhz, quint32) {
+        if (!m_tciServer) { return; }
+        const bool eigen = m_kiwiOwnSignalOn && id == m_kiwiOwnProfileId;
+        if (!eigen && !(m_kiwiWaterfallPanel && m_kiwiWaterfallPanel->stripForTest(id))) { return; }
+        m_tciServer->kiwiZeile(id, bins, lowMhz * 1.0e6, highMhz * 1.0e6);
+    });
+    const auto geaendert = [this]() { if (m_tciServer) { m_tciServer->kiwiStreifenGeaendert(); } };
+    connect(m_kiwiSdrManager, &KiwiSdrManager::profilesChanged, this, geaendert, Qt::QueuedConnection);
+    connect(m_kiwiSdrManager, &KiwiSdrManager::waterfallPreviewEnabledChanged, this,
+            geaendert, Qt::QueuedConnection);
+    connect(m_kiwiSdrManager, &KiwiSdrManager::profileStateChanged, this,
+            geaendert, Qt::QueuedConnection);
+    connect(m_kiwiSdrManager, &KiwiSdrManager::sliceAssignmentChanged, this,
+            geaendert, Qt::QueuedConnection);
+    // „Mein Signal" ein/aus: der Streifen unter dem Panadapter kommt/geht.
+    if (m_kiwiSdrApplet) {
+        connect(m_kiwiSdrApplet, &KiwiSdrApplet::ownSignalToggled, this,
+                geaendert, Qt::QueuedConnection);
+    }
+#endif
 }
 
 } // namespace Longpath

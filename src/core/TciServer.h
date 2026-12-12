@@ -147,6 +147,36 @@ public:
     // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
     void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
 
+    // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ───────────────
+    //
+    // Dieselben Streifen wie am Mac (KIWI WATERFALLS und „Mein Signal am
+    // Kiwi“ unter dem Panadapter), mit derselben Bedienung ohne Senden:
+    // Sound, Solo, ⏻, Zoom ±. Der Server kennt die Oberflaeche nicht:
+    // MainWindow setzt Quelle und Ziel und reicht die Zeilen herein.
+    struct KiwiStreifen {
+        QString id;
+        QString name;
+        bool ton{false};     // zu hoeren (Sound eingerastet)
+        bool an{true};       // ⏻ ein
+        bool eigen{false};   // der Kiwi von „Mein Signal“
+    };
+    void setKiwiStreifenQuelle(std::function<QVector<KiwiStreifen>()> quelle) { m_kiwiStreifenQuelle = std::move(quelle); }
+    // befehl: "sound" (wert 0/1), "solo", "power" (0/1), "zoom" (+1/-1).
+    // Rueckgabe leer = ausgefuehrt, sonst der Grund der Ablehnung.
+    void setKiwiStreifenZiel(std::function<QString(const QString&, const QString&, int)> ziel) { m_kiwiStreifenZiel = std::move(ziel); }
+    // Eine Wasserfallzeile vom Manager. Geht gedrosselt (kKiwiZeileMs je
+    // Profil) an die Sitzungen mit `kiwi_wf:1;`; ohne Abo kostet sie nichts.
+    void kiwiZeile(const QString& id, const QVector<float>& binsDbm, double lowHz, double highHz);
+    // Liste, Ton oder Strom haben sich geaendert: alle Abonnenten bekommen
+    // die Liste neu (zusammengefasst, hoechstens alle 200 ms).
+    void kiwiStreifenGeaendert();
+    static constexpr int kKiwiZeileMs = 250;   // 4 Zeilen/s wie am Mac (normal)
+    static constexpr int kKiwiWerte = 256;
+    // Eine Zeile auf kKiwiWerte Werte (Maximum je Abschnitt), je Wert ein
+    // Byte: dBm + 200 (0..255), als Base64.
+    static QString kiwiZeileRahmen(const QString& id, const QVector<float>& binsDbm,
+                                   double lowHz, double highHz);
+
     // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
     // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
     // 1 = Signal Max Bin, 2 = Rauschflur, 3 = RADE-SNR in dB (seit
@@ -646,6 +676,12 @@ private:
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
     std::function<void(const QString&)> m_eigenerLocatorZiel;
+    std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
+    std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;
+    QHash<QString, qint64> m_kiwiLetzteZeileMs;   // Drossel je Profil
+    QHash<QString, QPair<double, double>> m_kiwiBereich;   // letzter low/high je Profil
+    QTimer* m_kiwiListeTimer{nullptr};
+    void kiwiListeSenden(TciClientSession* nur);
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
     QByteArray m_exportDaten;

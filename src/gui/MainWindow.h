@@ -1813,6 +1813,9 @@ private:
     void syncKiwiSdrTransmitMute();
     // Mein Signal am Kiwi (Entwurf C) -- MainWindow_KiwiOwnSignal.cpp.
     void wireKiwiOwnSignal();
+    // Kiwi-Streifen an die App ueber TCI (2026-12-12) -- MainWindow_KiwiGroup.cpp.
+    void wireKiwiTci();
+    QVector<QString> kiwiTciStreifenIds() const;
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
     void setKiwiProfileRate(const QString& profileId, int rate);

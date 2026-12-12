@@ -2396,6 +2396,11 @@ longpath_add_test(tst_tci_feld)
 #   Auskunft als "0 Grad", und eine unbrauchbare Peilung dreht NICHT nach
 #   Norden.
 longpath_add_test(tst_tci_rotor)
+# ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────────
+# tst_tci_kiwi: kiwi_wf:1; liefert die Liste und gedrosselte Zeilen (256 Werte,
+#   dBm+200, Maximum je Abschnitt); Sound/Solo/⏻/Zoom gehen ans Ziel, Unbekanntes
+#   und falsche Werte werden mit Grund abgelehnt; ohne Anmeldung kein Wort.
+longpath_add_test(tst_tci_kiwi)
 # ── Speicherkanaele fuer die App (2026-11-30) ────────────────────────────────
 # tst_tci_speicher: `memory_list:` aus RadioModel::memories() (Hz, Name ohne
 #   Komma), `memory_recall:` stellt die aktive Scheibe um, Sperre und
