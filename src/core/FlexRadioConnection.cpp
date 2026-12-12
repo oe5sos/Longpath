@@ -946,6 +946,27 @@ void FlexRadioConnection::processLine(const QString& line)
         merkeBesitzer(msg.object, msg.kvs);
         emit statusReceived(msg.object, msg.kvs);
 
+        // From AetherSDR RadioModel.cpp:8283-8288 + FlexBackend.cpp:1177-1209
+        // [@d58e2b8a] — "profile tx list=Default^Default FHM-1^…" bzw.
+        // "profile tx current=Default FHM-1"; Werte mit Leerzeichen.
+        {
+            const int pipe = msg.raw.indexOf('|');
+            const QString rumpf = pipe >= 0 ? msg.raw.mid(pipe + 1).trimmed() : QString();
+            if (rumpf.startsWith(QLatin1String("profile tx "))) {
+                const QString rest = rumpf.mid(11);
+                const int eq = rest.indexOf('=');
+                if (eq > 0) {
+                    const QString key = rest.left(eq).trimmed();
+                    const QString val = rest.mid(eq + 1).trimmed();
+                    if (key == QLatin1String("list")) {
+                        emit txProfileListReceived(val.split('^', Qt::SkipEmptyParts));
+                    } else if (key == QLatin1String("current")) {
+                        emit txProfileCurrentReceived(val);
+                    }
+                }
+            }
+        }
+
         const int sliceId = FlexCommandWire::sliceIdFromObject(msg.object);
         if (sliceId >= 0 && istFremdeScheibe(sliceId)) {
             // Die Scheibe eines anderen Bedieners stellt keinen VFO.
@@ -1080,6 +1101,9 @@ void FlexRadioConnection::onGuiClientAccepted(const QString& body)
     // steht dort in derselben Reihe wie `sub slice all` und
     // `sub meter all`.
     sendCommand(QStringLiteral("sub tx all"));
+    // 2026-12-12: TX-Profile wie AetherSDR RadioModel::refreshProfiles
+    // [@d58e2b8a] — Liste und aktuelles Profil.
+    sendCommand(QStringLiteral("profile tx info"));
 
     // ── Die Vorverzerrung der Maschine bestellen (2026-11-01) ───────
     //

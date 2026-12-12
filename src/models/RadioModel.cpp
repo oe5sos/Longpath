@@ -7396,6 +7396,18 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
+        // 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen".
+        connect(m_flexConnection, &FlexRadioConnection::txProfileListReceived,
+                this, [this](const QStringList& namen) {
+            m_flexTxProfile = namen;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+        connect(m_flexConnection, &FlexRadioConnection::txProfileCurrentReceived,
+                this, [this](const QString& name) {
+            m_flexTxProfilAktiv = name;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+
         // ── Die Lauschscheibe (2026-11-19) ─────────────────────────
         //
         // FT8 auf einem zweiten Band. Sie spricht ueber DENSELBEN
@@ -7899,6 +7911,11 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
 
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
+            if (!m_flexTxProfile.isEmpty() || !m_flexTxProfilAktiv.isEmpty()) {
+                m_flexTxProfile.clear();
+                m_flexTxProfilAktiv.clear();
+                emit flexTxProfileGeaendert({}, {});
+            }
             // Der Kanal ist weg: nichts mehr senden, nur vergessen.
             // Wurde dabei gesendet, merken: das Ende ging nicht mehr hinaus.
             if (!m_connection
@@ -9695,16 +9712,21 @@ void RadioModel::startFlexStreams()
                 // Ruecklauf (32,9 / 19,9 dBm) rund 1,5 ergaben. Kamen beide
                 // Leistungen in DIESEM Paket, gilt die Rechnung daraus und
                 // nicht der Geraetewert; der gilt nur, wo sie fehlt.
-                if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
+                //
+                // 2026-12-12, Betreiber: „aether auf 10 meter mit 2, hier
+                // 1,6". AetherSDR (MeterModel m_swrIdx) und SmartSDR
+                // zeigen den Geraetewert TX:SWR; die Rechnung aus den
+                // dBm-Werten lag darunter (10:00:00 Geraet 2,547, aus
+                // 28,695 / 17,969 dBm gerechnet 1,82). Jetzt gilt der
+                // Geraetewert wie dort. Gerechnet wird nur, wo die
+                // Maschine im selben Paket 1,00 meldet (ihr Platzhalter,
+                // siehe 2026-12-06) -- und ein Paket ganz ohne SWR setzt
+                // nichts, damit die Anzeige nicht zwischen zwei Quellen
+                // springt (2026-10-31).
+                if (swrGeraet && *swrGeraet <= 1.01 && fwdW && refW
+                    && *fwdW > 0.01 && *refW >= 0.0) {
                     const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
                     swrGeraet = (1.0 + gamma) / (1.0 - gamma);
-                    m_flexSwrGerechnet = swrGeraet;
-                } else if (swrGeraet && m_flexSwrGerechnet
-                           && *swrGeraet <= *m_flexSwrGerechnet) {
-                    // 2026-12-07: sonst wechselte die Anzeige zwischen
-                    // Rechnung und zu kleinem Geraetewert. Meldet die
-                    // Maschine MEHR als gerechnet, gilt ihr Wert.
-                    swrGeraet.reset();
                 }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
 
@@ -22300,4 +22322,15 @@ void RadioModel::invokeCodecDdcAssignment()
     publishDdcAssignment(assignment);
 }
 
+} // namespace Longpath
+
+namespace Longpath {
+void RadioModel::ladeFlexTxProfil(const QString& name)
+{
+    // From AetherSDR TransmitModel.cpp:440 [@d58e2b8a] — profile tx load.
+    if (!m_flexConnection || name.isEmpty() || name == m_flexTxProfilAktiv) {
+        return;
+    }
+    m_flexConnection->sendCommand(QStringLiteral("profile tx load \"%1\"").arg(name));
+}
 } // namespace Longpath

@@ -8869,6 +8869,13 @@ void MainWindow::populateDefaultMeter()
     // MainWindow.cpp at lines 1283 / 2824 / 2834 / 2846 / 3029 / 3428).
     if (m_radioModel) {
         txApplet->setMicProfileManager(m_radioModel->micProfileManager());
+        // 2026-12-12: TX-Profile der Flex-Maschine.
+        txApplet->setFlexTxProfile(m_radioModel->flexTxProfile(),
+                                   m_radioModel->flexTxProfilAktiv());
+        connect(m_radioModel, &RadioModel::flexTxProfileGeaendert,
+                txApplet, &TxApplet::setFlexTxProfile);
+        connect(txApplet, &TxApplet::flexTxProfilGewaehlt,
+                m_radioModel, &RadioModel::ladeFlexTxProfil);
         txApplet->setTwoToneController(m_radioModel->twoToneController());
     }
     connect(txApplet, &TxApplet::txProfileMenuRequested, this, [this]() {

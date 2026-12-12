@@ -324,6 +324,11 @@ public:
     // bewusst KEINE RadioConnection-Unterklasse, deshalb steht er
     // neben m_connection und nicht darin.
     FlexRadioConnection* flexConnection() { return m_flexConnection; }
+    // 2026-12-12: TX-Profile der Maschine (leer ohne Flex).
+    QStringList flexTxProfile() const { return m_flexTxProfile; }
+    QString flexTxProfilAktiv() const { return m_flexTxProfilAktiv; }
+    // `profile tx load "<name>"` wie AetherSDR TransmitModel.cpp:440 [@d58e2b8a].
+    void ladeFlexTxProfil(const QString& name);
     // Der VITA-49-Strom. Nur belegt, solange ein Flex verbunden ist.
     FlexVitaStream* flexStream() { return m_flexStream; }
 
@@ -1840,6 +1845,8 @@ public:
     void pruefeRxMeterOffset();
 
 signals:
+    // 2026-12-12: Liste oder aktives TX-Profil der Maschine geaendert.
+    void flexTxProfileGeaendert(const QStringList& namen, const QString& aktiv);
     // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
     // step-att enable/disable, attenuator dB change, or AppSettings
     // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
@@ -4479,7 +4486,9 @@ private:
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
     bool                 m_flexGetastet{false};   // xmit 1 ist draussen
-    std::optional<double> m_flexSwrGerechnet;      // aus Vor-/Ruecklauf, je Sendung
+    std::optional<double> m_flexSwrGerechnet;
+    QStringList m_flexTxProfile;
+    QString m_flexTxProfilAktiv;      // aus Vor-/Ruecklauf, je Sendung
     qint64               m_flexAnt1AbbruchMs{0};
     double               m_flexSweepStartHz{0.0};
     quint32              m_flexSendetonstromId{0};

@@ -717,6 +717,12 @@ signals:
     void handleAssigned(quint32 handle);
     void lineReceived(const Longpath::FlexLine& line);
     void statusReceived(const QString& object, const QMap<QString, QString>& kvs);
+    // 2026-12-12: die TX-Profile der Maschine (`profile tx list=` /
+    // `current=`), wie AetherSDR FlexBackend::decodeProfileStatus
+    // [@d58e2b8a] sie liest — Namen mit Leerzeichen, daher aus der
+    // rohen Zeile statt aus parseKVs.
+    void txProfileListReceived(const QStringList& names);
+    void txProfileCurrentReceived(const QString& name);
     void commandResponse(quint32 sequence, quint32 resultCode, const QString& body);
     void messageFromRadio(Longpath::FlexSeverity severity, const QString& text);
 
