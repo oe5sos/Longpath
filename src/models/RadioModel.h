@@ -4488,6 +4488,8 @@ private:
     bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     std::optional<double> m_flexSwrGerechnet;
     QStringList m_flexTxProfile;
+    bool m_flexTxFilterBekannt{false};   // lo/hi der Maschine gelesen
+    bool m_flexTxFilterVonMaschine{false};
     QString m_flexTxProfilAktiv;      // aus Vor-/Ruecklauf, je Sendung
     qint64               m_flexAnt1AbbruchMs{0};
     double               m_flexSweepStartHz{0.0};

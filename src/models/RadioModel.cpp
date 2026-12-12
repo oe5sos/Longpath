@@ -7396,6 +7396,20 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
+        // 2026-12-12: TX BW → Maschine, wie AetherSDR TransmitModel::
+        // setTxFilter (TransmitModel.cpp:699-711 [@d58e2b8a]). Erst wenn
+        // die Maschine ihren Wert gemeldet hat -- sonst ueberschriebe der
+        // gespeicherte Longpath-Wert beim Verbinden den der Maschine.
+        connect(&m_transmitModel, &TransmitModel::filterChanged,
+                this, [this](int lo, int hi) {
+            if (!m_flexConnection || !m_flexTxFilterBekannt
+                || m_flexTxFilterVonMaschine) { return; }
+            lo = qBound(0, lo, 10000 - 50);
+            hi = qBound(lo + 50, hi, 10000);
+            m_flexConnection->sendCommand(
+                QStringLiteral("transmit set filter_low=%1 filter_high=%2").arg(lo).arg(hi));
+        });
+
         // 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen".
         connect(m_flexConnection, &FlexRadioConnection::txProfileListReceived,
                 this, [this](const QStringList& namen) {
@@ -7911,6 +7925,7 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
 
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
+            m_flexTxFilterBekannt = false;
             if (!m_flexTxProfile.isEmpty() || !m_flexTxProfilAktiv.isEmpty()) {
                 m_flexTxProfile.clear();
                 m_flexTxProfilAktiv.clear();
@@ -9047,6 +9062,22 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
     // wird es festgehalten und bei jeder Aenderung EINMAL ins
     // Protokoll geschrieben -- damit die naechste Sitzung zeigt, was
     // die Maschine je Band wirklich hat, statt dass wir raten.
+    if (object == QLatin1String("transmit")
+        && (kv.contains(QStringLiteral("lo")) || kv.contains(QStringLiteral("hi")))) {
+        // 2026-12-12, Betreiber: „kann ich nur dort die bandbreite
+        // aussendung zb auf 4000 erhoehen". Die Sendebandbreite fuehrt
+        // die Maschine (`transmit lo= hi=`, AetherSDR FlexBackend.cpp:
+        // 891-892 [@d58e2b8a], 0..10000 Hz); das Feld TX BW zeigt sie.
+        m_flexTxFilterVonMaschine = true;
+        if (kv.contains(QStringLiteral("lo"))) {
+            m_transmitModel.setFilterLow(qBound(0, kv.value(QStringLiteral("lo")).toInt(), 10000));
+        }
+        if (kv.contains(QStringLiteral("hi"))) {
+            m_transmitModel.setFilterHigh(qBound(0, kv.value(QStringLiteral("hi")).toInt(), 10000));
+        }
+        m_flexTxFilterVonMaschine = false;
+        m_flexTxFilterBekannt = true;
+    }
     if (object == QLatin1String("transmit")) {
         static const QStringList kSchluessel = {
             QStringLiteral("rfpower"), QStringLiteral("max_power_level"),
