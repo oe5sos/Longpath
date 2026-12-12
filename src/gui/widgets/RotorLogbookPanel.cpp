@@ -123,6 +123,8 @@
 #include <QTableWidget>
 #include <QTextStream>
 #include <QVBoxLayout>
+#include <QWindow>
+#include "gui/OwnedWindowGuard.h"
 #include <QTimer>
 #include <QRegularExpression>
 #include <QUrl>
@@ -3367,6 +3369,16 @@ void RotorLogbookPanel::openLogbookWindow()
                     });
             }
         }
+    }
+    // Windows: ein Logbuch-Fenster, dessen Handle Windows extern zerstoert hat
+    // (Testbau 3, Profilwechsel; Herleitung in gui/OwnedWindowGuard.h), gilt
+    // fuer Qt weiter als sichtbar -- show() waere ein Nichts, und das Logbuch
+    // liesse sich nie mehr oeffnen. Dann das Handle neu anlegen lassen.
+    if (Longpath::nativeWindowIsDead(m_logWindow)) {
+        qWarning() << "[OwnerGuard] Logbuch-Fenster ohne Windows-Handle"
+                      " - Handle wird neu angelegt";
+        m_logWindow->hide();
+        if (QWindow* wh = m_logWindow->windowHandle()) { wh->destroy(); }
     }
     m_logWindow->reload();
     m_logWindow->show();

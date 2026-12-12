@@ -8,6 +8,7 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
+#include <QWidget>
 #include <QWindow>
 #include <QtGui/qevent.h>
 
@@ -82,6 +83,18 @@ void installOwnedWindowGuard(QObject* parent)
     QCoreApplication::instance()->installEventFilter(guard);
 #else
     Q_UNUSED(parent);
+#endif
+}
+
+bool nativeWindowIsDead(const QWidget* w)
+{
+#ifdef Q_OS_WIN
+    QWindow* wh = w ? w->windowHandle() : nullptr;
+    if (!wh || !wh->handle()) { return false; }   // nie angelegt: nicht "tot"
+    return !IsWindow(reinterpret_cast<HWND>(wh->winId()));
+#else
+    Q_UNUSED(w);
+    return false;
 #endif
 }
 

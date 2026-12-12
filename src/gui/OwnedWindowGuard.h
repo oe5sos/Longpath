@@ -42,6 +42,7 @@
 #pragma once
 
 class QObject;
+class QWidget;
 
 namespace Longpath {
 
@@ -49,5 +50,12 @@ namespace Longpath {
 /// QApplication. `parent` besitzt das Aufsichtsobjekt (nullptr: lebt bis
 /// zum Programmende).
 void installOwnedWindowGuard(QObject* parent = nullptr);
+
+/// Windows: true, wenn Qt das Fenster fuer offen haelt, Windows sein Handle
+/// aber nicht mehr kennt (extern zerstoert, siehe oben). Ein solches Fenster
+/// laesst sich mit show() nicht mehr oeffnen -- Qt sieht "schon sichtbar".
+/// Abhilfe: hide(), windowHandle()->destroy(), dann show(). Anderswo immer
+/// false.
+bool nativeWindowIsDead(const QWidget* w);
 
 } // namespace Longpath
