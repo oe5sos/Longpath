@@ -699,6 +699,7 @@ private:
     QTimer* m_kiwiListeTimer{nullptr};
     // notch_ist:<tnf>,<id>:<hz>:<breite>:<an>|... (2026-12-12, App-Notch)
     QString notchIstZeile() const;
+    QString bandstapelIstZeile() const;
     void kiwiListeSenden(TciClientSession* nur);
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
@@ -726,6 +727,7 @@ private:
     // restart would add another subscriber and every flip would emit
     // duplicate rx_nf_enable frames.
     bool m_notchBroadcastWired{false};
+    bool m_bandstapelBroadcastWired{false};
 
     // Phase 3J-1 review P2.3: guard flag for the IQ tap connection.
     // hookAudioAndIqTaps() sets this to true after connecting

@@ -55,6 +55,7 @@
 #include "models/MemoryRecord.h"
 #include "models/SpotTableModel.h"  // spot_liste: (2026-12-08)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
+#include "models/bandstack/BandStackController.h"
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
 #include "core/dsp/RxLeveler.h"
@@ -1043,6 +1044,16 @@ void TciServer::hookSliceBroadcasts()
             connect(notch, &NotchModel::notchesReset, this, kerbenMelden);
             connect(notch, &NotchModel::globalEnabledChanged, this, kerbenMelden);
             m_notchBroadcastWired = true;
+        }
+    }
+    // Band Stack fuer die App (2026-12-12): jede Aenderung als ganze
+    // Liste des Bands der aktiven Scheibe an alle.
+    if (!m_bandstapelBroadcastWired) {
+        if (BandStackController* stapel = m_model->bandStack()) {
+            connect(stapel, &BandStackController::changed, this, [this]() {
+                m_protocol->enqueueLocalBroadcast(bandstapelIstZeile());
+            });
+            m_bandstapelBroadcastWired = true;
         }
     }
 }
@@ -4623,6 +4634,76 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Band Stack aus der App (2026-12-12, Longpath-eigen) ─────────────
+        //
+        //     bs_list:;                        -> bs_ist:...
+        //     bs_go:<id>;  bs_add:;  bs_save:<id>;  bs_delete:<id>;
+        //     bs_rename:<id>,<name prozentkodiert>;
+        //     bs_lock:<id>,<0|1>;  bs_always:<id>,<0|1>;
+        //
+        // Dieselben Aufrufe wie BandStackApplet (goTo/add/saveHere/edit/
+        // setReturn/remove), immer fuer die aktive Scheibe. Abgelehntes ->
+        // bs_err:<grund prozentkodiert>; danach immer bs_ist.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf.startsWith(QStringLiteral("bs_"))) {
+                if (!session->authenticated) { return; }
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                BandStackController* stapel = m_model ? m_model->bandStack() : nullptr;
+                SliceModel* aktiv = m_model ? m_model->activeSlice() : nullptr;
+                if (!stapel || !stapel->isReady() || !aktiv) {
+                    antwort(QStringLiteral("bs_err:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(
+                        stapel ? stapel->unavailableReason() : QStringLiteral("no band stack")))));
+                    antwort(bandstapelIstZeile());
+                    return;
+                }
+                const int sid = aktiv->sliceIndex();
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const QString id = QUrl::fromPercentEncoding(a.value(0).trimmed().toUtf8());
+                const bool an = a.value(1).trimmed() == QStringLiteral("1");
+                QString grund;
+                bool ok = true;
+                if (kopf == QStringLiteral("bs_list")) {
+                    antwort(bandstapelIstZeile());
+                    return;
+                } else if (kopf == QStringLiteral("bs_go")) {
+                    ok = stapel->goTo(sid, id, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_add")) {
+                    ok = stapel->add(sid, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_save")) {
+                    ok = stapel->saveHere(sid, id, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_delete")) {
+                    ok = stapel->remove(id, &grund);
+                } else if (kopf == QStringLiteral("bs_rename")) {
+                    const QString name = QUrl::fromPercentEncoding(a.value(1).toUtf8()).trimmed();
+                    ok = stapel->edit(id, name, std::nullopt, &grund);
+                } else if (kopf == QStringLiteral("bs_lock")) {
+                    ok = stapel->edit(id, std::nullopt, an, &grund);
+                } else if (kopf == QStringLiteral("bs_always")) {
+                    const BandStackEntry* e = stapel->store().entry(id);
+                    if (!e) {
+                        ok = false; grund = QStringLiteral("This entry no longer exists");
+                    } else {
+                        ok = stapel->setReturn(e->band,
+                            an ? BandStackReturnMode::Specific : BandStackReturnMode::Current,
+                            an ? id : QString(), &grund);
+                    }
+                } else {
+                    antwort(QStringLiteral("bs_err:unbekannt;"));
+                    return;
+                }
+                if (!ok) {
+                    antwort(QStringLiteral("bs_err:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(
+                        grund.isEmpty() ? QStringLiteral("refused") : grund))));
+                }
+                antwort(bandstapelIstZeile());
+                return;
+            }
+        }
+
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
         //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
@@ -6443,6 +6524,27 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
 }
 
 #endif // HAVE_WEBSOCKETS
+
+// bs_ist:<band>,<stelle>,<immer>,<id>:<hz>:<mode>:<lo>:<hi>:<gesperrt>:<name>|...;
+// IDs und Namen prozentkodiert. Leer, solange kein Stapel bereit ist.
+QString TciServer::bandstapelIstZeile() const
+{
+    BandStackController* stapel = m_model ? m_model->bandStack() : nullptr;
+    SliceModel* aktiv = m_model ? m_model->activeSlice() : nullptr;
+    if (!stapel || !stapel->isReady() || !aktiv) { return QStringLiteral("bs_ist:,,,;"); }
+    const int sid = aktiv->sliceIndex();
+    const Band band = stapel->stackBandFor(sid);
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList k;
+    for (const BandStackEntry& e : stapel->store().entries(band)) {
+        k << QStringLiteral("%1:%2:%3:%4:%5:%6:%7").arg(pct(e.id)).arg(e.frequencyHz)
+                 .arg(pct(e.mode)).arg(e.filterLowHz).arg(e.filterHighHz)
+                 .arg(e.locked ? 1 : 0).arg(pct(e.name));
+    }
+    return QStringLiteral("bs_ist:%1,%2,%3,%4;").arg(pct(bandLabel(band)),
+        pct(stapel->shownPlace(sid, band)), pct(stapel->store().specificId(band)),
+        k.join(QLatin1Char('|')));
+}
 
 QString TciServer::notchIstZeile() const
 {

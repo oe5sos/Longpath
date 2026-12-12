@@ -35,6 +35,7 @@
 #include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"
 #include "models/NotchModel.h"
+#include "models/bandstack/BandStackController.h"
 #include "core/safety/SwrProtectionController.h"
 #include <QFile>
 
@@ -70,7 +71,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -512,6 +513,56 @@ private slots:
 
     // notch_* (2026-12-12): die App legt Notch-Filter an, verschiebt,
     // verbreitert, schaltet und entfernt sie wie der Panadapter am Mac.
+    /// Band Stack aus der App (2026-12-12): Liste, hinzufuegen, umbenennen,
+    /// sperren, loeschen -- dieselben Aufrufe wie BandStackApplet.
+    void bandstapelAusDerApp()
+    {
+        RadioModel model;
+        RadioInfo info;
+        info.macAddress = QStringLiteral("02:00:00:00:BA:12");
+        model.setLastRadioInfoForTest(info);
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        s->setFrequency(14225000.0);
+        s->setDspMode(DSPMode::USB);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        BandStackController* stapel = model.bandStack();
+        QVERIFY(stapel && stapel->isReady());
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("bs_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("bs_ist:")).last();
+        };
+        const int vorher = stapel->store().entries(Band::Band20m).size();
+        QVERIFY(befehl(QStringLiteral("bs_list:;")).startsWith(QStringLiteral("bs_ist:20m,")));
+        s->setFrequency(14123400.0);
+        QVERIFY(befehl(QStringLiteral("bs_add:;")).contains(QStringLiteral(":14123400:")));
+        QCOMPARE(stapel->store().entries(Band::Band20m).size(), vorher + 1);
+        QString id;
+        for (const BandStackEntry& e : stapel->store().entries(Band::Band20m)) {
+            if (e.frequencyHz == 14123400) { id = e.id; }
+        }
+        QVERIFY(!id.isEmpty());
+        QVERIFY(befehl(QStringLiteral("bs_rename:%1,DX%20Fenster;").arg(id)).contains(QStringLiteral("DX%20Fenster")));
+        QCOMPARE(stapel->store().entry(id)->name, QStringLiteral("DX Fenster"));
+        befehl(QStringLiteral("bs_lock:%1,1;").arg(id));
+        QVERIFY(stapel->store().entry(id)->locked);
+        befehl(QStringLiteral("bs_always:%1,1;").arg(id));
+        QCOMPARE(stapel->store().specificId(Band::Band20m), id);
+        s->setFrequency(14300000.0);
+        befehl(QStringLiteral("bs_go:%1;").arg(id));
+        QCOMPARE(qint64(s->frequency()), qint64(14123400));
+        befehl(QStringLiteral("bs_delete:%1;").arg(id));
+        QVERIFY(!stapel->store().entry(id));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("bs_go:gibtsnicht;"));
+        QVERIFY(warteAuf(QStringLiteral("bs_err:")));
+    }
+
     void notchAusDerApp()
     {
         RadioModel model;
