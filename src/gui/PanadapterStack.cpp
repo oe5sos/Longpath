@@ -324,10 +324,38 @@ void PanadapterStack::moveSliceToPan(int sliceId, const QString& destPanId)
 //    den Makronamen. Bei der Portierung verlorengegangen und am 2026-08-22
 //    rueckportiert — ohne diesen Zyklus blieb das Fenster nach dem
 //    Umhaengen schwarz.]
-static void refreshAfterReparent(Longpath::SpectrumWidget* sw)
+//
+// WINDOWS, 2026-12-12: derselbe Zyklus gilt dort, aber NUR beim Ziehen in
+// ein eigenes Fenster (`intoOtherTopLevel`). Befund vom Windows-Rechner
+// (Qt 6.8.3, Direct3D11): sobald der Pan schwebte, meldete Qt „QRhiWidget:
+// No QRhi“ einmal je Bild, das Bild stand, bis man ihn wieder andockte.
+// Der Grund steht in Qts eigenem Quelltext (qwidget.cpp, setParent): das
+// SpectrumWidget ist ein natives Kind-Fenster (WA_NativeWindow), und ein
+// natives Kind zaehlt bei der Frage „braucht das Eltern-Fenster eine QRhi?“
+// ausdruecklich NICHT mit. Das neue Oberfenster bekommt deshalb beim
+// Umhaengen keine QRhi angelegt; angelegt wird sie nur in
+// QWidgetPrivate::create() des Kindes — und das laeuft beim blossen
+// Umhaengen nicht noch einmal. Das Fenster-Handle zu zerstoeren und neu zu
+// zeigen laesst create() erneut laufen, diesmal gegen das neue
+// Oberfenster. Auf dem Mac ist das seit 2026-08-22 genau die Kur; der Weg
+// durch Qt ist plattformunabhaengig.
+// Andocken NICHT: dort hat das Hauptfenster seine QRhi noch (am Rechner
+// beobachtet: „QRhi backend: D3D11“ beim Andocken, die Meldungen enden).
+//
+// AM RECHNER NOCH NICHT GEPRUEFT — der Mac hat kein Direct3D.
+static void refreshAfterReparent(Longpath::SpectrumWidget* sw,
+                                 bool intoOtherTopLevel = false)
 {
     if (!sw) { return; }
-#if defined(Q_OS_MAC) && defined(LONGPATH_GPU_SPECTRUM)
+#if defined(LONGPATH_GPU_SPECTRUM) && (defined(Q_OS_MAC) || defined(Q_OS_WIN))
+#if defined(Q_OS_WIN)
+    if (!intoOtherTopLevel) {
+        sw->resetGpuResources();
+        return;
+    }
+#else
+    Q_UNUSED(intoOtherTopLevel);
+#endif
     const bool wasVisible = sw->isVisible();
     sw->hide();
     sw->resetGpuResources();
@@ -338,11 +366,17 @@ static void refreshAfterReparent(Longpath::SpectrumWidget* sw)
     // reasserts WA_NativeWindow *and* WA_DontCreateNativeAncestors as a pair, so a
     // reparent can't promote ancestors to native (redundant backing stores, #4339).
     sw->applyNativeWindowIsolationPolicy();
+#if defined(Q_OS_WIN)
+    // applyNativeWindowIsolationPolicy() ist dort leer; das Attribut sollte
+    // nach destroy() stehen bleiben, wird hier aber ausdruecklich bestaetigt.
+    sw->setAttribute(Qt::WA_NativeWindow);
+#endif
     if (wasVisible) {
         sw->show();
     }
     QTimer::singleShot(50, sw, [sw]() { sw->update(); });
 #else
+    Q_UNUSED(intoOtherTopLevel);
     sw->resetGpuResources();
 #endif
 }
@@ -439,7 +473,7 @@ void PanadapterStack::floatPanadapter(const QString& panId)
         // From AetherSDR PanadapterStack.cpp:823-830 [@0cd4559]: Metal erst
         // an die neue NSView binden lassen, dann zeigen.
         QTimer::singleShot(0, sw, [sw]() {
-            refreshAfterReparent(sw);
+            refreshAfterReparent(sw, true);
             sw->show();
         });
     }
