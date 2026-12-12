@@ -681,6 +681,8 @@ private:
     QHash<QString, qint64> m_kiwiLetzteZeileMs;   // Drossel je Profil
     QHash<QString, QPair<double, double>> m_kiwiBereich;   // letzter low/high je Profil
     QTimer* m_kiwiListeTimer{nullptr};
+    // notch_ist:<tnf>,<id>:<hz>:<breite>:<an>|... (2026-12-12, App-Notch)
+    QString notchIstZeile() const;
     void kiwiListeSenden(TciClientSession* nur);
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).

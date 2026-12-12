@@ -70,7 +70,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -508,6 +508,55 @@ private slots:
             setz(QStringLiteral("att"), QStringLiteral("99"));
             QCOMPARE(att->attenuatorDb(), 31);
         }
+    }
+
+    // notch_* (2026-12-12): die App legt Notch-Filter an, verschiebt,
+    // verbreitert, schaltet und entfernt sie wie der Panadapter am Mac.
+    void notchAusDerApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        s->setDspMode(DSPMode::USB);
+        s->setFrequency(kMitteHz);
+        NotchModel* nm = model.notchModel();
+        QVERIFY(nm);
+        nm->clear();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("notch_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("notch_ist:")).last();
+        };
+        QCOMPARE(befehl(QStringLiteral("notch_list:;")).left(12), QStringLiteral("notch_ist:") + QString::number(nm->globalEnabled() ? 1 : 0) + QLatin1Char(','));
+        befehl(QStringLiteral("notch_add:14101000;"));
+        QCOMPARE(nm->notches().size(), 1);
+        const int id = nm->notches().first().id;
+        QCOMPARE(nm->notches().first().widthHz, NotchModel::kDefaultNotchWidthHz);
+        befehl(QStringLiteral("notch_add:14102000,narrow;"));
+        QCOMPARE(nm->notches().size(), 2);
+        QCOMPARE(nm->notches().last().widthHz, NotchModel::kNarrowNotchWidthHz);
+        befehl(QStringLiteral("notch_move:%1,14101500;").arg(id));
+        QCOMPARE(qRound64(nm->notchById(id)->centerHz), qint64(14101500));
+        befehl(QStringLiteral("notch_width:%1,300;").arg(id));
+        QCOMPARE(nm->notchById(id)->widthHz, 300.0);
+        const QString z = befehl(QStringLiteral("notch_active:%1,0;").arg(id));
+        QVERIFY(!nm->notchById(id)->active);
+        QVERIFY2(z.contains(QStringLiteral("%1:14101500:300:0").arg(id)), qPrintable(z));
+        befehl(QStringLiteral("notch_remove:%1;").arg(id));
+        QCOMPARE(nm->notches().size(), 1);
+        // Am Mac geaendert: die App hoert es ohne zu fragen.
+        m_antworten.clear();
+        nm->addNotch(14103000.0);
+        QVERIFY(warteAuf(QStringLiteral("notch_ist:")));
+        befehl(QStringLiteral("notch_remove_all:;"));
+        QCOMPARE(nm->notches().size(), 0);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("notch_tx:1;"));
+        QVERIFY(warteAuf(QStringLiteral("notch_err:")));
     }
 
     void rxFussWieDasRxApplet()

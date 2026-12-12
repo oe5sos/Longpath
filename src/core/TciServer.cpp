@@ -1030,6 +1030,17 @@ void TciServer::hookSliceBroadcasts()
                         m_protocol->enqueueLocalBroadcast(
                             QStringLiteral("rx_nf_enable:1,%1;").arg(boolStr));
                     });
+            // Die Kerben selbst fuer die App (2026-12-12): jede Aenderung,
+            // egal von wo (Mac, App, Wiederherstellen), geht als ganze
+            // Liste an alle -- es sind selten mehr als ein paar.
+            const auto kerbenMelden = [this]() {
+                m_protocol->enqueueLocalBroadcast(notchIstZeile());
+            };
+            connect(notch, &NotchModel::notchAdded, this, kerbenMelden);
+            connect(notch, &NotchModel::notchChanged, this, kerbenMelden);
+            connect(notch, &NotchModel::notchRemoved, this, kerbenMelden);
+            connect(notch, &NotchModel::notchesReset, this, kerbenMelden);
+            connect(notch, &NotchModel::globalEnabledChanged, this, kerbenMelden);
             m_notchBroadcastWired = true;
         }
     }
@@ -4407,6 +4418,64 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Notch-Filter aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     notch_list:;                     -> notch_ist:...
+        //     notch_add:<hz>[,narrow];         wie „Add notch here" (Breite
+        //                                      200 Hz, narrow 100 Hz)
+        //     notch_move:<id>,<hz>;            Mitte ziehen
+        //     notch_width:<id>,<hz>;           Breite
+        //     notch_active:<id>,<0|1>;         einzelne Kerbe ein/aus
+        //     notch_remove:<id>;  notch_remove_all:;
+        //
+        // Dieselben Wege wie MainWindow::onNotch*Requested: addNotchForSlice
+        // der aktiven Scheibe, sonst NotchModel direkt. Die Rueckfrage vor
+        // „alle entfernen" stellt die App. Jede Aenderung meldet notch_ist
+        // an alle (siehe oben), notch_list fragt sie einzeln ab;
+        // Abgelehntes -> notch_err:<grund>;
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf.startsWith(QStringLiteral("notch_"))) {
+                if (!session->authenticated) { return; }
+                NotchModel* nm = m_model ? m_model->notchModel() : nullptr;
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!nm) { antwort(QStringLiteral("notch_err:kein notch;")); return; }
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok1 = false, ok2 = false;
+                const double z1 = a.value(0).trimmed().toDouble(&ok1);
+                const double z2 = a.value(1).trimmed().toDouble(&ok2);
+                bool getan = true;
+                if (kopf == QStringLiteral("notch_list")) {
+                    antwort(notchIstZeile());
+                    return;
+                } else if (kopf == QStringLiteral("notch_add") && ok1) {
+                    const bool schmal = a.value(1).trimmed().compare(QStringLiteral("narrow"), Qt::CaseInsensitive) == 0;
+                    const int id = m_model->addNotchForSlice(m_model->activeSlice(), z1,
+                        schmal ? NotchModel::kNarrowNotchWidthHz : NotchModel::kDefaultNotchWidthHz);
+                    getan = id >= 0;
+                } else if (kopf == QStringLiteral("notch_move") && ok1 && ok2) {
+                    getan = nm->setCenter(static_cast<int>(z1), z2);
+                } else if (kopf == QStringLiteral("notch_width") && ok1 && ok2) {
+                    getan = nm->setWidth(static_cast<int>(z1), z2);
+                } else if (kopf == QStringLiteral("notch_active") && ok1 && ok2) {
+                    getan = nm->setActive(static_cast<int>(z1), z2 != 0.0);
+                } else if (kopf == QStringLiteral("notch_remove") && ok1) {
+                    getan = nm->removeNotch(static_cast<int>(z1));
+                } else if (kopf == QStringLiteral("notch_remove_all")) {
+                    nm->clear();
+                } else {
+                    antwort(QStringLiteral("notch_err:unbekannt %1;").arg(TciFeld::sicher(kopf)));
+                    return;
+                }
+                if (!getan) { antwort(QStringLiteral("notch_err:abgelehnt;")); }
+                antwort(notchIstZeile());
+                return;
+            }
+        }
+
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
         //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
@@ -6226,6 +6295,21 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
     return r;
 }
 
-} // namespace Longpath
-
 #endif // HAVE_WEBSOCKETS
+
+QString TciServer::notchIstZeile() const
+{
+    NotchModel* nm = m_model ? m_model->notchModel() : nullptr;
+    if (!nm) { return QStringLiteral("notch_ist:0;"); }
+    QStringList k;
+    for (const Notch& n : nm->notches()) {
+        k << QStringLiteral("%1:%2:%3:%4").arg(n.id)
+                 .arg(static_cast<qint64>(std::llround(n.centerHz)))
+                 .arg(static_cast<qint64>(std::llround(n.widthHz)))
+                 .arg(n.active ? 1 : 0);
+    }
+    return QStringLiteral("notch_ist:%1,%2;")
+        .arg(nm->globalEnabled() ? 1 : 0).arg(k.join(QLatin1Char('|')));
+}
+
+} // namespace Longpath
