@@ -2157,6 +2157,28 @@ public:
     // dem Umhaengen.
     void prepareForTopLevelChange();
     void resetGpuResources();
+    // true, sobald initialize() gegen eine QRhi gelaufen ist, und bis
+    // releaseResources(). Ohne GPU-Zweig immer true (nichts zu warten).
+    // Fuer den Haengewaechter im PanadapterStack (Windows): sichtbar,
+    // aber nie initialisiert heisst "QRhiWidget: No QRhi" je Bild.
+    bool gpuReady() const
+    {
+#ifdef LONGPATH_GPU_SPECTRUM
+        return m_rhiInitialized;
+#else
+        return true;
+#endif
+    }
+    // true, wenn initialize() lief, aber eine Pipeline nicht gebaut
+    // werden konnte: dann hilft kein neues Fenster-Handle.
+    bool gpuInitFailed() const
+    {
+#ifdef LONGPATH_GPU_SPECTRUM
+        return !m_gpuInitFailure.isEmpty();
+#else
+        return false;
+#endif
+    }
     void prepareForShutdown();
     void applyNativeWindowIsolationPolicy();
     float refLevelForTest() const { return m_refLevel; }

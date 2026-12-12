@@ -972,6 +972,8 @@ set(GUI_SOURCES
     src/gui/SpectrumWidget.cpp
     src/gui/PanadapterApplet.cpp
     src/gui/PanadapterStack.cpp
+    src/gui/OwnedWindowGuard.cpp
+    src/gui/OwnedWindowGuard.h
     src/gui/PanFloatingWindow.cpp
     src/gui/PanLayoutDialog.cpp
     src/gui/ImdOverlay.h

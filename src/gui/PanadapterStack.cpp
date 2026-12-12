@@ -42,6 +42,14 @@ PanadapterStack::PanadapterStack(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+#ifdef Q_OS_WIN
+    m_haengeTimer = new QTimer(this);
+    m_haengeTimer->setInterval(1000);
+    connect(m_haengeTimer, &QTimer::timeout,
+            this, &PanadapterStack::pruefeHaengendeSpektren);
+    m_haengeTimer->start();
+#endif
+
     // ── Der Stapel malt seinen eigenen Grund ────────────────────────
     //
     // Gefunden am 2026-08-21 auf die Meldung „sobald ich den pandapter
@@ -339,8 +347,11 @@ void PanadapterStack::moveSliceToPan(int sliceId, const QString& destPanId)
 // zeigen laesst create() erneut laufen, diesmal gegen das neue
 // Oberfenster. Auf dem Mac ist das seit 2026-08-22 genau die Kur; der Weg
 // durch Qt ist plattformunabhaengig.
-// Andocken NICHT: dort hat das Hauptfenster seine QRhi noch (am Rechner
-// beobachtet: „QRhi backend: D3D11“ beim Andocken, die Meldungen enden).
+// Andocken (Nachtrag, spaeter am selben Tag): beim Hin- und Herziehen von
+// Hand endeten die Meldungen beim Andocken von selbst; beim PROFILWECHSEL
+// nicht (385x und 176x "No QRhi", Ende erst beim naechsten Ablösen). Das
+// Andocken geht deshalb jetzt auch den vollen Weg (`intoOtherTopLevel`
+// wird dort auch gesetzt), und der Haengewaechter faengt den Rest.
 //
 // AM RECHNER NOCH NICHT GEPRUEFT — der Mac hat kein Direct3D.
 static void refreshAfterReparent(Longpath::SpectrumWidget* sw,
@@ -380,6 +391,61 @@ static void refreshAfterReparent(Longpath::SpectrumWidget* sw,
     sw->resetGpuResources();
 #endif
 }
+
+#ifdef Q_OS_WIN
+// Haengewaechter (Windows, 2026-12-12). Einmal je Sekunde: jedes Spektrum,
+// das sichtbar und angezeigt ist, aber seit zwei Takten keine QRhi hat,
+// bekommt dasselbe Heilmittel wie beim Ablösen -- Fenster-Handle zerstoeren
+// und neu zeigen, damit create() eine QRhi gegen das Oberfenster anlegt, in
+// dem es JETZT steht. Hoechstens drei Versuche je Haenger; danach nur noch
+// ein Logeintrag, kein Dauerfeuer. Ein Spektrum, dessen Pipelines nicht
+// gebaut werden konnten (gpuInitFailed), ist kein Fall fuer ein neues
+// Handle und bleibt unberuehrt.
+//
+// Jeder Eingriff steht im Log ("[PanStall]"), damit man am Rechner sieht,
+// ob und wann er gegriffen hat -- und welcher Weg ihn gebraucht hat.
+void PanadapterStack::pruefeHaengendeSpektren()
+{
+    constexpr int kTakteBisEingriff = 2;
+    constexpr int kMaxVersuche      = 3;
+
+    QSet<SpectrumWidget*> gesehen;
+    for (auto it = m_pans.cbegin(); it != m_pans.cend(); ++it) {
+        PanadapterApplet* a = it.value();
+        SpectrumWidget* sw = a ? a->spectrumWidget() : nullptr;
+        if (!sw) { continue; }
+        gesehen.insert(sw);
+        HaengeZaehler& z = m_haenge[sw];
+
+        QWidget* oben = sw->window();
+        QWindow* obenHandle = oben ? oben->windowHandle() : nullptr;
+        const bool angezeigt = sw->isVisible() && oben && !oben->isMinimized()
+                               && obenHandle && obenHandle->isExposed();
+        if (!angezeigt || sw->gpuReady() || sw->gpuInitFailed()) {
+            z = HaengeZaehler{};
+            continue;
+        }
+        if (++z.ticks < kTakteBisEingriff) { continue; }
+        if (z.versuche >= kMaxVersuche) {
+            if (!z.aufgegeben) {
+                z.aufgegeben = true;
+                qWarning() << "[PanStall]" << it.key()
+                           << "gibt auf nach" << kMaxVersuche << "Versuchen";
+            }
+            continue;
+        }
+        ++z.versuche;
+        z.ticks = 0;
+        qWarning() << "[PanStall]" << it.key() << "sichtbar ohne QRhi in"
+                   << oben->objectName() << "- Versuch" << z.versuche;
+        refreshAfterReparent(sw, true);
+        sw->show();
+    }
+    for (auto it = m_haenge.begin(); it != m_haenge.end();) {
+        it = gesehen.contains(it.key()) ? std::next(it) : m_haenge.erase(it);
+    }
+}
+#endif
 
 void PanadapterStack::floatPanadapter(const QString& panId)
 {
@@ -457,8 +523,14 @@ void PanadapterStack::floatPanadapter(const QString& panId)
         taken->deleteLater();
         if (PanadapterApplet* fa = m_pans.value(panId, nullptr)) {
             if (SpectrumWidget* sw = fa->spectrumWidget()) {
+                // Windows (2026-12-12): auch das Andocken ist ein Umzug in
+                // ein anderes Oberfenster -- derselbe volle Zyklus wie beim
+                // Ablösen (siehe refreshAfterReparent). Am Rechner floss
+                // beim Profilwechsel nach dem Andocken die "No QRhi"-Flut,
+                // und sie endete erst beim naechsten Ablösen. Auf dem Mac
+                // war der Zyklus immer schon in beiden Richtungen.
                 QTimer::singleShot(0, sw, [sw]() {
-                    refreshAfterReparent(sw);
+                    refreshAfterReparent(sw, true);
                     sw->show();
                 });
             }

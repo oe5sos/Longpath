@@ -21,6 +21,7 @@
 #include "core/mmio/ExternalVariableEngine.h"
 #include "core/LogCategories.h"
 #include "core/DevAutomationServer.h"
+#include "gui/OwnedWindowGuard.h"
 #ifdef LONGPATH_HAS_WEBENGINE
 #include "gui/widgets/Station3dView.h"
 #endif
@@ -250,6 +251,9 @@ int main(int argc, char* argv[])
     }
 
     QApplication app(argc, argv);
+    // Windows: ein Fenster stirbt nicht mit seinem alten Besitzerfenster
+    // (Herleitung in gui/OwnedWindowGuard.h). Anderswo ohne Wirkung.
+    Longpath::installOwnedWindowGuard(&app);
     // Gleich danach, bevor irgendetwas Zahlen aus Text liest: Qt hat eben
     // setlocale(LC_ALL, "") aufgerufen, und mit deutscher Systemsprache
     // lasen sscanf/fscanf in SGP4 und WDSP ein Komma als Dezimalzeichen

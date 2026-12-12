@@ -40,10 +40,12 @@
 #include <QWidget>
 #include <QString>
 #include <QList>
+#include <QHash>
 #include <QMap>
 #include <QPointer>
 
 class QSplitter;
+class QTimer;
 
 namespace Longpath {
 
@@ -225,6 +227,22 @@ private:
     QMap<QString, PanFloatingWindow*>          m_floating;
     QString                                    m_currentLayoutId {"1"};
     QString                                    m_activePanId;
+
+#ifdef Q_OS_WIN
+    // Haengewaechter (Windows, 2026-12-12): ein sichtbares Spektrum, das
+    // zwei Takte lang nie initialisiert wurde, meldet "QRhiWidget: No QRhi"
+    // je Bild und steht. Der Weg dorthin war am Rechner nicht eindeutig
+    // (Profilwechsel mit abgeloestem Pan), das Heilmittel schon: Fenster-
+    // Handle neu anlegen. Siehe PanadapterStack::pruefeHaengendeSpektren().
+    struct HaengeZaehler {
+        int  ticks{0};
+        int  versuche{0};
+        bool aufgegeben{false};
+    };
+    QHash<SpectrumWidget*, HaengeZaehler> m_haenge;
+    QTimer*                               m_haengeTimer{nullptr};
+    void pruefeHaengendeSpektren();
+#endif
 };
 
 } // namespace Longpath
