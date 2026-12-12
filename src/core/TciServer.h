@@ -175,7 +175,22 @@ public:
         bool ton{false};     // zu hoeren (Sound eingerastet)
         bool an{true};       // ⏻ ein
         bool eigen{false};   // der Kiwi von „Mein Signal“
+        int volDb{0};        // Lautstaerke wie der Regler im Kiwi-Panel
     };
+    // 2026-12-12: Verzeichnis, Hinzufuegen, Schliessen, Lautstaerke aus der
+    // App. befehl "dir" (args leer), "add" (endpoint, name), "close" (id),
+    // "vol" (id, dB). Rueckgabe leer = angenommen, sonst der Grund.
+    void setKiwiZusatz(std::function<QString(const QString&, const QStringList&)> z) { m_kiwiZusatz = std::move(z); }
+    // Das geholte Verzeichnis an die App: je Kiwi
+    //   kiwi_dir:<nr>,<endpoint>,<name>,<km>,<users>,<max>;  dann kiwi_dirs:<n>;
+    // oder bei Fehler kiwi_err:dir,,<grund>;
+    struct KiwiVerzeichnisEintrag { QString endpoint, name; int km{-1}, users{0}, usersMax{0}; };
+    void kiwiVerzeichnis(const QVector<KiwiVerzeichnisEintrag>& liste, const QString& fehler);
+    // Kiwi-Ton (24 kHz stereo float, wie decodedAudioReady) an die Sitzungen
+    // mit `kiwi_ton:1;` -- als RX-Audio-Rahmen, Empfaenger 8, mono 12 kHz int16.
+    // Nur EIN Kiwi auf einmal: der zuerst laufende, bis er 1 s schweigt.
+    void kiwiTon(const QString& id, const QByteArray& pcm24kStereoFloat, float faktor);
+    static constexpr int kKiwiTonEmpfaenger = 8;
     void setKiwiStreifenQuelle(std::function<QVector<KiwiStreifen>()> quelle) { m_kiwiStreifenQuelle = std::move(quelle); }
     // befehl: "sound" (wert 0/1), "solo", "power" (0/1), "zoom" (+1/-1).
     // Rueckgabe leer = ausgefuehrt, sonst der Grund der Ablehnung.
@@ -705,6 +720,9 @@ private:
     std::function<void(const QString&)> m_eigenerLocatorZiel;
     std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
     std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;
+    std::function<QString(const QString&, const QStringList&)> m_kiwiZusatz;
+    QString m_kiwiTonId;
+    qint64 m_kiwiTonMs{0};
     QHash<QString, qint64> m_kiwiLetzteZeileMs;   // Drossel je Profil
     QHash<QString, QPair<double, double>> m_kiwiBereich;   // letzter low/high je Profil
     QTimer* m_kiwiListeTimer{nullptr};

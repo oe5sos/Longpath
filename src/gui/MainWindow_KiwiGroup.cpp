@@ -41,6 +41,7 @@
 #include "gui/applets/AppletVisibilityController.h"
 #include "gui/KiwiWaterfallStripWidget.h"
 #include "gui/KiwiPublicReceiverPicker.h"
+#include "core/KiwiPublicDirectory.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/applets/KiwiSdrApplet.h"
 #include "gui/widgets/KiwiLostOverlay.h"
@@ -53,6 +54,7 @@
 #endif
 
 #include <QDateTime>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QUrl>
 #include <QAudioOutput>
@@ -1697,6 +1699,7 @@ void MainWindow::wireKiwiTci()
             k.ton = kiwiSoundWanted(id);
             k.an = m_kiwiSdrManager->isProfilePowered(id);
             k.eigen = m_kiwiOwnSignalOn && id == m_kiwiOwnProfileId;
+            k.volDb = kiwiVolumeDb(id);
             liste << k;
         }
         return liste;
@@ -1723,6 +1726,67 @@ void MainWindow::wireKiwiTci()
         }
         if (befehl == QStringLiteral("zoom")) {
             zoomKiwiStrip(id, wert);
+            return {};
+        }
+        return QStringLiteral("unbekannt");
+    });
+    // 2026-12-12: Verzeichnis / dazu / weg / Lautstaerke aus der App --
+    // dieselben Wege wie Auswahldialog (addKiwiToGroupFromPicker ohne
+    // Gruppe), ✕ am Streifen (closeKiwi) und der Regler im Kiwi-Panel.
+    m_tciServer->setKiwiZusatz([this](const QString& befehl, const QStringList& a) -> QString {
+        if (befehl == QStringLiteral("dir")) {
+            auto* d = new KiwiPublicDirectory(this);
+            connect(d, &KiwiPublicDirectory::ready, this,
+                    [this, d](const QVector<KiwiPublicReceiver>& alle) {
+                d->deleteLater();
+                if (!m_tciServer) { return; }
+                QVector<TciServer::KiwiVerzeichnisEintrag> liste;
+                const auto wahl = kiwiPreselect(KiwiPublicDirectory::withKnownReceivers(alle),
+                                                AppSettings::stationGridSquare(),
+                                                kiwiDisplayFrequencyHz(), 25);
+                for (const KiwiCandidate& c : wahl) {
+                    TciServer::KiwiVerzeichnisEintrag e;
+                    e.endpoint = kiwiEndpointOf(c.receiver.url);
+                    e.name = c.receiver.name.trimmed().isEmpty() ? e.endpoint : c.receiver.name;
+                    e.km = c.km < 0 ? -1 : int(std::lround(c.km));
+                    e.users = c.receiver.users;
+                    e.usersMax = c.receiver.usersMax;
+                    if (!e.endpoint.isEmpty()) { liste << e; }
+                }
+                m_tciServer->kiwiVerzeichnis(liste, {});
+            });
+            connect(d, &KiwiPublicDirectory::failed, this, [this, d](const QString& fehler) {
+                d->deleteLater();
+                if (m_tciServer) { m_tciServer->kiwiVerzeichnis({}, fehler); }
+            });
+            d->fetch();
+            return {};
+        }
+        if (befehl == QStringLiteral("add")) {
+            const QString endpoint = a.value(0).trimmed();
+            static const QRegularExpression kEndpunkt(QStringLiteral("^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"));
+            if (!kEndpunkt.match(endpoint).hasMatch()) { return QStringLiteral("falscher Endpunkt"); }
+            QString name = a.value(1).trimmed();
+            if (name.isEmpty()) { name = endpoint; }
+            QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
+            if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(name, endpoint); }
+            if (id.isEmpty()) { return QStringLiteral("nicht angelegt"); }
+            m_kiwiSdrManager->setWaterfallPreviewEnabled(id, true);
+            zeigeKiwiFenster(id);
+            return {};
+        }
+        const QString id = a.value(0);
+        if (!m_kiwiSdrManager->hasProfile(id)) { return QStringLiteral("kein solcher Kiwi"); }
+        if (befehl == QStringLiteral("close")) {
+            closeKiwi(id);
+            return {};
+        }
+        if (befehl == QStringLiteral("vol")) {
+            bool ok = false;
+            const int db = a.value(1).toInt(&ok);
+            if (!ok) { return QStringLiteral("falscher Wert"); }
+            setKiwiVolumeDb(id, std::clamp(db, KiwiSdrApplet::kVolumeMinDb, KiwiSdrApplet::kVolumeMaxDb));
+            refreshKiwiSdrAppletReceivers();   // Regler im Kiwi-Panel mitziehen
             return {};
         }
         return QStringLiteral("unbekannt");
