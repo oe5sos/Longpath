@@ -417,7 +417,7 @@ private slots:
         const QStringList k = zeilenMit(QStringLiteral("log_profil_kopf:"));
         QCOMPARE(k.size(), 1);
         const QStringList f = k.first().mid(16).chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 17);
+        QCOMPARE(f.size(), 19);
         const int n = f.at(0).toInt();
         QVERIFY(n >= 2);
         QCOMPARE(f.at(4), QStringLiteral("12.0"));   // eigene Antenne wie verlangt

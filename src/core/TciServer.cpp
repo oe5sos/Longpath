@@ -2979,13 +2979,13 @@ HoehenprofilAbfrage* TciServer::profilAbfrage()
         const auto z = [](double v, int st = 1) {
             return std::isfinite(v) ? QString::number(v, 'f', st) : QStringLiteral("nan");
         };
-        profilSenden(QStringLiteral("log_profil_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17;")
+        profilSenden(QStringLiteral("log_profil_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18,%19;")
             .arg(n).arg(z(e.gesamtKm, 2), z(e.hoeheA), z(e.hoeheB), z(f.ein.antenneA), z(f.ein.antenneB),
                         z(f.ein.freqMHz, 3))
             .arg(f.gipfelA ? 1 : 0).arg(int(e.urteil)).arg(e.hatHorizont ? 1 : 0)
             .arg(e.tangenteA).arg(e.tangenteB)
             .arg(z(e.schnittKm, 2), z(e.schnittHoeheM), z(e.unsicherAKm, 2), z(e.unsicherBKm, 2))
-            .arg(e.maxUeberLinieIndex));
+            .arg(e.maxUeberLinieIndex).arg(z(e.schnittUeberGrundM), z(e.streuwinkelGrad, 2)));
         const auto text = [this](const char* art, const QString& t) {
             profilSenden(QStringLiteral("log_profil_text:%1,%2;").arg(QLatin1String(art),
                 QString::fromLatin1(QUrl::toPercentEncoding(t))));
@@ -3664,7 +3664,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 //   log_profil_status:<text>;  waehrend Gipfel/Hoehen geholt werden
                 //   log_profil_kopf:<n>,<km>,<hoeheA>,<hoeheB>,<antA>,<antB>,<MHz>,
                 //       <gipfelA>,<urteil 0-3>,<horizont>,<tangA>,<tangB>,<schnittKm>,
-                //       <schnittHoeheM>,<unsicherAKm>,<unsicherBKm>,<maxIdx>;
+                //       <schnittHoeheM>,<unsicherAKm>,<unsicherBKm>,<maxIdx>,
+                //       <schnittUeberGrundM>,<streuwinkelGrad>;
                 //   log_profil_text:<titel|links|rechts|kurz|text|quelle|genau>,<prozentkodiert>;
                 //   log_profil_reihe:<roh|gelaende|ausbuchtung|sicht|fresnel>,<w w w ...>;
                 //   log_profil_flags:<inZone>,<verdeckt>,<unsicher>;   je Punkt 0/1
