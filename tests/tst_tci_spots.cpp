@@ -72,7 +72,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -593,6 +593,37 @@ private slots:
         m_antworten.clear();
         s->setRxEqBandDb(0, 2);
         QVERIFY(warteAuf(QStringLiteral("rx_eq_ist:1,0,2|")));
+    }
+
+    /// TX-Equalizer aus der App (2026-12-12) wie EqApplet, Seite TX.
+    void txEqAusDerApp()
+    {
+        RadioModel model;
+        TransmitModel& tm = model.transmitModel();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("tx_eq_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("tx_eq_ist:")).last();
+        };
+        const QString erst = befehl(QStringLiteral("tx_eq:;"));
+        QVERIFY2(erst.count(QLatin1Char('|')) == 18, qPrintable(erst));
+        befehl(QStringLiteral("tx_eq_set:on,1;"));
+        QVERIFY(tm.txEqEnabled());
+        befehl(QStringLiteral("tx_eq_set:band,2,5;"));
+        QCOMPARE(tm.txEqBand(2), 5);
+        befehl(QStringLiteral("tx_eq_set:preset,speech;"));
+        QCOMPARE(tm.txEqBand(0), -12);
+        QCOMPARE(tm.txEqBand(7), 12);
+        befehl(QStringLiteral("tx_eq_set:preset,flat;"));
+        QCOMPARE(tm.txEqBand(7), 0);
+        // Am Mac geaendert -> Rundsendung an die App.
+        m_antworten.clear();
+        tm.setTxEqBand(1, 3);
+        QVERIFY(warteAuf(QStringLiteral("tx_eq_ist:1,0,0|3|")));
     }
 
     /// Bakenmonitor aus der App (2026-12-12): Plan, Befehle an MainWindow,

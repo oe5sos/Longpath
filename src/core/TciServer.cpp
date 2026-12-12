@@ -1597,6 +1597,18 @@ void TciServer::hookGlobalBroadcasts()
                     QStringLiteral("tune_drive:0,%1;").arg(std::clamp(pct, 0, 100)));
             });
 
+    // ── TX-Equalizer fuer die App (2026-12-12, Longpath-eigen) ────────────
+    // Wie rx_eq_ist: jede Aenderung, auch die am EqApplet, geht an alle.
+    {
+        const auto txEqMelden = [this]() {
+            m_protocol->enqueueLocalBroadcast(txEqIstZeile());
+        };
+        TransmitModel* tm = &m_model->transmitModel();
+        connect(tm, &TransmitModel::txEqEnabledChanged, this, txEqMelden);
+        connect(tm, &TransmitModel::txEqPreampChanged, this, txEqMelden);
+        connect(tm, &TransmitModel::txEqBandChanged, this, txEqMelden);
+    }
+
     // ── MON enable + volume (mon_enable: / mon_volume: lines) ──────────────
     // Source: Thetis MONChangedHandlers + MONVolumeChangedHandlers at
     // TCIServer.cs:6744-6745 [v2.10.3.15] routed to OnMONChanged /
@@ -4943,6 +4955,42 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 session->sendQueue.push(TciSendQueue::Priority::Control, rxEqIstZeile());
                 return;
             }
+            // TX-Seite (2026-12-12) wie EqApplet, Seite TX: TransmitModel.
+            //     tx_eq:;  tx_eq_set:on|band|preamp|preset,... wie oben.
+            // Formt nur den Klang; senden kann damit nichts.
+            if (kopf == QStringLiteral("tx_eq") || kopf == QStringLiteral("tx_eq_set")) {
+                if (!session->authenticated) { return; }
+                if (!m_model) { return; }
+                TransmitModel& tm = m_model->transmitModel();
+                if (kopf == QStringLiteral("tx_eq_set")) {
+                    const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                    const QString feld = a.value(0).trimmed().toLower();
+                    bool ok1 = false, ok2 = false;
+                    const int w1 = a.value(1).trimmed().toInt(&ok1);
+                    const int w2 = a.value(2).trimmed().toInt(&ok2);
+                    if (feld == QStringLiteral("on") && ok1) {
+                        tm.setTxEqEnabled(w1 != 0);
+                    } else if (feld == QStringLiteral("band") && ok1 && ok2
+                               && w1 >= 0 && w1 < tm.txEqNumBands()) {
+                        tm.setTxEqBand(w1, w2);
+                    } else if (feld == QStringLiteral("preamp") && ok1) {
+                        tm.setTxEqPreamp(w1);
+                    } else if (feld == QStringLiteral("preset")) {
+                        // Dieselben Kurven wie EqApplet.cpp kKurveFlach /
+                        // kKurveSprache ([0] = Vorverstaerkung).
+                        static constexpr std::array<int, 11> kFlach{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+                        static constexpr std::array<int, 11> kSprache{{0, -12, -12, -12, -1, 1, 4, 9, 12, -10, -10}};
+                        const std::array<int, 11>& k =
+                            a.value(1).trimmed() == QStringLiteral("speech") ? kSprache : kFlach;
+                        tm.setTxEqPreamp(k[0]);
+                        for (int i = 0; i < tm.txEqNumBands(); ++i) {
+                            tm.setTxEqBand(i, k[static_cast<std::size_t>(i) + 1]);
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, txEqIstZeile());
+                return;
+            }
         }
 
         // ── Band Stack aus der App (2026-12-12, Longpath-eigen) ─────────────
@@ -6925,6 +6973,20 @@ QString TciServer::rxEqIstZeile() const
     }
     return QStringLiteral("rx_eq_ist:%1,%2,%3,%4;").arg(sl->rxEqEnabled() ? 1 : 0)
         .arg(sl->rxEqPreampDb()).arg(b.join(QLatin1Char('|')), f.join(QLatin1Char('|')));
+}
+
+// tx_eq_ist:<an>,<vorverst>,<b0|..|b9>,<f0|..|f9>;  wie rx_eq_ist, TransmitModel.
+QString TciServer::txEqIstZeile() const
+{
+    if (!m_model) { return QStringLiteral("tx_eq_ist:;"); }
+    const TransmitModel& tm = m_model->transmitModel();
+    QStringList b, f;
+    for (int i = 0; i < tm.txEqNumBands(); ++i) {
+        b << QString::number(tm.txEqBand(i));
+        f << QString::number(tm.txEqFreq(i));
+    }
+    return QStringLiteral("tx_eq_ist:%1,%2,%3,%4;").arg(tm.txEqEnabled() ? 1 : 0)
+        .arg(tm.txEqPreamp()).arg(b.join(QLatin1Char('|')), f.join(QLatin1Char('|')));
 }
 
 // bs_ist:<band>,<stelle>,<immer>,<id>:<hz>:<mode>:<lo>:<hi>:<gesperrt>:<name>|...;
