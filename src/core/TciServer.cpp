@@ -3624,7 +3624,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                                     : QString())
                               // 5. Feld: bestaetigt (QSL, LoTW oder eQSL) -- fuer das
                               // Gitter wie LocatorMosaik::baue (2026-12-12).
-                              + (QsoConfirmation::isConfirmed(e) ? QStringLiteral(":1") : QStringLiteral(":0"));
+                              + (QsoConfirmation::isConfirmed(e) ? QStringLiteral(":1") : QStringLiteral(":0"))
+                              // 6. Feld: Betriebsart -- fuer „FT8 only" der Locator-Jagd
+                              // (LocatorMosaik::baue zaehlt dann nur FT8).
+                              + QLatin1Char(':') + rein(e.mode.trimmed().toUpper());
                 }
                 antwort(QStringLiteral("log_karte_ist:%1,%2,%3;")
                             .arg(alle.size()).arg(ohne).arg(punkte.join(QLatin1Char('|'))));

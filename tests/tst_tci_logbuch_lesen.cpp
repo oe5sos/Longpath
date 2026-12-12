@@ -375,7 +375,7 @@ private slots:
         client.sendTextMessage(QStringLiteral("log_karte;"));
         QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
         QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
-                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203:1|JN88EE:OE1AAA:20m:20261201:0;"));
+                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203:1:SSB|JN88EE:OE1AAA:20m:20261201:0:SSB;"));
     }
 
     /// log_profil (2026-12-12): das Hoehenprofil eines 2-m-QSOs, Hoehen
