@@ -2897,6 +2897,11 @@ longpath_add_test(tst_kombi_blaetter_rx_phone)
 # 2026-12-01 -- Pillen, Kiwi-Hinweis und Kiwi-Panel passen in jede Breite.
 longpath_add_test(tst_kombi_breite)
 longpath_add_test(tst_kombi_stapel_bleibt)
+# 2026-12-12 -- Windows-Probebau 0.11.2 starb am Start an einem Stapel-
+# ueberlauf: ein Rollbereich, dessen Inhalt bei gleicher Breite zwei
+# Hoehen nennt, rechnet sich endlos selbst nach. GuardedScrollArea kappt
+# die Kette; Gegenprobe mit gewoehnlichem QScrollArea im selben Pruefstand.
+longpath_add_test(tst_rollbereich_schwingt)
 longpath_add_test(tst_kombi_ausrichtung_rx_phone)
 if(TEST tst_kombi_ausrichtung_rx_phone)
     set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES

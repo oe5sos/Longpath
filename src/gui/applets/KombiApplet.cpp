@@ -28,6 +28,7 @@
 // =================================================================
 
 #include "gui/applets/KombiApplet.h"
+#include "gui/widgets/GuardedScrollArea.h"
 
 #include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
@@ -142,7 +143,7 @@ KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kenn
     // ineinander liegende senkrechte Rollbereiche sind eine Falle,
     // weil das Rad dann mal den einen und mal den anderen bewegt.
     m_stapel = new QStackedWidget;
-    m_rollbereich = new QScrollArea(this);
+    m_rollbereich = new GuardedScrollArea(this);
     m_rollbereich->setWidget(m_stapel);
     m_rollbereich->setWidgetResizable(true);
     m_rollbereich->setFrameShape(QFrame::NoFrame);

@@ -29,6 +29,7 @@
 #include "GridCellWidget.h"
 #include "KombiApplet.h"
 #include "gui/StyleConstants.h"
+#include "gui/widgets/GuardedScrollArea.h"
 // Task 40 (Phase 3P-II): analog S-Meter replaces the composite MeterWidget
 // header.  The right-click context menu (Tasks 38/39) is the only entry
 // point for RX/TX mode selection and peak-hold settings; the inline settings
@@ -93,7 +94,7 @@ AppletPanelWidget::AppletPanelWidget(QWidget* parent)
     m_rootLayout->addLayout(m_headerLayout);
 
     // Scrollable area for the applet stack (below header)
-    m_scrollArea = new QScrollArea(this);
+    m_scrollArea = new GuardedScrollArea(this);
     m_scrollArea->setFrameShape(QFrame::NoFrame);
     m_scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);

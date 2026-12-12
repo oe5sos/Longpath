@@ -1005,6 +1005,7 @@ set(GUI_SOURCES
     src/gui/UpdateDialog.cpp
     src/gui/widgets/FilterPresetEditDialog.cpp
     src/gui/widgets/GuardedComboBox.h
+    src/gui/widgets/GuardedScrollArea.h
     src/gui/widgets/GuardedSlider.h
     src/gui/widgets/MeterSlider.h
     src/gui/widgets/MeterSlider.cpp

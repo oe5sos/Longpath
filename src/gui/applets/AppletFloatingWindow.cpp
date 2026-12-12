@@ -7,6 +7,7 @@
 #include "gui/applets/AppletFloatingWindow.h"
 
 #include "gui/StyleConstants.h"
+#include "gui/widgets/GuardedScrollArea.h"
 #include "gui/FramelessMoveHelper.h"
 #include "gui/FramelessResizer.h"
 #include "gui/MacFloatingWindowBehavior.h"
@@ -192,7 +193,7 @@ AppletFloatingWindow::AppletFloatingWindow(AppletWidget* applet,
         applet->setParent(this);
         applet->show();
 
-        m_scroll = new QScrollArea(this);
+        m_scroll = new GuardedScrollArea(this);
         m_scroll->setWidgetResizable(true);
         m_scroll->setFrameShape(QFrame::NoFrame);
         m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
