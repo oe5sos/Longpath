@@ -37,6 +37,7 @@
 #include "core/Maidenhead.h"
 #include "core/DxccFlag.h"
 #include <QFile>
+#include <QRegularExpression>
 #include "core/SpotAuswahl.h"
 #include <QColor>
 #include "core/RotorPeilung.h"
@@ -3523,6 +3524,53 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         {
             const QString t = trimmed;
             const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            // ── log_karte; (2026-12-12) -- „QSO Map" der App wie QsoMapWindow:
+            // jeder Kontakt mit lesbarem Locator als Punkt, dazu, wie viele
+            // ohne Locator fehlen (das Fenster sagt es, statt still weniger
+            // Punkte zu zeichnen). Juengster zuerst.
+            //   -> log_karte_ist:<gesamt>,<ohne loc>,<loc>:<ruf>:<band>:<yyyymmdd>|...;
+            // Gesperrt wie log_last.
+            if (kopf == QStringLiteral("log_karte") || kopf == QStringLiteral("log_karte;")) {
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) {
+                    antwort(QStringLiteral("log_karte_err:nicht freigegeben;"));
+                    return;
+                }
+                QVector<LogEntry> alle;
+                {
+                    QFile f(LogbookDatei::pfad());
+                    if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                }
+                std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                    if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                    return x.timeOn > y.timeOn;
+                });
+                static const QRegularExpression kLoc(
+                    QStringLiteral("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2}([0-9]{2})?)?$"));
+                const auto rein = [](QString x) {
+                    x = TciFeld::sicher(x, 20);
+                    x.remove(QLatin1Char(':')); x.remove(QLatin1Char('|'));
+                    return x;
+                };
+                QStringList punkte;
+                int ohne = 0;
+                for (const LogEntry& e : alle) {
+                    const QString loc = e.gridSquare.trimmed();
+                    if (!kLoc.match(loc).hasMatch()) { ++ohne; continue; }
+                    if (punkte.size() >= 20000) { ++ohne; continue; }
+                    punkte << loc.toUpper() + QLatin1Char(':') + rein(e.call) + QLatin1Char(':')
+                              + rein(e.band) + QLatin1Char(':')
+                              + (e.timeOn.isValid() ? e.timeOn.toUTC().toString(QStringLiteral("yyyyMMdd"))
+                                                    : QString());
+                }
+                antwort(QStringLiteral("log_karte_ist:%1,%2,%3;")
+                            .arg(alle.size()).arg(ohne).arg(punkte.join(QLatin1Char('|'))));
+                return;
+            }
+
             if (kopf == QStringLiteral("log_detail") || kopf == QStringLiteral("log_edit")
                 || kopf == QStringLiteral("log_delete")) {
                 const auto antwort = [&](const QString& z) {

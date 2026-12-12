@@ -341,6 +341,31 @@ private slots:
         QVERIFY(zeilenMit(QStringLiteral("log_seite_zeile:")).first().contains(QStringLiteral("OE3CCC")));
     }
 
+    /// log_karte (2026-12-12): Punkte mit Locator, Zahl ohne Locator.
+    void karteNurMitLocator()
+    {
+        const auto neu = [](const char* ruf, const char* loc, int tag) {
+            Longpath::LogEntry e;
+            e.call = QString::fromLatin1(ruf);
+            e.gridSquare = QString::fromLatin1(loc);
+            e.band = QStringLiteral("20m");
+            e.mode = QStringLiteral("SSB");
+            e.timeOn = QDateTime(QDate(2026, 12, tag), QTime(10, 0), QTimeZone::UTC);
+            return e;
+        };
+        QVERIFY(LogbookDatei::anhaengen(neu("OE1AAA", "JN88ee", 1)));
+        QVERIFY(LogbookDatei::anhaengen(neu("DL2BBB", "", 2)));
+        QVERIFY(LogbookDatei::anhaengen(neu("W1AW", "FN31pr", 3)));
+        QVERIFY(LogbookDatei::anhaengen(neu("XX9X", "ZZ99", 4)));   // kein Locator
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        client.sendTextMessage(QStringLiteral("log_karte;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
+        QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
+                 QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203|JN88EE:OE1AAA:20m:20261201;"));
+    }
+
     /// log_stats (2026-12-09): LogbookStats ueber das ganze Logbuch.
     void statistikWieLogbookStats()
     {
