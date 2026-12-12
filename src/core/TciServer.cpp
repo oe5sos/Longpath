@@ -4411,6 +4411,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //
         //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
         //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
+        //     rx_fuss_set:<rx>,<feld>,<wert>;  -> setzt SNB/RXL/APF/AUTO/ATT (2026-12-12)
+        //     (seit 2026-12-12 zusaetzlich ,<att liste a|b|c>,<att min>,<att max>)
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
         // 0/1, der APF-Versatz in Hz, die ATT-Zeile als Name (ATT / S-ATT /
@@ -4419,7 +4421,70 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         {
             const QString t = trimmed;
             const bool setzeAgcT = t.startsWith(QStringLiteral("agc_t:"), Qt::CaseInsensitive);
-            if (setzeAgcT
+            // rx_fuss_set:<rx>,<feld>,<wert>; (2026-12-12, App: „ATT, AGC
+            // AUTO, SNB, APF, RXL bedienbar"). Dieselben Setzer wie die
+            // Knoepfe im RxApplet; nichts davon sendet. Felder:
+            //   snb 0|1      -> SliceModel::setSnbEnabled
+            //   rxl 0|1      -> setRxLevelerMode(Auto | Off); am Mac nimmt
+            //                   der Knopf die zuletzt gewaehlte Art, die
+            //                   kennt nur das Applet -- hier immer Auto
+            //   apf <hz>     -> setApfTuneHz, -500..500 wie m_apfSlider
+            //   auto 0|1     -> setAutoAgcEnabled (AUTO neben AGC-T)
+            //   att <dB>     -> StepAttenuatorController::setAttenuation
+            //                   (S-ATT, in den Grenzen des Geraets)
+            //   preamp <text> -> setPreampMode mit dem Eintrag dieses Namens
+            //                   (ATT-Klappliste, preampItemsForBoard)
+            // Antwort: rx_fuss_ist wie unten; Unbekanntes -> rx_fuss_err.
+            const bool setzeFeld = t.startsWith(QStringLiteral("rx_fuss_set:"), Qt::CaseInsensitive);
+            if (setzeFeld) {
+                if (!session->authenticated) { return; }
+                QString rest = t.mid(12);
+                if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                const QStringList f = rest.split(QLatin1Char(','));
+                const QString feld = f.value(1).trimmed().toLower();
+                const QString wert = f.value(2).trimmed();
+                SliceModel* sc = nullptr;
+                if (m_model) {
+                    bool okRx = false;
+                    const int rx = f.value(0).trimmed().toInt(&okRx);
+                    if (okRx) { sc = m_model->sliceById(rx); }
+                    if (!sc) { sc = m_model->activeSlice(); }
+                }
+                bool okW = false;
+                const int zahl = wert.toInt(&okW);
+                StepAttenuatorController* att = m_model ? m_model->stepAttController() : nullptr;
+                bool getan = false;
+                if (sc && okW && feld == QStringLiteral("snb")) { sc->setSnbEnabled(zahl != 0); getan = true; }
+                else if (sc && okW && feld == QStringLiteral("rxl")) {
+                    sc->setRxLevelerMode(zahl != 0 ? RxLevelerMode::Auto : RxLevelerMode::Off); getan = true;
+                }
+                else if (sc && okW && feld == QStringLiteral("apf")) { sc->setApfTuneHz(std::clamp(zahl, -500, 500)); getan = true; }
+                else if (sc && okW && feld == QStringLiteral("auto")) { sc->setAutoAgcEnabled(zahl != 0); getan = true; }
+                else if (att && okW && feld == QStringLiteral("att")) {
+                    att->setAttenuation(std::clamp(zahl, att->minAttenuation(), att->maxAttenuation()));
+                    getan = true;
+                }
+                else if (att && feld == QStringLiteral("preamp") && m_model) {
+                    const auto liste = BoardCapsTable::preampItemsForBoard(
+                        m_model->hardwareProfile().effectiveBoard,
+                        m_model->boardCapabilities().hasAlexFilters);
+                    const QString name = TciFeld::sicher(wert);
+                    for (const auto& e : liste) {
+                        if (TciFeld::sicher(QString::fromLatin1(e.label)) == name) {
+                            att->setPreampMode(static_cast<PreampMode>(e.modeInt));
+                            getan = true;
+                            break;
+                        }
+                    }
+                }
+                if (!getan) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("rx_fuss_err:%1;").arg(TciFeld::sicher(feld)));
+                    return;
+                }
+                // weiter unten antwortet rx_fuss_ist fuer diese Scheibe
+            }
+            if (setzeAgcT || setzeFeld
                 || t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("rx_fuss:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
@@ -4438,7 +4503,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     : t.mid(dp + 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
                 SliceModel* scheibe = nullptr;
                 if (m_model) {
-                    const bool mitRx = setzeAgcT ? teile.size() >= 2 : teile.size() >= 1;
+                    const bool mitRx = (setzeAgcT || setzeFeld) ? teile.size() >= 2 : teile.size() >= 1;
                     if (mitRx) {
                         bool okRx = false;
                         const int rx = teile.at(0).trimmed().toInt(&okRx);
@@ -4459,6 +4524,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 // Feld 11: Antennenknoepfe im Kopf sichtbar -- dieselbe Regel
                 // wie RxApplet::setBoardCapabilities (Alex und >= 3 Eingaenge).
                 QString antSicht = b(false);
+                // Felder 12-14 (2026-12-12): die ATT-Klappliste (Eintraege mit
+                // „|" getrennt) und die Grenzen der S-ATT in dB, damit die App
+                // bedienen kann, was sie bisher nur zeigte.
+                QString attListe, attMin, attMax;
                 if (m_model) {
                     const BoardCapabilities& caps = m_model->boardCapabilities();
                     antSicht = b(caps.hasAlex && caps.antennaInputCount >= 3);
@@ -4484,6 +4553,17 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         autoAgc = b(s->autoAgcEnabled());
                     }
                     if (StepAttenuatorController* att = m_model->stepAttController()) {
+                        attMin = QString::number(att->minAttenuation());
+                        attMax = QString::number(att->maxAttenuation());
+                        {
+                            QStringList n;
+                            for (const auto& e : BoardCapsTable::preampItemsForBoard(
+                                     m_model->hardwareProfile().effectiveBoard,
+                                     m_model->boardCapabilities().hasAlexFilters)) {
+                                n << TciFeld::sicher(QString::fromLatin1(e.label)).replace(QLatin1Char('|'), QLatin1Char('/'));
+                            }
+                            attListe = n.join(QLatin1Char('|'));
+                        }
                         if (att->stepAttEnabled()) {
                             attName = att->autoAttEnabled() ? QStringLiteral("A-ATT") : QStringLiteral("S-ATT");
                             attWert = QStringLiteral("%1 dB").arg(att->attenuatorDb());
@@ -4499,9 +4579,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14;")
                         .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
-                        .arg(rxlDb, antSicht));
+                        .arg(rxlDb, antSicht, attListe, attMin, attMax));
                 return;
             }
         }

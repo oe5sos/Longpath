@@ -42,6 +42,7 @@
 #include "core/DxSpot.h"
 #include "models/SpotTableModel.h"
 #include "core/TciServer.h"
+#include "core/StepAttenuatorController.h"
 #include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -454,6 +455,61 @@ private slots:
 
     // rx_fuss: (2026-12-08): SNB, RXL, APF-Hz, ATT-Zeile und AGC-AUTO
     // der aktiven Scheibe, wie RxApplet sie zeigt.
+    // rx_fuss_set: (2026-12-12): die App bedient SNB, RXL, APF, AUTO und
+    // ATT ueber dieselben Setzer wie das RxApplet; nichts davon sendet.
+    void rxFussLaesstSichSetzen()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const int rx = s->sliceIndex();
+        const auto setz = [&](const QString& feld, const QString& wert) -> QStringList {
+            m_antworten.clear();
+            client.sendTextMessage(QStringLiteral("rx_fuss_set:%1,%2,%3;").arg(rx).arg(feld, wert));
+            if (!warteAuf(QStringLiteral("rx_fuss_"))) { return {}; }
+            const QString z = m_antworten.first();
+            if (!z.startsWith(QStringLiteral("rx_fuss_ist:"))) { return {z}; }
+            return z.mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
+        };
+        QStringList f = setz(QStringLiteral("snb"), QStringLiteral("1"));
+        QCOMPARE(f.size(), 14);
+        QVERIFY(s->snbEnabled());
+        QCOMPARE(f.at(0), QStringLiteral("1"));
+        f = setz(QStringLiteral("apf"), QStringLiteral("-120"));
+        QCOMPARE(s->apfTuneHz(), -120);
+        QCOMPARE(f.at(2), QStringLiteral("-120"));
+        setz(QStringLiteral("apf"), QStringLiteral("9000"));
+        QCOMPARE(s->apfTuneHz(), 500);   // wie m_apfSlider
+        setz(QStringLiteral("auto"), QStringLiteral("1"));
+        QVERIFY(s->autoAgcEnabled());
+        s->setDspMode(DSPMode::USB);
+        setz(QStringLiteral("rxl"), QStringLiteral("1"));
+        QCOMPARE(s->rxLevelerMode(), RxLevelerMode::Auto);
+        setz(QStringLiteral("rxl"), QStringLiteral("0"));
+        QCOMPARE(s->rxLevelerMode(), RxLevelerMode::Off);
+        // Unbekanntes Feld: Fehler, nichts veraendert.
+        f = setz(QStringLiteral("mox"), QStringLiteral("1"));
+        QCOMPARE(f.value(0), QStringLiteral("rx_fuss_err:mox;"));
+        // ATT: die Liste kommt mit, und ein Eintrag daraus laesst sich waehlen.
+        StepAttenuatorController* att = model.stepAttController();
+        if (att) {
+            f = setz(QStringLiteral("snb"), QStringLiteral("0"));
+            const QStringList liste = f.at(11).split(QLatin1Char('|'), Qt::SkipEmptyParts);
+            if (!liste.isEmpty()) {
+                f = setz(QStringLiteral("preamp"), liste.last());
+                QVERIFY2(f.size() == 14, qPrintable(f.join(QLatin1Char(','))));
+                if (!att->stepAttEnabled()) { QCOMPARE(f.at(4), liste.last()); }
+            }
+            att->setMinAttenuation(0);
+            att->setMaxAttenuation(31);
+            setz(QStringLiteral("att"), QStringLiteral("99"));
+            QCOMPARE(att->attenuatorDb(), 31);
+        }
+    }
+
     void rxFussWieDasRxApplet()
     {
         RadioModel model;
@@ -470,7 +526,7 @@ private slots:
                 .mid(QStringLiteral("rx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
         };
         QStringList f = frage();
-        QCOMPARE(f.size(), 11);
+        QCOMPARE(f.size(), 14);
         QCOMPARE(f.at(7), QStringLiteral("0"));   // TNF ab Werk aus (D-a)
         QCOMPARE(f.at(8), QStringLiteral("0"));
         QVERIFY2(f.at(9).isEmpty(), qPrintable(f.at(9)));   // RXL aus: „——“
@@ -491,7 +547,7 @@ private slots:
         f = frage();
         QCOMPARE(f.at(1), QStringLiteral("1"));
         QCOMPARE(f.at(9), QStringLiteral("6"));
-        QCOMPARE(f.size(), 11);
+        QCOMPARE(f.size(), 14);
         QCOMPARE(f.at(7), QStringLiteral("1"));
         QCOMPARE(f.at(0), QStringLiteral("1"));
         QCOMPARE(f.at(2), QStringLiteral("120"));
