@@ -56,6 +56,8 @@
 #include "models/SpotTableModel.h"  // spot_liste: (2026-12-08)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/bandstack/BandStackController.h"
+#include "core/Bakenmonitor.h"
+#include "core/Bakenplan.h"
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
 #include "core/dsp/RxLeveler.h"
@@ -4648,6 +4650,32 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Bakenmonitor aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     baken:;            -> baken_plan:... und baken_ist:...
+        //     baken_start:;  baken_stop:;  baken_band:<0..4|-1>;
+        //
+        // MainWindow fuehrt aus (Fenster bleibt verborgen); der Stand kommt
+        // ueber meldeBaken() an alle. Nur Empfang, wie am Mac.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("baken") || kopf == QStringLiteral("baken_start")
+                || kopf == QStringLiteral("baken_stop") || kopf == QStringLiteral("baken_band")) {
+                if (!session->authenticated) { return; }
+                if (kopf == QStringLiteral("baken")) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, bakenPlanZeile());
+                } else if (m_bakenBefehl) {
+                    bool ok = false;
+                    const int band = t.section(QLatin1Char(':'), 1).trimmed().toInt(&ok);
+                    m_bakenBefehl(kopf.mid(6), ok ? band : -1);
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    m_bakenStand.isEmpty() ? QStringLiteral("baken_ist:0,-1,-1,-1,,,;") : m_bakenStand);
+                return;
+            }
+        }
+
         // ── RX-Equalizer aus der App (2026-12-12, Longpath-eigen) ───────────
         //
         //     rx_eq:;                          -> rx_eq_ist:...
@@ -6583,6 +6611,49 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
 }
 
 #endif // HAVE_WEBSOCKETS
+
+void TciServer::meldeBaken(const QString& zeile)
+{
+    if (zeile == m_bakenStand) { return; }
+    m_bakenStand = zeile;
+    if (m_protocol) { m_protocol->enqueueLocalBroadcast(zeile); }
+}
+
+// baken_plan:<call>:<ort>:<locator>|... in Sendereihenfolge; Baender 20..10 m.
+QString TciServer::bakenPlanZeile()
+{
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList b;
+    for (const Bakenplan::Bake& k : Bakenplan::baken()) {
+        b << QStringLiteral("%1:%2:%3").arg(pct(QString::fromLatin1(k.call)),
+                 pct(QString::fromUtf8(k.ort)), pct(QString::fromLatin1(k.locator)));
+    }
+    QStringList baender;
+    for (int i = 0; i < Bakenplan::kBaender; ++i) { baender << Bakenplan::bandName(i); }
+    return QStringLiteral("baken_plan:%1,%2;").arg(baender.join(QLatin1Char('|')), b.join(QLatin1Char('|')));
+}
+
+// baken_ist:<laeuft>,<bandwahl>,<gezeigt>,<bake jetzt>,<meldung>,<empfaenger>,<zellen>;
+// Zelle: <bake>.<band>:<g|n>:<striche>:<snr>:<alter s>, nur gemessene.
+QString TciServer::bakenIstZeile(const Bakenmonitor& m, int gezeigtesBand, const QString& meldung,
+                                 const QString& empfaenger, qint64 jetztMs)
+{
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList z;
+    for (int band = 0; band < Bakenplan::kBaender; ++band) {
+        for (int bake = 0; bake < Bakenplan::kBaken; ++bake) {
+            const Bakenmonitor::Messung* x = m.letzte(bake, band);
+            if (!x || x->ergebnis.befund == Bakenmessung::Befund::OhneDaten) { continue; }
+            const bool gehoert = x->ergebnis.befund == Bakenmessung::Befund::Gehoert;
+            z << QStringLiteral("%1.%2:%3:%4:%5:%6").arg(bake).arg(band).arg(gehoert ? QStringLiteral("g") : QStringLiteral("n"))
+                     .arg(gehoert ? x->ergebnis.striche : 0)
+                     .arg(gehoert ? QString::number(x->ergebnis.snrDb, 'f', 0) : QString())
+                     .arg(std::max<qint64>(0, (jetztMs - x->slotBeginnMs) / 1000));
+        }
+    }
+    return QStringLiteral("baken_ist:%1,%2,%3,%4,%5,%6,%7;").arg(m.laeuft() ? 1 : 0).arg(m.bandWahl())
+        .arg(gezeigtesBand).arg(m.bakeJetzt()).arg(pct(meldung), pct(empfaenger), z.join(QLatin1Char('|')));
+}
 
 // rx_eq_ist:<an>,<vorverst>,<b0|..|b9>,<f0|..|f9>;  leer ohne Scheibe.
 QString TciServer::rxEqIstZeile() const

@@ -79,6 +79,12 @@ public:
     /// Alles neu zeigen (sonst macht das der Takt und der Monitor).
     void aktualisiere();
 
+    /// Von aussen bedient (App ueber TCI, 2026-12-12): derselbe Weg wie
+    /// der Start-Knopf und die Bandknoepfe.
+    void schalteUm() { umschalten(); }
+    void waehleBandVonAussen(int band) { waehleBand(band); }
+    int gezeigtesBand() const { return anzeigeBand(); }
+
 public slots:
     void reject() override;
 

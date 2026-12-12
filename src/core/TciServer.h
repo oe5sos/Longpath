@@ -64,6 +64,7 @@ namespace Longpath {
 
 struct Ft8Gehoert;
 
+class Bakenmonitor;
 class RadioModel;
 class RxChannel;
 class SliceModel;
@@ -150,6 +151,14 @@ public:
     // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
     // (eine gekuerzte Adresse waere eine andere).
     void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
+    // Bakenmonitor fuer die App (2026-12-12): MainWindow fuehrt die Befehle
+    // aus ("start", "stop", "band" mit 0..4 oder -1 = Auto) und meldet den
+    // Stand als fertige Zeile, siehe bakenIstZeile().
+    void setBakenBefehl(std::function<void(const QString&, int)> befehl) { m_bakenBefehl = std::move(befehl); }
+    void meldeBaken(const QString& zeile);
+    static QString bakenIstZeile(const Bakenmonitor& m, int gezeigtesBand,
+                                 const QString& meldung, const QString& empfaenger, qint64 jetztMs);
+    static QString bakenPlanZeile();
     // Eigenen Locator setzen (`station_grid:<loc>;`, 2026-12-11): ins Rotor/Log-
     // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
     void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
@@ -691,6 +700,8 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    std::function<void(const QString&, int)> m_bakenBefehl;
+    QString m_bakenStand;
     std::function<void(const QString&)> m_eigenerLocatorZiel;
     std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
     std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;

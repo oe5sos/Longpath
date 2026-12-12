@@ -701,6 +701,16 @@ MainWindow::MainWindow(QWidget* parent)
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzZeile(ruf) : std::pair<QString, QString>{};
         });
+        // Bakenmonitor aus der App (2026-12-12): das Fenster wird gebaut,
+        // aber nicht gezeigt -- verborgen misst es weiter (siehe 19368).
+        m_tciServer->setBakenBefehl([this](const QString& was, int band) {
+            BakenFenster* f = bakenFensterHolen();
+            if (!f) { return; }
+            if (was == QStringLiteral("start") && !f->monitor().laeuft()) { f->schalteUm(); }
+            else if (was == QStringLiteral("stop") && f->monitor().laeuft()) { f->schalteUm(); }
+            else if (was == QStringLiteral("band")) { f->waehleBandVonAussen(band < -1 || band > 4 ? -1 : band); }
+            bakenAnDieApp();
+        });
         connect(m_tciServer, &TciServer::logbuchGeaendert, this, [this]() {
             if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->logbuchVonAussenGeaendert(); }
         });
@@ -20957,7 +20967,7 @@ void MainWindow::holeAufDenArbeitsschirm(QWidget* fenster)
     fenster->activateWindow();
 }
 
-void MainWindow::openBakenFenster()
+BakenFenster* MainWindow::bakenFensterHolen()
 {
     // Einmal gebaut und behalten: die Messwerte von vorhin sind beim
     // naechsten Oeffnen noch da, mit ihrem Alter.
@@ -20967,7 +20977,31 @@ void MainWindow::openBakenFenster()
         // verschwindet es hinter ihnen (siehe openAntennaWindow()).
         m_bakenFenster->setWindowFlag(Qt::Tool, true);
         enableFullScreenAuxiliaryBehavior(m_bakenFenster);
+        // Stand an die App (2026-12-12): bei jeder Aenderung des Monitors.
+        Bakenmonitor* mon = &m_bakenFenster->monitor();
+        connect(mon, &Bakenmonitor::zustandGeaendert, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::gemessen, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::abgestimmt, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::abgebrochen, this, [this]() {
+            QTimer::singleShot(0, this, &MainWindow::bakenAnDieApp);
+        });
     }
+    return m_bakenFenster;
+}
+
+void MainWindow::bakenAnDieApp()
+{
+#ifdef HAVE_WEBSOCKETS
+    if (!m_tciServer || !m_bakenFenster) { return; }
+    m_tciServer->meldeBaken(TciServer::bakenIstZeile(m_bakenFenster->monitor(),
+        m_bakenFenster->gezeigtesBand(), m_bakenFenster->meldung(),
+        m_bakenFenster->empfaengerText(), QDateTime::currentMSecsSinceEpoch()));
+#endif
+}
+
+void MainWindow::openBakenFenster()
+{
+    bakenFensterHolen();
     m_bakenFenster->show();
     holeAufDenArbeitsschirm(m_bakenFenster);
 }

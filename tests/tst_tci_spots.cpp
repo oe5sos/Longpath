@@ -35,6 +35,7 @@
 #include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"
 #include "models/NotchModel.h"
+#include "core/Bakenmonitor.h"
 #include "models/bandstack/BandStackController.h"
 #include "core/safety/SwrProtectionController.h"
 #include <QFile>
@@ -71,7 +72,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -592,6 +593,34 @@ private slots:
         m_antworten.clear();
         s->setRxEqBandDb(0, 2);
         QVERIFY(warteAuf(QStringLiteral("rx_eq_ist:1,0,2|")));
+    }
+
+    /// Bakenmonitor aus der App (2026-12-12): Plan, Befehle an MainWindow,
+    /// Stand als Rundsendung.
+    void bakenAusDerApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        TciServer server(&model);
+        QStringList befehle;
+        server.setBakenBefehl([&](const QString& was, int band) {
+            befehle << QStringLiteral("%1 %2").arg(was).arg(band);
+            Bakenmonitor m;
+            server.meldeBaken(TciServer::bakenIstZeile(m, 2, QStringLiteral("Kein Ton, kurz"), QStringLiteral("RX1"), 0));
+        });
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("baken:;"));
+        QVERIFY(warteAuf(QStringLiteral("baken_ist:")));
+        const QString plan = zeilenMit(QStringLiteral("baken_plan:")).value(0);
+        QVERIFY(plan.startsWith(QStringLiteral("baken_plan:20m|17m|15m|12m|10m,4U1UN:")));
+        QCOMPARE(plan.count(QLatin1Char('|')), 4 + 17);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("baken_band:3;"));
+        QVERIFY(warteAuf(QStringLiteral("baken_ist:0,-1,2,-1,Kein%20Ton%2C%20kurz,RX1,;")));
+        client.sendTextMessage(QStringLiteral("baken_start:;"));
+        QTRY_COMPARE(befehle, QStringList({QStringLiteral("band 3"), QStringLiteral("start -1")}));
     }
 
     void notchAusDerApp()

@@ -1307,6 +1307,8 @@ private:
     void openAntennaWindow();
     // Tools > Beacon Monitor (2026-12-08).
     void openBakenFenster();
+    class BakenFenster* bakenFensterHolen();
+    void bakenAnDieApp();
     void openChannelStrip();
     class RotorLogbookPanel* ensureRotorPanel();
 
