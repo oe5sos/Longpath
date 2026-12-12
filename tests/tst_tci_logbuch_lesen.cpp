@@ -39,6 +39,7 @@
 
 #include "core/AppSettings.h"
 #include "core/LogbookDatei.h"
+#include <QTimeZone>
 #include "core/AdifLog.h"
 #include "models/LogEntry.h"
 #include "core/TciServer.h"
@@ -241,6 +242,64 @@ private slots:
     }
 
     /// Abgeschaltet heisst abgelehnt — aber MIT Grund, für beide Befehle.
+    /// log_detail / log_edit / log_delete (2026-12-12): ein Kontakt aus
+    /// der App bearbeitet und geloescht, wie Edit/Delete im Logbuch.
+    void bearbeitenUndLoeschenAusDerApp()
+    {
+        const QDateTime t(QDate(2026, 12, 12), QTime(10, 20, 30), QTimeZone::UTC);
+        for (const QString& r : {QStringLiteral("OE1AAA"), QStringLiteral("DL1BBB")}) {
+            Longpath::LogEntry e;
+            e.call = r; e.band = QStringLiteral("20m"); e.mode = QStringLiteral("SSB");
+            e.timeOn = r == QStringLiteral("OE1AAA") ? t : t.addSecs(60);
+            e.comment = QStringLiteral("alt");
+            e.extras.append({QStringLiteral("APP_TEST_X"), QStringLiteral("bleibt")});
+            QVERIFY(LogbookDatei::anhaengen(e));
+        }
+        TciServer server(nullptr);
+        QSignalSpy geaendert(&server, &TciServer::logbuchGeaendert);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/true));
+        const QString k = QStringLiteral("20261212,102030,OE1AAA,20m,SSB");
+
+        client.sendTextMessage(QStringLiteral("log_detail:%1;").arg(k));
+        QVERIFY(warteAuf(QStringLiteral("log_detail_ist:")));
+        QVERIFY(zeilenMit(QStringLiteral("log_detail_ist:")).value(0).contains(QStringLiteral(",comment=alt;")));
+        QVERIFY(zeilenMit(QStringLiteral("log_detail_ist:")).value(0).contains(QStringLiteral("utc=20261212102030")));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_edit:%1,comment=Neu%2C%20mit%20Komma,grid=jn78;").arg(k));
+        QVERIFY2(warteAuf(QStringLiteral("log_edit_")), "keine Antwort");
+        QCOMPARE(zeilenMit(QStringLiteral("log_edit_ok:")).value(0), QStringLiteral("log_edit_ok:OE1AAA;"));
+        QCOMPARE(geaendert.count(), 1);
+        QVector<Longpath::LogEntry> alle = Longpath::AdifLog::read(LogbookDatei::pfad());
+        QCOMPARE(alle.size(), 2);
+        QCOMPARE(alle.at(0).comment, QStringLiteral("Neu, mit Komma"));
+        QCOMPARE(alle.at(0).gridSquare, QStringLiteral("JN78"));
+        QCOMPARE(alle.at(1).comment, QStringLiteral("alt"));
+        QCOMPARE(alle.at(0).extras.value(0).second, QStringLiteral("bleibt"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_delete:20261212,999999,OE1AAA,20m,SSB;"));
+        QVERIFY(warteAuf(QStringLiteral("log_delete_err:nicht gefunden")));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_delete:%1;").arg(k));
+        QVERIFY(warteAuf(QStringLiteral("log_delete_ok:OE1AAA")));
+        alle = Longpath::AdifLog::read(LogbookDatei::pfad());
+        QCOMPARE(alle.size(), 1);
+        QCOMPARE(alle.at(0).call, QStringLiteral("DL1BBB"));
+        QCOMPARE(geaendert.count(), 2);
+    }
+
+    void bearbeitenGesperrt()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_delete:20261212,102030,OE1AAA,20m,SSB;"));
+        QVERIFY(warteAuf(QStringLiteral("log_delete_err:nicht freigegeben")));
+    }
+
     void abgeschaltetWirdAbgelehntUndGesagt()
     {
         TciServer server(nullptr);

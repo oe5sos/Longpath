@@ -3860,4 +3860,10 @@ void RotorLogbookPanel::sendSpot(const QString& line, const QString& call)
     QMetaObject::invokeMethod(cluster, [cluster, line] { cluster->sendCommand(line); });
 }
 
+void RotorLogbookPanel::logbuchVonAussenGeaendert()
+{
+    refreshRecentList();
+    if (m_logWindow) { m_logWindow->reload(); }
+}
+
 } // namespace Longpath

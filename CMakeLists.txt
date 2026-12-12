@@ -536,6 +536,7 @@ set(CORE_SOURCES
     src/core/audio/RxRatenAngleich.cpp
     src/core/LogbookDatei.cpp
     src/core/LogbuchRueckschau.cpp
+    src/core/LogbuchAendern.cpp
     src/core/SpotAuswahl.cpp
     src/core/RufPeilung.cpp
     src/core/SettingsBackup.cpp

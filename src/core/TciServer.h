@@ -118,6 +118,13 @@ public:
     // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
     // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
     void meldeFt8Fund(const Ft8Gehoert& g);
+    // CW-/RTTY-Dekoder fuer die App (2026-12-12): was das Applet zeigt,
+    // als dekoder_text:<cw|rtty>,<prozentkodiert>; an `dekoder:1;`-Abonnenten,
+    // die Statuszeile als dekoder_status:. Die letzten kDekoderVorrat
+    // Zeichen je Art gehen bei der Anmeldung als dekoder_vorrat: hinaus.
+    void meldeDekoderText(const QString& art, const QString& text);
+    void meldeDekoderStatus(const QString& art, const QString& status);
+    static constexpr int kDekoderVorrat = 2000;
     static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
     static bool ft8AnMich(const QString& nachricht);
     void appGridsNachlesen();
@@ -316,6 +323,12 @@ public:
     void setTreatAllClientsAsRemoteForTest(bool on) { m_alleAlsNetzFuerTest = on; }
 
 signals:
+    // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
+    // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
+    // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten
+    // eigenen Speichern.
+    void logbuchGeaendert();
+
     // Emitted after the server begins listening.  port is the actual bound port
     // (useful when start() was called with port=0).
     void serverStarted(quint16 port);
@@ -669,6 +682,9 @@ private:
     // stop()/start() is a no-op (slice signals are also auto-disconnected
     // when the SliceModel goes away, so no manual disconnect required).
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
+    QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
+    QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
+    void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;

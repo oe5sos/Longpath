@@ -31,6 +31,7 @@
 #include "core/LogbookDatei.h"
 #include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
+#include "core/LogbuchAendern.h"
 #include "core/AdifLog.h"
 #include "core/LogbookStats.h"
 #include "core/Maidenhead.h"
@@ -2810,6 +2811,33 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
     }
 }
 
+void TciServer::dekoderAnAbonnenten(const QString& zeile)
+{
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->dekoderAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+    }
+}
+
+void TciServer::meldeDekoderText(const QString& art, const QString& text)
+{
+    if (text.isEmpty()) { return; }
+    QString& v = m_dekoderVorrat[art];
+    v += text;
+    if (v.size() > kDekoderVorrat) { v = v.right(kDekoderVorrat); }
+    dekoderAnAbonnenten(QStringLiteral("dekoder_text:%1,%2;")
+        .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(text))));
+}
+
+void TciServer::meldeDekoderStatus(const QString& art, const QString& status)
+{
+    if (m_dekoderStatus.value(art) == status && m_dekoderStatus.contains(art)) { return; }
+    m_dekoderStatus.insert(art, status);
+    dekoderAnAbonnenten(QStringLiteral("dekoder_status:%1,%2;")
+        .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(status))));
+}
+
 // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────
 //
 //     kiwi_wf:1;   -> Liste (siehe unten), dann jede Zeile jedes Streifens
@@ -3389,6 +3417,93 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                               << "von" << session->peer;
                 antwort(QStringLiteral("log_qso_ok:%1;")
                             .arg(TciFeld::sicher(ruf)));
+                return;
+            }
+        }
+
+        // ── Einen Kontakt bearbeiten oder loeschen (2026-12-12) ────────────
+        //
+        //   log_detail:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>;
+        //       -> log_detail_ist:<feld>=<wert>,...;   (Felder wie der
+        //          Bearbeiten-Dialog am Mac, siehe LogbuchAendern::felder)
+        //   log_edit:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>,<feld>=<wert>,...;
+        //       -> log_edit_ok:<ruf>;   oder log_edit_err:<grund>;
+        //   log_delete:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>;
+        //       -> log_delete_ok:<ruf>; oder log_delete_err:<grund>;
+        //
+        // Werte prozentkodiert (UTF-8). Dieselbe Sperre wie Lesen und
+        // Eintragen (TciAllowRemoteLog). Die Rueckfrage vor dem Loeschen
+        // stellt die App, wie LogbookWindow::deleteSelected am Mac.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("log_detail") || kopf == QStringLiteral("log_edit")
+                || kopf == QStringLiteral("log_delete")) {
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) {
+                    antwort(QStringLiteral("%1_err:nicht freigegeben;").arg(kopf));
+                    return;
+                }
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const auto ent = [](const QString& s) {
+                    return QUrl::fromPercentEncoding(s.trimmed().toUtf8());
+                };
+                LogbuchAendern::Schluessel k{a.value(0).trimmed(), a.value(1).trimmed(),
+                                             ent(a.value(2)), ent(a.value(3)), ent(a.value(4))};
+                const QString pfad = LogbookDatei::pfad();
+                QString fehler;
+                QVector<LogEntry> alle = AdifLog::read(pfad, &fehler);
+                // Nur auf einer vollstaendig gelesenen Datei aendern: wer
+                // halb gelesen zurueckschreibt, verliert den Rest.
+                if (!fehler.isEmpty()) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf, TciFeld::sicher(fehler, 200)));
+                    return;
+                }
+                const int i = LogbuchAendern::finde(alle, k);
+                if (i < 0) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf,
+                        i == -2 ? QStringLiteral("mehrdeutig") : QStringLiteral("nicht gefunden")));
+                    return;
+                }
+                if (kopf == QStringLiteral("log_detail")) {
+                    const QHash<QString, QString> f = LogbuchAendern::felder(alle.at(i));
+                    QStringList teile;
+                    for (const char* n : {"call", "utc", "band", "mode", "submode", "rst_s", "rst_r",
+                                          "grid", "mygrid", "myact", "theiract", "name", "qth",
+                                          "country", "comment"}) {
+                        const QString key = QString::fromLatin1(n);
+                        teile << key + QLatin1Char('=')
+                                     + QString::fromLatin1(QUrl::toPercentEncoding(f.value(key)));
+                    }
+                    antwort(QStringLiteral("log_detail_ist:%1;").arg(teile.join(QLatin1Char(','))));
+                    return;
+                }
+                const QString ruf = alle.at(i).call;
+                if (kopf == QStringLiteral("log_edit")) {
+                    QHash<QString, QString> neu;
+                    for (int j = 5; j < a.size(); ++j) {
+                        const QString p = a.at(j);
+                        const int gl = p.indexOf(QLatin1Char('='));
+                        if (gl <= 0) { continue; }
+                        neu.insert(p.left(gl).trimmed().toLower(), ent(p.mid(gl + 1)));
+                    }
+                    if (!LogbuchAendern::uebernehmen(alle[i], neu, &fehler)) {
+                        antwort(QStringLiteral("log_edit_err:%1;").arg(TciFeld::sicher(fehler, 200)));
+                        return;
+                    }
+                } else {
+                    alle.removeAt(i);
+                }
+                if (!LogbuchAendern::schreiben(pfad, alle, &fehler)) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf, TciFeld::sicher(fehler, 200)));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer:" << kopf << ruf << "von" << session->peer;
+                antwort(QStringLiteral("%1_ok:%2;").arg(kopf, TciFeld::sicher(ruf)));
+                emit logbuchGeaendert();
                 return;
             }
         }
@@ -4332,6 +4447,38 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("ft8_status_ist:%1,%2,%3;")
                         .arg(TciFeld::sicher(text, 160), wf ? QStringLiteral("1") : QStringLiteral("0"),
                              QString::number(durch)));
+                return;
+            }
+        }
+
+        // ── CW-/RTTY-Dekoder abonnieren (2026-12-12) ───────────────────────
+        //
+        //     dekoder:1;  -> dekoder_vorrat:cw,<text>; dekoder_vorrat:rtty,<text>;
+        //                    und die letzten dekoder_status:, dann laufend
+        //                    dekoder_text:<art>,<text>; / dekoder_status:<art>,<text>;
+        //     dekoder:0;  -> abbestellen
+        //
+        // <text> prozentkodiert (UTF-8), weil Dekodertext Komma und
+        // Semikolon enthalten kann. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("dekoder:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(8).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->dekoderAbo;
+                session->dekoderAbo = an;
+                if (neu) {
+                    for (const QString& art : {QStringLiteral("cw"), QStringLiteral("rtty")}) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("dekoder_vorrat:%1,%2;").arg(art,
+                                QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderVorrat.value(art)))));
+                        if (m_dekoderStatus.contains(art)) {
+                            session->sendQueue.push(TciSendQueue::Priority::Control,
+                                QStringLiteral("dekoder_status:%1,%2;").arg(art,
+                                    QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderStatus.value(art)))));
+                        }
+                    }
+                }
                 return;
             }
         }

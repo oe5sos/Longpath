@@ -70,7 +70,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -557,6 +557,35 @@ private slots:
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("notch_tx:1;"));
         QVERIFY(warteAuf(QStringLiteral("notch_err:")));
+    }
+
+    // dekoder:1; (2026-12-12): CW-/RTTY-Text fuer die App, mit Vorrat.
+    void dekoderTextAnDieApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        TciServer server(&model);
+        server.meldeDekoderText(QStringLiteral("cw"), QStringLiteral("CQ DE OE5SOS, K;"));
+        server.meldeDekoderStatus(QStringLiteral("cw"), QStringLiteral("700 Hz · 20 WPM · AUTO"));
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_status:")));
+        QVERIFY(zeilenMit(QStringLiteral("dekoder_vorrat:cw,")).value(0)
+                    == QStringLiteral("dekoder_vorrat:cw,CQ%20DE%20OE5SOS%2C%20K%3B;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_vorrat:rtty,")).value(0), QStringLiteral("dekoder_vorrat:rtty,;"));
+        m_antworten.clear();
+        server.meldeDekoderText(QStringLiteral("rtty"), QStringLiteral("RYRY"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_text:")));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_text:")).value(0), QStringLiteral("dekoder_text:rtty,RYRY;"));
+        // Derselbe Status zweimal geht nur einmal hinaus.
+        m_antworten.clear();
+        server.meldeDekoderStatus(QStringLiteral("cw"), QStringLiteral("700 Hz · 20 WPM · AUTO"));
+        server.meldeDekoderStatus(QStringLiteral("cw"), QStringLiteral("710 Hz · 20 WPM · AUTO"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_status:")));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:")).size(), 1);
+        QVERIFY(zeilenMit(QStringLiteral("dekoder_status:")).value(0).startsWith(QStringLiteral("dekoder_status:cw,710")));
     }
 
     void rxFussWieDasRxApplet()

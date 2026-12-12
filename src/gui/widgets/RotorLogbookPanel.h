@@ -87,6 +87,9 @@ public:
     RotorLogbookPanel(RadioModel* radio, QrzClient* qrz,
                       QrzLogbookUploader* uploader,
                       QWidget* parent = nullptr);
+    // Die Datei wurde von aussen geaendert (App ueber TCI, 2026-12-12):
+    // Liste und ein offenes Logbuch-Fenster neu lesen.
+    void logbuchVonAussenGeaendert();
     // Eigener Destruktor, weil der Abbau sonst in schon abgeraeumte
     // Kinder greift: ~QWidget loescht den Rotctld-Client, dessen
     // Socket meldet beim Abbau noch disconnected(), und der Rueckruf

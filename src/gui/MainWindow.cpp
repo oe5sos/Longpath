@@ -701,6 +701,9 @@ MainWindow::MainWindow(QWidget* parent)
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzZeile(ruf) : std::pair<QString, QString>{};
         });
+        connect(m_tciServer, &TciServer::logbuchGeaendert, this, [this]() {
+            if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->logbuchVonAussenGeaendert(); }
+        });
         m_tciServer->setQrzFotoQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzFoto(ruf) : QString();
@@ -8980,6 +8983,19 @@ void MainWindow::populateDefaultMeter()
     m_cwDecoderApplet = new CwDecoderApplet(m_radioModel, nullptr);
     panel->addApplet(m_cwDecoderApplet);
     m_cwDecoderApplet->setVisible(false);
+#ifdef HAVE_WEBSOCKETS
+    // Was die beiden Dekoder zeigen, auch in der App (2026-12-12).
+    if (m_tciServer) {
+        connect(m_cwDecoderApplet, &CwDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("cw"), t); });
+        connect(m_cwDecoderApplet, &CwDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("cw"), t); });
+        connect(m_rttyDecoderApplet, &RttyDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("rtty"), t); });
+        connect(m_rttyDecoderApplet, &RttyDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("rtty"), t); });
+    }
+#endif
 
     // EqApplet — Equalizer, Empfang und Senden (eingehaengt 2026-10-11).
     // Ft8Applet (2026-10-15) -- der native FT8/FT4-Dekoder, sichtbar in
