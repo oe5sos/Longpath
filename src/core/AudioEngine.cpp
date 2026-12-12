@@ -1545,6 +1545,18 @@ void AudioEngine::setCwTap(AudioTapRing* ring, int sliceId)
     }
 }
 
+void AudioEngine::setBakenTap(AudioTapRing* ring, int sliceId)
+{
+    if (ring) {
+        m_bakenTapSlice.store(sliceId, std::memory_order_release);
+        m_bakenTap.store(ring, std::memory_order_release);
+    } else {
+        m_bakenTap.store(nullptr, std::memory_order_seq_cst);
+        m_bakenTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_bakenTapBusy);
+    }
+}
+
 void AudioEngine::setFt8Tap(AudioTapRing* ring, int sliceId)
 {
     // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
@@ -1927,6 +1939,10 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
     // Der Abgriff fuer den nativen FT8/FT4-Dekoder (2026-10-15): eigener
     // Ring, derselbe Grund. Siehe Ft8Stream.h.
     writeToTapIfCurrent(m_ft8Tap, m_ft8TapSlice, m_ft8TapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den Bakenmonitor (2026-12-08): eigener Ring.
+    writeToTapIfCurrent(m_bakenTap, m_bakenTapSlice, m_bakenTapBusy, sliceId,
                         samples, frames, m_tapWriteDelayHookForTest);
 
     // Flush synchronously on the DSP thread. thread_local scratch so the

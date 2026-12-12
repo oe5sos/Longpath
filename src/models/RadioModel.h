@@ -362,6 +362,18 @@ public:
     /// Die Frequenz, die das Geraet fuer das Lauschband meldet, sonst
     /// die gewuenschte; 0 = aus.
     double lauschfrequenzHz(int platz = 0) const;
+    /// Worauf das Lauschband stehen SOLL (Wahlfrequenz), 0 = frei -- anders
+    /// als lauschfrequenzHz() nie die (oft spaete) Meldung des Geraets.
+    double lauschWunschHz(int platz = 0) const;
+
+    // ── Ausgeliehene Scheibe (Bakenmonitor, 2026-12-08) ───────────────
+    /// Solange eine Scheibe ausgeliehen ist, wird ihr Stand nicht je Band
+    /// gespeichert, und wer senden, das Band wechseln, einen Speicher
+    /// abrufen oder trennen will, holt sie zuerst zurueck.
+    /// `sliceIndex` < 0 gibt die Leihe auf.
+    void leiheScheibe(int sliceIndex, std::function<void()> zurueck);
+    /// Ruft die Scheibe zurueck. true, wenn eine ausgeliehen war.
+    bool holeScheibeZurueck();
     WdspEngine*       wdspEngine()       { return m_wdspEngine; }
 
     /// Phase 3F Sub-Epic F Task 5: per-ADC wideband FFT engine accessor.
@@ -2548,6 +2560,14 @@ public slots:
     /// From Thetis TCIServer.cs:3555-3558 [v2.10.3.13] — sendMOX.
     Q_INVOKABLE bool mox() const;
 
+    /// Longpath-original (2026-12-11): the voice keyer over rigctld
+    /// (`send_voice_mem` / `stop_voice_mem`, see RigctldServer.h) -- the
+    /// contest program's F1–F6 in SSB. `channel` is 1-based as in Hamlib.
+    /// Empty when the message went out, else the reason, which is also
+    /// shown to the operator (VoiceKeyerPlayer::notice).
+    Q_INVOKABLE QString sendVoiceMemory(int channel);
+    Q_INVOKABLE void stopVoiceMemory();
+
     /// Set VFO frequency for receiver `rx`, channel `chan` (0=A, 1=B).
     /// Longpath has one frequency per slice; `chan==1` (VFO B) is silently
     /// ignored because the second VFO concept maps to a separate slice, not
@@ -4497,6 +4517,7 @@ private:
     bool                 m_flexGetastet{false};   // xmit 1 ist draussen
     std::optional<double> m_flexSwrGerechnet;      // aus Vor-/Ruecklauf, je Sendung
     qint64               m_flexAnt1AbbruchMs{0};
+    double               m_flexSweepStartHz{0.0};
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;
@@ -4840,6 +4861,8 @@ private:
 
     // Settings save coalescing
     bool m_settingsSaveScheduled{false};
+    int m_geliehenScheibe{-1};
+    std::function<void()> m_geliehenZurueck;
     // Phase 3P-I-a — dirty flag for AlexController persistence.
     // AlexController::antennaChanged can fire 14× during load(); the
     // flag + scheduleSettingsSave() timer coalesces them into a single

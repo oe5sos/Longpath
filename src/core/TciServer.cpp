@@ -31,6 +31,11 @@
 #include "core/LogbookDatei.h"
 #include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
+#include "core/AdifLog.h"
+#include "core/LogbookStats.h"
+#include "core/Maidenhead.h"
+#include "core/DxccFlag.h"
+#include <QFile>
 #include "core/SpotAuswahl.h"
 #include <QColor>
 #include "core/RotorPeilung.h"
@@ -48,6 +53,7 @@
 #include "models/bandstack/BandStackController.h"  // band: (2026-11-30)
 #include "models/MemoryList.h"    // memory_list: (2026-11-30)
 #include "models/MemoryRecord.h"
+#include "models/SpotTableModel.h"  // spot_liste: (2026-12-08)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
@@ -95,6 +101,7 @@ void  destroy_resampleFV(void* ptr);
 #include <QWebSocketCorsAuthenticator>  // Herkunftsprüfung, siehe start()
 #include <QWebSocketServer>
 #include <QDateTime>
+#include <cmath>
 #include <QRandomGenerator>          // Token aus der Systemquelle
 
 #include <algorithm>  // std::clamp — drive:/tune_drive:-Broadcasts
@@ -679,9 +686,11 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
             const QString chanFrame = TciSensorManager::formatRxChannelSensors(0, 0, rx1Dbm);
             session->sendQueue.push(TciSendQueue::Priority::Control, chanFrame);
 
-            const QString chanExFrame =
-                TciSensorManager::formatRxChannelSensorsEx(0, 0, rx1Dbm, rx1Dbm, rx1Dbm);
-            session->sendQueue.push(TciSendQueue::Priority::Control, chanExFrame);
+            // Signal Peak / Max Bin / Rauschflur aus dem MeterPoller
+            // (2026-12-09), vorher dreimal Avg.
+            for (const QString& f : rxZusatzRahmen(rx1Dbm)) {
+                session->sendQueue.push(TciSendQueue::Priority::Control, f);
+            }
         }
     });
 
@@ -3421,8 +3430,48 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 t.startsWith(QStringLiteral("log_last:"), Qt::CaseInsensitive);
             const bool istDup =
                 t.startsWith(QStringLiteral("log_dup:"), Qt::CaseInsensitive);
-            if (istLast || istDup) {
+            // log_seite:<ab>,<n>[,<suche>]; (2026-12-09) -- „Open logbook…"
+            // der App: das GANZE Logbuch seitenweise, juengster zuerst.
+            //   -> log_seite_zeile:<nr>,<yyyymmdd>,<hhmmss>,<ruf>,<band>,
+            //          <mode>,<rst_s>,<rst_r>,<freq mhz>,<submode>;  je Kontakt
+            //      log_seite_ok:<ab>,<anzahl>,<gesamt>;
+            // Hoechstens 50 je Seite wie log_last; die Suche nur A-Z 0-9 /.
+            const bool istSeite =
+                t.startsWith(QStringLiteral("log_seite:"), Qt::CaseInsensitive);
+            // log_stats; (2026-12-09) -- „Statistics in their own window…"
+            // der App: LogbookStats::compute ueber das ganze Logbuch, wie
+            // LogbookWindow::refreshStatsView (cty.dat aus dem
+            // DxccColorProvider, eigenes Feld wie LogbookWindow::meinFeld).
+            //   log_stats_kopf:<total>,<calls>,<confirmed>,<first yyyymmdd>,
+            //       <last>,<7d>,<30d>,<365d>,<km>,<ruf>,<grey>,<greyJudged>;
+            //   log_stats_band:<band>,<n>,<confirmed>;   je Band (Skalenfolge)
+            //   log_stats_mode:<mode>,<n>,<confirmed>;   je Mode (haeufigste zuerst)
+            //   log_stats_woche:<n0>,...,<n25>;          aelteste zuerst
+            //   log_stats_land:<prefix>,<name>,<kont>,<n>,<confirmed>,<flagge>;
+            //       die ersten 10 (Flagge wie LogbookStatsWidget: dxccFlagEmoji)
+            //   log_stats_award:<dxccW>,<dxccTotal>,<dxccC>,<wasW>,<wasC>,
+            //       <gridsW>,<gridsC>,<kontinente>,<cqZonen>;
+            //   log_stats_dxccband:<band>,<worked>,<confirmed>;
+            //   log_stats_ok:<laender gesamt>;
+            // Gesperrt wie log_last; liest die Datei nur auf Anfrage.
+            // log_export:<adif|csv>,<teil>; (2026-12-09) -- „Export ADIF…" /
+            // „Export CSV…" der App: dieselbe Datei wie LogbookWindow::
+            // exportAdif (AdifLog-Kopf + toAdifRecord) bzw. exportCsv
+            // (AdifLog::toCsv), ungefiltert, juengster zuerst wie die
+            // Tabelle. In Teilen zu 48 kB, Base64, weil die Steuerleitung
+            // keine 6 MB am Stueck vertraegt -- die App holt Teil um Teil.
+            //   -> log_export_teil:<art>,<teil>,<teile>,<kontakte>,<base64>;
+            const bool istExport =
+                t.startsWith(QStringLiteral("log_export:"), Qt::CaseInsensitive);
+            const bool istStats =
+                t.compare(QStringLiteral("log_stats"), Qt::CaseInsensitive) == 0
+                || t.compare(QStringLiteral("log_stats;"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("log_stats:"), Qt::CaseInsensitive);
+            if (istLast || istDup || istSeite || istStats || istExport) {
                 const QString art = istLast ? QStringLiteral("log_last")
+                                  : istSeite ? QStringLiteral("log_seite")
+                                  : istStats ? QStringLiteral("log_stats")
+                                  : istExport ? QStringLiteral("log_export")
                                             : QStringLiteral("log_dup");
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
@@ -3476,6 +3525,152 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                          TciFeld::sicher(e.submode)));
                     }
                     antwort(QStringLiteral("log_last_ok:%1;").arg(l.size()));
+                    return;
+                }
+
+                if (istExport) {
+                    constexpr int kTeil = 48000;
+                    QString rest = t.mid(11);
+                    if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                    const QStringList a = rest.split(QLatin1Char(','));
+                    const QString was = a.value(0).trimmed().toLower();
+                    const int teil = a.value(1).trimmed().toInt();
+                    if (was != QStringLiteral("adif") && was != QStringLiteral("csv")
+                        && was != QStringLiteral("cbr")) {
+                        antwort(QStringLiteral("log_export_err:art unbekannt;"));
+                        return;
+                    }
+                    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                    if (teil == 0 || m_exportArt != was || jetzt - m_exportMs > 60000) {
+                        QVector<LogEntry> alle;
+                        QFile f(LogbookDatei::pfad());
+                        if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                        std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                            if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                            return x.timeOn > y.timeOn;
+                        });
+                        QString text;
+                        if (was == QStringLiteral("adif")) {
+                            text = QStringLiteral("Longpath logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>Longpath <EOH>\n");
+                            for (const LogEntry& e : alle) { text += e.toAdifRecord() + QLatin1Char('\n'); }
+                        } else if (was == QStringLiteral("cbr")) {
+                            // Wie exportCabrillo: eigenes Rufzeichen aus
+                            // User/Callsign; Kontakte = geschriebene Zeilen.
+                            int zeilen = 0;
+                            text = AdifLog::toCabrillo(alle,
+                                AppSettings::instance().value(QStringLiteral("User/Callsign"), QString{}).toString(),
+                                &zeilen);
+                            alle.resize(zeilen);
+                        } else {
+                            text = AdifLog::toCsv(alle);
+                        }
+                        m_exportDaten = text.toUtf8();
+                        m_exportArt = was;
+                        m_exportKontakte = static_cast<int>(alle.size());
+                    }
+                    m_exportMs = jetzt;
+                    const int teile = qMax(1, static_cast<int>((m_exportDaten.size() + kTeil - 1) / kTeil));
+                    if (teil < 0 || teil >= teile) {
+                        antwort(QStringLiteral("log_export_err:teil ausserhalb;"));
+                        return;
+                    }
+                    antwort(QStringLiteral("log_export_teil:%1,%2,%3,%4,%5;")
+                                .arg(was).arg(teil).arg(teile).arg(m_exportKontakte)
+                                .arg(QString::fromLatin1(m_exportDaten.mid(static_cast<qsizetype>(teil) * kTeil, kTeil).toBase64())));
+                    return;
+                }
+
+                if (istStats) {
+                    QVector<LogEntry> alle;
+                    {
+                        QFile f(LogbookDatei::pfad());
+                        if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                    }
+                    std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                        if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                        return x.timeOn > y.timeOn;
+                    });
+                    QString feld;
+                    for (const LogEntry& e : alle) {
+                        if (!e.mySotaRef.trimmed().isEmpty()) { continue; }
+                        if (isValidGridSquare(e.myGridSquare.trimmed())) { feld = e.myGridSquare.trimmed(); break; }
+                    }
+                    if (feld.isEmpty()) {
+                        feld = AppSettings::instance().value(QStringLiteral("StationGridSquare")).toString().trimmed();
+                    }
+                    const CtyDatParser* cty = nullptr;
+                    if (m_model) {
+                        if (DxccColorProvider* d = m_model->dxccColorProvider()) { cty = &d->ctyDat(); }
+                    }
+                    const LogbookStats s = LogbookStats::compute(alle, cty, QDateTime::currentDateTimeUtc(), feld);
+                    const auto tag = [](const QDateTime& d) {
+                        return d.isValid() ? d.toUTC().toString(QStringLiteral("yyyyMMdd")) : QString();
+                    };
+                    antwort(QStringLiteral("log_stats_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12;")
+                                .arg(s.total).arg(s.uniqueCalls).arg(s.confirmed)
+                                .arg(tag(s.first), tag(s.last))
+                                .arg(s.last7Days).arg(s.last30Days).arg(s.last365Days)
+                                .arg(static_cast<int>(s.longestKm))
+                                .arg(TciFeld::sicher(s.longestCall))
+                                .arg(s.greyLine).arg(s.greyLineJudged));
+                    for (const auto& b : s.byBand) {
+                        antwort(QStringLiteral("log_stats_band:%1,%2,%3;").arg(TciFeld::sicher(b.key)).arg(b.count).arg(b.confirmed));
+                    }
+                    for (const auto& b : s.byMode) {
+                        antwort(QStringLiteral("log_stats_mode:%1,%2,%3;").arg(TciFeld::sicher(b.key)).arg(b.count).arg(b.confirmed));
+                    }
+                    QStringList w;
+                    for (int n : s.weekly) { w << QString::number(n); }
+                    antwort(QStringLiteral("log_stats_woche:%1;").arg(w.join(QLatin1Char(','))));
+                    for (int i = 0; i < qMin(10, static_cast<int>(s.countries.size())); ++i) {
+                        const auto& c = s.countries.at(i);
+                        antwort(QStringLiteral("log_stats_land:%1,%2,%3,%4,%5,%6;")
+                                    .arg(TciFeld::sicher(c.prefix), TciFeld::sicher(c.name), TciFeld::sicher(c.continent))
+                                    .arg(c.count).arg(c.confirmed)
+                                    .arg(c.prefix.startsWith(QLatin1Char('#')) ? QString() : dxccFlagEmoji(c.prefix)));
+                    }
+                    antwort(QStringLiteral("log_stats_award:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+                                .arg(s.dxccWorked).arg(s.dxccTotal).arg(s.dxccConfirmed)
+                                .arg(s.wasWorked).arg(s.wasConfirmed)
+                                .arg(s.gridsWorked).arg(s.gridsConfirmed)
+                                .arg(s.continentsWorked).arg(s.cqZonesWorked));
+                    for (const auto& b : s.dxccByBand) {
+                        antwort(QStringLiteral("log_stats_dxccband:%1,%2,%3;").arg(TciFeld::sicher(b.band)).arg(b.worked).arg(b.confirmed));
+                    }
+                    antwort(QStringLiteral("log_stats_ok:%1;").arg(s.countries.size()));
+                    return;
+                }
+
+                if (istSeite) {
+                    const QStringList a = t.mid(10).chopped(t.endsWith(QLatin1Char(';')) ? 1 : 0)
+                                              .split(QLatin1Char(','));
+                    const int ab = qMax(0, a.value(0).trimmed().toInt());
+                    int n = a.value(1).trimmed().toInt();
+                    if (n <= 0) { n = 50; }
+                    n = qMin(n, 50);
+                    QString suche;
+                    for (const QChar c : a.value(2).trimmed().toUpper()) {
+                        if ((c >= QLatin1Char('A') && c <= QLatin1Char('Z'))
+                            || (c >= QLatin1Char('0') && c <= QLatin1Char('9'))
+                            || c == QLatin1Char('/')) { suche.append(c); }
+                    }
+                    suche.truncate(12);
+                    int gesamt = 0;
+                    const QVector<LogEntry> l = LogbuchRueckschau::seite(ab, n, suche, &gesamt);
+                    for (int i = 0; i < l.size(); ++i) {
+                        const LogEntry& e = l.at(i);
+                        const QDateTime u = e.timeOn.toUTC();
+                        antwort(QStringLiteral("log_seite_zeile:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10;")
+                                    .arg(ab + i)
+                                    .arg(u.isValid() ? u.toString(QStringLiteral("yyyyMMdd")) : QString())
+                                    .arg(u.isValid() ? u.toString(QStringLiteral("hhmmss")) : QString())
+                                    .arg(TciFeld::sicher(e.call), TciFeld::sicher(e.band),
+                                         TciFeld::sicher(e.mode), TciFeld::sicher(e.rstSent),
+                                         TciFeld::sicher(e.rstRcvd))
+                                    .arg(e.freqMHz > 0.0 ? QString::number(e.freqMHz, 'f', 6) : QString(),
+                                         TciFeld::sicher(e.submode)));
+                    }
+                    antwort(QStringLiteral("log_seite_ok:%1,%2,%3;").arg(ab).arg(l.size()).arg(gesamt));
                     return;
                 }
 
@@ -3728,6 +3923,117 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Die Spot List fuer die App (2026-12-08, Longpath-eigen) ─────────
+        //
+        //     spot_liste:<hoechstens>,<stand>;
+        //         -> spot_lz:<Time>,<Freq kHz>,<DX Call>,<Comment>,<Spotter>,
+        //                    <Band>,<Mode>,<Ref>,<Entity>,<Dist>,<Brg>,<Source>;
+        //            je Zeile, neueste oben, dann spot_liste_ok:<stand>,<anzahl>;
+        //         -> spot_liste_gleich:<stand>;  wenn sich nichts geaendert hat
+        //     spot_liste_clear:;  -> spot_liste_ok:<stand>,0;
+        //     spot_remove:<hz>,<ruf>;  -> spot_remove_ok:<entfernt>;
+        //         (2026-12-09) „Remove Spot" aus dem Spot-Menue des
+        //         Panadapters: SpotModel::removeSpot fuer den Spot mit
+        //         diesem Rufzeichen auf dieser Frequenz (Hz wie spot_zeile
+        //         Feld 2, gerundet wie SpotAuswahl) -- dasselbe wie
+        //         spotRemoveRequested am Mac. Der Index aus SpotModel geht
+        //         nie ueber die Leitung; spot_zeile Feld 1 ist nur die Reihe.
+        //
+        // `spots:` oben liefert die Marken im SICHTBAREN AUSSCHNITT aus
+        // SpotModel. Die Spot List am Mac (SpotHubDialog) zeigt etwas anderes:
+        // SpotTableModel, alle Baender, neueste oben, hoechstens 500 Zeilen.
+        // Die Felder sind genau die DisplayRole-Texte des Modells, damit die
+        // App nichts nachrechnet (Mode, Band, Dist, Brg kommen fertig).
+        //
+        // Der Stand ist ein Fingerabdruck (Zeilenzahl, erste und letzte
+        // Zeile): SpotTableModel fuegt nur oben an und schneidet unten ab,
+        // also aendert jede Aenderung ihn. Ist er gleich, kommt eine Zeile
+        // statt bis zu 500 -- dieselbe Steuerleitung traegt Frequenz und
+        // Sendeabbruch.
+        //
+        // Clear wie der Knopf unter der Spot List: SpotTableModel::clear(),
+        // die Marken im Panadapter (SpotModel) bleiben.
+        {
+            const QString t = trimmed;
+            const bool istListe = t.compare(QStringLiteral("spot_liste"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("spot_liste:"), Qt::CaseInsensitive);
+            const bool istLeeren = t.startsWith(QStringLiteral("spot_liste_clear"), Qt::CaseInsensitive);
+            if (t.startsWith(QStringLiteral("spot_remove:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                SpotModel* modell = m_model ? m_model->spotModel() : nullptr;
+                QString rest = t.mid(12);
+                if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                const qint64 hz = rest.section(QLatin1Char(','), 0, 0).trimmed().toLongLong();
+                const QString ruf = rest.section(QLatin1Char(','), 1, 1).trimmed();
+                QList<int> weg;
+                if (modell && hz > 0 && !ruf.isEmpty()) {
+                    const QMap<int, SpotData>& alle = modell->spots();
+                    for (auto it = alle.constBegin(); it != alle.constEnd(); ++it) {
+                        const SpotData& s = it.value();
+                        const double mhz = (s.rxFreqMhz > 0.0) ? s.rxFreqMhz : s.txFreqMhz;
+                        if (s.callsign.compare(ruf, Qt::CaseInsensitive) == 0
+                            && static_cast<qint64>(std::llround(mhz * 1e6)) == hz) {
+                            weg.append(it.key());
+                        }
+                    }
+                }
+                for (int i : weg) { modell->removeSpot(i); }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("spot_remove_ok:%1;").arg(weg.size()));
+                return;
+            }
+            if (istListe || istLeeren) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                SpotTableModel* tab = m_model ? m_model->spotTableModel() : nullptr;
+                if (!tab) {
+                    antwort(QStringLiteral("spot_liste_err:keine liste;"));
+                    return;
+                }
+                auto text = [tab](int row, int col) {
+                    return tab->data(tab->index(row, col), Qt::DisplayRole).toString();
+                };
+                auto stand = [&]() -> QString {
+                    const int n = tab->rowCount();
+                    QString f = QString::number(n);
+                    for (int row : {0, n - 1}) {
+                        if (row < 0 || row >= n) { continue; }
+                        for (int col = 0; col < SpotTableModel::ColCount; ++col) {
+                            f += QLatin1Char('|') + text(row, col);
+                        }
+                    }
+                    return QString::number(qHash(f), 16);
+                };
+                if (istLeeren) {
+                    qCInfo(lcTci) << "TciServer: Spot List geleert von" << session->peer;
+                    tab->clear();
+                    antwort(QStringLiteral("spot_liste_ok:%1,0;").arg(stand()));
+                    return;
+                }
+                const QStringList felder = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok = false;
+                int hoechstens = felder.value(0).trimmed().toInt(&ok);
+                if (!ok || hoechstens <= 0 || hoechstens > 500) { hoechstens = 500; }
+                const QString jetzt = stand();
+                if (felder.value(1).trimmed() == jetzt) {
+                    antwort(QStringLiteral("spot_liste_gleich:%1;").arg(jetzt));
+                    return;
+                }
+                const int n = qMin(tab->rowCount(), hoechstens);
+                for (int row = 0; row < n; ++row) {
+                    QStringList z;
+                    for (int col = 0; col < SpotTableModel::ColCount; ++col) {
+                        z << TciFeld::sicher(text(row, col));
+                    }
+                    antwort(QStringLiteral("spot_lz:%1;").arg(z.join(QLatin1Char(','))));
+                }
+                antwort(QStringLiteral("spot_liste_ok:%1,%2;").arg(jetzt).arg(tab->rowCount()));
+                return;
+            }
+        }
+
         // ── Speicherkanaele (2026-11-30, Longpath-eigen, fuer die App) ─────
         //
         //     memory_list:;           -> memory_zeile:<nr>,<hz>,<mode>,<name>; ...
@@ -3748,6 +4054,61 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 || t.startsWith(QStringLiteral("memory_list:"), Qt::CaseInsensitive);
             const bool istAbruf =
                 t.startsWith(QStringLiteral("memory_recall:"), Qt::CaseInsensitive);
+            // Add/Copy/Delete wie die Knoepfe im Memories-Fenster
+            // (MemoryDialog::addCurrent/copySelected/deleteSelected,
+            // Thetis MemoryForm.cs). Gespeichert wird wie dort sofort
+            // (RadioModel::saveMemories). Die Rueckfrage vor dem Loeschen
+            // stellt die App, wie askOperator am Mac.
+            //     memory_add:;        -> memory_add_ok:<nr>;
+            //     memory_copy:<nr>;   -> memory_copy_ok:<neue nr>;
+            //     memory_delete:<nr>; -> memory_delete_ok:<nr>;
+            const bool istNeu =
+                t.compare(QStringLiteral("memory_add"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("memory_add:"), Qt::CaseInsensitive);
+            const bool istKopie = t.startsWith(QStringLiteral("memory_copy:"), Qt::CaseInsensitive);
+            const bool istWeg = t.startsWith(QStringLiteral("memory_delete:"), Qt::CaseInsensitive);
+            if (istNeu || istKopie || istWeg) {
+                auto antwort = [&](const QString& zeile) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                };
+                if (!session->authenticated) { return; }
+                MemoryList* liste = m_model ? m_model->memories() : nullptr;
+                if (!liste) {
+                    antwort(QStringLiteral("memory_err:keine speicher;"));
+                    return;
+                }
+                auto sichern = [&]() {
+                    QString err;
+                    if (!m_model->saveMemories(&err)) {
+                        qCWarning(lcTci) << "TciServer: memory.xml nicht gespeichert:" << err;
+                    }
+                };
+                if (istNeu) {
+                    const int nr = liste->add(m_model->captureMemory());
+                    sichern();
+                    qCInfo(lcTci) << "TciServer: Speicher" << nr << "angelegt von" << session->peer;
+                    antwort(QStringLiteral("memory_add_ok:%1;").arg(nr));
+                    return;
+                }
+                const QString roh = t.section(QLatin1Char(':'), 1).split(QLatin1Char(',')).value(0).trimmed();
+                bool ok = false;
+                const int nr = roh.toInt(&ok);
+                if (!ok || nr < 0 || nr >= liste->count()) {
+                    antwort(QStringLiteral("memory_err:kein speicher %1;").arg(TciFeld::sicher(roh)));
+                    return;
+                }
+                if (istKopie) {
+                    const int neu = liste->add(liste->at(nr));
+                    sichern();
+                    antwort(QStringLiteral("memory_copy_ok:%1;").arg(neu));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: Speicher" << nr << "geloescht von" << session->peer;
+                liste->removeAt(nr);
+                sichern();
+                antwort(QStringLiteral("memory_delete_ok:%1;").arg(nr));
+                return;
+            }
             if (istListe || istAbruf) {
                 auto antwort = [&](const QString& zeile) {
                     session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
@@ -4099,6 +4460,43 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── QRZ-Stationszeile des Rotor/Log-Panels (2026-12-08) ────────────
+        //
+        //     log_qrz:<ruf>;  -> log_qrz_ist:<ruf>,<stationszeile>,<locator>,<foto>;
+        //
+        // Die Zeile wie RotorLogbookPanel::stationText („Name · Land · km"),
+        // aber NUR aus dem, was Longpath schon weiss (QRZ-Cache der Sitzung).
+        // Es wird nichts bei QRZ abgefragt -- das Abo zahlt je Abfrage, und
+        // abgefragt wird an einer Stelle (RufzeichenAuskunft.h). Leere
+        // Felder: unbekannt.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("log_qrz:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString ruf = t.mid(8).split(QLatin1Char(',')).value(0).trimmed().toUpper();
+                if (ruf.isEmpty() || ruf.size() > 20 || !m_qrzQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_qrz_err:%1;")
+                            .arg(m_qrzQuelle ? QStringLiteral("rufzeichen fehlt")
+                                             : QStringLiteral("kein logbuch")));
+                    return;
+                }
+                const auto [zeile, loc] = m_qrzQuelle(ruf);
+                QString foto = m_qrzFotoQuelle ? m_qrzFotoQuelle(ruf).trimmed() : QString();
+                if (!foto.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) || foto.size() > 300
+                    || foto.contains(QLatin1Char(',')) || foto.contains(QLatin1Char(';'))
+                    || foto.contains(QLatin1Char('\n')) || foto.contains(QLatin1Char('\r'))
+                    || foto.contains(QLatin1Char(' '))) {
+                    foto.clear();
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_qrz_ist:%1,%2,%3,%4;")
+                        .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
+                             TciFeld::sicher(loc, 10), foto));
+                return;
+            }
+        }
+
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
         //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;
@@ -4320,6 +4718,37 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
                         .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
                         .arg(rxlDb, antSicht));
+                return;
+            }
+        }
+
+        // ── Eigener Locator (2026-12-09) ───────────────────────────────────
+        //
+        //     station_grid:;       -> station_grid:<locator>;   (leer = nicht gesetzt)
+        //     station_grid:<loc>;  -> setzt ihn (seit 2026-12-11), dann dieselbe Antwort
+        //
+        // Fuer den Globus der App (Rotor/Log ⚙ „Show the globe“): die Kugel
+        // am Mac setzt HOME aus demselben Schluessel (RotorLogbookPanel::
+        // updateGlobeFromLocators, kMyGridKey = StationGridSquare). Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("station_grid"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("station_grid:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                // Setzen (2026-12-11): `station_grid:<loc>;` wie „Your
+                // locator…" im ⚙-Menue des Rotor/Log-Panels. Nur ein
+                // gueltiger Locator (4 oder 6 Zeichen); sonst bleibt der alte
+                // und die Antwort nennt ihn. Leer = nur abfragen, wie bisher.
+                const QString arg = t.section(QLatin1Char(':'), 1).trimmed().toUpper();
+                if (!arg.isEmpty() && (arg.size() == 4 || arg.size() == 6)
+                    && isValidGridSquare(arg)) {
+                    if (m_eigenerLocatorZiel) { m_eigenerLocatorZiel(arg); }
+                    else { AppSettings::instance().setValue(QStringLiteral("StationGridSquare"), arg); }
+                }
+                const QString g = TciFeld::sicher(AppSettings::instance()
+                    .value(QStringLiteral("StationGridSquare"), QString{}).toString(), 10).toUpper();
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("station_grid:%1;").arg(g));
                 return;
             }
         }
@@ -5850,6 +6279,34 @@ int TciServer::activeIqSubscriberCount(int receiver) const
 QWebSocket* TciServer::moxOwnerForTest() const
 {
     return m_moxOwner.data();
+}
+
+void TciServer::setRxMesswert(int art, double dbm)
+{
+    if (art < 0 || art > 3 || !std::isfinite(dbm)) { return; }
+    m_rxMess[art] = dbm;
+    m_rxMessMs[art] = QDateTime::currentMSecsSinceEpoch();
+}
+
+QStringList TciServer::rxZusatzRahmen(double avgDbm) const
+{
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    const auto frisch = [&](int art) {
+        return m_rxMessMs[art] > 0 && jetzt - m_rxMessMs[art] < (art == 3 ? 3000 : 1000);
+    };
+    const double peak   = frisch(0) ? m_rxMess[0] : avgDbm;
+    const double maxBin = frisch(1) ? m_rxMess[1] : avgDbm;
+    QStringList r;
+    // From Thetis TCIServer.cs:909-911 [v2.10.3.15] -- SetRxChannelReading(
+    // receiver, 0, signal, avg_signal, peak_bin_signal).
+    r << TciSensorManager::formatRxChannelSensorsEx(0, 0, peak, avgDbm, maxBin);
+    if (frisch(2)) {
+        r << QStringLiteral("rx_rauschflur:0,%1;").arg(QString::number(m_rxMess[2], 'f', 1));
+    }
+    if (frisch(3)) {
+        r << QStringLiteral("rx_rade_snr:0,%1;").arg(QString::number(m_rxMess[3], 'f', 1));
+    }
+    return r;
 }
 
 } // namespace Longpath

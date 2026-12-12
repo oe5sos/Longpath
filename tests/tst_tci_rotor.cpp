@@ -86,7 +86,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("rotor"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("rotor")) || m.startsWith(QStringLiteral("station_grid"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -458,6 +458,65 @@ private slots:
         QTest::qWait(600);
         QVERIFY2(m_antworten.isEmpty(), qPrintable(m_antworten.join(QLatin1Char(' '))));
         QVERIFY(rot.m_ziele.isEmpty());
+    }
+
+    /// Der eigene Locator fuer den Globus der App (2026-12-09): derselbe
+    /// Schluessel wie HOME auf der Kugel am Mac, gross geschrieben; leer,
+    /// wenn keiner gesetzt ist -- nie ein erfundener.
+    void eigenerLocatorFuerDenGlobus()
+    {
+        auto& s = AppSettings::instance();
+        s.setValue(QStringLiteral("StationGridSquare"), QStringLiteral("jn67ma"));
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, false));
+        client.sendTextMessage(QStringLiteral("station_grid:;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:JN67MA;"));
+        m_antworten.clear();
+        s.setValue(QStringLiteral("StationGridSquare"), QString());
+        client.sendTextMessage(QStringLiteral("station_grid:;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:;"));
+    }
+
+    /// Die App setzt den eigenen Locator wie „Your locator…" (2026-12-11):
+    /// gueltig geht durch (an das Ziel, sonst in den Schluessel), Unsinn nicht.
+    void eigenerLocatorLaesstSichSetzen()
+    {
+        AppSettings& s = AppSettings::instance();
+        s.setValue(QStringLiteral("StationGridSquare"), QStringLiteral("JN67MA"));
+        RadioModel model;
+        TciServer server(&model);
+        QStringList ziel;
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, false));
+
+        client.sendTextMessage(QStringLiteral("station_grid:jn78;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:JN78;"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("station_grid:XX99ZZ1;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:JN78;"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("station_grid:9z;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:JN78;"));
+
+        // Mit Ziel (MainWindow: das Rotor/Log-Panel) geht er dorthin.
+        server.setEigenerLocatorZiel([&ziel, &s](const QString& g) {
+            ziel << g; s.setValue(QStringLiteral("StationGridSquare"), g);
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("station_grid:io91wm;"));
+        QVERIFY(warteAuf(QStringLiteral("station_grid:")));
+        QCOMPARE(ziel, QStringList{QStringLiteral("IO91WM")});
+        QCOMPARE(ersteMit(QStringLiteral("station_grid:")), QStringLiteral("station_grid:IO91WM;"));
+        s.setValue(QStringLiteral("StationGridSquare"), QString());
     }
 
     /// "Kein Rotor da" ist eine andere Auskunft als "er steht auf 0 Grad".

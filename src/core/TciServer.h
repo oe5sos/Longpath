@@ -135,6 +135,31 @@ public:
     // Panels (RotorLogbookPanel::workedSummary) und die Flagge (flagFor).
     // Quelle setzt MainWindow.
     void setWorkedQuelle(std::function<std::pair<WorkedSummary, QString>(const QString&)> quelle) { m_workedQuelle = std::move(quelle); }
+    // TCI `log_qrz:` (2026-12-08): was das Rotor/Log-Panel schon ueber ein
+    // Rufzeichen weiss (QRZ-Cache) -> (Stationszeile, Locator); leer = nichts.
+    // Fragt QRZ NICHT selbst (RufzeichenAuskunft.h: eine Stelle fragt).
+    void setQrzQuelle(std::function<std::pair<QString, QString>(const QString&)> quelle) { m_qrzQuelle = std::move(quelle); }
+    // Viertes Feld von `log_qrz_ist` (2026-12-09): die QRZ-Foto-Adresse aus
+    // demselben Cache, fuer „Show QRZ photos" der App. Nur https, ohne
+    // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
+    // (eine gekuerzte Adresse waere eine andere).
+    void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
+    // Eigenen Locator setzen (`station_grid:<loc>;`, 2026-12-11): ins Rotor/Log-
+    // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
+    void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
+
+    // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
+    // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
+    // 1 = Signal Max Bin, 2 = Rauschflur, 3 = RADE-SNR in dB (seit
+    // 2026-12-09 abends, `rx_rade_snr:0,<dB>;`, frisch < 3 s -- der
+    // Decoder meldet nur, solange er synchron ist). Nur frische Werte (< 1 s) gehen
+    // hinaus; ohne sie bleibt alles wie vorher (Avg in allen Feldern).
+    void setRxMesswert(int art, double dbm);
+    // Die Rahmen nach rx_channel_sensors fuer einen Avg-Wert: `_ex` mit
+    // sig/avg/peak_bin wie Thetis TCIServer.cs:909-911 [v2.10.3.15]
+    // (SIGNAL_STRENGTH, AVG_SIGNAL_STRENGTH, SIGNAL_MAX_BIN), dazu
+    // `rx_rauschflur:0,<dBm>;` (Longpath), wenn ein Rauschflur vorliegt.
+    QStringList rxZusatzRahmen(double avgDbm) const;
 
     // Phase 17: TX audio mutex status — 0 or 1 active TX clients.
     // Used by Phase 22 ClientChainApplet to render the TX badge.
@@ -628,6 +653,17 @@ private:
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
+    std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
+    std::function<QString(const QString&)> m_qrzFotoQuelle;
+    std::function<void(const QString&)> m_eigenerLocatorZiel;
+    // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
+    // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
+    QByteArray m_exportDaten;
+    QString    m_exportArt;
+    qint64     m_exportMs{0};
+    int        m_exportKontakte{0};
+    double m_rxMess[4]{0.0, 0.0, 0.0, 0.0};
+    qint64 m_rxMessMs[4]{0, 0, 0, 0};   // 0 = nie gesetzt
 
     // Review P2 #5 follow-up (2026-05-22): guard flag for hookGlobalBroadcasts.
     // stop()'s QObject::disconnect(m_model, nullptr, this, nullptr) severs ALL

@@ -39,6 +39,7 @@
 
 #include "core/AppSettings.h"
 #include "core/LogbookDatei.h"
+#include "core/AdifLog.h"
 #include "models/LogEntry.h"
 #include "core/TciServer.h"
 #include "TciBurstHelfer.h"
@@ -255,6 +256,125 @@ private slots:
         client.sendTextMessage(QStringLiteral("log_dup:OE1AAA;"));
         QVERIFY2(warteAuf(QStringLiteral("log_dup_err:")),
                  "Eine abgelehnte Dupe-Frage blieb stumm");
+    }
+
+    /// log_seite (2026-12-09): Seite mit Versatz, Gesamtzahl, Suche;
+    /// gesperrt wie log_last.
+    void seiteMitVersatzUndSuche()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"),
+                                   QStringLiteral("DL2BBB"),
+                                   QStringLiteral("OE3CCC")}));
+        client.sendTextMessage(QStringLiteral("log_seite:1,1;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_seite_ok:")), "Keine Abschlusszeile");
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_ok:")).first(), QStringLiteral("log_seite_ok:1,1,3;"));
+        const QStringList z = zeilenMit(QStringLiteral("log_seite_zeile:"));
+        QCOMPARE(z.size(), 1);
+        QVERIFY2(z.first().startsWith(QStringLiteral("log_seite_zeile:1,")) && z.first().contains(QStringLiteral("DL2BBB")), qPrintable(z.first()));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_seite:0,50,oe;"));
+        QVERIFY(warteAuf(QStringLiteral("log_seite_ok:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_ok:")).first(), QStringLiteral("log_seite_ok:0,2,2;"));
+        QVERIFY(zeilenMit(QStringLiteral("log_seite_zeile:")).first().contains(QStringLiteral("OE3CCC")));
+    }
+
+    /// log_stats (2026-12-09): LogbookStats ueber das ganze Logbuch.
+    void statistikWieLogbookStats()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"), QStringLiteral("DL2BBB"), QStringLiteral("OE1AAA")}));
+        client.sendTextMessage(QStringLiteral("log_stats;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_stats_ok:")), "Keine Abschlusszeile");
+        const QStringList k = zeilenMit(QStringLiteral("log_stats_kopf:"));
+        QCOMPARE(k.size(), 1);
+        const QStringList f = k.first().mid(15).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 12);
+        QCOMPARE(f.at(0), QStringLiteral("3"));   // total
+        QCOMPARE(f.at(1), QStringLiteral("2"));   // calls
+        QCOMPARE(f.at(5), QStringLiteral("3"));   // 7 Tage
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_woche:")).size(), 1);
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_woche:")).first().count(QLatin1Char(',')), 25);
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_award:")).size(), 1);
+        QVERIFY(!zeilenMit(QStringLiteral("log_stats_mode:")).isEmpty());
+    }
+
+    /// log_export (2026-12-09): dieselbe ADIF-Datei wie exportAdif, in Teilen.
+    void exportAdifInTeilen()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"), QStringLiteral("DL2BBB")}));
+        client.sendTextMessage(QStringLiteral("log_export:adif,0;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_export_teil:")), "Kein Teil");
+        const QString z = zeilenMit(QStringLiteral("log_export_teil:")).first();
+        const QStringList f = z.mid(16).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 5);
+        QCOMPARE(f.at(0), QStringLiteral("adif"));
+        QCOMPARE(f.at(1), QStringLiteral("0"));
+        QCOMPARE(f.at(2), QStringLiteral("1"));
+        QCOMPARE(f.at(3), QStringLiteral("2"));
+        const QString text = QString::fromUtf8(QByteArray::fromBase64(f.at(4).toLatin1()));
+        QVERIFY2(text.startsWith(QStringLiteral("Longpath logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>Longpath <EOH>\n")), qPrintable(text.left(80)));
+        // Juengster zuerst wie die Tabelle.
+        QVERIFY(text.indexOf(QStringLiteral("DL2BBB")) < text.indexOf(QStringLiteral("OE1AAA")));
+        QCOMPARE(Longpath::AdifLog::parse(text).size(), 2);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_export:csv,0;"));
+        QVERIFY(warteAuf(QStringLiteral("log_export_teil:")));
+        const QString c = zeilenMit(QStringLiteral("log_export_teil:")).first();
+        QVERIFY(QString::fromUtf8(QByteArray::fromBase64(c.mid(16).chopped(1).split(QLatin1Char(',')).at(4).toLatin1())).contains(QStringLiteral("DL2BBB")));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_export:cbr,0;"));
+        QVERIFY(warteAuf(QStringLiteral("log_export_teil:")));
+        const QStringList cb = zeilenMit(QStringLiteral("log_export_teil:")).first().mid(16).chopped(1).split(QLatin1Char(','));
+        const QString cbr = QString::fromUtf8(QByteArray::fromBase64(cb.at(4).toLatin1()));
+        QVERIFY2(cbr.startsWith(QStringLiteral("START-OF-LOG: 3.0\nCREATED-BY: Longpath\n")), qPrintable(cbr.left(80)));
+        QVERIFY(cbr.endsWith(QStringLiteral("END-OF-LOG:\n")));
+        QCOMPARE(cbr.count(QStringLiteral("\nQSO: ")), 2);
+        QCOMPARE(cb.at(3), QStringLiteral("2"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_export:adif,7;"));
+        QVERIFY(warteAuf(QStringLiteral("log_export_err:")));
+    }
+
+    void exportGesperrt()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_export:adif,0;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_export_err:")), "Ein abgelehnter Export blieb stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_export_teil:")).size(), 0);
+    }
+
+    void statistikGesperrt()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_stats;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_stats_err:")), "Eine abgelehnte Statistik blieb stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_stats_kopf:")).size(), 0);
+    }
+
+    void seiteGesperrtWieLogLast()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_seite:0,10;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_seite_err:")), "Eine abgelehnte Seite blieb stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_seite_zeile:")).size(), 0);
     }
 
     /// Die Obergrenze. `log_last:100000` darf die Steuerleitung nicht

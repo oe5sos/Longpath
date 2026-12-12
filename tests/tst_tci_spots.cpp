@@ -40,6 +40,7 @@
 
 #include "core/AppSettings.h"
 #include "core/DxSpot.h"
+#include "models/SpotTableModel.h"
 #include "core/TciServer.h"
 #include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
@@ -68,7 +69,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -331,6 +332,39 @@ private slots:
         TciServer::setRemoteToken(QString());
     }
 
+    void qrzZeileAusDemCache()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_qrz:DL1ABC;"));
+        QVERIFY(warteAuf(QStringLiteral("log_qrz_err:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_qrz_err:")).first(), QStringLiteral("log_qrz_err:kein logbuch;"));
+        server.setQrzQuelle([](const QString& ruf) {
+            return ruf == QStringLiteral("DL1ABC")
+                ? std::make_pair(QStringLiteral("Hans Muster, jun. · Germany · 512 km"), QStringLiteral("JO62"))
+                : std::pair<QString, QString>{};
+        });
+        server.setQrzFotoQuelle([](const QString& ruf) {
+            if (ruf == QStringLiteral("DL1ABC")) { return QStringLiteral("https://cdn-xml.qrz.com/c/dl1abc/foto.jpg"); }
+            if (ruf == QStringLiteral("OE1BAD")) { return QStringLiteral("http://example.org/a,b.jpg"); }
+            return QString();
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_qrz:dl1abc;"));
+        client.sendTextMessage(QStringLiteral("log_qrz:OE1BAD;"));
+        client.sendTextMessage(QStringLiteral("log_qrz:JA1XYZ;"));
+        QVERIFY(warteAuf(QStringLiteral("log_qrz_ist:JA1XYZ")));
+        const QStringList z = zeilenMit(QStringLiteral("log_qrz_ist:"));
+        QCOMPARE(z.value(0), QStringLiteral("log_qrz_ist:DL1ABC,Hans Muster jun. · Germany · 512 km,JO62,https://cdn-xml.qrz.com/c/dl1abc/foto.jpg;"));
+        // http statt https und ein Komma: leer, nicht gekuerzt.
+        QCOMPARE(z.value(1), QStringLiteral("log_qrz_ist:OE1BAD,,,;"));
+        QCOMPARE(z.value(2), QStringLiteral("log_qrz_ist:JA1XYZ,,,;"));
+        TciServer::setRemoteToken(QString());
+    }
+
     void rotorZieleWieDasMenue()
     {
         RadioModel model;
@@ -397,6 +431,25 @@ private slots:
         QCOMPARE(f.at(2), model.transmitModel().filterDisplayText(DSPMode::USB));
         QVERIFY2(f.at(2).contains(QStringLiteral("BW")), qPrintable(f.at(2)));
         TciServer::setRemoteToken(QString());
+    }
+
+    // rx_channel_sensors_ex (2026-12-09): Peak/Avg/Max Bin wie Thetis
+    // TCIServer.cs:909-911, Rauschflur als eigener Rahmen.
+    void rxSensorenMitPeakUndMaxBin()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QCOMPARE(server.rxZusatzRahmen(-97.1),
+                 QStringList{QStringLiteral("rx_channel_sensors_ex:0,0,-97.1,-97.1,-97.1;")});
+        server.setRxMesswert(0, -93.2);
+        server.setRxMesswert(1, -88.0);
+        server.setRxMesswert(2, -121.46);
+        server.setRxMesswert(5, -1.0);   // unbekannt: ignoriert
+        QCOMPARE(server.rxZusatzRahmen(-97.1),
+                 (QStringList{QStringLiteral("rx_channel_sensors_ex:0,0,-93.2,-97.1,-88.0;"),
+                              QStringLiteral("rx_rauschflur:0,-121.5;")}));
+        server.setRxMesswert(3, 7.26);   // RADE-SNR
+        QCOMPARE(server.rxZusatzRahmen(-97.1).value(2), QStringLiteral("rx_rade_snr:0,7.3;"));
     }
 
     // rx_fuss: (2026-12-08): SNB, RXL, APF-Hz, ATT-Zeile und AGC-AUTO
@@ -601,6 +654,35 @@ private slots:
         QCOMPARE(art.value(QStringLiteral("OK1ABC")), QStringLiteral("0"));
     }
 
+    /// spot_remove (2026-12-09): „Remove Spot" wie spotRemoveRequested --
+    /// nur der Spot mit diesem Ruf auf dieser Frequenz verschwindet.
+    void spotRemoveWieDasMenue()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotModel* sm = model.spotModel();
+        spotten(sm, 1, QStringLiteral("OE1DX"), 14.110);
+        spotten(sm, 2, QStringLiteral("OE2DX"), 14.090);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+
+        client.sendTextMessage(QStringLiteral("spot_remove:14110000,oe1dx;"));
+        QVERIFY2(warteAuf(QStringLiteral("spot_remove_ok:")), "Keine Antwort");
+        QCOMPARE(zeilenMit(QStringLiteral("spot_remove_ok:")).first(), QStringLiteral("spot_remove_ok:1;"));
+        QCOMPARE(sm->spots().size(), 1);
+        QCOMPARE(sm->spots().first().callsign, QStringLiteral("OE2DX"));
+
+        // Falsche Frequenz: nichts weg.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_remove:14091000,OE2DX;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_remove_ok:")));
+        QCOMPARE(zeilenMit(QStringLiteral("spot_remove_ok:")).first(), QStringLiteral("spot_remove_ok:0;"));
+        QCOMPARE(sm->spots().size(), 1);
+    }
+
     /// Ein leeres Band ist eine Antwort, kein Schweigen.
     void keineSpotsSagtNull()
     {
@@ -618,6 +700,79 @@ private slots:
         QCOMPARE(zeilenMit(QStringLiteral("spot_zeile:")).size(), 0);
         QCOMPARE(zeilenMit(QStringLiteral("spots_ok:")).first(),
                  QStringLiteral("spots_ok:0;"));
+    }
+
+    /// spot_liste: (2026-12-08) ist die Spot List am Mac: SpotTableModel,
+    /// alle Baender, neueste oben, die DisplayRole-Texte je Spalte. Gleicher
+    /// Stand -> eine Zeile; Clear leert die Liste, nicht die Marken.
+    void spotListeWieSpotHub()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.activeSlice()->setFrequency(kMitteHz);
+        SpotTableModel* tab = model.spotTableModel();
+        QVERIFY(tab);
+        tab->clear();
+        tab->setOurGridSquare(QStringLiteral("JN67"));
+        DxSpot a;
+        a.dxCall = QStringLiteral("JA1ABC"); a.freqMhz = 7.0255; a.spotterCall = QStringLiteral("W3LPL");
+        a.comment = QStringLiteral("CW 599, big"); a.utcTime = QTime(18, 24); a.source = QStringLiteral("Cluster");
+        tab->addSpot(a);
+        DxSpot b;
+        b.dxCall = QStringLiteral("K1ABC"); b.freqMhz = 14.2855; b.spotterCall = QStringLiteral("POTA");
+        b.comment = QStringLiteral("SSB"); b.utcTime = QTime(18, 30); b.source = QStringLiteral("POTA");
+        b.reference = QStringLiteral("US-4558"); b.entity = QStringLiteral("US"); b.grid = QStringLiteral("FN42");
+        tab->addSpot(b);
+        spotten(model.spotModel(), 1, QStringLiteral("OE1DX"), 14.100);
+
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        auto zeilen = [this](const QString& anfang) {
+            QStringList l;
+            for (const QString& m : m_antworten) {
+                for (const QString& z : m.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+                    if (z.startsWith(anfang)) { l << z; }
+                }
+            }
+            return l;
+        };
+
+        client.sendTextMessage(QStringLiteral("spot_liste:500,;"));
+        QVERIFY2(warteAuf(QStringLiteral("spot_liste_ok:")) || !zeilen(QStringLiteral("spot_liste_ok:")).isEmpty(),
+                 qPrintable(m_antworten.join(QLatin1Char(' '))));
+        const QStringList lz = zeilen(QStringLiteral("spot_lz:"));
+        QCOMPARE(lz.size(), 2);
+        const QStringList f0 = lz.at(0).mid(8).split(QLatin1Char(','));
+        QCOMPARE(f0.size(), 12);
+        QCOMPARE(f0.at(0), QStringLiteral("18:30"));
+        QCOMPARE(f0.at(1), QStringLiteral("14285.5"));
+        QCOMPARE(f0.at(2), QStringLiteral("K1ABC"));
+        QCOMPARE(f0.at(5), QStringLiteral("20m"));
+        QCOMPARE(f0.at(6), QStringLiteral("SSB"));
+        QCOMPARE(f0.at(7), QStringLiteral("US-4558"));
+        QCOMPARE(f0.at(8), QStringLiteral("US"));
+        QVERIFY2(!f0.at(9).isEmpty() && !f0.at(10).isEmpty(), qPrintable(lz.at(0)));
+        QCOMPARE(f0.at(11), QStringLiteral("POTA"));
+        // Das Komma im Kommentar ist ein Feldtrenner und faellt heraus.
+        QCOMPARE(lz.at(1), QStringLiteral("spot_lz:18:24,7025.5,JA1ABC,CW 599 big,W3LPL,40m,CW,,,,,Cluster"));
+        const QStringList ok = zeilen(QStringLiteral("spot_liste_ok:"));
+        const QString stand = ok.first().mid(14).section(QLatin1Char(','), 0, 0);
+        QCOMPARE(ok.first().section(QLatin1Char(','), 1), QStringLiteral("2"));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_liste:500,%1;").arg(stand));
+        QVERIFY(warteAuf(QStringLiteral("spot_liste_gleich:")) || !zeilen(QStringLiteral("spot_liste_gleich:")).isEmpty());
+        QCOMPARE(zeilen(QStringLiteral("spot_lz:")).size(), 0);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_liste_clear:;"));
+        QElapsedTimer uhr; uhr.start();
+        while (zeilen(QStringLiteral("spot_liste_ok:")).isEmpty() && uhr.elapsed() < 4000) { QTest::qWait(25); }
+        QVERIFY2(!zeilen(QStringLiteral("spot_liste_ok:")).isEmpty(), "Clear ohne Antwort");
+        QVERIFY(zeilen(QStringLiteral("spot_liste_ok:")).first().endsWith(QStringLiteral(",0")));
+        QCOMPARE(tab->rowCount(), 0);
+        QCOMPARE(model.spotModel()->spots().size(), 1);   // die Marke im Bild bleibt
     }
 
     /// Ohne Anmeldung passiert NICHTS — auch keine Antwort.

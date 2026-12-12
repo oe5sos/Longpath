@@ -41,6 +41,8 @@
 // Modification history (Longpath):
 //   2026-11-01 — Created in C++20/Qt6 for Longpath by Martin Fischer,
 //                 AI-assisted via Anthropic Claude (Cowork).
+//   2026-12-11 — RX and TX stacked as one page that stays, by Martin
+//                 Fischer, AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/applets/AppletWidget.h"
@@ -124,6 +126,18 @@ public:
     void setAufgeklappt(bool an);
     bool aufgeklappt() const { return m_aufgeklappt; }
 
+    /// RX und TX als EINE Seite: TX oben, RX darunter, und so bleibt es
+    /// -- auch ueber einen Besuch bei Rotor/Log und ueber den Neustart.
+    /// Doppelklick auf den RX- oder TX-Reiter und der Menuepunkt „RX + TX
+    /// in one window" schalten es. setAufgeklappt() ist dagegen nur die
+    /// Ansicht im Augenblick.
+    ///
+    /// Betreiber, 2026-12-11: „kann man im combined fenster ein RX/TX
+    /// Fenster gemeinsam machen, sprich eines oben, das andere darunter,
+    /// um platz zu sparen."
+    void setRxTxGemeinsam(bool an);
+    bool rxTxGemeinsam() const;
+
     QList<QWidget*> seiten() const;
 
     /// Der Name einer Seite: der Applet-Titel, sonst der Fenstertitel.
@@ -184,6 +198,9 @@ private:
     void klickAufSeite(int welche);
     void ordneSeitenEin();
     QWidget* kopfzeile() const;
+    bool hatRxUndTx() const;
+    /// Ist Reiter/Pille dieser Seite als „zu sehen" zu zeichnen?
+    bool istMarkiert(int welche) const;
     static KombiApplet* feldZu(const QWidget* w);
 
     QStackedWidget* m_stapel{nullptr};
@@ -208,6 +225,8 @@ private:
     QWidget* m_aufklapp{nullptr};   ///< traegt die Seiten, wenn offen
     bool     m_aufgeklappt{false};
     bool     m_offenVorKlick{false};  ///< Stand vor dem letzten Klick
+    bool     m_ordnet{false};         ///< waehrend des Zuklappens
+    QPointer<QWidget> m_gewaehlt;     ///< zuletzt gewaehlte Seite
 };
 
 } // namespace Longpath

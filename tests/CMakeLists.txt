@@ -2941,6 +2941,7 @@ endif()
 longpath_add_test(tst_kombi_blaetter_rx_phone)
 # 2026-12-01 -- Pillen, Kiwi-Hinweis und Kiwi-Panel passen in jede Breite.
 longpath_add_test(tst_kombi_breite)
+longpath_add_test(tst_kombi_stapel_bleibt)
 longpath_add_test(tst_kombi_ausrichtung_rx_phone)
 if(TEST tst_kombi_ausrichtung_rx_phone)
     set_tests_properties(tst_kombi_ausrichtung_rx_phone PROPERTIES
@@ -6061,6 +6062,8 @@ longpath_add_test(tst_absturzberichte)
 # Die Treppe stieg nicht, weil onConnected() den Zaehler zuruecksetzte --
 # ein offener Socket ist aber noch keine brauchbare Sitzung.
 longpath_add_test(tst_dxcluster_wiederanlauf)
+# Spot ins DX-Cluster (2026-12-10), gegen ein nachgestelltes Cluster.
+longpath_add_test(tst_dx_spot)
 # 2026-10-15: „theme wechsel funktioniert nicht" -- im Menue stand ein
 # toter Schalter, die echte Auswahl lag acht Klicks tief, und die Wahl
 # wirkt erst beim Start. Dieser Lauf haelt beides nach.
@@ -6584,6 +6587,14 @@ longpath_add_test(tst_tx_spectrum_analysis)
 #    north-stop rotor asked 350 -> 10 travels 340 the other way --
 longpath_add_test(tst_beam_heading)
 
+# -- NCDXF/IARU-Bakenmonitor: Sendeplan gegen die gedruckte Tabelle,
+#    Messung gegen nachgebildete Aussendungen und reines Rauschen --
+longpath_add_test(tst_bakenmessung)
+longpath_add_test(tst_bakenmonitor)
+longpath_add_test(tst_bakenempfang)
+longpath_add_test(tst_bakenansicht)
+longpath_add_test(tst_bakenfenster)
+
 # -- Is this contact confirmed? "Non-empty means yes" would read a QSL
 #    you REQUESTED as one you received --
 longpath_add_test(tst_qso_confirmation)
@@ -6599,6 +6610,10 @@ longpath_add_test(tst_callsign_cache)
 #    NOT read as gigahertz (the standard's default), and the full-wave
 #    anti-resonance is NOT offered as something to trim towards --
 longpath_add_test(tst_antenna_sweep)
+
+# ── 2026-12-11 Sweep: VON/BIS im Fenster ─────────────────────────────────────
+# Felder auf Bandgrenzen beim Bandwechsel, Plan folgt ihnen, nie ueber das Band.
+longpath_add_test(tst_swr_sweep_bereich)
 
 # ── The window that stayed on the previous band ─────────────────────────────
 # A 40 m sweep defaulted the target to 7.100; the 20 m sweep that followed was

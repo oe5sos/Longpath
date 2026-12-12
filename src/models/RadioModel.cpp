@@ -65,6 +65,9 @@
 //   2026-11-30 -- Flex: statuses of slices and panadapters that belong to
 //                 another client (client_handle) are dropped. Martin
 //                 Fischer (OE5SOS), AI-assisted via Anthropic Claude Code.
+//   2026-12-11 -- sendVoiceMemory / stopVoiceMemory: the voice keyer over
+//                 rigctld for the contest program. Martin Fischer (OE5SOS),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -963,6 +966,12 @@ RadioModel::RadioModel(QObject* parent)
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
 
+    // Jeder abgewiesene Sendewunsch holt eine ausgeliehene Scheibe zurueck
+    // (Bakenmonitor, 2026-12-08): gesendet wird erst beim naechsten Druck,
+    // wenn die alte Frequenz sicher wieder steht.
+    connect(m_moxController, &MoxController::moxRejected, this,
+            [this](const QString&) { holeScheibeZurueck(); });
+
     // ── Sprachspeicher: Senden und Aufnehmen (2026-11-10) ───────────
     //
     // Der Spieler kennt weder Router noch MoxController; er bekommt
@@ -1524,6 +1533,15 @@ RadioModel::RadioModel(QObject* parent)
         }
     }
     m_swrSweep->setTxFrequencyFn([this](quint64 hz) {
+        // FlexRadio: wie AetherSDR (MainWindow_SwrSweep.cpp
+        // commandSwrSweepFrequency [@d58e2b8a]) -- der Traeger bleibt an,
+        // die Sendescheibe wird Schritt fuer Schritt verstellt.
+        if (istFlexVerbunden()) {
+            if (SliceModel* s = txBoundSlice()) {
+                s->setFrequency(static_cast<double>(hz));
+            }
+            return;
+        }
         if (!m_connection) {
             return;
         }
@@ -1533,9 +1551,61 @@ RadioModel::RadioModel(QObject* parent)
         });
     });
     m_swrSweep->setTxFreqRestoreFn([this]() {
+        if (istFlexVerbunden()) {
+            SliceModel* s = txBoundSlice();
+            if (s && m_flexSweepStartHz > 0.0) {
+                s->setFrequency(m_flexSweepStartHz);
+            }
+            return;
+        }
         pushTxFrequencyFromTxSlice();
     });
+    connect(m_swrSweep, &SwrSweepController::sweepStarted, this,
+            [this](const SwrSweepPlan&) {
+                const SliceModel* s = txBoundSlice();
+                m_flexSweepStartHz = s ? s->frequency() : 0.0;
+            });
+    // Die Sicherungen der Flex gelten auch beim Messen: greift eine,
+    // endet der Sweep dort.
+    connect(this, &RadioModel::flexSwrGesperrt, m_swrSweep,
+            [this](float swr, float grenze) {
+                const SliceModel* s = txBoundSlice();
+                m_swrSweep->abortSweep(
+                    tr("Sweep stopped: SWR %1 is above the %2 limit at %3 MHz")
+                        .arg(swr, 0, 'f', 1)
+                        .arg(grenze, 0, 'f', 1)
+                        .arg(s ? s->frequency() / 1.0e6 : 0.0, 0, 'f', 3));
+            });
+    connect(this, &RadioModel::flexAnt1Gesperrt, m_swrSweep, [this]() {
+        m_swrSweep->abortSweep(tr("Sweep stopped: ANT1 is locked on this band"));
+    });
+    m_swrSweep->setRefusalFn([this]() -> QString {
+        if (!istFlexVerbunden()) { return QString(); }
+        if (flexAntenneSperrtSenden()) {
+            return tr("ANT1 is locked on this band (Setup, Power) — sweep refused");
+        }
+        const SliceModel* s = txBoundSlice();
+        if (!s) { return tr("No transmit slice — sweep refused"); }
+        if (s->locked()) {
+            return tr("The transmit slice is locked — sweep refused");
+        }
+        if (m_tunerModel && m_tunerModel->isPresent()
+            && m_tunerModel->isOperate() && !m_tunerModel->isBypass()) {
+            return tr("Put the tuner into bypass first — sweep refused");
+        }
+        return QString();
+    });
     m_swrSweep->setReadyFn([this]() {
+        if (istFlexVerbunden()) {
+            // Die Flex meldet nur Watt, und seltener als eine ANAN.
+            // 5 kHz Abstand zum Rand: auf 14.350 selbst meldete die
+            // Flex am 2026-12-10 TX_FAULT (OUT_OF_BAND). Wert aus
+            // AetherSDR MainWindowHelpers.h
+            // kSwrSweepEdgeGuardMhz [@d58e2b8a].
+            m_swrSweep->setStationProfile(0.1, 200, 350, 5000);
+            return true;
+        }
+        m_swrSweep->setStationProfile(0.5, 0, 0, 0);
         return m_connection != nullptr
                && m_connectionState == ConnectionState::Connected;
     });
@@ -7156,6 +7226,8 @@ void RadioModel::richteSeitenbandAus(SliceModel* slice, Band band)
 
 void RadioModel::onBandButtonClicked(Band band)
 {
+    holeScheibeZurueck();   // sonst landete die Bake im Bandspeicher
+
     SliceModel* slice = activeSlice();
     if (!slice) {
         // Nicht mehr stumm (2026-10-22). Das Schweigen hier hat einen
@@ -9646,6 +9718,10 @@ void RadioModel::startFlexStreams()
                 // Ruecklauf zuerst: `setForwardPower` rechnet die
                 // Stehwelle aus beiden, und so steht beim Emittieren
                 // der neue Ruecklauf schon drin.
+                // Der Sweep bekommt nur Paare aus EINEM Paket.
+                if (m_swrSweep && fwdW && refW) {
+                    m_swrSweep->ingestTelemetry(*fwdW, *refW, 0, 0);
+                }
                 if (refW) { m_radioStatus.setReflectedPower(*refW); }
                 if (fwdW) { m_radioStatus.setForwardPower(*fwdW); }
                 // Und die gemessene Zahl, wo sie dabei ist: ab hier
@@ -10307,6 +10383,29 @@ double RadioModel::lauschfrequenzHz(int platz) const
     if (m_flexLausch->gewuenschteFrequenzHz(platz) <= 0.0) { return 0.0; }
     const double gemeldet = m_flexLausch->gemeldeteFrequenzHz(platz);
     return gemeldet > 0.0 ? gemeldet : m_flexLausch->gewuenschteFrequenzHz(platz);
+}
+
+double RadioModel::lauschWunschHz(int platz) const
+{
+    return m_flexLausch ? m_flexLausch->gewuenschteFrequenzHz(platz) : 0.0;
+}
+
+void RadioModel::leiheScheibe(int sliceIndex, std::function<void()> zurueck)
+{
+    m_geliehenScheibe = sliceIndex;
+    m_geliehenZurueck = sliceIndex < 0 ? std::function<void()>{} : std::move(zurueck);
+}
+
+bool RadioModel::holeScheibeZurueck()
+{
+    if (m_geliehenScheibe < 0 || !m_geliehenZurueck) {
+        return false;
+    }
+    // Kopie: der Rueckruf gibt die Leihe auf, waehrend er laeuft.
+    const std::function<void()> zurueck = m_geliehenZurueck;
+    zurueck();
+    leiheScheibe(-1, {});
+    return true;
 }
 
 void RadioModel::applyFlexAudioSetup()
@@ -14398,6 +14497,15 @@ void RadioModel::installBandPlanMoxCheck()
     }
 
     m_moxController->setMoxCheck([this]() -> safety::BandPlanGuard::MoxCheckResult {
+        // Der Bakenmonitor hat die Scheibe auf eine Bakenfrequenz gestellt:
+        // jetzt nicht senden.  Zurueckgeholt wird sie erst bei einem echten
+        // Sendewunsch (moxRejected, siehe Konstruktor) -- diese Pruefung
+        // wird auch nur gefragt (txRefusalReason), und das darf nichts
+        // veraendern (2026-12-08).
+        if (m_geliehenScheibe >= 0) {
+            return {false, QStringLiteral(
+                "Beacon monitor is using this slice. Press again to transmit.")};
+        }
         // Ein Geraet hinter CAT sendet an seiner eigenen Taste. Die
         // Verbindung koennte ohnehin nicht tasten (CatRigConnection::
         // setMox ist leer); hier bekommt der Betreiber den Grund zu sehen,
@@ -17086,7 +17194,9 @@ void RadioModel::flushPendingSettingsSave()
 // see the antennaChanged / blockTxChanged handlers in wireSliceSignals.
 void RadioModel::saveSliceState(SliceModel* slice)
 {
-    if (slice) {
+    // Eine ausgeliehene Scheibe steht auf einer Bakenfrequenz; das ist
+    // nicht, was der Betreiber auf diesem Band zuletzt hatte.
+    if (slice && slice->sliceIndex() != m_geliehenScheibe) {
         // Compute the band fresh from THIS slice's own current frequency,
         // never from m_lastBand -- that field is shared across every
         // slice's frequencyChanged handler (wireSliceSignals connects it
@@ -17167,6 +17277,8 @@ void RadioModel::beendeCatBetrieb()
 
 void RadioModel::teardownConnection()
 {
+    holeScheibeZurueck();
+
     beendeCatBetrieb();
 
     if (!m_connection) {
@@ -18216,6 +18328,13 @@ void RadioModel::setTune(bool on)
     //     a setTxDisplayMode() setter.  The save/restore slots remain below
     //     as named comments so the H.3 author knows exactly where to plug in.
 
+    // Vor allem, was TUNE selbst umstellt (Betriebsart, Leistung): sonst
+    // merkte es sich den Stand der Bake als "vorher" (2026-12-08).
+    if (on && holeScheibeZurueck()) {
+        emit tuneRefused(QStringLiteral("Beacon monitor stopped. Press TUNE again."));
+        return;
+    }
+
     if (on) {
         // ── Power-on guard ─────────────────────────────────────────────────────
         // Cite: console.cs:29983-29991 [v2.10.3.13].
@@ -18728,6 +18847,28 @@ bool RadioModel::mox() const
     return m_transmitModel.isMox();
 }
 
+// Longpath-original (2026-12-11), see RigctldServer.h. The same path as
+// F1 in Longpath itself; a refusal is also shown, because the operator
+// pressed the key in the contest program and would otherwise see nothing.
+QString RadioModel::sendVoiceMemory(int channel)
+{
+    if (!m_voiceKeyerPlayer) {
+        return QStringLiteral("There is no voice keyer.");
+    }
+    const QString refusal = m_voiceKeyerPlayer->play(channel - 1);
+    if (!refusal.isEmpty()) {
+        emit m_voiceKeyerPlayer->notice(refusal);
+    }
+    return refusal;
+}
+
+void RadioModel::stopVoiceMemory()
+{
+    if (m_voiceKeyerPlayer) {
+        m_voiceKeyerPlayer->stop();
+    }
+}
+
 void RadioModel::setVfoHz(int rx, int chan, qint64 hz)
 {
     // Longpath has one frequency per slice.  VFO B (chan==1) maps to a
@@ -18884,6 +19025,7 @@ MemoryRecord RadioModel::captureMemory() const
 //   }
 void RadioModel::recallMemory(const MemoryRecord& record)
 {
+    holeScheibeZurueck();
     SliceModel* slice = m_activeSlice;
     if (!slice) { return; }
 
@@ -18954,6 +19096,7 @@ void RadioModel::memoryQuickSave()
 //   }
 void RadioModel::memoryQuickRestore()
 {
+    holeScheibeZurueck();
     SliceModel* slice = m_activeSlice;
     if (!slice || !m_quickSaveValid) { return; }
     slice->setDspMode(m_quickSaveMode);

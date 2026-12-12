@@ -93,6 +93,10 @@ public:
     void connectToCluster(const QString& host, quint16 port, const QString& callsign);
     void disconnect();
     bool isConnected() const { return m_connected; }
+    // Angemeldet, also das Rufzeichen ist gesendet. Ein Befehl davor
+    // waere fuer den Knoten die Antwort auf "login:" (2026-12-10).
+    bool isLoggedIn() const { return m_loggedIn; }
+    QString callsign() const { return m_callsign; }
 
     void sendCommand(const QString& cmd);
 

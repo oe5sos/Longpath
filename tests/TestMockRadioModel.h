@@ -56,6 +56,7 @@
 
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <array>
@@ -143,6 +144,18 @@ public:
     // From Thetis TCIServer.cs:3468 [v2.10.3.13] — handleTrxMessage rx + mox parse.
     Q_INVOKABLE void setMox(bool on) { m_mox = on; }
     Q_INVOKABLE bool mox() const { return m_mox; }
+
+    // Voice keyer over rigctld (2026-12-11). The mock records the channel
+    // and answers with `voiceMemRefusal` (empty = sent).
+    Q_INVOKABLE QString sendVoiceMemory(int channel)
+    {
+        m_voiceMemChannels.append(channel);
+        return voiceMemRefusal;
+    }
+    Q_INVOKABLE void stopVoiceMemory() { ++m_voiceMemStops; }
+    QList<int> voiceMemChannels() const { return m_voiceMemChannels; }
+    int voiceMemStops() const { return m_voiceMemStops; }
+    QString voiceMemRefusal;
 
     // Split state per slice (0-based).
     // From Thetis TCIServer.cs:3091 [v2.10.3.13] — handleSplitEnableMessage.
@@ -692,6 +705,8 @@ private:
     bool m_powerOn{true};
     int  m_diglOffset{0};
     int  m_diguOffset{0};
+    QList<int> m_voiceMemChannels;
+    int  m_voiceMemStops{0};
 };
 
 } // namespace Longpath

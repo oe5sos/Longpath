@@ -37,6 +37,9 @@
 //                 (showQrzLookup / showQrzPanelLookup), Turn beam to the
 //                 Rotor/Log panel. Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-11 -- Toast when a voice message over rigctld is refused by its
+//                 switch. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -300,6 +303,7 @@ warren@wpratt.com
 #include "widgets/RotorLogbookPanel.h"
 #include "widgets/RotorDialWidget.h"
 #include "gui/ToolWindow.h"
+#include "gui/BakenFenster.h"
 #include "gui/WindowChrome.h"
 #include "widgets/SwrSweepPanel.h"
 #include "core/Maidenhead.h"
@@ -713,6 +717,18 @@ MainWindow::MainWindow(QWidget* parent)
             return panel ? std::make_pair(panel->workedSummary(ruf), panel->flagFor(ruf))
                          : std::make_pair(WorkedSummary{}, QString());
         });
+        m_tciServer->setQrzQuelle([this](const QString& ruf) {
+            RotorLogbookPanel* panel = ensureRotorPanel();
+            return panel ? panel->qrzZeile(ruf) : std::pair<QString, QString>{};
+        });
+        m_tciServer->setQrzFotoQuelle([this](const QString& ruf) {
+            RotorLogbookPanel* panel = ensureRotorPanel();
+            return panel ? panel->qrzFoto(ruf) : QString();
+        });
+        m_tciServer->setEigenerLocatorZiel([this](const QString& grid) {
+            if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->setzeEigenenLocator(grid); }
+            else { AppSettings::instance().setValue(QStringLiteral("StationGridSquare"), grid); }
+        });
         connect(m_tciServer, &TciServer::serverStarted,
                 this, [this](quint16) { m_tciServerRunning = true;  updateTciIndicator(); });
         connect(m_tciServer, &TciServer::serverStopped,
@@ -1038,6 +1054,15 @@ MainWindow::MainWindow(QWidget* parent)
     {
         auto& s = AppSettings::instance();
         m_rigctldServer = new RigctldServer(m_radioModel, this);
+        // F1 im Contestprogramm tut sonst stumm nichts (2026-12-11).
+        connect(m_rigctldServer, &RigctldServer::voiceMemRefused, this, [this]() {
+            if (m_shuttingDown) {
+                return;
+            }
+            showToast(QStringLiteral("A program asked for a voice message over rigctld, but that "
+                                     "is turned off (Setup → TCP/IP CAT → Allow voice messages)."),
+                      ToastSeverity::Warning, 6000);
+        });
 
         const bool enabled = s.value(QStringLiteral("RigctldEnabled"),
                                      QStringLiteral("False")).toString()
@@ -6500,6 +6525,15 @@ void MainWindow::buildUI()
         // nicht alle" -- das Frequenz-Widget ist seither die EINZIGE
         // Stelle dafuer.
         if (m_frequencyApplet)  { m_frequencyApplet->onReading(bindingId, value); }
+#ifdef HAVE_WEBSOCKETS
+        // Peak / Max Bin / Rauschflur fuer TCI (rx_channel_sensors_ex, 2026-12-09).
+        if (m_tciServer) {
+            if (bindingId == MeterBinding::SignalPeak)        { m_tciServer->setRxMesswert(0, value); }
+            else if (bindingId == MeterBinding::SignalMaxBin) { m_tciServer->setRxMesswert(1, value); }
+            else if (bindingId == MeterBinding::NoiseFloor)   { m_tciServer->setRxMesswert(2, value); }
+            else if (bindingId == MeterBinding::RadeSnr)      { m_tciServer->setRxMesswert(3, value); }
+        }
+#endif
         // Die Anzeigezeile im Panadapter: dieselbe Verteilung, dieselbe Zahl.
         if (m_panStack) {
             for (PanadapterApplet* pan : m_panStack->allApplets()) {
@@ -13870,7 +13904,7 @@ void MainWindow::buildMenuBar()
                     holeInsKombiFeld(ziel, applet, id);
                 }
             }
-            ziel->setAufgeklappt(true);
+            ziel->setRxTxGemeinsam(true);
             // ensureVisible(), nicht setVisible(): jenes tut nichts, wenn
             // der Stand schon „sichtbar" lautet, und der Empfänger
             // (applyAppletVisibility) ist die einzige Stelle, die das
@@ -14196,6 +14230,19 @@ void MainWindow::buildMenuBar()
             "band is and where the noise comes from."));
         connect(sweepAction, &QAction::triggered,
                 this, &MainWindow::oeffneRundumLauf);
+    }
+
+    // NCDXF-Bakenmonitor (2026-12-08): welche der 18 Baken gerade hoerbar
+    // sind, gemessen mit der eigenen Antenne. Nur Empfang.
+    {
+        QAction* bakenAction =
+            toolsMenu->addAction(QStringLiteral("&Beacon Monitor..."));
+        bakenAction->setObjectName(QStringLiteral("actBeaconMonitor"));
+        bakenAction->setToolTip(QStringLiteral(
+            "Listen to the NCDXF/IARU beacons on 20 to 10 m and see on the "
+            "map which ones you hear, and how well."));
+        connect(bakenAction, &QAction::triggered,
+                this, &MainWindow::openBakenFenster);
     }
 
     // The channel strip. Next to the voice check because they are two
@@ -19322,6 +19369,11 @@ void MainWindow::versteckeSchwebendeFenster(QList<QPointer<QWidget>>& liste)
         m_antennaWindow->hide();
         liste.append(m_antennaWindow);
     }
+    // Der Bakenmonitor: verstecken, nicht schliessen -- die Messung laeuft.
+    if (m_bakenFenster && m_bakenFenster->isVisible()) {
+        m_bakenFenster->hide();
+        liste.append(m_bakenFenster.data());
+    }
     if (m_panStack) {
         for (const QString& panId : m_panStack->panIdsForTesting()) {
             if (m_panStack->isPanFloating(panId)) {
@@ -20909,6 +20961,21 @@ void MainWindow::holeAufDenArbeitsschirm(QWidget* fenster)
     fenster->activateWindow();
 }
 
+void MainWindow::openBakenFenster()
+{
+    // Einmal gebaut und behalten: die Messwerte von vorhin sind beim
+    // naechsten Oeffnen noch da, mit ihrem Alter.
+    if (!m_bakenFenster) {
+        m_bakenFenster = new BakenFenster(m_radioModel, this);
+        // Dieselbe Fensterebene wie die anderen schwebenden Fenster, sonst
+        // verschwindet es hinter ihnen (siehe openAntennaWindow()).
+        m_bakenFenster->setWindowFlag(Qt::Tool, true);
+        enableFullScreenAuxiliaryBehavior(m_bakenFenster);
+    }
+    m_bakenFenster->show();
+    holeAufDenArbeitsschirm(m_bakenFenster);
+}
+
 void MainWindow::openAntennaWindow()
 {
     // One window, reused and never destroyed on close. The workflow is
@@ -20973,6 +21040,12 @@ void MainWindow::openAntennaWindow()
             // instead of silent.
             backend.tuneDrive =
                 [rm = m_radioModel](Band b) -> SwrSweepPanel::TuneDrive {
+                // Die Flex tunt auf ihr eigenes Watt-Ziel
+                // (FlexAbstimmRegler), nicht nach den Reglern hier.
+                if (rm->istFlexVerbunden()) {
+                    return { qRound(rm->flexAbstimmRegler().zielWatt()),
+                             tr("FlexRadio tune target"), true };
+                }
                 const TransmitModel& tx = rm->transmitModel();
                 // Same ceiling RadioModel::setTune applies before it
                 // keys, so the panel shows what will actually go out
@@ -23401,6 +23474,10 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // fire while this handler runs synchronously (event loop blocked on
     // QThread::wait below); without this flush the user's last AF / step /
     // freq / lock / RIT change is silently dropped on close.
+    // Der Bakenmonitor gibt zuerst zurueck, was er sich geliehen hat --
+    // vor dem letzten Speichern und vor dem Trennen.
+    if (m_bakenFenster) { m_bakenFenster->beendeMessung(); }
+
     m_radioModel->flushPendingSettingsSave();
 
     // Stop discovery to prevent new signals during shutdown

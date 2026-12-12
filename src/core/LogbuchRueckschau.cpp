@@ -158,6 +158,31 @@ QVector<LogEntry> letzte(int n, const QString& pfad)
     return aus;
 }
 
+QVector<LogEntry> seite(int ab, int n, const QString& suche, int* gesamt,
+                        const QString& pfad)
+{
+    if (gesamt) { *gesamt = 0; }
+    QVector<LogEntry> aus;
+    const QString p = pfad.isEmpty() ? LogbookDatei::pfad() : pfad;
+    QFile f(p);
+    if (!f.open(QIODevice::ReadOnly)) { return aus; }
+    const QByteArray inhalt = f.readAll();
+    const QString s = suche.trimmed().toUpper();
+    // Mit Suche erst grob nach der Zeichenfolge (wie rueckschau), dann
+    // genau im Rufzeichen -- ein Treffer im Kommentar zaehlt nicht.
+    QVector<LogEntry> alle = AdifLog::parse(s.isEmpty() ? inhalt
+                                            : datensaetzeMit(inhalt, s.toUtf8()));
+    if (!s.isEmpty()) {
+        alle.erase(std::remove_if(alle.begin(), alle.end(), [&](const LogEntry& e) {
+            return !e.call.toUpper().contains(s);
+        }), alle.end());
+    }
+    juengsterZuerst(alle);
+    if (gesamt) { *gesamt = static_cast<int>(alle.size()); }
+    if (ab < 0 || n <= 0 || ab >= alle.size()) { return aus; }
+    return alle.mid(ab, qMin<qsizetype>(n, alle.size() - ab));
+}
+
 Befund rueckschau(const QString& rufzeichen, const QString& band,
                   const QString& mode, const QString& pfad)
 {

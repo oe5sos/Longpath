@@ -39,9 +39,12 @@
 #include <QVector>
 #include <QWidget>
 
+#include <utility>
+
 #include <limits>
 
 class QAction;
+class QDialog;
 class QTimer;
 
 class QLabel;
@@ -236,6 +239,15 @@ public:
     WorkedSummary workedSummary(const QString& call) const;
     // Die Flagge vor der Stationszeile (updateFlagFor), fuer dieselbe Abfrage.
     QString flagFor(const QString& call) const;
+    // Stationszeile und Locator aus dem QRZ-Cache (TCI `log_qrz:`), leer,
+    // wenn das Rufzeichen in dieser Sitzung noch nicht abgefragt wurde.
+    std::pair<QString, QString> qrzZeile(const QString& call) const;
+    // Die Foto-Adresse aus demselben Cache (TCI `log_qrz:`, viertes Feld,
+    // 2026-12-09) -- nur https, wie StationPhoto sie annimmt; sonst leer.
+    QString qrzFoto(const QString& call) const;
+    // Eigener Locator von aussen (TCI `station_grid:<loc>;`, 2026-12-11): wie
+    // „Your locator…" im ⚙-Menue -- ins Feld, applyLocators() merkt ihn.
+    void setzeEigenenLocator(const QString& grid);
 
 signals:
     void qsoLogged(const LogEntry& entry);
@@ -274,6 +286,12 @@ private:
     // operator has typed one themselves.
     void adoptGridFromQrz(const CallsignInfo& info);
     void onLogQso();
+    // ── Spot ins DX-Cluster (2026-12-10) ────────────────────────────
+    // Das Blatt zeigt Frequenz, Rufzeichen und Kommentar; gesendet wird
+    // erst mit „Send spot" -- ein Spot ist oeffentlich und nicht
+    // zurueckzuholen.
+    void openSpotDialog();
+    void sendSpot(const QString& line, const QString& call);
     // Rotator: set up the link, and start or stop a turn. With nothing
     // connected these fall back to the simulated needle, so the dial
     // stays demonstrable — but the status line says which it is.
@@ -406,6 +424,7 @@ private:
     // up should not open a network stack.
     QNetworkAccessManager* m_net{nullptr};
     QLineEdit* m_callEdit{nullptr};
+    QPointer<QDialog> m_spotDialog;
     QLineEdit* m_myGrid{nullptr};
     QLineEdit* m_dxGrid{nullptr};
     QLineEdit* m_rstSent{nullptr};
