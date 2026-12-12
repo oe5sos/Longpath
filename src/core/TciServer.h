@@ -700,6 +700,7 @@ private:
     // notch_ist:<tnf>,<id>:<hz>:<breite>:<an>|... (2026-12-12, App-Notch)
     QString notchIstZeile() const;
     QString bandstapelIstZeile() const;
+    QString rxEqIstZeile() const;
     void kiwiListeSenden(TciClientSession* nur);
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).

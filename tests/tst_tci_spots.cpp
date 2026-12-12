@@ -71,7 +71,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -561,6 +561,37 @@ private slots:
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("bs_go:gibtsnicht;"));
         QVERIFY(warteAuf(QStringLiteral("bs_err:")));
+    }
+
+    /// RX-Equalizer aus der App (2026-12-12) wie EqApplet, Seite RX.
+    void rxEqAusDerApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("rx_eq_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("rx_eq_ist:")).last();
+        };
+        QVERIFY(befehl(QStringLiteral("rx_eq:;")).endsWith(QStringLiteral(",32|63|125|250|500|1000|2000|4000|8000|16000;")));
+        befehl(QStringLiteral("rx_eq_set:on,1;"));
+        QVERIFY(s->rxEqEnabled());
+        befehl(QStringLiteral("rx_eq_set:band,3,7;"));
+        QCOMPARE(s->rxEqBandDb(3), 7);
+        befehl(QStringLiteral("rx_eq_set:band,4,99;"));
+        QCOMPARE(s->rxEqBandDb(4), SliceModel::kRxEqGainDbMax);
+        befehl(QStringLiteral("rx_eq_set:preset,speech;"));
+        QCOMPARE(s->rxEqBandDb(0), -12);
+        QCOMPARE(s->rxEqBandDb(7), 12);
+        // Vom Mac geaendert -> Rundsendung an die App.
+        m_antworten.clear();
+        s->setRxEqBandDb(0, 2);
+        QVERIFY(warteAuf(QStringLiteral("rx_eq_ist:1,0,2|")));
     }
 
     void notchAusDerApp()

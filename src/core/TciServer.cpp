@@ -99,6 +99,7 @@ void  destroy_resampleFV(void* ptr);
 #include <QNetworkInterface>
 #include <QHostInfo>
 #include <QUrl>
+#include <array>
 #include <QWebSocketCorsAuthenticator>  // Herkunftsprüfung, siehe start()
 #include <QWebSocketServer>
 #include <QDateTime>
@@ -1101,6 +1102,19 @@ void TciServer::wireSliceForBroadcast(SliceModel* slice, int sliceId)
         }
     }
     m_broadcastWiredSlices.append(QPointer<SliceModel>(slice));
+
+    // RX-Equalizer fuer die App (2026-12-12): nur die aktive Scheibe zaehlt,
+    // wie im EqApplet.
+    {
+        const auto eqMelden = [this, slice]() {
+            if (m_model && m_model->activeSlice() == slice) {
+                m_protocol->enqueueLocalBroadcast(rxEqIstZeile());
+            }
+        };
+        connect(slice, &SliceModel::rxEqEnabledChanged, this, eqMelden);
+        connect(slice, &SliceModel::rxEqPreampDbChanged, this, eqMelden);
+        connect(slice, &SliceModel::rxEqBandDbChanged, this, eqMelden);
+    }
 
     const bool exposed =
         (sliceId >= 0 && sliceId < TciProtocol::kExposedReceiverCount);
@@ -4634,6 +4648,51 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── RX-Equalizer aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     rx_eq:;                          -> rx_eq_ist:...
+        //     rx_eq_set:on,<0|1>;  rx_eq_set:band,<0..9>,<dB>;
+        //     rx_eq_set:preamp,<dB>;  rx_eq_set:preset,<flat|speech>;
+        //
+        // Wie EqApplet, Seite RX: SliceModel::setRxEq* der aktiven Scheibe;
+        // die Modelle klammern selbst (-12..+15).
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("rx_eq") || kopf == QStringLiteral("rx_eq_set")) {
+                if (!session->authenticated) { return; }
+                SliceModel* sl = m_model ? m_model->activeSlice() : nullptr;
+                if (kopf == QStringLiteral("rx_eq_set") && sl) {
+                    const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                    const QString feld = a.value(0).trimmed().toLower();
+                    bool ok1 = false, ok2 = false;
+                    const int w1 = a.value(1).trimmed().toInt(&ok1);
+                    const int w2 = a.value(2).trimmed().toInt(&ok2);
+                    if (feld == QStringLiteral("on") && ok1) {
+                        sl->setRxEqEnabled(w1 != 0);
+                    } else if (feld == QStringLiteral("band") && ok1 && ok2
+                               && w1 >= 0 && w1 < SliceModel::kRxEqNumBands) {
+                        sl->setRxEqBandDb(w1, w2);
+                    } else if (feld == QStringLiteral("preamp") && ok1) {
+                        sl->setRxEqPreampDb(w1);
+                    } else if (feld == QStringLiteral("preset")) {
+                        // Dieselben Kurven wie EqApplet.cpp kKurveFlach /
+                        // kKurveSprache ([0] = Vorverstaerkung).
+                        static constexpr std::array<int, 11> kFlach{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+                        static constexpr std::array<int, 11> kSprache{{0, -12, -12, -12, -1, 1, 4, 9, 12, -10, -10}};
+                        const std::array<int, 11>& k =
+                            a.value(1).trimmed() == QStringLiteral("speech") ? kSprache : kFlach;
+                        sl->setRxEqPreampDb(k[0]);
+                        for (int i = 0; i < SliceModel::kRxEqNumBands; ++i) {
+                            sl->setRxEqBandDb(i, k[static_cast<std::size_t>(i) + 1]);
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, rxEqIstZeile());
+                return;
+            }
+        }
+
         // ── Band Stack aus der App (2026-12-12, Longpath-eigen) ─────────────
         //
         //     bs_list:;                        -> bs_ist:...
@@ -6524,6 +6583,20 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
 }
 
 #endif // HAVE_WEBSOCKETS
+
+// rx_eq_ist:<an>,<vorverst>,<b0|..|b9>,<f0|..|f9>;  leer ohne Scheibe.
+QString TciServer::rxEqIstZeile() const
+{
+    SliceModel* sl = m_model ? m_model->activeSlice() : nullptr;
+    if (!sl) { return QStringLiteral("rx_eq_ist:;"); }
+    QStringList b, f;
+    for (int i = 0; i < SliceModel::kRxEqNumBands; ++i) {
+        b << QString::number(sl->rxEqBandDb(i));
+        f << QString::number(sl->rxEqFreqHz(i));
+    }
+    return QStringLiteral("rx_eq_ist:%1,%2,%3,%4;").arg(sl->rxEqEnabled() ? 1 : 0)
+        .arg(sl->rxEqPreampDb()).arg(b.join(QLatin1Char('|')), f.join(QLatin1Char('|')));
+}
 
 // bs_ist:<band>,<stelle>,<immer>,<id>:<hz>:<mode>:<lo>:<hi>:<gesperrt>:<name>|...;
 // IDs und Namen prozentkodiert. Leer, solange kein Stapel bereit ist.
