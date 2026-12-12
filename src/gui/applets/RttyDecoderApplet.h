@@ -104,6 +104,12 @@ public:
     void abbrechen();
     bool sendetGerade() const { return m_sendet; }
 
+signals:
+    // Fuer die App (TCI dekoder_*, 2026-12-12): genau das, was das Feld
+    // zeigt (nach Schwelle/Rauschsperre), und die Statuszeile.
+    void textGezeigt(const QString& text);
+    void statusGezeigt(const QString& status);
+
 private slots:
     void onTextDecoded(const QString& text, float confidence);
     void onStatsUpdated(float markLevel, float spaceLevel, float snrDb, bool locked);
