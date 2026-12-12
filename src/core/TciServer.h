@@ -54,6 +54,8 @@
 #include "TciClientSession.h"
 #include "core/GridsGearbeitet.h"
 #include "core/WorkedBefore.h"
+#include "core/HoehenprofilAbfrage.h"
+#include <QPointer>
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
@@ -235,6 +237,7 @@ public:
     // Returns a snapshot of the client map. Const-correct; lifetimes managed
     // by TciServer (do NOT cache pointers across event-loop boundaries).
     QHash<QWebSocket*, std::shared_ptr<TciClientSession>> clients() const { return m_clients; }
+    HoehenprofilAbfrage* profilAbfrageForTest() { return profilAbfrage(); }
 
     // Phase 22: returns the raw QWebSocket* of the active TX audio client,
     // or nullptr when no client holds the TX mutex.  Used by ClientChainApplet
@@ -721,6 +724,12 @@ private:
     std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
     std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;
     std::function<QString(const QString&, const QStringList&)> m_kiwiZusatz;
+    // 2026-12-12: log_profil (Hoehenprofil fuer die App) -- eine Abfrage
+    // zur Zeit; die Antwort geht an den, der zuletzt gefragt hat.
+    HoehenprofilAbfrage* profilAbfrage();
+    void profilSenden(const QString& zeile);
+    HoehenprofilAbfrage* m_profil{nullptr};
+    QPointer<QWebSocket> m_profilFrager;
     QString m_kiwiTonId;
     qint64 m_kiwiTonMs{0};
     QHash<QString, qint64> m_kiwiLetzteZeileMs;   // Drossel je Profil

@@ -2955,6 +2955,62 @@ void TciServer::kiwiVerzeichnis(const QVector<KiwiVerzeichnisEintrag>& liste,
     }
 }
 
+void TciServer::profilSenden(const QString& zeile)
+{
+    if (!m_profilFrager) { return; }
+    auto it = m_clients.find(m_profilFrager.data());
+    if (it == m_clients.end() || !it.value()->authenticated) { return; }
+    it.value()->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+}
+
+HoehenprofilAbfrage* TciServer::profilAbfrage()
+{
+    if (m_profil) { return m_profil; }
+    m_profil = new HoehenprofilAbfrage(this);
+    connect(m_profil, &HoehenprofilAbfrage::zwischenstand, this, [this](const QString& t) {
+        profilSenden(QStringLiteral("log_profil_status:%1;").arg(TciFeld::sicher(t, 160)));
+    });
+    connect(m_profil, &HoehenprofilAbfrage::fehlschlag, this, [this](const QString& t) {
+        profilSenden(QStringLiteral("log_profil_err:%1;").arg(TciFeld::sicher(t, 200)));
+    });
+    connect(m_profil, &HoehenprofilAbfrage::fertig, this, [this](const HoehenprofilAbfrage::Fertig& f) {
+        const auto& e = f.erg;
+        const int n = e.gelaende.size();
+        const auto z = [](double v, int st = 1) {
+            return std::isfinite(v) ? QString::number(v, 'f', st) : QStringLiteral("nan");
+        };
+        profilSenden(QStringLiteral("log_profil_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17;")
+            .arg(n).arg(z(e.gesamtKm, 2), z(e.hoeheA), z(e.hoeheB), z(f.ein.antenneA), z(f.ein.antenneB),
+                        z(f.ein.freqMHz, 3))
+            .arg(f.gipfelA ? 1 : 0).arg(int(e.urteil)).arg(e.hatHorizont ? 1 : 0)
+            .arg(e.tangenteA).arg(e.tangenteB)
+            .arg(z(e.schnittKm, 2), z(e.schnittHoeheM), z(e.unsicherAKm, 2), z(e.unsicherBKm, 2))
+            .arg(e.maxUeberLinieIndex));
+        const auto text = [this](const char* art, const QString& t) {
+            profilSenden(QStringLiteral("log_profil_text:%1,%2;").arg(QLatin1String(art),
+                QString::fromLatin1(QUrl::toPercentEncoding(t))));
+        };
+        text("titel", f.titel); text("links", f.linksUnten); text("rechts", f.rechtsUnten);
+        text("kurz", f.kurz); text("text", f.text); text("quelle", f.quelle); text("genau", f.genauigkeit);
+        const auto reihe = [&](const char* name, const QVector<double>& v) {
+            QStringList w;
+            w.reserve(v.size());
+            for (double x : v) { w << z(x); }
+            profilSenden(QStringLiteral("log_profil_reihe:%1,%2;").arg(QLatin1String(name), w.join(QLatin1Char(' '))));
+        };
+        reihe("roh", f.ein.gelaendeM); reihe("gelaende", e.gelaende); reihe("ausbuchtung", e.ausbuchtung);
+        reihe("sicht", e.sicht); reihe("fresnel", e.fresnel);
+        const auto bits = [](const QVector<bool>& v) {
+            QString r; r.reserve(v.size());
+            for (bool b : v) { r += b ? QLatin1Char('1') : QLatin1Char('0'); }
+            return r;
+        };
+        profilSenden(QStringLiteral("log_profil_flags:%1,%2,%3;").arg(bits(e.inZone), bits(e.verdeckt), bits(e.unsicher)));
+        profilSenden(QStringLiteral("log_profil_ok:%1;").arg(n));
+    });
+    return m_profil;
+}
+
 void TciServer::kiwiTon(const QString& id, const QByteArray& pcm, float faktor)
 {
     const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
@@ -3572,7 +3628,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
 
             if (kopf == QStringLiteral("log_detail") || kopf == QStringLiteral("log_edit")
-                || kopf == QStringLiteral("log_delete")) {
+                || kopf == QStringLiteral("log_delete") || kopf == QStringLiteral("log_profil")) {
                 const auto antwort = [&](const QString& z) {
                     session->sendQueue.push(TciSendQueue::Priority::Control, z);
                 };
@@ -3600,6 +3656,28 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 if (i < 0) {
                     antwort(QStringLiteral("%1_err:%2;").arg(kopf,
                         i == -2 ? QStringLiteral("mehrdeutig") : QStringLiteral("nicht gefunden")));
+                    return;
+                }
+                // log_profil:<schluessel>[,<antA>,<antB>]; (2026-12-12) -- das
+                // Hoehenprofil wie „Profile" in der Stationskarte
+                // (HoehenprofilAbfrage). Antworten kommen spaeter:
+                //   log_profil_status:<text>;  waehrend Gipfel/Hoehen geholt werden
+                //   log_profil_kopf:<n>,<km>,<hoeheA>,<hoeheB>,<antA>,<antB>,<MHz>,
+                //       <gipfelA>,<urteil 0-3>,<horizont>,<tangA>,<tangB>,<schnittKm>,
+                //       <schnittHoeheM>,<unsicherAKm>,<unsicherBKm>,<maxIdx>;
+                //   log_profil_text:<titel|links|rechts|kurz|text|quelle|genau>,<prozentkodiert>;
+                //   log_profil_reihe:<roh|gelaende|ausbuchtung|sicht|fresnel>,<w w w ...>;
+                //   log_profil_flags:<inZone>,<verdeckt>,<unsicher>;   je Punkt 0/1
+                //   log_profil_ok:<n>;   oder   log_profil_err:<grund>;
+                if (kopf == QStringLiteral("log_profil")) {
+                    bool okA = false, okB = false;
+                    const double antA = a.value(5).trimmed().toDouble(&okA);
+                    const double antB = a.value(6).trimmed().toDouble(&okB);
+                    m_profilFrager = ws;
+                    profilAbfrage()->start(alle.at(i),
+                        AppSettings::instance().value(QStringLiteral("StationGridSquare"), QString{})
+                            .toString().trimmed(),
+                        okA ? antA : -1.0, okB ? antB : -1.0);
                     return;
                 }
                 if (kopf == QStringLiteral("log_detail")) {

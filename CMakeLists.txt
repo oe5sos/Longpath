@@ -961,6 +961,7 @@ set(GUI_SOURCES
     src/core/SolarFluxArchiv.cpp
     src/core/Hoehenprofil.cpp
     src/core/HoehenDaten.cpp
+    src/core/HoehenprofilAbfrage.cpp
     src/core/HttpAbruf.cpp
     src/core/SotaGipfel.cpp
     src/core/SotaNachtrag.cpp

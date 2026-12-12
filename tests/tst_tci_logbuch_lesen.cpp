@@ -32,6 +32,14 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include <QtTest>
+#include "core/HoehenDaten.h"
+#include "core/HttpAbruf.h"
+#include <QTimer>
+#include <QUrlQuery>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QWebSocket>
 #include <QDateTime>
@@ -364,6 +372,74 @@ private slots:
         QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
         QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
                  QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203|JN88EE:OE1AAA:20m:20261201;"));
+    }
+
+    /// log_profil (2026-12-12): das Hoehenprofil eines 2-m-QSOs, Hoehen
+    /// aus einer Attrappe statt OpenTopoData.
+    void hoehenprofilAusDerApp()
+    {
+        QTemporaryDir cache;
+        Longpath::LogEntry e;
+        e.call = QStringLiteral("OE5XYZ");
+        e.gridSquare = QStringLiteral("JN68PC");
+        e.myGridSquare = QStringLiteral("JN67VV");
+        e.band = QStringLiteral("2m");
+        e.mode = QStringLiteral("SSB");
+        e.freqMHz = 144.300;
+        e.timeOn = QDateTime(QDate(2026, 12, 5), QTime(9, 30, 0), QTimeZone::UTC);
+        QVERIFY(LogbookDatei::anhaengen(e));
+        Longpath::LogEntry kw = e;
+        kw.call = QStringLiteral("DL1KW"); kw.band = QStringLiteral("20m"); kw.freqMHz = 14.2;
+        kw.timeOn = e.timeOn.addSecs(60);
+        QVERIFY(LogbookDatei::anhaengen(kw));
+
+        TciServer server(nullptr);
+        int abrufe = 0;
+        Longpath::HoehenAbruf& abruf = server.profilAbfrageForTest()->abruf();
+        abruf.setCacheOrdner(cache.path());
+        abruf.setAbruf([&abrufe](const QUrl& url, std::function<void(const Longpath::HttpAntwort&)> fertig) {
+            ++abrufe;
+            const int n = QUrlQuery(url).queryItemValue(QStringLiteral("locations")).split(QLatin1Char('|')).size();
+            QJsonArray r;
+            for (int i = 0; i < n; ++i) { r.append(QJsonObject{{QStringLiteral("elevation"), 400.0 + (i % 7)}}); }
+            Longpath::HttpAntwort a;
+            a.status = 200;
+            a.body = QJsonDocument(QJsonObject{{QStringLiteral("status"), QStringLiteral("OK")},
+                                               {QStringLiteral("results"), r}}).toJson();
+            QTimer::singleShot(0, [fertig, a]() { fertig(a); });
+        });
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+
+        client.sendTextMessage(QStringLiteral("log_profil:20261205,093000,OE5XYZ,2m,SSB,12,8;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_profil_ok:"), 10000), "Kein Profil");
+        QVERIFY(abrufe >= 1);
+        const QStringList k = zeilenMit(QStringLiteral("log_profil_kopf:"));
+        QCOMPARE(k.size(), 1);
+        const QStringList f = k.first().mid(16).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 17);
+        const int n = f.at(0).toInt();
+        QVERIFY(n >= 2);
+        QCOMPARE(f.at(4), QStringLiteral("12.0"));   // eigene Antenne wie verlangt
+        QCOMPARE(f.at(5), QStringLiteral("8.0"));
+        QCOMPARE(f.at(6), QStringLiteral("144.300"));
+        const QStringList reihen = zeilenMit(QStringLiteral("log_profil_reihe:"));
+        QCOMPARE(reihen.size(), 5);
+        for (const QString& r : reihen) {
+            QCOMPARE(r.section(QLatin1Char(','), 1).chopped(1).split(QLatin1Char(' ')).size(), n);
+        }
+        QCOMPARE(zeilenMit(QStringLiteral("log_profil_flags:")).first().count(QLatin1Char(',')), 2);
+        QVERIFY(zeilenMit(QStringLiteral("log_profil_text:titel,OE5XYZ")).size() == 1);
+        QCOMPARE(zeilenMit(QStringLiteral("log_profil_text:")).size(), 7);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("ProfileAntennaHome")).toString(), QStringLiteral("12"));
+
+        // Kurzwelle: abgelehnt mit Grund, kein Abruf.
+        m_antworten.clear();
+        const int vorher = abrufe;
+        client.sendTextMessage(QStringLiteral("log_profil:20261205,093100,DL1KW,20m,SSB;"));
+        QVERIFY(warteAuf(QStringLiteral("log_profil_err:")));
+        QVERIFY(zeilenMit(QStringLiteral("log_profil_err:")).first().contains(QStringLiteral("2 m")));
+        QCOMPARE(abrufe, vorher);
     }
 
     /// log_stats (2026-12-09): LogbookStats ueber das ganze Logbuch.
