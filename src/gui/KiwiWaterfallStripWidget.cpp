@@ -19,6 +19,7 @@
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QToolButton>
 #include <QLabel>
 #include <QPainter>
@@ -138,7 +139,8 @@ KiwiWaterfallStripWidget::KiwiWaterfallStripWidget(const QString& profileId,
         "QToolButton { color: %1; background: transparent; border: 1px solid %2; "
         "border-radius: 6px; padding: 0 8px; font-size: 9px; }"
         "QToolButton:hover { color: %3; }"
-        "QToolButton:checked { color: %3; border-color: %4; }")
+        "QToolButton:checked { color: %3; border-color: %4; }"
+        "QToolButton[kurz=\"true\"] { padding: 0 3px; }")
             .arg(QString::fromLatin1(Style::kTextSecondary),
                  QString::fromLatin1(Style::kBorderMuted), ink(),
                  QString::fromLatin1(Style::kBlueBorder))
@@ -286,7 +288,12 @@ void KiwiWaterfallStripWidget::ordneKopf()
     const int peak = zahlBreite(m_peakLabel, QStringLiteral("-188 dBm"));
     const int span = m_spanLabel->text().isEmpty()
                          ? 0 : m_spanLabel->sizeHint().width();
-    int knoepfe = m_soundButton->sizeHint().width() + m_soloButton->sizeHint().width() + luft;
+    // „Sound" immer mit dem vollen Wort gemessen, sonst kippte die
+    // Kurzform (♪) an der Grenze hin und her.
+    const QFontMetrics fmTon = m_soundButton->fontMetrics();
+    const int tonKurz = m_soundButton->text() == tr("Sound")
+        ? 0 : fmTon.horizontalAdvance(tr("Sound")) - fmTon.horizontalAdvance(m_soundButton->text()) + 2 * (8 - 3);
+    int knoepfe = m_soundButton->sizeHint().width() + tonKurz + m_soloButton->sizeHint().width() + luft;
     for (QWidget* k : {static_cast<QWidget*>(m_zoomOut), static_cast<QWidget*>(m_zoomIn),
                        static_cast<QWidget*>(m_powerButton),
                        static_cast<QWidget*>(m_optionsButton),
@@ -321,6 +328,17 @@ void KiwiWaterfallStripWidget::ordneKopf()
             while (m_kopf2->count() > 0) { delete m_kopf2->takeAt(0); }
         }
         update();
+    }
+    // Ganz schmal (Feld 240 px) reicht auch die zweite Zeile nicht: dann
+    // steht „Sound" als ♪ da -- Knopf, Haken und Tooltip bleiben gleich.
+    const QString tonText = knoepfe <= innen ? tr("Sound") : QStringLiteral("\u266A");
+    m_kopf2->setSpacing(knoepfe <= innen ? 6 : 4);   // ganz schmal: enger
+    if (m_soundButton->text() != tonText) {
+        m_soundButton->setText(tonText);
+        m_soundButton->setProperty("kurz", tonText != tr("Sound"));
+        m_soundButton->style()->unpolish(m_soundButton);
+        m_soundButton->style()->polish(m_soundButton);
+        m_soundButton->updateGeometry();
     }
     // Nur Beiwerk weicht, nie ein Knopf.
     m_spanLabel->setVisible(!zwei || span + luft + knoepfe <= innen);
