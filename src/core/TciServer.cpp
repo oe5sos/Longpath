@@ -3634,6 +3634,31 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 return;
             }
 
+            // ── sat_sicht; (2026-12-12) -- „Satellites" der QSO Map der App wie
+            // QsoMapWindow::refreshSatellites: Subsatellitenpunkt, Name und
+            // Hoehe ueber dem Horizont, nur was JETZT ueber dem eigenen
+            // Horizont steht. Kein Logbuchinhalt, daher ohne TciAllowRemoteLog.
+            //   -> sat_sicht_ist:<name>:<lat>:<lon>:<elev>:<hoehe km>|...;
+            if (kopf == QStringLiteral("sat_sicht") || kopf == QStringLiteral("sat_sicht;")) {
+                if (!session->authenticated) { return; }
+                const QVector<SatelliteSight> sichten = m_satQuelle ? m_satQuelle() : QVector<SatelliteSight>{};
+                QStringList teile;
+                for (const SatelliteSight& s : sichten) {
+                    QString name = TciFeld::sicher(s.name, 24);
+                    name.remove(QLatin1Char(':')); name.remove(QLatin1Char('|'));
+                    name.remove(QLatin1Char(';')); name.remove(QLatin1Char(','));
+                    if (name.isEmpty()) { continue; }
+                    teile << name + QLatin1Char(':') + QString::number(s.subLatDeg, 'f', 2)
+                             + QLatin1Char(':') + QString::number(s.subLonDeg, 'f', 2)
+                             + QLatin1Char(':') + QString::number(qRound(s.elevationDeg))
+                             + QLatin1Char(':') + QString::number(qRound(s.altitudeKm));
+                    if (teile.size() >= 200) { break; }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                                        QStringLiteral("sat_sicht_ist:%1;").arg(teile.join(QLatin1Char('|'))));
+                return;
+            }
+
             if (kopf == QStringLiteral("log_detail") || kopf == QStringLiteral("log_edit")
                 || kopf == QStringLiteral("log_delete") || kopf == QStringLiteral("log_profil")) {
                 const auto antwort = [&](const QString& z) {

@@ -55,6 +55,7 @@
 #include "core/GridsGearbeitet.h"
 #include "core/WorkedBefore.h"
 #include "core/HoehenprofilAbfrage.h"
+#include "core/sat/SatelliteTracker.h"
 #include <QPointer>
 #include "core/audio/AudioRingSpsc.h"
 
@@ -194,6 +195,10 @@ public:
     void kiwiTon(const QString& id, const QByteArray& pcm24kStereoFloat, float faktor);
     static constexpr int kKiwiTonEmpfaenger = 8;
     void setKiwiStreifenQuelle(std::function<QVector<KiwiStreifen>()> quelle) { m_kiwiStreifenQuelle = std::move(quelle); }
+    // 2026-12-12: sat_sicht; -- die Satelliten ueber dem Horizont fuer die
+    // QSO Map der App, wie QsoMapWindow::refreshSatellites (inView vom
+    // eigenen Standort). Ohne Quelle antwortet der Server mit leerer Liste.
+    void setSatQuelle(std::function<QVector<SatelliteSight>()> quelle) { m_satQuelle = std::move(quelle); }
     // befehl: "sound" (wert 0/1), "solo", "power" (0/1), "zoom" (+1/-1).
     // Rueckgabe leer = ausgefuehrt, sonst der Grund der Ablehnung.
     void setKiwiStreifenZiel(std::function<QString(const QString&, const QString&, int)> ziel) { m_kiwiStreifenZiel = std::move(ziel); }
@@ -722,6 +727,7 @@ private:
     QString m_bakenStand;
     std::function<void(const QString&)> m_eigenerLocatorZiel;
     std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
+    std::function<QVector<SatelliteSight>()> m_satQuelle;
     std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;
     std::function<QString(const QString&, const QStringList&)> m_kiwiZusatz;
     // 2026-12-12: log_profil (Hoehenprofil fuer die App) -- eine Abfrage

@@ -80,7 +80,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("log_"))) {
+                    if (m.startsWith(QStringLiteral("log_")) || m.startsWith(QStringLiteral("sat_"))) {
                         m_antworten << m;
                     }
                 });
@@ -376,6 +376,26 @@ private slots:
         QVERIFY2(warteAuf(QStringLiteral("log_karte_ist:")), "Keine Antwort");
         QCOMPARE(zeilenMit(QStringLiteral("log_karte_ist:")).first(),
                  QStringLiteral("log_karte_ist:4,2,FN31PR:W1AW:20m:20261203:1:SSB|JN88EE:OE1AAA:20m:20261201:0:SSB;"));
+    }
+
+    /// sat_sicht (2026-12-12): Satelliten fuer die QSO Map der App,
+    /// Trennzeichen aus dem Namen genommen.
+    void satellitenFuerDieKarte()
+    {
+        TciServer server(nullptr);
+        server.setSatQuelle([]() {
+            Longpath::SatelliteSight a; a.name = QStringLiteral("ISS (ZARYA)"); a.subLatDeg = 47.123; a.subLonDeg = -12.5;
+            a.elevationDeg = 34.4; a.altitudeKm = 418.6;
+            Longpath::SatelliteSight b; b.name = QStringLiteral("AO:91|x"); b.subLatDeg = -3; b.subLonDeg = 170.06;
+            b.elevationDeg = 2.6; b.altitudeKm = 640;
+            return QVector<Longpath::SatelliteSight>{a, b};
+        });
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/false), "Aufbau gescheitert");
+        client.sendTextMessage(QStringLiteral("sat_sicht;"));
+        QVERIFY2(warteAuf(QStringLiteral("sat_sicht_ist:")), "Keine Antwort");
+        QCOMPARE(zeilenMit(QStringLiteral("sat_sicht_ist:")).first(),
+                 QStringLiteral("sat_sicht_ist:ISS (ZARYA):47.12:-12.50:34:419|AO91x:-3.00:170.06:3:640;"));
     }
 
     /// log_profil (2026-12-12): das Hoehenprofil eines 2-m-QSOs, Hoehen

@@ -691,6 +691,12 @@ MainWindow::MainWindow(QWidget* parent)
         connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
                 m_tciServer, &TciServer::meldeFt8Fund);
         m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
+        // Satelliten fuer die QSO Map der App (2026-12-12), wie refreshSatellites.
+        m_tciServer->setSatQuelle([this]() {
+            ensureSatellites();
+            return m_satellites ? m_satellites->inView(QDateTime::currentDateTimeUtc(), QString(), 0.0)
+                                : QVector<SatelliteSight>{};
+        });
         m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
         m_tciServer->setWorkedQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
