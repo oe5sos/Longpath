@@ -62,10 +62,12 @@
 class QWebSocketServer;
 class QWebSocket;
 class QTimer;
+class QDateTime;
 
 namespace Longpath {
 
 struct Ft8Gehoert;
+struct WsprSpot;
 
 class Bakenmonitor;
 class RadioModel;
@@ -128,11 +130,22 @@ public:
     // Zeichen je Art gehen bei der Anmeldung als dekoder_vorrat: hinaus.
     void meldeDekoderText(const QString& art, const QString& text);
     void meldeDekoderStatus(const QString& art, const QString& status);
+    // WSPR-Funde fuer die App (2026-12-13), wie ft8_fund: an Abonnenten von
+    // `wspr_fund:1;`:
+    //     wspr_fund:<fenster epoch s>,<snr>,<dt>,<freq mhz>,<drift>,<call%>,<loc%>,<dBm|->;
+    //     wspr_slot:<fenster epoch s>,<anzahl>;   (nach jedem Fenster, auch leer)
+    //     wspr_status:<text%>;                    (Statuszeile des Applets)
+    // Die letzten kWsprFundVorrat Zeilen gehen bei der Anmeldung zuerst hinaus.
+    void meldeWsprFenster(const QDateTime& start, const QVector<WsprSpot>& funde);
+    void meldeWsprStatus(const QString& text);
+    static QString wsprFundZeile(const QDateTime& start, const WsprSpot& s);
     static constexpr int kDekoderVorrat = 2000;
     static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
     static bool ft8AnMich(const QString& nachricht);
     void appGridsNachlesen();
     static constexpr int kFt8FundVorrat = 400;
+    static constexpr int kWsprFundVorrat = 200;
+    int wsprFundVorrat() const { return m_wsprFunde.size(); }
     int ft8FundVorrat() const { return m_ft8Funde.size(); }
     // Die Statuszeile des FT8-Fensters (2026-12-08): `ft8_status:;` ->
     // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
@@ -718,6 +731,8 @@ private:
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
+    QStringList m_wsprFunde;  // juengste WSPR-Zeilen (wspr_fund/wspr_slot), aelteste vorne
+    QString     m_wsprStatus;
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;

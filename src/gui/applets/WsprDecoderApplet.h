@@ -51,6 +51,15 @@ public:
 
     int zeilen() const;
 
+signals:
+    // Fuer die App (2026-12-13): jedes dekodierte Fenster (auch leer) und
+    // die Statuszeile, wie das Applet sie zeigt. TciServer reicht beides
+    // als wspr_fund:/wspr_slot:/wspr_status: weiter.
+    void fensterDekodiert(const QDateTime& start, const QVector<WsprSpot>& funde);
+    void statusGezeigt(const QString& text);
+
+public:
+
 #ifdef LONGPATH_BUILD_TESTS
     WsprStream*   streamForTest()  const { return m_stream; }
     WsprDecoder*  decoderForTest() const { return m_decoder; }

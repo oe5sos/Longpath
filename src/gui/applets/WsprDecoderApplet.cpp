@@ -325,6 +325,7 @@ void WsprDecoderApplet::onDecoded(const QDateTime& start,
     while (m_tabelle->rowCount() > kMaxZeilen) {
         m_tabelle->removeRow(m_tabelle->rowCount() - 1);
     }
+    emit fensterDekodiert(start, funde);
     m_letzteMeldung = funde.isEmpty()
         ? tr("%1 UTC: nothing heard").arg(start.toString(QStringLiteral("HH:mm")))
         : tr("%1 UTC: %2 heard").arg(start.toString(QStringLiteral("HH:mm")))
@@ -350,6 +351,7 @@ void WsprDecoderApplet::aktualisiereStatus()
         text = tr("Listening — a window ends every two minutes");
     }
     m_status->setText(text);
+    emit statusGezeigt(text);
     m_zaehler->setText(tr("%1 spots").arg(zeilen()));
 
     const double p = m_stream ? m_stream->fortschritt() : -1.0;

@@ -9025,6 +9025,11 @@ void MainWindow::populateDefaultMeter()
                 [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("rtty"), t); });
         connect(m_rttyDecoderApplet, &RttyDecoderApplet::statusGezeigt, m_tciServer,
                 [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("rtty"), t); });
+        // WSPR (2026-12-13): Funde je Fenster und die Statuszeile.
+        connect(m_wsprDecoderApplet, &WsprDecoderApplet::fensterDekodiert,
+                m_tciServer, &TciServer::meldeWsprFenster);
+        connect(m_wsprDecoderApplet, &WsprDecoderApplet::statusGezeigt,
+                m_tciServer, &TciServer::meldeWsprStatus);
     }
 #endif
 

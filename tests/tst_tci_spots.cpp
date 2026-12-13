@@ -25,6 +25,7 @@
 
 #ifdef HAVE_WEBSOCKETS
 
+#include "core/WsprDecoder.h"
 #include <QtTest>
 #include <QDateTime>
 #include <QTimeZone>
@@ -72,7 +73,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -217,6 +218,45 @@ private slots:
     // FT8-Funde wie die Fundliste am Mac (2026-12-08): jede Dekodierung
     // eine Zeile; erst der Vorrat bei der Anmeldung, dann jede neue; ohne
     // Anmeldung nichts.
+    // WSPR-Funde fuer die App (2026-12-13): Status, Vorrat, je Fenster die
+    // Funde und eine wspr_slot:-Zeile (auch leer); abbestellt nichts mehr.
+    void wsprFundWieDasApplet()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const QDateTime start(QDate(2026, 12, 13), QTime(8, 56, 0), QTimeZone::UTC);
+        WsprSpot s;
+        s.snrDb = -15.4f; s.dtSec = 0.24f; s.freqMhz = 14.097079; s.driftHz = -1;
+        s.call = QStringLiteral("G7GGK"); s.locator = QStringLiteral("IO80"); s.powerDbm = 23;
+        WsprSpot t = s; t.call = QStringLiteral("<PJ4/K1ABC>"); t.locator.clear(); t.powerDbm = -1;
+        server.meldeWsprStatus(QStringLiteral("08:56 UTC: 2 heard"));
+        server.meldeWsprFenster(start, { s, t });
+        QCOMPARE(server.wsprFundVorrat(), 3);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_fund:1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_slot:")));
+        const qint64 e = start.toSecsSinceEpoch();
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_status:")).value(0), QStringLiteral("wspr_status:08%3A56%20UTC%3A%202%20heard;"));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_fund:")),
+                 QStringList({ QStringLiteral("wspr_fund:%1,-15,0.2,14.097079,-1,G7GGK,IO80,23;").arg(e),
+                               QStringLiteral("wspr_fund:%1,-15,0.2,14.097079,-1,%3CPJ4%2FK1ABC%3E,,-;").arg(e) }));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_slot:")).value(0), QStringLiteral("wspr_slot:%1,2;").arg(e));
+        m_antworten.clear();
+        server.meldeWsprFenster(start.addSecs(120), {});
+        QVERIFY(warteAuf(QStringLiteral("wspr_slot:")));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_slot:")).value(0), QStringLiteral("wspr_slot:%1,0;").arg(e + 120));
+        client.sendTextMessage(QStringLiteral("wspr_fund:0;"));
+        QTest::qWait(100);
+        m_antworten.clear();
+        server.meldeWsprFenster(start.addSecs(240), { s });
+        QTest::qWait(200);
+        QVERIFY(zeilenMit(QStringLiteral("wspr_")).isEmpty());
+        for (int i = 0; i < TciServer::kWsprFundVorrat; ++i) { server.meldeWsprFenster(start, { s }); }
+        QCOMPARE(server.wsprFundVorrat(), TciServer::kWsprFundVorrat);
+    }
+
     void ft8FundWieDieFundliste()
     {
         RadioModel model;

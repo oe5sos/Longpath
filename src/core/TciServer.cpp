@@ -46,6 +46,7 @@
 #include "core/DxccColorProvider.h"
 #include "core/TciFeld.h"
 #include "core/LocatorJagd.h"   // Ft8Gehoert
+#include "core/WsprDecoder.h"   // WsprSpot
 #include "core/RotorController.h"
 #include "models/SpotModel.h"
 #include "models/LogEntry.h"
@@ -2852,6 +2853,46 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
     }
 }
 
+QString TciServer::wsprFundZeile(const QDateTime& start, const WsprSpot& s)
+{
+    const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+    return QStringLiteral("wspr_fund:%1,%2,%3,%4,%5,%6,%7,%8;")
+        .arg(start.toUTC().toSecsSinceEpoch())
+        .arg(int(std::lround(s.snrDb)))
+        .arg(QString::number(double(s.dtSec), 'f', 1), QString::number(s.freqMhz, 'f', 6))
+        .arg(s.driftHz)
+        .arg(pk(s.call), pk(s.locator),
+             s.powerDbm >= 0 ? QString::number(s.powerDbm) : QStringLiteral("-"));
+}
+
+void TciServer::meldeWsprFenster(const QDateTime& start, const QVector<WsprSpot>& funde)
+{
+    QStringList neu;
+    for (const WsprSpot& s : funde) { neu << wsprFundZeile(start, s); }
+    neu << QStringLiteral("wspr_slot:%1,%2;").arg(start.toUTC().toSecsSinceEpoch()).arg(funde.size());
+    m_wsprFunde << neu;
+    while (m_wsprFunde.size() > kWsprFundVorrat) { m_wsprFunde.removeFirst(); }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->wsprFundAbo || !session->authenticated) { continue; }
+        for (const QString& z : std::as_const(neu)) {
+            session->sendQueue.push(TciSendQueue::Priority::Control, z);
+        }
+    }
+}
+
+void TciServer::meldeWsprStatus(const QString& text)
+{
+    if (text == m_wsprStatus) { return; }
+    m_wsprStatus = text;
+    const QString z = QStringLiteral("wspr_status:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(text)));
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->wsprFundAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+    }
+}
+
 void TciServer::dekoderAnAbonnenten(const QString& zeile)
 {
     for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
@@ -4762,6 +4803,32 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 session->ft8FundAbo = an;
                 if (neu) {
                     for (const QString& z : std::as_const(m_ft8Funde)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                }
+                return;
+            }
+        }
+
+        // ── WSPR-Funde abonnieren (2026-12-13) ─────────────────────────────
+        //
+        //     wspr_fund:1;  -> Statuszeile, der Vorrat, dann jedes Fenster
+        //     wspr_fund:0;  -> abbestellen
+        //
+        // Siehe TciServer::meldeWsprFenster. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("wspr_fund:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(10).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->wsprFundAbo;
+                session->wsprFundAbo = an;
+                if (neu) {
+                    if (!m_wsprStatus.isEmpty()) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("wspr_status:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(m_wsprStatus))));
+                    }
+                    for (const QString& z : std::as_const(m_wsprFunde)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
                 }

@@ -327,6 +327,8 @@ struct TciClientSession {
     // FT8-Funde fuer die App (2026-12-08): `ft8_fund:1;` meldet an, dann
     // kommt jede Dekodierung als eigene Zeile -- wie die Fundliste am Mac.
     bool ft8FundAbo{false};
+    // WSPR-Funde fuer die App (2026-12-13): `wspr_fund:1;`.
+    bool wsprFundAbo{false};
     // Kiwi-Streifen fuer die App (2026-12-12): `kiwi_wf:1;` -> Liste und Zeilen.
     bool kiwiWfAbo{false};
     // Kiwi-Ton fuer die App (2026-12-12): `kiwi_ton:1;` -> Empfaenger 8, mono 12 kHz.
