@@ -4837,6 +4837,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //     notch_width:<id>,<hz>;           Breite
         //     notch_active:<id>,<0|1>;         einzelne Kerbe ein/aus
         //     notch_remove:<id>;  notch_remove_all:;
+        //     notch_tnf:<0|1>;                 alle gemeinsam (DSP -> TNF)
         //
         // Dieselben Wege wie MainWindow::onNotch*Requested: addNotchForSlice
         // der aktiven Scheibe, sonst NotchModel direkt. Die Rueckfrage vor
@@ -4876,6 +4877,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     getan = nm->removeNotch(static_cast<int>(z1));
                 } else if (kopf == QStringLiteral("notch_remove_all")) {
                     nm->clear();
+                } else if (kopf == QStringLiteral("notch_tnf") && ok1) {
+                    // DSP -> TNF der App (2026-12-13): alle Kerben gemeinsam
+                    // ein oder umgangen, wie m_tnfAction (NotchModel::
+                    // setGlobalEnabled). Das erste Feld von notch_ist meldet es.
+                    nm->setGlobalEnabled(z1 != 0.0);
                 } else {
                     antwort(QStringLiteral("notch_err:unbekannt %1;").arg(TciFeld::sicher(kopf)));
                     return;

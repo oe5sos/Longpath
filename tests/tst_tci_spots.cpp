@@ -696,6 +696,15 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("notch_ist:")));
         befehl(QStringLiteral("notch_remove_all:;"));
         QCOMPARE(nm->notches().size(), 0);
+        // DSP -> TNF (2026-12-13): alle gemeinsam, erstes Feld meldet es.
+        // Der Schalter wird gespeichert -- am Ende zuruecksetzen, sonst
+        // erbt rxFussWieDasRxApplet ein eingeschaltetes TNF.
+        const bool tnfVorher = nm->globalEnabled();
+        QVERIFY(befehl(QStringLiteral("notch_tnf:0;")).startsWith(QStringLiteral("notch_ist:0,")));
+        QVERIFY(!nm->globalEnabled());
+        QVERIFY(befehl(QStringLiteral("notch_tnf:1;")).startsWith(QStringLiteral("notch_ist:1,")));
+        QVERIFY(nm->globalEnabled());
+        nm->setGlobalEnabled(tnfVorher);
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("notch_tx:1;"));
         QVERIFY(warteAuf(QStringLiteral("notch_err:")));
