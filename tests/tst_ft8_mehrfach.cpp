@@ -306,6 +306,24 @@ private slots:
         QVERIFY(!m.kennt(QStringLiteral("DL1ABC")));
     }
 
+    // Wer nie geantwortet hat, haelt den Platz nicht, solange jemand
+    // wartet. Ohne Wartende bleibt die Geduld aus „xN".
+    void stummerGibtDemWartendenPlatz()
+    {
+        Ft8Mehrfach m = frisch(1);
+        m.setzeAnrufWiederholungen(30);
+        QVERIFY(m.nimmVonHand(QStringLiteral("LZ2HN"), -12));
+        for (int i = 0; i < 12; ++i) { m.fensterVerstrichen(); }
+        QVERIFY(m.kennt(QStringLiteral("LZ2HN")));          // niemand wartet
+
+        QVERIFY(m.nimmAnrufer(QStringLiteral("KK4TCE"), -11));
+        QCOMPARE(m.wartende(), 1);
+        m.fensterVerstrichen();
+        QVERIFY(!m.kennt(QStringLiteral("LZ2HN")));
+        QCOMPARE(m.wartende(), 0);
+        QVERIFY(m.kennt(QStringLiteral("KK4TCE")));
+    }
+
     void entferneAusDerSchlange()
     {
         Ft8Mehrfach m = frisch(1);
