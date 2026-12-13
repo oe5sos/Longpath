@@ -201,6 +201,11 @@ public:
     // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
     void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
 
+    // Absagen der Kiwi-Ziele an die App (kiwi_err:). Protokolltexte, keine
+    // Beschriftung am Mac -- darum hier und nicht in src/gui.
+    static QString kiwiUnbekannt()     { return QStringLiteral("kein solcher Kiwi"); }
+    static QString kiwiNichtAngelegt() { return QStringLiteral("nicht angelegt"); }
+
     // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ───────────────
     //
     // Dieselben Streifen wie am Mac (KIWI WATERFALLS und „Mein Signal am
