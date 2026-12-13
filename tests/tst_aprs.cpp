@@ -20,6 +20,7 @@
 #include <random>
 
 #include "core/AprsDecoder.h"
+#include "core/AudioEngine.h"
 #include "core/Ax25Aprs.h"
 #include "gui/applets/AprsDecoderApplet.h"
 #include "models/RadioModel.h"
@@ -212,6 +213,37 @@ private slots:
         QVector<float> st;
         for (float x : m12) { for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); } }
         a.feedForTest(st.constData(), int(st.size() / 2));
+        QCOMPARE(a.tabelleForTest()->rowCount(), 1);
+        QVERIFY(a.tabelleForTest()->item(0, 1)->text().contains(QStringLiteral("OE5SOS-9")));
+    }
+    // Der ganze Weg wie im Betrieb: Ton geht durch AudioEngine::rxBlockReady
+    // in den Abgriff, der Takt des Fensters leert den Ring, Dekoder, Tabelle.
+    void appletUeberDenTonabgriff()
+    {
+        RadioModel radio;
+        const int id = radio.addSlice();
+        SliceModel* slice = radio.sliceById(id);
+        QVERIFY(slice);
+        slice->setFrequency(144'800'000);
+        slice->setDspMode(DSPMode::FM);
+        AprsDecoderApplet a(&radio);
+        a.setSlice(slice);
+        a.show();
+        const QByteArray roh = Ax25Aprs::buildFrame(
+            QStringLiteral("OE5SOS-9"), QStringLiteral("APRS"), {},
+            "!4813.50N/01346.20E>Hallo");
+        QVector<float> m12 = afsk(hdlcBits(roh), 0.0);
+        m12.append(QVector<float>(12000, 0.0f));
+        QVector<float> st;
+        for (float x : m12) { for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); } }
+        const int frames = int(st.size() / 2);
+        constexpr int kStueck = 4800;
+        for (int pos = 0; pos < frames; pos += kStueck) {
+            const int n = std::min(kStueck, frames - pos);
+            radio.audioEngine()->rxBlockReady(id, st.constData() + pos * 2, n);
+            QTest::qWait(60);
+        }
+        QTest::qWait(300);
         QCOMPARE(a.tabelleForTest()->rowCount(), 1);
         QVERIFY(a.tabelleForTest()->item(0, 1)->text().contains(QStringLiteral("OE5SOS-9")));
     }

@@ -179,6 +179,21 @@ void Ft8Mehrfach::fensterVerstrichen()
         if (a.laeuft()) { a.fensterVerstrichen(); }
     }
 
+    // Wartet jemand, haelt eine Station, die auf den Anruf noch nie
+    // geantwortet hat, den Platz nur so lange wie jeder andere Zug
+    // (kMaxWiederholungen) statt so oft, wie „xN" es erlaubt. Ohne
+    // Wartende bleibt die lange Geduld fuer seltenes DX. (2026-12-13:
+    // LZ2HN schwieg und KK4TCE wartete in der Schlange.)
+    int frei = m_warteschlange.size();
+    for (int i = m_laufend.size() - 1; i >= 0 && frei > 0; --i) {
+        const Ft8Ablauf& a = m_laufend[i];
+        if (a.zustand() == Ft8Ablauf::Zustand::RufeAn
+            && a.wiederholungen() >= Ft8Ablauf::kMaxWiederholungen) {
+            m_laufend.removeAt(i);
+            --frei;
+        }
+    }
+
     raeumeAuf();
 }
 
