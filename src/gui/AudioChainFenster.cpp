@@ -95,12 +95,20 @@ void AudioChainFenster::checkKnopf()
     m_check->setChecked(laeuft);
     m_check->setText(laeuft ? QStringLiteral("Stop TX Audio Check")
                             : QStringLiteral("Start TX Audio Check"));
-    m_check->setEnabled(m_model && m_model->txAudioCheck());
+    // An der Flex gibt es keinen Check: grau, der Grund steht im Tooltip.
+    const bool flex = m_model && m_model->istFlexVerbunden();
+    m_check->setEnabled(m_model && m_model->txAudioCheck() && !flex);
+    if (flex) { m_checkGrund->setText(QStringLiteral("Not on the Flex; values appear while transmitting.")); }
 }
 
 void AudioChainFenster::auffrischen()
 {
     const AudioChainStand s = AudioChainStand::lies(m_model.data());
+    m_kopf->setText(s.lage == AudioChainStand::Lage::KeinKanal
+                        ? QStringLiteral("No radio with a transmit chain to measure")
+                    : s.flex ? QStringLiteral("TX \u00B7 as reported by the Flex")
+                             : QStringLiteral("TX \u00B7 after each stage"));
+    checkKnopf();
     for (int i = 0; i < m_werte.size(); ++i) {
         m_werte[i]->setText(s.text(i));
         const double v = s.db[size_t(i)];

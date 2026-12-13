@@ -47,16 +47,38 @@ AudioChainStand AudioChainStand::lies(const TxChannel* tx, bool sendet, bool che
 AudioChainStand AudioChainStand::lies(RadioModel* model)
 {
     if (model == nullptr) { return lies(static_cast<const TxChannel*>(nullptr), false); }
-    // Die Flex rechnet die Sendekette im Geraet; ihre Stufen sieht Longpath nicht.
-    if (model->istFlexVerbunden()) { return lies(static_cast<const TxChannel*>(nullptr), false); }
+    // Die Flex rechnet die Sendekette im Geraet und meldet drei Stufen selbst.
+    if (model->istFlexVerbunden()) {
+        return ausFlex(model->mox(), model->flexTxPegel(QStringLiteral("MICPEAK")),
+                       model->flexTxPegel(QStringLiteral("COMPPEAK")),
+                       model->flexTxPegel(QStringLiteral("HWALC")));
+    }
     const bool check = model->txAudioCheck() && model->txAudioCheck()->laeuft();
     return lies(model->txChannel(), model->mox(), check);
 }
 
+AudioChainStand AudioChainStand::ausFlex(bool sendet, std::optional<double> mic,
+                                         std::optional<double> comp, std::optional<double> alc)
+{
+    AudioChainStand s;
+    s.flex = true;
+    s.db.fill(std::numeric_limits<double>::quiet_NaN());
+    s.lage = sendet ? Lage::Sendet : Lage::Ruhe;
+    if (!sendet) { return s; }
+    if (mic)  { s.db[0] = *mic; }
+    if (comp) { s.db[4] = *comp; }
+    if (alc)  { s.db[5] = *alc; }
+    return s;
+}
+
 QString AudioChainStand::text(int stufe) const
 {
+    // Flex: EQ, Leveler und CFC meldet die Maschine nicht.
+    if (flex && (stufe == 1 || stufe == 2 || stufe == 3)) {
+        return QStringLiteral("not reported by the radio");
+    }
     switch (lage) {
-    case Lage::KeinKanal: return QStringLiteral("Not available on this radio");
+    case Lage::KeinKanal: return QStringLiteral("\u2014");
     case Lage::Ruhe:      return QStringLiteral("Idle");
     case Lage::Sendet:
     case Lage::Check:     break;

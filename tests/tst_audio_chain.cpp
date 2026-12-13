@@ -32,7 +32,7 @@ private slots:
     {
         const AudioChainStand s = AudioChainStand::lies(static_cast<const TxChannel*>(nullptr), true);
         QCOMPARE(s.lage, AudioChainStand::Lage::KeinKanal);
-        QCOMPARE(s.text(0), QStringLiteral("Not available on this radio"));
+        QCOMPARE(s.text(0), QStringLiteral("\u2014"));
     }
 
     void ruheUndGeschlossenerKanal()
@@ -59,12 +59,27 @@ private slots:
         QCOMPARE(s.text(2), QStringLiteral("Bypassed"));
     }
 
+    // Flex (2026-12-13): Mikrofon, Compressor und ALC aus der Maschine,
+    // EQ/Leveler/CFC meldet sie nicht; in Ruhe „Idle".
+    void flex()
+    {
+        AudioChainStand s = AudioChainStand::ausFlex(true, -9.7, -4.2, std::nullopt);
+        QCOMPARE(s.text(0), QStringLiteral("-9.7 dBFS"));
+        QCOMPARE(s.text(1), QStringLiteral("not reported by the radio"));
+        QCOMPARE(s.text(3), QStringLiteral("not reported by the radio"));
+        QCOMPARE(s.text(4), QStringLiteral("-4.2 dBFS"));
+        QCOMPARE(s.text(5), QStringLiteral("\u2014"));
+        s = AudioChainStand::ausFlex(false, -9.7, -4.2, 0.0);
+        QCOMPARE(s.text(0), QStringLiteral("Idle"));
+        QCOMPARE(s.text(2), QStringLiteral("not reported by the radio"));
+    }
+
     void fenster()
     {
         AudioChainFenster f(nullptr);
         const QStringList z = f.zeilenForTest();
         QCOMPARE(z.size(), 6);
-        QCOMPARE(z.value(0), QStringLiteral("Not available on this radio"));
+        QCOMPARE(z.value(0), QStringLiteral("\u2014"));
     }
 };
 
