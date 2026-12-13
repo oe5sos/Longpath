@@ -133,6 +133,33 @@ void StripChainView::refreshInserts()
     update();
 }
 
+QString StripChainView::insertSignature() const
+{
+    QString out;
+    for (int slot = 0; m_chain != nullptr
+                       && slot < StripChain::kInsertCount; ++slot) {
+        const AudioPlugin* p = m_chain->insertPlugin(slot);
+        if (p == nullptr) { out += QLatin1Char('|'); continue; }
+        out += QString::number(m_chain->insertPosition(slot)) + QLatin1Char(':')
+             + p->descriptor().identifier + QLatin1Char('|');
+    }
+    return out;
+}
+
+void StripChainView::syncInserts()
+{
+    if (insertSignature() != m_laidOutInserts) { refreshInserts(); }
+}
+
+int StripChainView::insertTileCount() const
+{
+    int n = 0;
+    for (const Cell& c : m_cells) {
+        if (c.kind == Cell::Kind::Insert) { ++n; }
+    }
+    return n;
+}
+
 // Die Reihe einmal legen: Fuge, Stufe, Fuge, Stufe ... und ueberall
 // dort, wo ein Einschub haengt, seine Kachel statt der leeren Fuge.
 int StripChainView::tileWidth() const
@@ -155,6 +182,7 @@ int StripChainView::tileWidth() const
 void StripChainView::relayout()
 {
     m_cells.clear();
+    m_laidOutInserts = insertSignature();
     const int kTileW = tileWidth();
     int x = 0;
 

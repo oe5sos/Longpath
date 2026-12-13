@@ -85,6 +85,15 @@ public:
     // sie wird breiter oder schmaler.
     void refreshInserts();
 
+    // Im Messtakt: neu legen, wenn sich die Einschuebe unter der Hand
+    // geaendert haben. Bei laufendem Mithoeren zeigt die Reihe eine
+    // Spiegelkette, die erst Bloecke spaeter nachzieht -- wer nur beim
+    // Klick neu legt, legt den alten Stand (2026-12-13).
+    void syncInserts();
+
+    // Wie viele Einschubkacheln gerade in der Reihe liegen.
+    int insertTileCount() const;
+
     static constexpr const char* kPluginMime =
         "application/x-longpath-plugin";
 
@@ -141,6 +150,7 @@ private:
         QRect rect;
     };
     void relayout();
+    QString insertSignature() const;
     // Wie breit eine Stufenkachel bei der aktuellen Fensterbreite
     // sein darf. Mit zehn Stufen passt die feste Breite nicht mehr
     // auf den Schirm -- siehe den Kommentar in relayout().
@@ -150,6 +160,7 @@ private:
     QRect removeBoxOf(const Cell& c) const;
 
     std::vector<Cell> m_cells;
+    QString m_laidOutInserts;   // Stand der Einschuebe beim letzten Legen
     int  m_dropPosition{-1};   // -1 = kein Ziehen im Gange
     int  m_openStage{-1};      // -1 = keine Stufenseite offen
 

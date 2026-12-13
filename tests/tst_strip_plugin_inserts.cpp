@@ -32,6 +32,7 @@
 #include "core/strip/AudioPlugin.h"
 #include "core/strip/AuPluginEditor.h"
 #include "core/strip/StripChain.h"
+#include "gui/applets/StripGraphics.h"
 
 #include <QtGlobal>
 
@@ -176,6 +177,28 @@ class TstStripPluginInserts : public QObject
 {
     Q_OBJECT
 private slots:
+    // Die Kette kann sich aendern, ohne dass jemand die Reihe neu legt:
+    // bei laufendem Mithoeren zieht die Spiegelkette erst spaeter nach
+    // (2026-12-13, Kachel fehlte bzw. blieb stehen).
+    void chainRowFollowsInsertsOnSync()
+    {
+        StripChain chain;
+        StripChainView view;
+        view.resize(1200, 80);
+        view.setChain(&chain);
+        QCOMPARE(view.insertTileCount(), 0);
+
+        chain.setInsertPosition(0, 2);
+        chain.setInsertPlugin(0, std::make_unique<Dummy>(QStringLiteral("a")));
+        QCOMPARE(view.insertTileCount(), 0);   // noch der alte Stand
+        view.syncInserts();
+        QCOMPARE(view.insertTileCount(), 1);
+
+        chain.setInsertPlugin(0, nullptr);
+        view.syncInserts();
+        QCOMPARE(view.insertTileCount(), 0);
+    }
+
 
     // 1. Leer ist der Normalfall, und er kostet nichts.
     void anEmptySlotChangesNothing()

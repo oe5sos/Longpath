@@ -4780,6 +4780,7 @@ void StripWindow::refreshMeters()
 
 
     adoptChainIfArrived();
+    if (m_chainView) { m_chainView->syncInserts(); }
 
     // Der Hinweistext haengt jetzt an der Verbindung, nicht mehr am
     // Vorhandensein des Kanalzugs -- also hier nachziehen, wenn das
