@@ -1583,6 +1583,19 @@ void AudioEngine::setPskTap(AudioTapRing* ring, int sliceId)
     }
 }
 
+void AudioEngine::setAprsTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_aprsTapSlice.store(sliceId, std::memory_order_release);
+        m_aprsTap.store(ring, std::memory_order_release);
+    } else {
+        m_aprsTap.store(nullptr, std::memory_order_seq_cst);
+        m_aprsTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_aprsTapBusy);
+    }
+}
+
 void AudioEngine::setFt8Tap(AudioTapRing* ring, int sliceId)
 {
     // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
@@ -1977,6 +1990,10 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
 
     // Der Abgriff fuer den PSK-Empfaenger (2026-12-13): eigener Ring.
     writeToTapIfCurrent(m_pskTap, m_pskTapSlice, m_pskTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den APRS-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_aprsTap, m_aprsTapSlice, m_aprsTapBusy, sliceId,
                         samples, frames, m_tapWriteDelayHookForTest);
 
     // Flush synchronously on the DSP thread. thread_local scratch so the
