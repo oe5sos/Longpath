@@ -1596,6 +1596,19 @@ void AudioEngine::setAprsTap(AudioTapRing* ring, int sliceId)
     }
 }
 
+void AudioEngine::setSstvTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_sstvTapSlice.store(sliceId, std::memory_order_release);
+        m_sstvTap.store(ring, std::memory_order_release);
+    } else {
+        m_sstvTap.store(nullptr, std::memory_order_seq_cst);
+        m_sstvTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_sstvTapBusy);
+    }
+}
+
 void AudioEngine::setFt8Tap(AudioTapRing* ring, int sliceId)
 {
     // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
@@ -1994,6 +2007,10 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
 
     // Der Abgriff fuer den APRS-Empfaenger (2026-12-13): eigener Ring.
     writeToTapIfCurrent(m_aprsTap, m_aprsTapSlice, m_aprsTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den SSTV-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_sstvTap, m_sstvTapSlice, m_sstvTapBusy, sliceId,
                         samples, frames, m_tapWriteDelayHookForTest);
 
     // Flush synchronously on the DSP thread. thread_local scratch so the

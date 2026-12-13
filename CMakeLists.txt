@@ -568,6 +568,7 @@ set(CORE_SOURCES
     src/core/PskDecoder.cpp
     src/core/Ax25Aprs.cpp
     src/core/AprsDecoder.cpp
+    src/core/SstvDecoder.cpp
     src/core/Ft8Uhrversatz.cpp
     src/core/Ft8Tx.cpp
     # Eine freie Sendestelle suchen -- Longpath-eigen, weder WSJT-X
@@ -1423,6 +1424,7 @@ set(GUI_SOURCES
     src/gui/applets/WsprDecoderApplet.cpp
     src/gui/applets/PskDecoderApplet.cpp
     src/gui/applets/AprsDecoderApplet.cpp
+    src/gui/applets/SstvDecoderApplet.cpp
     src/gui/applets/Ft8Applet.cpp
     src/gui/applets/BandStackApplet.cpp
     src/gui/applets/Ft8PlaetzeApplet.cpp

@@ -431,6 +431,7 @@ warren@wpratt.com
 #include "applets/WsprDecoderApplet.h"
 #include "applets/PskDecoderApplet.h"
 #include "applets/AprsDecoderApplet.h"
+#include "applets/SstvDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
 #include "Ft8KartenBruecke.h"
@@ -9023,6 +9024,12 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_aprsDecoderApplet);
     m_aprsDecoderApplet->setVisible(false);
 
+    // SstvDecoderApplet (2026-12-13) -- SSTV-Empfang, nur Dekodieren. In
+    // USB/LSB/DIGU bereit, ab Werk AUS.
+    m_sstvDecoderApplet = new SstvDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_sstvDecoderApplet);
+    m_sstvDecoderApplet->setVisible(false);
+
     // CwDecoderApplet (2026-09-21) -- visible only when the active slice's
     // mode is DSPMode::CWL or DSPMode::CWU. Same wiring as the RTTY one.
     m_cwDecoderApplet = new CwDecoderApplet(m_radioModel, nullptr);
@@ -10093,6 +10100,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("WsprDecoder")] = m_wsprDecoderApplet;
     m_appletsById[QStringLiteral("PskDecoder")] = m_pskDecoderApplet;
     m_appletsById[QStringLiteral("AprsDecoder")] = m_aprsDecoderApplet;
+    m_appletsById[QStringLiteral("SstvDecoder")] = m_sstvDecoderApplet;
     m_appletsById[QStringLiteral("Eq")]         = m_eqApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Ft8Decoder")] = m_ft8Applet;
@@ -10207,6 +10215,9 @@ void MainWindow::populateDefaultMeter()
     // APRS/Packet (2026-12-13): ab Werk aus.
     m_appletVis->registerApplet(QStringLiteral("AprsDecoder"),
                                 QStringLiteral("APRS Decoder"), false);
+    // SSTV (2026-12-13): ab Werk aus.
+    m_appletVis->registerApplet(QStringLiteral("SstvDecoder"),
+                                QStringLiteral("SSTV Decoder"), false);
     // Ab Werk AUS: mit einem Platz (der Voreinstellung) hat es nichts
     // zu zeigen. Wer `slots` hochstellt, holt es sich dazu -- und
     // bekommt dann auch den Hinweis, falls er es leer vorfindet.
@@ -10484,6 +10495,12 @@ void MainWindow::populateDefaultMeter()
          QStringLiteral("afsk"), QStringLiteral("digital"),
          QStringLiteral("decoder"), QStringLiteral("position"),
          QStringLiteral("fm"), QStringLiteral("1200")});
+    m_appletVis->describeApplet(QStringLiteral("SstvDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("sstv"), QStringLiteral("slow"), QStringLiteral("scan"),
+         QStringLiteral("tv"), QStringLiteral("picture"), QStringLiteral("image"),
+         QStringLiteral("martin"), QStringLiteral("scottie"),
+         QStringLiteral("robot"), QStringLiteral("pd")});
     m_appletVis->describeApplet(QStringLiteral("Ft8Decoder"),
         QStringLiteral("Digital"),
         {QStringLiteral("ft8"), QStringLiteral("ft4"), QStringLiteral("digital"),
@@ -10730,6 +10747,7 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("PskDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("AprsDecoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("SstvDecoder"), false);
 
     // RF-Kit RF2K-S: available only when the master toggle is enabled.
     // Default OFF; live-updated via rfKitEnabledChanged below.
@@ -16957,6 +16975,9 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
     if (m_aprsDecoderApplet) {
         m_aprsDecoderApplet->setSlice(m_aprsDecoderApplet->boundSlice());
     }
+    if (m_sstvDecoderApplet) {
+        m_sstvDecoderApplet->setSlice(m_sstvDecoderApplet->boundSlice());
+    }
 
     if (!m_appletVis) { return; }
 
@@ -16968,6 +16989,7 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("PskDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("AprsDecoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("SstvDecoder"), false);
         return;
     }
 
@@ -17005,6 +17027,10 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // APRS/Packet: FM (144,800 MHz) und die Datenmodi (2026-12-13).
         m_appletVis->setAvailable(QStringLiteral("AprsDecoder"),
                                   mode == DSPMode::FM || mode == DSPMode::DIGU);
+        // SSTV: Kurzwelle (USB/LSB) und die Datenmodi (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("SstvDecoder"),
+                                  mode == DSPMode::USB || mode == DSPMode::LSB
+                                  || mode == DSPMode::DIGU);
     };
     applyForMode(slice->dspMode());
 

@@ -1124,6 +1124,8 @@ longpath_add_test(tst_wspr)
 longpath_add_test(tst_psk)
 # 2026-12-13: Packet-Radio/APRS-Empfang (CRC, AX.25, APRS, AFSK 1200, Applet).
 longpath_add_test(tst_aprs)
+# 2026-12-13: SSTV-Empfang (VIS, Bildaufbau, elf Betriebsarten, Gegenprobe Rauschen).
+longpath_add_test(tst_sstv)
 # 2026-10-16: RTTY SENDEN im Programm. Der Sender (core/RttyTx.h) war
 # seit PR #257 fertig und gruen — nur fuehrte von der Oberflaeche kein
 # Weg zu ihm. Dieser Lauf prueft die Verdrahtung: Knopf -> Text auf
