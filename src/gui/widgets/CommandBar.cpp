@@ -21,6 +21,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/StyleConstants.h"
 #include "gui/widgets/DspQuickPopups.h"
+#include "gui/widgets/ProfileRail.h"
 #include "core/AppSettings.h"
 #include "models/FilterPresetStore.h"
 #include "models/SliceModel.h"
@@ -38,13 +39,27 @@
 #include <cstdlib>
 
 namespace Longpath {
-namespace {
 
-/// Die Versalzeile über einer Gruppe. 8 px, weite Laufweite,
-/// Skalenfarbe — sie soll benennen, nicht mitreden.
+/// Das Aussehen einer Pille. Über Style::-Konstanten, damit die
+/// Theme-Datei sie erreicht. Oeffentlich, weil die untere Leiste
+/// dieselbe Optik traegt.
+namespace {
+// Ein Abstand für alle: zwischen Pillen, zwischen Zeilen und zwischen Bereichen.
+constexpr int kAbstand = 5;
+// Abstand zwischen zwei Bereichen; der Trennstrich liegt in der Mitte.
+constexpr int kAbstandZwischenBereichen = 14;
+// Pillen je Zeile in der Bandgruppe (zwei Zeilen zu vier).
+/// Die Stufe der Leiste. Statisch, weil die Stilblätter (auch die der
+/// Profilschiene) sie ohne Leiste erreichen müssen.
+bool s_gross = false;
+} // namespace
+
+namespace {
+/// Die Versalzeile über einer Gruppe (nur in der großen Stufe sichtbar).
 QLabel* captionLabel(const QString& text, QWidget* parent)
 {
     auto* l = new QLabel(text.toUpper(), parent);
+    l->setObjectName(QStringLiteral("groupCaption"));
     QFont f = l->font();
     f.setPixelSize(9);
     f.setBold(true);
@@ -54,45 +69,66 @@ QLabel* captionLabel(const QString& text, QWidget* parent)
                          .arg(QString::fromLatin1(Style::kTextScale)));
     return l;
 }
-
 } // namespace
 
-/// Das Aussehen einer Pille. Über Style::-Konstanten, damit die
-/// Theme-Datei sie erreicht. Oeffentlich, weil die untere Leiste
-/// dieselbe Optik traegt.
+bool CommandBar::grossAktiv() { return s_gross; }
+int CommandBar::pillHoehe() { return s_gross ? kPillHeightGross : kPillHeight; }
+int CommandBar::pillSchrift() { return s_gross ? kPillFontGross : kPillFontPx; }
+int CommandBar::pillBreite() { return kPillBreite; }
+int CommandBar::pillPolster() { return s_gross ? kPillPadGross : kPillPadX; }
+
 QString CommandBar::pillStyle()
 {
     // Glas & Tiefe (2026-09-17, Stilblatt 3): die Pille ist ERHABEN —
-    // Verlauf, Lichtkante oben, dunkle Unterkante. Die aktive ist seit
-    // dem 2026-11-28 gelb wie jede aktivierte Pille (Style::aktivGelb).
+    // Verlauf, Lichtkante oben, dunkle Unterkante — und die aktive
+    // traegt den gedeckten Auswahlverlauf statt des flachen kBlueBg.
+    // Das nimmt der Kopfleiste die Blau-Summe (fuenf leuchtende Knoepfe
+    // in einer Reihe), ohne dass die Auswahl leiser wuerde.
+    // Gelb wie das Plus oben rechts (Betreiber 2026-11-21): die aktive
+    // Pille traegt die Plus-Farben und dunkle Schrift aus der Familie der
+    // Sendetaste. Die Mulde der Auswahl (kGlassSel*) bleibt an ihren
+    // anderen Stellen unberuehrt.
     return QStringLiteral(
         "QPushButton {"
         "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-        "               stop:0 %1, stop:1 %7);"
-        "  border: 1px solid %2; border-radius: %6px;"
-        "  border-top-color: %8; border-bottom-color: %9;"
-        "  color: %3; font-size: 11px; font-weight: 600;"
-        "  padding: 0 11px; min-height: %5px; max-height: %5px;"
+        "               stop:0 %1, stop:1 %2);"
+        "  border: 1px solid %3; border-radius: %4px;"
+        "  border-top-color: %5; border-bottom-color: %6;"
+        "  color: %7; font-size: %8px; font-weight: 600;"
+        "  padding: 0 %9px; min-height: %10px; max-height: %10px;"
         "}"
-        "QPushButton:hover { background: %4; }"
+        "QPushButton:hover { background: %11; }"
         // Genau einer je Gruppe leuchtet. Der Rest ist fast unsichtbar —
         // das ist der Unterschied zwischen einer Leiste und einer Wand.
-)
-        .arg(QString::fromLatin1(Style::kGlassBtnTop),
-             QString::fromLatin1(Style::kBorder),
-             QString::fromLatin1(Style::kTextSecondary),
-             QString::fromLatin1(Style::kButtonHover))
-        .arg(CommandBar::kPillHeight)
-        .arg(CommandBar::kPillRadius)
-        .arg(QString::fromLatin1(Style::kGlassBtnBot),
-             Style::shiftL(QColor(Style::kBorder), 12),
-             Style::shiftL(QColor(Style::kBorder), -14))
-        + Style::aktivGelb();
+        "QPushButton:checked {"
+        "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+        "               stop:0 %12, stop:1 %13);"
+        "  border: 1px solid %14; border-top-color: %15; color: %16;"
+        "}")
+        .arg(QString::fromLatin1(Style::kGlassBtnTop),        // %1
+             QString::fromLatin1(Style::kGlassBtnBot),        // %2
+             QString::fromLatin1(Style::kBorder),             // %3
+             QString::number(kPillRadius),                    // %4
+             Style::shiftL(QColor(Style::kBorder), 12),       // %5
+             Style::shiftL(QColor(Style::kBorder), -14),      // %6
+             QString::fromLatin1(Style::kTextSecondary),      // %7
+             QString::number(pillSchrift()),                    // %8
+             QString::number(pillPolster()))                      // %9
+        .arg(QString::number(pillHoehe()))                    // %10
+        .arg(QString::fromLatin1(Style::kButtonHover),        // %11
+             QString::fromLatin1(Style::kPlusTop),            // %12
+             QString::fromLatin1(Style::kPlusBottom),         // %13
+             QString::fromLatin1(Style::kPlusBorder),         // %14
+             Style::shiftL(QColor(Style::kPlusBorder), 16),   // %15
+             QString::fromLatin1(Style::kTxKeyText));         // %16
 }
 
 CommandBar::CommandBar(QWidget* parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_StyledBackground, true);
+    // Die Leiste wächst nicht in die Höhe: sonst verteilt das Layout den
+    // Platz auf die Zeilen, und der Abstand zwischen ihnen wird groß.
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     // Leichtes Rendering (2026-09-26): dieselbe Platte wie die Panels
     // (Verlauf) und oben die Lichtkante aus HAUSSTIL.md "Weiche
     // Uebergaenge" -- vorher flach kPanelBg.
@@ -103,13 +139,30 @@ CommandBar::CommandBar(QWidget* parent) : QWidget(parent)
              QString::fromLatin1(Style::kBorderSubtle),
              QLatin1String(Style::kGlassLight)));
 
-    auto* row = new QHBoxLayout(this);
-    row->setContentsMargins(13, 9, 13, 10);
+    // Zwei Zeilen übereinander. Die obere ist die einzige, solange die
+    // Leiste breit genug ist; die untere füllt sich nur bei schmaler
+    // Breite, nach dem festen Umbruch vor „Filter" (siehe ordneZeilen).
+    auto* zeilen = new QVBoxLayout(this);
+    zeilen->setContentsMargins(13, 6, 13, 6);
+    // Zwischen den Zeilen 5 px (2026-11-26, Betreiber: „da reichen 5 px", bei allen Pillen).
+    zeilen->setSpacing(5);
+    // Kein automatischer Mindestwert des Layouts: der wäre immer die
+    // Einzelzeile und ließe die Leiste nie in zwei Zeilen fallen. Die
+    // Mindestgröße setzt ordneZeilen() je nach Aufteilung selbst.
+    zeilen->setSizeConstraint(QLayout::SetNoConstraint);
+
+    auto* row = new QHBoxLayout;
     // Der Abstand ZWISCHEN den Gruppen ist das, was sie zu Gruppen
     // macht. Fünf Pixel innerhalb, zweiundzwanzig dazwischen.
-    row->setSpacing(22);
-
+    // Zwischen den Bereichen mehr Abstand, damit der Strich frei steht.
+    row->setSpacing(kAbstandZwischenBereichen);
+    zeilen->addLayout(row);
     m_row = row;
+
+    m_rowZwei = new QHBoxLayout;
+    m_rowZwei->setSpacing(kAbstandZwischenBereichen);
+    zeilen->addLayout(m_rowZwei);
+
     // ── BAND zuerst ─────────────────────────────────────────────────
     //
     // Der Betreiber am 2026-08-22: "bandwechsel sollte auch mit
@@ -120,7 +173,8 @@ CommandBar::CommandBar(QWidget* parent) : QWidget(parent)
     // in der Vorlage und bei Thetis.
     buildBandGroup(row);
     buildModeGroup(row);
-    buildDigiGroup(row);
+    buildDigiGroup(row);     // hängt seine Pillen als zweite Zeile an Mode
+    buildAntennaGroup(row);
     buildFilterGroup(row);
     buildStepGroup(row);
     buildNrGroup(row);
@@ -141,17 +195,19 @@ QString CommandBar::pillStyleGedaempft()
         "QPushButton {"
         "  background: %1;"
         "  border: 1px solid %2;"
-        "  color: %3; font-size: 11px; font-weight: 600;"
-        "  padding: 0 11px; min-height: %4px; max-height: %4px;"
-        "  border-radius: %5px;"
+        "  color: %3; font-size: %4px; font-weight: 600;"
+        "  padding: 0 %5px; min-height: %6px; max-height: %6px;"
+        "  border-radius: %7px;"
         "}"
-        "QPushButton:hover { color: %6; border: 1px solid %7; }")
+        "QPushButton:hover { color: %8; border: 1px solid %9; }")
         .arg(QString::fromLatin1(Style::kPanelBg),
              QString::fromLatin1(Style::kBorderSubtle),
-             QString::fromLatin1(Style::kTextScale))
-        .arg(CommandBar::kPillHeight)
-        .arg(CommandBar::kPillRadius)
-        .arg(QString::fromLatin1(Style::kTextSecondary),
+             QString::fromLatin1(Style::kTextScale),
+             QString::number(CommandBar::pillSchrift()),
+             QString::number(CommandBar::pillPolster()),
+             QString::number(CommandBar::pillHoehe()),
+             QString::number(CommandBar::kPillRadius),
+             QString::fromLatin1(Style::kTextSecondary),
              QString::fromLatin1(Style::kBorder));
 }
 
@@ -163,51 +219,125 @@ void CommandBar::addGroupWidget(const QString& caption, QWidget* w)
     // Ueberschrift mit BAND/MODE/FILTER/RATE fluchtet.
     auto* box = new QVBoxLayout;
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(5);
-    box->addWidget(captionLabel(caption, this), 0, Qt::AlignLeft);
-    box->addWidget(w, 0, Qt::AlignLeft);
-    m_row->insertLayout(dehnungsPlatz(), box);
+    box->setSpacing(3);
+    QLabel* beschriftung = captionLabel(caption, this);
+    // Keine Überschriften in der Leiste (Betreiber 2026-11-26): alle Pillen
+    // beginnen auf derselben Linie.
+    beschriftung->setVisible(false);
+    box->addWidget(beschriftung, 0, Qt::AlignLeft);
+    // Oben ausgerichtet: die Profile stehen auf der ersten Linie der Leiste
+    // (Betreiber 2026-11-27: "die Profile gehoeren rauf").
+    box->addWidget(w, 0, Qt::AlignLeft | Qt::AlignTop);
     m_gruppenWidgets.insert(w, box);
+    // Ans Ende der Gruppen, also hinter die Rate -- wie bisher.
+    m_boxen.append(box);
     verteileGruppen();
 }
 
-int CommandBar::dehnungsPlatz() const
+// ── Zwei Zeilen bei schmaler Breite (2026-11-21) ─────────────────────
+//
+// Betreiber am 2026-11-21: die Pillen niedriger, und bei schmaler Breite
+// ZWEI Zeilen übereinander, damit Baender und Profile Platz haben. Die
+// Umbruchstelle ist FEST: die Gruppe „Filter" beginnt die untere Zeile.
+// Oben stehen Band · Mode · Digi; unten Filter · Step · NR · Rate ·
+// Profil und das Plus. Die Stelle wechselt nie mit der Breite, nur ob
+// umgebrochen wird.
+//
+// Die Gruppen bleiben, wie sie sind -- es werden nur ihre Kaesten
+// umgehaengt. m_boxen ist die Reihenfolge; die Zeilen sind nur die Ablage.
+void CommandBar::ordneZeilen(bool zwei)
 {
-    // Die Stelle der Dehnung SUCHEN, nicht raten.
-    //
-    // Hier stand m_row->count() - 1 mit der Begruendung "buildGroups()
-    // haengt sie als letztes an". Das stimmt nur, solange niemand
-    // addTrailing() gerufen hat -- das haengt WEITER hinten an. Danach
-    // ist das letzte Element der Plus-Knopf, und die Gruppe landete
-    // zwischen Dehnung und Plus, also ganz rechts statt neben der Rate.
-    //
-    // Am 2026-10-07 beim Gegenlesen gefunden: schon der erste Wechsel von
-    // links zurueck in die Leiste setzte die Abzeichen an den rechten
-    // Rand, weil das Plus beim Aufbau laengst angehaengt war.
-    // 2026-10-07, zweite Fassung: seit verteileGruppen() steht zwischen
-    // JEDEM Gruppenpaar eine Dehnung. "Die erste Dehnung" waere jetzt
-    // die zwischen BAND und MODE -- die Profile landeten gleich hinter
-    // dem Band. Also nicht mehr nach der Dehnung suchen, sondern nach
-    // der letzten Gruppe: dort gehoert eine neue Gruppe hin, und das
-    // bleibt richtig, wie viele Dehnungen auch dazwischenstehen.
-    if (!m_row) { return 0; }
-    for (int i = m_row->count() - 1; i >= 0; --i) {
-        if (m_row->itemAt(i) && m_row->itemAt(i)->layout()) { return i + 1; }
+    if (!m_row || !m_rowZwei) { return; }
+
+    // Alles aus beiden Zeilen loesen. Kaesten werden nur losgemacht (ihr
+    // Besitzer bleibt die Leiste bzw. removeGroupWidget), Dehnungen und
+    // Eintraege des Plus werden abgebaut; die Bauteile selbst bleiben.
+    for (QHBoxLayout* zeile : {m_row, m_rowZwei}) {
+        while (zeile->count() > 0) {
+            QLayoutItem* it = zeile->takeAt(0);
+            if (it->layout()) {
+                it->layout()->setParent(nullptr);
+            } else {
+                delete it;
+            }
+        }
     }
-    // Keine Gruppe da: ganz nach vorne. NICHT ans Ende -- dort haengt
-    // schon das Plus, und dahinter waere wieder der rechte Rand.
-    return 0;
+
+    // Umbruch vor „Filter", aber nur bei zwei Zeilen. Fehlt die Gruppe,
+    // bleibt alles oben.
+    const int umbruch = zwei ? umbruchStelle() : m_boxen.size();
+
+    m_zweiZeilen = zwei;
+    for (int i = 0; i < m_boxen.size(); ++i) {
+        QHBoxLayout* zeile = (i < umbruch) ? m_row : m_rowZwei;
+        zeile->addLayout(m_boxen.at(i));
+    }
+
+    // Überschriften nur in der ersten Zeile. In der zweiten fehlen sie, damit
+    // alle Pillen auf demselben 5-px-Raster liegen (Betreiber 2026-11-26:
+    // „überschriften ausblenden").
+    for (int i = 0; i < m_boxen.size(); ++i) {
+        QLayoutItem* kopf = m_boxen.at(i)->itemAt(0);
+        if (kopf && kopf->widget()) {
+            kopf->widget()->setVisible(false);
+        }
+    }
+
+    // Das Plus hängt ganz rechts an der letzten Zeile.
+    QHBoxLayout* letzte = zwei ? m_rowZwei : m_row;
+    for (QWidget* w : m_nachStellen) {
+        letzte->addWidget(w, 0, Qt::AlignBottom);
+    }
+
+    // Keine Verteilung des Restplatzes auf die Lücken: alle Abstände gleich.
+    verteileZeile(m_row, false);
+    verteileZeile(m_rowZwei, false);
+
+    // Die Mindestbreite ist IMMER die der zweizeiligen Aufteilung: nur so
+    // kann das Fenster unter die Einzelzeile schrumpfen, und resizeEvent
+    // schaltet dann um. Die Höhe folgt der tatsächlichen Zeilenzahl.
+    const QMargins r = contentsMargins();
+    const int u = umbruchStelle();
+    const int zweizeiligBreite =
+        qMax(breiteEinerZeile(0, u, false),
+             breiteEinerZeile(u, m_boxen.size(), true));
+    setMinimumSize(zweizeiligBreite + r.left() + r.right(),
+                   layout()->totalMinimumSize().height());
+    updateGeometry();
+    update();
 }
 
-QVector<QLayout*> CommandBar::gruppenKaesten() const
+int CommandBar::umbruchStelle() const
 {
-    QVector<QLayout*> k;
-    if (!m_row) { return k; }
-    for (int i = 0; i < m_row->count(); ++i) {
-        QLayoutItem* it = m_row->itemAt(i);
-        if (it && it->layout()) { k.append(it->layout()); }
+    for (int i = 0; i < m_boxen.size(); ++i) {
+        if (gruppenName(m_boxen.at(i)) == QStringLiteral("Filter")) { return i; }
     }
-    return k;
+    return m_boxen.size();
+}
+
+int CommandBar::breiteEinerZeile(int von, int bis, bool mitNachStellen) const
+{
+    int summe = 0;
+    int anzahl = 0;
+    for (int i = qMax(0, von); i < bis && i < m_boxen.size(); ++i) {
+        summe += m_boxen.at(i)->totalMinimumSize().width();
+        ++anzahl;
+    }
+    if (mitNachStellen) {
+        for (QWidget* w : m_nachStellen) {
+            summe += w->minimumSizeHint().width();
+            ++anzahl;
+        }
+    }
+    // Die Abstände zwischen den Elementen einer Zeile, wie sie Qt setzt.
+    if (anzahl > 1 && m_row) { summe += (anzahl - 1) * m_row->spacing(); }
+    return summe;
+}
+
+int CommandBar::einzeiligMindestbreite() const
+{
+    const QMargins r = contentsMargins();
+    return breiteEinerZeile(0, m_boxen.size(), true) + r.left() + r.right();
 }
 
 // ── Die Gruppen ueber die Breite verteilen ───────────────────────────
@@ -217,7 +347,7 @@ QVector<QLayout*> CommandBar::gruppenKaesten() const
 // Plus schwebte.
 //
 // Jetzt eine Dehnung hinter jeder Gruppe, die nicht das letzte Element
-// der Reihe ist. Damit verteilt Qt den uebrigen Platz gleichmaessig --
+// ihrer Zeile ist. Damit verteilt Qt den uebrigen Platz gleichmaessig --
 // und wenn das Fenster schmal wird, schrumpfen alle Dehnungen auf null,
 // und es bleibt beim Grundabstand von 22. Eine gerechnete Weite haette
 // bei schmalem Fenster ueberlaufen; eine Dehnung kann das nicht.
@@ -226,26 +356,46 @@ QVector<QLayout*> CommandBar::gruppenKaesten() const
 // noch das Plus haengt -- das schiebt das Plus an den rechten Rand, wo
 // es hingehoert. Haengt nichts dahinter, bekommt sie keine, sonst
 // ruecke alles nach links und die Verteilung waere dahin.
+void CommandBar::verteileZeile(QHBoxLayout* zeile, bool verteilen)
+{
+    for (int i = zeile->count() - 2; i >= 0; --i) {
+        QLayoutItem* it = zeile->itemAt(i);
+        if (!it || !it->layout()) { continue; }
+        // Vor einem angehängten Bauteil (dem Plus) steht die Dehnung auch
+        // in der zweizeiligen Anordnung: sie schiebt das Plus nach rechts.
+        QLayoutItem* danach = zeile->itemAt(i + 1);
+        const bool vorBauteil = danach && danach->widget();
+        if (verteilen || vorBauteil) { zeile->insertStretch(i + 1, 1); }
+    }
+}
+
 void CommandBar::verteileGruppen()
 {
-    if (!m_row) { return; }
+    ordneZeilen(m_zweiZeilen);
+}
 
-    for (int i = m_row->count() - 1; i >= 0; --i) {
-        QLayoutItem* it = m_row->itemAt(i);
-        if (it && it->spacerItem()) { delete m_row->takeAt(i); }
+QString CommandBar::gruppenName(const QLayout* box) const
+{
+    for (const Group* g : m_groups) {
+        if (g && g->box == box) { return g->name; }
     }
+    return QString();
+}
 
-    QVector<int> kaesten;
-    for (int i = 0; i < m_row->count(); ++i) {
-        QLayoutItem* it = m_row->itemAt(i);
-        if (it && it->layout()) { kaesten.append(i); }
+QVector<QStringList> CommandBar::zeilenGruppen() const
+{
+    QVector<QStringList> ergebnis(2);
+    const QHBoxLayout* zeilen[2] = {m_row, m_rowZwei};
+    for (int z = 0; z < 2; ++z) {
+        if (!zeilen[z]) { continue; }
+        for (int i = 0; i < zeilen[z]->count(); ++i) {
+            QLayoutItem* it = zeilen[z]->itemAt(i);
+            if (it && it->layout()) {
+                ergebnis[z].append(gruppenName(it->layout()));
+            }
+        }
     }
-    const int letztes = m_row->count() - 1;
-    for (int k = kaesten.size() - 1; k >= 0; --k) {
-        const int i = kaesten.at(k);
-        if (i == letztes) { continue; }
-        m_row->insertStretch(i + 1, 1);
-    }
+    return ergebnis;
 }
 
 void CommandBar::removeGroupWidget(QWidget* w)
@@ -269,9 +419,11 @@ void CommandBar::removeGroupWidget(QWidget* w)
         delete item->widget();
         delete item;
     }
-    m_row->removeItem(box);
-    delete box;
+    // Erst aus der Reihenfolge, dann die Zeilen neu ordnen -- dabei loest
+    // sich der Kasten aus seiner Zeile, und erst danach darf er weg.
+    m_boxen.removeAll(box);
     verteileGruppen();
+    delete box;
 }
 
 // ── Die Trennstriche ─────────────────────────────────────────────────
@@ -286,8 +438,8 @@ void CommandBar::removeGroupWidget(QWidget* w)
 // ist dafuer die Hausfarbe (Lichtkante auf kBorder) -- kein neuer Ton.
 //
 // Gezeichnet, nicht gebaut: ein Strich-Widget waere ein weiteres Element
-// in der Reihe, an dem dehnungsPlatz(), addGroupWidget() und
-// removeGroupWidget() vorbeizielen koennten.
+// in der Reihe, an dem verteileZeile() und addGroupWidget() vorbeizielen
+// koennten. Zwischen Gruppen zweier Zeilen wird KEIN Strich gezogen.
 void CommandBar::paintEvent(QPaintEvent* e)
 {
     // Erst das Stilblatt zeichnen lassen -- die Leiste traegt
@@ -298,21 +450,80 @@ void CommandBar::paintEvent(QPaintEvent* e)
     style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
     QWidget::paintEvent(e);
 
-    const QVector<QLayout*> k = gruppenKaesten();
-    if (k.size() < 2) { return; }
+    // Die Bereiche in SICHTBARER Reihenfolge (Zeile fuer Zeile), nicht in der
+    // Reihenfolge ihres Anlegens: nur so liegt der Strich zwischen Nachbarn.
+    QVector<QRect> reihe;
+    for (const QHBoxLayout* zeile : {m_row, m_rowZwei}) {
+        if (!zeile) { continue; }
+        for (int i = 0; i < zeile->count(); ++i) {
+            QLayoutItem* it = zeile->itemAt(i);
+            // Ausgeblendete (leere) Bereiche bleiben draußen, damit ihre Nachbarn
+            // einander finden.
+            if (it && it->layout() && it->layout()->geometry().width() > 0) {
+                reihe.append(it->layout()->geometry());
+            }
+        }
+    }
+    if (reihe.size() < 2) { return; }
 
-    p.setPen(QPen(QColor(QString::fromLatin1(Style::kGlassEdgeLight)), 1));
-    for (int i = 0; i + 1 < k.size(); ++i) {
-        const QRect a = k.at(i)->geometry();
-        const QRect b = k.at(i + 1)->geometry();
-        if (!a.isValid() || !b.isValid()) { continue; }
-        // Genau in die Mitte der Luecke. Am Rand einer Gruppe klebend
-        // waere er ihr Rahmen und gehoerte dann auch ringsum.
+    // Trennstriche gelb (Betreiber 2026-11-26).
+    p.setPen(QPen(QColor(QString::fromLatin1(Style::kEqBand2)), 1));
+    for (int i = 0; i + 1 < reihe.size(); ++i) {
+        const QRect a = reihe.at(i);
+        const QRect b = reihe.at(i + 1);
+        // Genau in die Mitte der Luecke, zwischen den Pillenkanten.
         const int x = (a.right() + b.left()) / 2;
         const int oben  = qMin(a.top(), b.top());
         const int unten = qMax(a.bottom(), b.bottom());
         p.drawLine(x, oben, x, unten);
     }
+}
+
+void CommandBar::setzeGrossModus(bool gross)
+{
+    if (s_gross == gross) { return; }
+    // Die alten Stilblätter merken, damit nur die Pillen der Leiste (und
+    // nichts Fremdes mit eigener Optik) umgestellt werden.
+    const QString altPille = pillStyle();
+    const QString altLeise = pillStyleGedaempft();
+    s_gross = gross;
+    const QString neuPille = pillStyle();
+    const QString neuLeise = pillStyleGedaempft();
+    for (QPushButton* b : findChildren<QPushButton*>()) {
+        if (b->styleSheet() == altPille) { b->setStyleSheet(neuPille); }
+        else if (b->styleSheet() == altLeise) { b->setStyleSheet(neuLeise); }
+    }
+    for (QLabel* l : findChildren<QLabel*>(QStringLiteral("groupCaption"))) {
+        l->setVisible(false);
+    }
+    // Angehängtes Plus und Bauteile in den Gruppen folgen der Pillenhöhe.
+    const int aussen = pillHoehe() + 2;
+    for (QWidget* w : m_nachStellen) { w->setFixedSize(aussen, aussen); }
+    // Die Profilschiene hat zwei Zeilen und behält ihre eigene Höhe.
+    for (QWidget* w : m_gruppenWidgets.keys()) {
+        if (qobject_cast<ProfileRail*>(w)) { continue; }
+        w->setFixedHeight(aussen);
+    }
+    applyRateStyle(m_rateWarn);
+    // Das Plus der Profilschiene trägt seine Höhe im eigenen Stilblatt.
+    for (ProfileRail* r : findChildren<ProfileRail*>()) { r->stufeGewechselt(); }
+    verteileGruppen();
+}
+
+void CommandBar::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    // Ab kGrossAbBreite wachsen die Pillen (große Stufe, mit Beschriftung).
+    setzeGrossModus(width() >= kGrossAbBreite);
+    // Unterhalb der Schwelle zwei Zeilen, ab ihr eine. Die Schwelle ist die
+    // gemessene Konstante. Nur bei einem Wechsel umordnen. (2026-11-26:
+    // nicht mehr die dynamische Mindestbreite -- sonst bricht die Leiste bei
+    // der Breite des Betreibers in vier Zeilen um.)
+    // Betreiber 2026-11-27: "genau wie das Bild von 13:49" -- alle Gruppen in
+    // EINER Reihe, jede mit zwei Pillenzeilen. Kein Umbruch in eine zweite
+    // Reihe mehr; sonst beginnt die zweite Pillenzeile eine Zeile zu tief.
+    const bool zwei = false;
+    if (zwei != m_zweiZeilen) { ordneZeilen(zwei); }
 }
 
 // ── Keine alten Striche (2026-11-21) ─────────────────────────────────
@@ -341,13 +552,10 @@ bool CommandBar::event(QEvent* e)
 void CommandBar::addTrailing(QWidget* w)
 {
     if (!w || !m_row) { return; }
-    // Rechtsbündig: die Dehnung steht schon davor, angehängt wird
-    // dahinter. Die Ausrichtung unten hält das Plus auf einer Linie mit
-    // den Pillen und nicht mit den Versalzeilen darüber.
-    m_row->addWidget(w, 0, Qt::AlignBottom);
-    // Erst jetzt steht fest, dass hinter der letzten Gruppe noch etwas
-    // haengt -- sie braucht also doch eine Dehnung, damit das Plus an
-    // den rechten Rand wandert. Siehe verteileGruppen().
+    // Rechtsbündig: das Plus kommt ans Ende der letzten Zeile. Die
+    // Ausrichtung unten hält es auf einer Linie mit den Pillen und nicht
+    // mit den Versalzeilen darüber. Ordnen übernimmt ordneZeilen().
+    m_nachStellen.append(w);
     verteileGruppen();
 }
 
@@ -358,17 +566,28 @@ CommandBar::Group& CommandBar::addGroup(const QString& caption,
 {
     auto* box = new QVBoxLayout;
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(5);
+    box->setSpacing(kAbstand);
     QLabel* versal = captionLabel(caption, this);
+    versal->setVisible(false);
     box->addWidget(versal, 0, Qt::AlignLeft);
 
     auto* pills = new QHBoxLayout;
     pills->setContentsMargins(0, 0, 0, 0);
     pills->setSpacing(5);
+    // Oben ausgerichtet: eine Gruppe mit einer Pillenreihe beginnt auf der
+    // ersten Linie der Leiste, nicht mittig (Betreiber 2026-11-26).
+    pills->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     box->addLayout(pills);
+    // Die zweite Zeile entsteht erst, wenn eine Pille sie braucht (addPill).
+    // Eine leere Zeile hier hat trotzdem einen Abstand gekostet: die Lücke
+    // zwischen den Reihen (Betreiber 2026-11-27: "diese gehört weg").
+    QHBoxLayout* zweite = nullptr;
+    // Die Zeile setzt ordneZeilen() endgültig; hier nur der Besitz.
     row->addLayout(box);
+    m_boxen.append(box);
 
-    auto* g = new Group{caption, pills, {}, nullptr, versal};
+    auto* g = new Group{caption, pills, {}, nullptr, versal, box};
+    g->row2 = zweite;
     m_groups.append(g);
     return *g;
 }
@@ -393,26 +612,12 @@ namespace {
 // antwortet der Hinweis noch ohne Stylesheet.
 void setzeMindestbreite(QPushButton* b, const QString& label)
 {
+    // Jede Pille gleich breit, egal wie lang ihre Beschriftung ist
+    // (Betreiber 2026-11-26: „jede pille gleiche groesse, egal wie breit der text ist").
+    // Die Breite steht fest; ein zu langer Text wird abgeschnitten, nicht die Pille breiter.
+    Q_UNUSED(label);
     if (!b) { return; }
-    b->ensurePolished();
-
-    // Mit DER Schrift rechnen, die das Stylesheet setzt, nicht mit der
-    // des Widgets: pillStyle() sagt font-size: 11px und font-weight:
-    // 600. b->fontMetrics() antwortet dagegen fuer die geerbte Schrift
-    // und kommt zu klein heraus — der zweite Grund, warum die Pillen
-    // zu schmal blieben.
-    QFont schrift = b->font();
-    schrift.setPixelSize(11);
-    schrift.setWeight(QFont::DemiBold);
-
-    // Und mit DEM Beiwerk, das dasselbe Stylesheet verlangt:
-    // padding 0 11px auf beiden Seiten, dazu 1px Rand. Macht 24 statt
-    // der alten 20. Zwei Punkte Luft obendrauf, damit Kantenglaettung
-    // und Sperrung nicht an der Kante kratzen.
-    const int ausDerSchrift =
-        QFontMetrics(schrift).horizontalAdvance(label) + 24 + 2;
-    const int ausDemStil = b->minimumSizeHint().width();
-    b->setMinimumWidth(qMax(ausDerSchrift, ausDemStil));
+    b->setFixedWidth(CommandBar::pillBreite());
 }
 
 } // namespace
@@ -436,8 +641,23 @@ QPushButton* CommandBar::addPill(Group& g, const QString& label)
     // darf die Anordnung nicht. Wird es zu eng, muss sich etwas
     // anderes ruehren (die Leiste rollt), nicht die Beschriftung.
     setzeMindestbreite(b, label);
+    // Je Gruppe `spalten` Pillen in der ersten Zeile, der Rest in der zweiten
+    // (Betreiber 2026-11-26). Die zweite Zeile entsteht bei Bedarf.
+    QHBoxLayout* ziel = g.row;
+    if (static_cast<int>(g.pills.size()) >= g.spalten) {
+        if (!g.row2 && g.box) {
+            auto* zweite = new QHBoxLayout;
+            zweite->setContentsMargins(0, 0, 0, 0);
+            zweite->setSpacing(kAbstand);
+            // Linksbündig, wie in addGroup(): FT8 steht unter LSB.
+            zweite->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+            static_cast<QBoxLayout*>(g.box)->addLayout(zweite);
+            g.row2 = zweite;
+        }
+        if (g.row2) { ziel = g.row2; }
+    }
     g.pills.append(b);
-    if (g.row) { g.row->addWidget(b); }
+    if (ziel) { ziel->addWidget(b); }
     return b;
 }
 
@@ -476,6 +696,14 @@ void CommandBar::zieheLeereGruppenZurueck()
         for (QPushButton* b : g->pills) {
             if (b) { b->setStyleSheet(leer ? pillStyleGedaempft() : pillStyle()); }
         }
+        // Leere Gruppe ganz weg, nicht nur gedämpft (Betreiber 2026-11-26):
+        // ausgeblendet nimmt sie keinen Platz und keinen Abstand mehr ein.
+        for (QPushButton* b : g->pills) {
+            if (b) { b->setVisible(!leer); }
+        }
+        if (g->overflow) { g->overflow->setVisible(!leer); }
+        if (g->pills.isEmpty() && m_rateLabel) { m_rateLabel->setVisible(!leer); }
+        if (g->caption) { g->caption->setVisible(false); }
         if (g->caption) {
             // Zurueck auf kTextScale, nicht auf einen leeren Stil:
             // captionLabel() setzt die Farbe selbst, und ein leeres
@@ -515,6 +743,7 @@ void CommandBar::buildModeGroup(QHBoxLayout* row)
     };
 
     Group& g = addGroup(QStringLiteral("Mode"), row);
+    g.spalten = 4;   // LSB · USB · CWL · „…“ in einer Zeile (Betreiber 2026-11-26)
     for (int i = 0; i < kVisiblePerGroup && i < m_allModes.size(); ++i) {
         const auto entry = m_allModes.at(i);
         QPushButton* b = addPill(g, entry.first);
@@ -575,7 +804,14 @@ void CommandBar::aktualisiereDigiLampe()
     // Jetzt sagt die Lampe, was der Dekoder tut -- danach richtet
     // sich, was ankommt. Wo die Scheibe steht, sagt die Skala.
     const DSPMode m = m_slice->dspMode();
-    const bool datenmodus = (m == DSPMode::DIGU || m == DSPMode::DIGL);
+    // DIGL ist RTTY (2026-11-30): FT8/FT4/FT2 stellt der Griff immer
+    // auf DIGU, und die RTTY-Pille auf DIGL. Das RTTY-Fenster haengt
+    // an derselben Regel (MainWindow::rebindRttyRadeAvailability).
+    if (m == DSPMode::DIGL) {
+        setActive(*g, QStringLiteral("RTTY"));
+        return;
+    }
+    const bool datenmodus = (m == DSPMode::DIGU);
     QString label;
     if (datenmodus) {
         using DigiFrequenzen::Digimodus;
@@ -583,8 +819,7 @@ void CommandBar::aktualisiereDigiLampe()
             // Der Dekoder hat Vorrang: was er faehrt, bestimmt, was
             // ankommt. Die Frequenz sagt nur, WO man steht, und das
             // sagt die Skala schon.
-            label = (m_digiBetriebsart == Digimodus::Ft4)
-                        ? QStringLiteral("FT4") : QStringLiteral("FT8");
+            label = QLatin1String(DigiFrequenzen::name(m_digiBetriebsart));
         } else {
             // Ohne Dekoder bleibt die alte Auskunft: stehe ich auf
             // einer Anrufstelle? Sie darf NICHT schon bei DIGU
@@ -595,6 +830,8 @@ void CommandBar::aktualisiereDigiLampe()
                 label = QStringLiteral("FT8");
             } else if (DigiFrequenzen::stehtSchonDort(f, Digimodus::Ft4)) {
                 label = QStringLiteral("FT4");
+            } else if (DigiFrequenzen::stehtSchonDort(f, Digimodus::Ft2)) {
+                label = QStringLiteral("FT2");
             }
         }
     }
@@ -614,13 +851,93 @@ void CommandBar::setzeDigiDekoder(bool laeuft,
 
 void CommandBar::buildDigiGroup(QHBoxLayout* row)
 {
+    // Betreiber am 2026-11-24: FT8, FT4 und FT2 stehen UNTER LSB/USB/CWL,
+    // nicht als eigene Gruppe daneben. Die Gruppe „Digi" bleibt als
+    // Buchführung (Lampe, Prüfstand) bestehen; ihr Kasten und ihre
+    // Versalzeile entfallen, nur die Pillenzeile wandert in den
+    // Mode-Kasten.
+    Group* mode = group(QStringLiteral("Mode"));
     Group& g = addGroup(QStringLiteral("Digi"), row);
     for (const auto& eintrag : {
              std::pair{QStringLiteral("FT8"), DigiFrequenzen::Digimodus::Ft8},
-             std::pair{QStringLiteral("FT4"), DigiFrequenzen::Digimodus::Ft4}}) {
+             std::pair{QStringLiteral("FT4"), DigiFrequenzen::Digimodus::Ft4},
+             std::pair{QStringLiteral("FT2"), DigiFrequenzen::Digimodus::Ft2}}) {
         QPushButton* b = addPill(g, eintrag.first);
         connect(b, &QPushButton::clicked, this,
                 [this, modus = eintrag.second]() { emit digiRequested(modus); });
+    }
+    // RTTY daneben (2026-11-30). Betreiber: „FT4, FT8 und RTTY als
+    // Digital zusammenfassen". Dieselbe Pille, dieselbe Zeile; der
+    // Unterschied liegt nur dahinter -- DIGL statt DIGU, das
+    // RTTY-Fenster statt des FT8-Fensters, und keine Anrufstelle:
+    // RTTY hat keine feste, die Skala bleibt, wo sie steht.
+    {
+        QPushButton* b = addPill(g, QStringLiteral("RTTY"));
+        connect(b, &QPushButton::clicked, this,
+                [this]() { emit rttyRequested(); });
+    }
+
+    if (!mode || !mode->box) { return; }
+    auto* modeBox = qobject_cast<QVBoxLayout*>(mode->box);
+    if (!modeBox) { return; }
+    // Zweite Zeile: die Pillen unter die Modusreihe, linksbündig.
+    QLayout* eigenerKasten = g.box;
+    eigenerKasten->removeItem(g.row);
+    row->removeItem(eigenerKasten);
+    m_boxen.removeAll(eigenerKasten);
+    delete g.caption;
+    g.caption = nullptr;
+    g.box = nullptr;
+    delete eigenerKasten;
+    g.row->setParent(nullptr);
+    // Die Digi-Pillen kommen in die ZWEITE Zeile der Betriebsart, nicht in
+    // eine dritte (Betreiber 2026-11-26: zwei Zeilen; die Reihenfolge ist egal).
+    // Die zweite Zeile der Betriebsart entsteht erst hier, wenn sie fehlt
+    // (keine leere Zeile mehr auf Vorrat, Betreiber 2026-11-27).
+    QHBoxLayout* zeile = mode->row2;
+    if (!zeile && mode->box) {
+        zeile = new QHBoxLayout;
+        zeile->setContentsMargins(0, 0, 0, 0);
+        zeile->setSpacing(kAbstand);
+        zeile->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        static_cast<QBoxLayout*>(mode->box)->addLayout(zeile);
+        mode->row2 = zeile;
+    }
+    if (!zeile) { return; }
+    while (QLayoutItem* it = g.row->takeAt(0)) { delete it; }
+    for (QPushButton* b : g.pills) { zeile->addWidget(b); }
+    delete g.row;
+    g.row = zeile;
+}
+
+void CommandBar::setAntennenVerfuegbar(const QStringList& antennen)
+{
+    Group* g = group(QStringLiteral("Ant"));
+    if (!g) { return; }
+    for (QPushButton* b : g->pills) {
+        if (!b) { continue; }
+        const QString name = b->text();
+        if (name != QStringLiteral("ANT3") && name != QStringLiteral("ANT4")) { continue; }
+        const bool da = antennen.isEmpty() || antennen.contains(name);
+        b->setEnabled(da);
+        b->setToolTip(da ? QString() : tr("This radio does not offer %1").arg(name));
+    }
+}
+
+void CommandBar::buildAntennaGroup(QHBoxLayout* row)
+{
+    // Betreiber am 2026-11-24: ANT1 · ANT2 · ANT3 · ANT4 an der Stelle,
+    // die FT8/FT4/FT2 freigemacht haben. Ein Druck schaltet RX und TX der
+    // aktiven Scheibe auf diese Antenne (wie das Aufklappfeld im RX-Panel).
+    Group& g = addGroup(QStringLiteral("Ant"), row);
+    for (int i = 1; i <= 4; ++i) {
+        const QString name = QStringLiteral("ANT%1").arg(i);
+        QPushButton* b = addPill(g, name);
+        connect(b, &QPushButton::clicked, this, [this, name]() {
+            if (!m_slice) { return; }
+            m_slice->setRxAntenna(name);
+            m_slice->setTxAntenna(name);
+        });
     }
 }
 
@@ -634,12 +951,13 @@ void CommandBar::buildBandGroup(QHBoxLayout* row)
     // genannt hat, dann der Rest. Was vorne steht, ist ohne Umweg
     // erreichbar; alles Weitere liegt hinter dem "…".
     m_allBands = {
-        {QStringLiteral("40m"),  Band::Band40m},
-        {QStringLiteral("20m"),  Band::Band20m},
-        {QStringLiteral("15m"),  Band::Band15m},
+        // Vorne 160 · 80 · 60 · 40 (Betreiber 2026-11-21), dann der Rest.
         {QStringLiteral("160m"), Band::Band160m},
         {QStringLiteral("80m"),  Band::Band80m},
         {QStringLiteral("60m"),  Band::Band60m},
+        {QStringLiteral("40m"),  Band::Band40m},
+        {QStringLiteral("20m"),  Band::Band20m},
+        {QStringLiteral("15m"),  Band::Band15m},
         {QStringLiteral("30m"),  Band::Band30m},
         {QStringLiteral("10m"),  Band::Band10m},
         {QStringLiteral("6m"),   Band::Band6m},
@@ -650,7 +968,13 @@ void CommandBar::buildBandGroup(QHBoxLayout* row)
     };
 
     Group& g = addGroup(QStringLiteral("Band"), row);
-    for (int i = 0; i < kVisiblePerGroup && i < m_allBands.size(); ++i) {
+    g.spalten = 3;   // oben drei Bänder, darunter der Rest (Betreiber 2026-11-26)
+    // Zweite Pillenzeile unter den ersten vier Baendern (2026-11-21).
+    QHBoxLayout* zweite = g.row2;
+    g.row2 = zweite;
+    // Vier Bänder vorne (160 · 80 · 60 · 40, Betreiber 2026-11-21), die
+    // übrigen im „…".
+    for (int i = 0; i < kVisibleBand && i < m_allBands.size(); ++i) {
         const auto entry = m_allBands.at(i);
         QPushButton* b = addPill(g, entry.first);
         b->setProperty("bandValue", static_cast<int>(entry.second));
@@ -676,6 +1000,9 @@ void CommandBar::buildStepGroup(QHBoxLayout* row)
     };
 
     Group& g = addGroup(QStringLiteral("Step"), row);
+    // Zweizeilig (Betreiber 2026-11-24: die Schrittweite braucht man
+    // selten): 10 Hz · 100 Hz oben, 1 kHz · „…" darunter -- halb so breit.
+    // addPill legt die zweite Zeile selbst an, sobald die dritte Pille kommt.
     for (int i = 0; i < kVisiblePerGroup && i < m_allSteps.size(); ++i) {
         const auto entry = m_allSteps.at(i);
         QPushButton* b = addPill(g, entry.first);
@@ -694,11 +1021,13 @@ template <typename Entry, typename Apply>
 void CommandBar::addOverflow(Group& g, const QVector<Entry>& all, Apply apply)
 {
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("Show all %1").arg(all.size()));
     g.overflow = more;
-    if (g.row) { g.row->addWidget(more); }
+    // „…“ in die erste Zeile, solange dort Platz ist; sonst in die zweite.
+    if (g.row) { ((static_cast<int>(g.pills.size()) < g.spalten || !g.row2) ? g.row : g.row2)->addWidget(more); }
 
     connect(more, &QPushButton::clicked, this, [this, all, apply]() {
         // Am Fenster, nicht an der Leiste: die Leiste (oder ihr Elternteil)
@@ -739,6 +1068,8 @@ void CommandBar::attach(SliceModel* slice)
                        this, [this](int, int) { pullFromModel(); });
     m_links << connect(slice, &SliceModel::activeNrChanged,
                        this, [this](NrSlot) { pullFromModel(); });
+    m_links << connect(slice, &SliceModel::rxAntennaChanged,
+                       this, [this](const QString&) { pullFromModel(); });
     m_links << connect(slice, &SliceModel::bandChanged,
                        this, [this](Longpath::Band) { pullFromModel(); });
     // Die Digi-Lampe haengt an der genauen Frequenz, nicht nur am
@@ -789,12 +1120,14 @@ void CommandBar::buildFilterGroup(QHBoxLayout* row)
     }
 
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("All widths for this mode -- and one of "
                                     "your own to type in."));
     g.overflow = more;
-    if (g.row) { g.row->addWidget(more); }
+    // „…“ in die erste Zeile, solange dort Platz ist; sonst in die zweite.
+    if (g.row) { ((static_cast<int>(g.pills.size()) < g.spalten || !g.row2) ? g.row : g.row2)->addWidget(more); }
 
     connect(more, &QPushButton::clicked, this, [this]() {
         if (!m_slice) { return; }
@@ -1071,11 +1404,13 @@ void CommandBar::buildNrGroup(QHBoxLayout* row)
     // Fassung ändert sie zur Laufzeit (setNrFlexModus). Sonst gleicher
     // Aufbau wie addOverflow().
     auto* more = new QPushButton(QStringLiteral("…"), this);
+    more->setFixedWidth(CommandBar::pillBreite());   // gleiche Breite wie jede Pille (2026-11-26)
     more->setStyleSheet(pillStyle());
     more->setCursor(Qt::PointingHandCursor);
     more->setToolTip(tr("Show all %1").arg(m_allNr.size()));
     g.overflow = more;
-    if (g.row) { g.row->addWidget(more); }
+    // „…“ in die erste Zeile, solange dort Platz ist; sonst in die zweite.
+    if (g.row) { ((static_cast<int>(g.pills.size()) < g.spalten || !g.row2) ? g.row : g.row2)->addWidget(more); }
     connect(more, &QPushButton::clicked, this, [this]() {
         ScopedChildWidget<QMenu> menuOwner(window());   // am Fenster, siehe addOverflow()
         QMenu& m = *menuOwner.get();
@@ -1175,12 +1510,14 @@ void CommandBar::applyRateStyle(bool warn)
         "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
         "               stop:0 %1, stop:1 %2);"
         "  border: 1px solid %3; border-radius: %5px;"
-        "  color: %4; font-size: 11px; font-weight: 600;"
-        "  padding: 0 11px; min-height: %6px; max-height: %6px;"
+        "  color: %4; font-size: %7px; font-weight: 600;"
+        "  padding: 0 %8px; min-height: %6px; max-height: %6px;"
         "}")
         .arg(top, bot, border, text)
         .arg(kPillRadius)
-        .arg(kPillHeight));
+        .arg(pillHoehe())
+        .arg(pillSchrift())
+        .arg(pillPolster()));
 }
 
 namespace {
@@ -1266,10 +1603,15 @@ void CommandBar::pushModeToModel(DSPMode m)
     // und welches Fenster, weiss das Hauptfenster
     // (MainWindow::aufDigiStellen) -- die Leiste kennt weder Baender
     // noch Applets.
-    const bool digimodus = (m == DSPMode::DIGU || m == DSPMode::DIGL);
+    //
+    // DIGL ist seit dem 2026-11-30 ein Druck auf RTTY: bis dahin warf
+    // aufDigiStellen() die Scheibe sofort auf DIGU zurueck, und RTTY --
+    // das nur in DIGL lebt -- war von der Leiste aus nicht zu erreichen.
+    const bool digimodus = (m == DSPMode::DIGU);
 
     if (m_slice) { m_slice->setDspMode(m); }
     if (digimodus) { emit digimodusGewaehlt(); }
+    if (m == DSPMode::DIGL) { emit rttyRequested(); }
     // Nicht selbst umschalten: das Modell meldet die Änderung zurück,
     // und wenn es sie ablehnt, soll die Leiste den alten Zustand
     // zeigen und nicht den gewünschten. Ein Knopf, der immer angeht,
@@ -1345,6 +1687,10 @@ void CommandBar::pullFromModel()
             }
             setActive(*g, label);
         }
+    }
+
+    if (Group* g = group(QStringLiteral("Ant"))) {
+        setActive(*g, m_slice->rxAntenna());
     }
 
     // ── Digital leuchtet, wenn es WIRKLICH laeuft ───────────────────

@@ -618,7 +618,8 @@ const WfGradientStop* wfSchemeStops(WfColorScheme scheme, int& count)
 SpectrumWidget::SpectrumWidget(QWidget* parent)
     : SpectrumBaseClass(parent)
 {
-    setMinimumSize(400, 200);
+    // Kleiner ziehbar (Betreiber 2026-11-26): vorher 400 x 200 Mindestgröße.
+    setMinimumSize(160, 60);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(false);
 
@@ -2566,6 +2567,7 @@ void SpectrumWidget::setPassbandMagnifier(int modus)
     m_overlayDynamicDirty = true;
 #endif
     update();
+    emit passbandMagnifierChanged(m_lupenModus != 0);
 }
 
 void SpectrumWidget::setHeatmapEnabled(bool on)
@@ -4002,6 +4004,9 @@ void SpectrumWidget::setBandEdgeColor(const QColor& c)
 void SpectrumWidget::setKiwiDisplaySource(bool kiwi)
 {
     if (m_kiwiDisplaySource == kiwi) { return; }
+    // An der Flex waere "aus" kein Umschalten, sondern ein stehender
+    // Panadapter (Betreiber 2026-10-29 und wieder 2026-11-27).
+    if (!kiwi && m_fremdbildVomGeraet) { return; }
     m_kiwiDisplaySource = kiwi;
 
     // Beim Wechsel wird der Wasserfall geleert. Sonst stuenden im Bild
@@ -4019,8 +4024,23 @@ void SpectrumWidget::setKiwiDisplaySource(bool kiwi)
     if (!m_persistKey.isEmpty()) {
         AppSettings::instance().setValue(
             m_persistKey + QStringLiteral("_KiwiDisplay"),
-            kiwi ? QStringLiteral("True") : QStringLiteral("False"));
+            kiwi && !m_fremdbildVomGeraet ? QStringLiteral("True")
+                                          : QStringLiteral("False"));
     }
+}
+
+void SpectrumWidget::setFremdbildVomGeraet(bool vomGeraet)
+{
+    if (m_fremdbildVomGeraet == vomGeraet) { return; }
+    m_fremdbildVomGeraet = vomGeraet;
+    // Ein frueher gemerktes "True" braechte beim naechsten Start die
+    // KIWI-Pille zurueck, obwohl nie ein KiwiSDR gewaehlt war.
+    if (vomGeraet && !m_persistKey.isEmpty()) {
+        AppSettings::instance().setValue(
+            m_persistKey + QStringLiteral("_KiwiDisplay"),
+            QStringLiteral("False"));
+    }
+    emit fremdbildVomGeraetChanged(vomGeraet);
 }
 
 void SpectrumWidget::updateKiwiSpectrumDbm(const QVector<float>& binsDbm,
@@ -7868,6 +7888,14 @@ void SpectrumWidget::zeigeFremdeWasserfallzeile(const QVector<float>& intensitae
     // Betreiber darf zoomen.
     const int breite = m_waterfall.width();
     if (breite <= 0) { return; }
+    // Das eingestellte Tempo gilt auch hier (Betreiber 2026-11-25: "alle
+    // Wasserfaelle laufen zu schnell"): sonst liefe der Flex-Wasserfall mit
+    // jeder Kachel, und die Zeitskala daneben (Zeilenabstand) stimmte nicht.
+    if (m_fremdeZeilenGebremst
+        && jetzt - m_fremdeZeileGeschriebenMs < m_wfUpdatePeriodMs - 5) {
+        return;
+    }
+    m_fremdeZeileGeschriebenMs = jetzt;
     const int h = m_waterfall.height();
     m_wfWriteRow = (m_wfWriteRow - 1 + h) % h;
 #ifdef LONGPATH_GPU_SPECTRUM
@@ -13428,6 +13456,18 @@ void SpectrumWidget::leaveEvent(QEvent* event)
 
 void SpectrumWidget::wheelEvent(QWheelEvent* event)
 {
+    // Diagnose (2026-11-22): welche Radereignisse ein Logitech schickt.
+    // Nur die ersten zwanzig, nur zum Lesen, ohne Wirkung auf die Frequenz.
+    static int diagZaehler = 0;
+    if (diagZaehler++ < 20) {
+        qCInfo(lcSpectrum).nospace()
+            << "Mausrad: winkel=(" << event->angleDelta().x() << "," << event->angleDelta().y()
+            << ") pixel=(" << event->pixelDelta().x() << "," << event->pixelDelta().y()
+            << ") invertiert=" << event->inverted()
+            << " quelle=" << static_cast<int>(event->source())
+            << " phase=" << static_cast<int>(event->phase())
+            << " modifikatoren=" << static_cast<int>(event->modifiers());
+    }
     // MW0LGE before all, handle the notch size change
     //   [original inline comment from console.cs:31140]
     // From Thetis console.cs:31133-31145 [v2.10.3.15] — the wheel resizes
@@ -13564,7 +13604,11 @@ double SpectrumWidget::snapTuneHz(double freqHz, int stepHz, int numSteps)
 int SpectrumWidget::wheelStepsFor(QWheelEvent* ev)
 {
     int steps = 0;
-    if (!ev->pixelDelta().isNull()) {
+    // Nur ein Trackpad hat Phasen. Ein Mausrad (auch Logitech) schickt
+    // zusaetzlich ein kleines pixelDelta (2 px je Raste), das sonst den
+    // Trackpad-Weg mit 15 px je Schritt nahm -- dort kam nie ein Schritt
+    // heraus. Ohne Phase: Raststufen (angleDelta), wie bei jeder Maus.
+    if (!ev->pixelDelta().isNull() && ev->phase() != Qt::NoScrollPhase) {
         if (ev->phase() == Qt::ScrollMomentum) { return 0; }
         if (qAbs(ev->pixelDelta().x()) > qAbs(ev->pixelDelta().y())) { return 0; }
         m_wheelPixelAccum += ev->pixelDelta().y();

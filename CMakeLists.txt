@@ -553,6 +553,7 @@ set(CORE_SOURCES
     src/core/AcomConnection.cpp
     src/core/CwDecoder.cpp
     src/core/DigiFrequenzen.cpp
+    src/core/RttyMakros.cpp
     src/core/Ft8Decoder.cpp
     src/core/Ft8Rufzeichen.cpp
     src/core/Ft8Subtract.cpp
@@ -638,7 +639,9 @@ set(CORE_SOURCES
     src/core/KiwiSdrCredentialStore.cpp
     src/core/KiwiSdrManager.cpp
     src/core/KiwiOwnSignal.cpp
+    src/core/KiwiGroup.cpp
     src/core/KiwiRecording.cpp
+    src/core/KiwiReplayBuffer.cpp
     src/core/ReceivePresentationSync.cpp
     src/core/WdspEngine.cpp
     src/core/RxChannel.cpp
@@ -909,6 +912,7 @@ set(GUI_SOURCES
     src/gui/PsaIndicatorWidget.h
     src/gui/PsForm.cpp
     src/gui/TitleBar.cpp
+    src/gui/DeviceTemperatureFeed.cpp
     src/gui/RelayBar.cpp
     src/gui/WaterfallHistoryBuffer.cpp
     src/gui/WaterfallHistoryBuffer.h
@@ -1011,6 +1015,7 @@ set(GUI_SOURCES
     src/gui/widgets/MetricLabel.cpp
     src/gui/widgets/MetricLabel.h
     src/gui/widgets/SystemTile.cpp
+    src/gui/widgets/DeviceTemperatureStrip.cpp
     src/gui/chrome/ChromeFoldPlan.cpp
     src/gui/chrome/ChromeBarController.cpp
     src/gui/chrome/ChromeBarItems.cpp
@@ -1065,6 +1070,7 @@ set(GUI_SOURCES
     src/asr/WhisperServerLauncher.cpp
     src/gui/MainWindow_KiwiSdr.cpp
     src/gui/MainWindow_KiwiOwnSignal.cpp
+    src/gui/MainWindow_KiwiGroup.cpp
     # Flex-Treiber Stufe 2: Ton und Bild einer FlexRadio-Maschine
     src/gui/MainWindow_Flex.cpp
     src/gui/MainWindow_Asr.cpp
@@ -1076,6 +1082,11 @@ set(GUI_SOURCES
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
     src/gui/KiwiPublicReceiverPicker.cpp
+    src/gui/widgets/KiwiWorldMap.cpp
+    src/gui/widgets/KiwiLostOverlay.cpp
+    src/gui/KiwiHearingDialog.cpp
+    src/gui/widgets/KiwiWorldCoast.cpp
+    src/gui/widgets/KiwiWorldBorders.cpp
     src/gui/LanScanDialog.cpp
     src/gui/LanScanDialog.h
     src/gui/PgxlSaveRebootDialog.cpp
@@ -1529,6 +1540,7 @@ add_custom_command(TARGET Longpath POST_BUILD
             "${CMAKE_SOURCE_DIR}/resources/themes/flach.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/tief.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/moos.json"
+            "${CMAKE_SOURCE_DIR}/resources/themes/blau-gold.json"
             "${_longpath_theme_dest}/"
     COMMENT "Paletten mitliefern")
 if(LONGPATH_LTO_AVAILABLE)
@@ -2448,6 +2460,10 @@ endif()
 # EXCLUDE_FROM_ALL: sie wird nicht mitgebaut und nicht ausgeliefert.
 #   cmake --build build --target tci_probe
 #   ./build/tci_probe ws://127.0.0.1:40001 12
+# Live-Messung der Mithoerer-Verbindung (2026-11-25), siehe tools/kiwi_live_probe.cpp.
+add_executable(kiwi_live_probe EXCLUDE_FROM_ALL tools/kiwi_live_probe.cpp)
+target_link_libraries(kiwi_live_probe PRIVATE LongpathObjs Qt6::Core)
+target_include_directories(kiwi_live_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(tci_probe EXCLUDE_FROM_ALL tools/tci_probe.cpp)
 target_link_libraries(tci_probe PRIVATE Qt6::Core Qt6::WebSockets)
 

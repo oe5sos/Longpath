@@ -16,8 +16,10 @@
 #include "ui/MainWindow.h"
 #include "ui/PanelContainerWidget.h"
 #include "ui/StyleKit.h"
+#include "ui/UnifiedLogWidget.h"
 #include "../gui/WindowPlacementBruecke.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
@@ -622,6 +624,39 @@ bool ContestFenster::istOffen() const
 QWidget* ContestFenster::fenster() const
 {
     return m_innen->fenster;
+}
+
+namespace {
+
+// Die Eingabezeile des Logbuchs. Meist ein Kind des Logbuch-Fensters; als
+// Panel in Longpaths Combined-Feld (panelFuerFremdesGehaeuse) haengt sie
+// aber woanders -- dann ueber alle Widgets der Anwendung.
+Contestprogramm::UnifiedLogWidget* eingabezeile(QWidget* logbuch)
+{
+    if (!logbuch) { return nullptr; }
+    if (auto* z = logbuch->findChild<Contestprogramm::UnifiedLogWidget*>()) { return z; }
+    for (QWidget* w : QApplication::allWidgets()) {
+        if (auto* z = qobject_cast<Contestprogramm::UnifiedLogWidget*>(w)) { return z; }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool ContestFenster::setzeRufzeichen(const QString& call)
+{
+    if (!istOffen() || call.trimmed().isEmpty()) { return false; }
+    Contestprogramm::UnifiedLogWidget* z = eingabezeile(m_innen->fenster);
+    if (!z) { return false; }
+    z->setCallsign(call.trimmed().toUpper());
+    return true;
+}
+
+QString ContestFenster::rufzeichen() const
+{
+    Contestprogramm::UnifiedLogWidget* z =
+        istOffen() ? eingabezeile(m_innen->fenster) : nullptr;
+    return z ? z->callsign() : QString();
 }
 
 } // namespace Longpath

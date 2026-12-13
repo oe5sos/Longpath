@@ -498,6 +498,8 @@ private:
     // Lazy-created on first right-click of [CFC] or first call to
     // requestOpenCfcDialog().  Lives until applet (parent window) is destroyed.
     TxCfcDialog* m_cfcDialog  = nullptr;
+    /// Flex: der Knopf „2-Tone“ zeigt, was RadioModel zum Zweiton sagt.
+    void zeigeFlexZweiton();
     // 5. MOX
     QPushButton* m_moxBtn     = nullptr;
     // 6. TUNE

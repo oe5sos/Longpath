@@ -1213,7 +1213,9 @@ void TxApplet::wireControls()
         if (m_updatingFromModel) { return; }
         if (!m_model) { return; }
         m_model->setTune(on);
-        if (on) {
+        // Nach dem Knopf fragen, nicht nach dem Klick: eine Abweisung
+        // hat ihn eben wieder geloest.
+        if (m_tuneBtn->isChecked()) {
             m_tuneBtn->setText(QStringLiteral("TUNING..."));
         } else {
             m_tuneBtn->setText(QStringLiteral("TUNE"));
@@ -1585,9 +1587,20 @@ void TxApplet::wireControls()
     // toggled → TwoToneController::setActive.  Echo-guarded.
     connect(m_twoToneBtn, &QPushButton::toggled, this, [this](bool on) {
         if (m_updatingFromModel) { return; }
+        // An der Flex gibt es WDSPs Zweiton nicht; die Maschine bringt
+        // ihren eigenen mit.
+        if (m_model && m_model->istFlexVerbunden()) {
+            m_model->flexZweitonSenden(on);
+            zeigeFlexZweiton();
+            return;
+        }
         if (!m_twoToneCtrl) { return; }
         m_twoToneCtrl->setActive(on);
     });
+    if (m_model) {
+        connect(m_model, &RadioModel::flexZweitonStandGeaendert,
+                this, &TxApplet::zeigeFlexZweiton);
+    }
 
     // ── Phase 3M-4 Task 13: PS-A button wiring ───────────────────────────────
     // Source-first port of Thetis chkFWCATUBypass:
@@ -2307,6 +2320,13 @@ void TxApplet::setTwoToneController(TwoToneController* controller)
         m_twoToneBtn->setChecked(m_twoToneCtrl->isActive());
         m_updatingFromModel = false;
     }
+}
+
+void TxApplet::zeigeFlexZweiton()
+{
+    if (!m_twoToneBtn || !m_model) { return; }
+    const QSignalBlocker block(m_twoToneBtn);
+    m_twoToneBtn->setChecked(m_model->flexZweitonKnopfAn());
 }
 
 // ---------------------------------------------------------------------------

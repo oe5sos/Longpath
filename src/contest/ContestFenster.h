@@ -146,6 +146,19 @@ public:
 
     bool istOffen() const;
 
+    // ── Ein Rufzeichen von aussen in die Eingabezeile (2026-12-01) ──
+    //
+    // Betreiber: „Rufzeichen per Klick im Dekodertext ins Log bzw. in die
+    // Eingabezeile, Anbindung ans Contestprogramm ueber den vorhandenen
+    // Weg". Der Weg ist die oeffentliche Seite der Eingabezeile des
+    // Contestprogramms (UnifiedLogWidget::setCallsign) -- dieselbe, die
+    // sein eigener Bandmap-Klick benutzt. Am Contestprogramm aendert sich
+    // nichts. Geloggt wird dort weiter mit dessen eigener Taste.
+    // false, wenn das Logbuch nicht offen ist oder keine Eingabezeile hat.
+    bool setzeRufzeichen(const QString& call);
+    // Was in der Eingabezeile steht (fuer den Pruefstand); leer ohne Logbuch.
+    QString rufzeichen() const;
+
     /// Der Startcheck des Logbuchs („bereit?"). Sein Menue gibt es in
     /// Longpath nicht. false, wenn das Logbuch nicht offen ist.
     bool zeigeStartcheck();

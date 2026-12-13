@@ -72,6 +72,10 @@ public:
     // mit ⌘). Leer, wenn keine belegt ist.
     QString keyTextFor(const QString& id) const;
 
+    // Das RTTY-Fenster, wenn die F-Tasten gerade RTTY senden sollen:
+    // aktive Scheibe in DIGL und das Fenster sichtbar. Sonst null.
+    class RttyDecoderApplet* rttyFenster() const;
+
 private:
     RadioModel* model() const;
     MoxController* mox() const;

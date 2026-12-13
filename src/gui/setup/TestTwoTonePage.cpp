@@ -211,7 +211,7 @@ void TestTwoTonePage::buildUi()
             "Sends 'transmit set tune_mode=two_tone'. The radio generates the "
             "two tones itself — Longpath's own generator has no target on a "
             "FlexRadio. This only arms it: press TUNE to put it on the air."));
-        m_flexTwoToneCheck->setChecked(model()->flexZweitonAktiv());
+        m_flexTwoToneCheck->setChecked(model()->flexZweitonGestellt());
         connect(m_flexTwoToneCheck, &QCheckBox::toggled, this, [this](bool on) {
             if (model()) { model()->flexZweitonModus(on); }
         });
@@ -228,11 +228,14 @@ void TestTwoTonePage::buildUi()
             vlay->addLayout(col);
         }
 
-        connect(model(), &RadioModel::flexZweitonGeaendert, this,
-                [this](bool aktiv) {
+        // Der Haken zeigt den gestellten Modus, nicht ob gerade
+        // gesendet wird: die Maschine behaelt `two_tone` ueber TUNE aus
+        // hinaus (2026-11-29).
+        connect(model(), &RadioModel::flexZweitonStandGeaendert, this,
+                [this]() {
             if (!m_flexTwoToneCheck) { return; }
             const QSignalBlocker block(m_flexTwoToneCheck);
-            m_flexTwoToneCheck->setChecked(aktiv || model()->flexZweitonAktiv());
+            m_flexTwoToneCheck->setChecked(model()->flexZweitonGestellt());
         });
     }
 }

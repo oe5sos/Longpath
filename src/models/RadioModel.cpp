@@ -45,6 +45,9 @@
 //                 alone; the rate is saved per slice and radio, and a Setup
 //                 rate change saves it on the slice -- as upstream NereusSDR
 //                 419dd88c4 / dd800ce9b / 89e41cd91 (J.J. Boyd, KG4VCF).
+//   2026-11-29 — Flex NR log line no longer claims Longpath computes the
+//                 NR when it is simply off. Martin Fischer, AI-assisted via
+//                 Anthropic Claude Code.
 //                 Martin Fischer (OE5SOS), AI-assisted via Anthropic Claude
 //                 Code.
 // =================================================================
@@ -6578,9 +6581,14 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                         m_radeRxInterleaved48k[
                             static_cast<size_t>(2 * i + 1)] = r[i];
                     }
-                    m_audioEngine->rxBlockReady(
-                        sliceId, m_radeRxInterleaved48k.data(),
-                        frames48k);
+                    // Dieser Lambda laeuft im Oberflaechen-Thread.
+                    m_audioEngine->submitRxBlock(
+                        sliceId,
+                        QByteArray(reinterpret_cast<const char*>(
+                                       m_radeRxInterleaved48k.data()),
+                                   static_cast<qsizetype>(frames48k) * 2
+                                       * static_cast<qsizetype>(sizeof(float))),
+                        /*opportunisticOnly=*/false);
                 });
     }
 
@@ -7699,6 +7707,8 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             }
             m_flexTuneAn = false;
             m_flexTuneZweiton = false;
+            m_flexZweitonVomKnopf = false;
+            emit flexZweitonStandGeaendert();
             setConnectionState(ConnectionState::Disconnected);
         });
 
@@ -7757,6 +7767,18 @@ void RadioModel::stelleFt8SenderBereit()
     // die Sendepumpe die Proben direkt aus dieser Quelle.
     if (m_compositeMicRouter) {
         m_compositeMicRouter->setFt8Source(m_ft8TxSource.get());
+    }
+}
+
+void RadioModel::stelleRttySenderBereit()
+{
+    if (!m_rttyTxSource) {
+        m_rttyTxSource = std::make_unique<RttyTxSource>(48000);
+    }
+    // Wie beim FT8-Sender: am Router nur, wenn es ihn gibt. An der
+    // Flex holt die Sendepumpe die Proben direkt aus der Quelle.
+    if (m_compositeMicRouter) {
+        m_compositeMicRouter->setRttySource(m_rttyTxSource.get());
     }
 }
 
@@ -8150,8 +8172,9 @@ void RadioModel::sendeFlexNrVerfahren(NrSlot steckplatz)
             QStringLiteral("NR %1 aus").arg(k));
     }
     if (gewaehlt.isEmpty()) {
-        qCInfo(lcConnection) << "Flex: dieses Verfahren fuehrt die Maschine "
-                                "nicht — Longpath rechnet es selbst";
+        // Auch bei „NR aus" — darum sagt die Zeile nichts darueber,
+        // ob Longpath rechnet; das tut „Rechner-NR" (AudioEngine).
+        qCInfo(lcConnection) << "Flex: Rauschminderung der Maschine aus";
         return;
     }
     schickeFlexScheibenbefehl(
@@ -8553,6 +8576,17 @@ bool RadioModel::flexAbstimmen(bool an)
 
     m_flexConnection->sendCommand(FlexCommandWire::tuneCommand(an));
     qCInfo(lcConnection) << "Flex: Abstimmtraeger" << (an ? "an" : "aus");
+    // Hier laeuft jedes Ende durch, das wir selbst ausloesen — TUNE-
+    // Knopf wie SWR-Riegel. Erst der Traeger weg, dann der Modus.
+    if (!an && m_flexZweitonVomKnopf) {
+        m_flexZweitonVomKnopf = false;
+        flexZweitonModus(false);
+        // Der Riegel loest nur den Traeger; TUNE und MOX muessen mit.
+        // Kommt der Aufruf aus setTune(false), steht das Zeichen
+        // schon auf aus.
+        if (m_transmitModel.isTune()) { setTune(false); }
+        emit flexZweitonStandGeaendert();
+    }
     return true;
 }
 
@@ -8708,6 +8742,8 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
     // bei `apd`.
     if (object == QLatin1String("transmit")) {
         const bool vorher = flexZweitonAktiv();
+        const bool traegerWar  = m_flexTuneAn;
+        const bool zweitonWar  = m_flexTuneZweiton;
         if (kv.contains(QStringLiteral("tune"))) {
             m_flexTuneAn = kv.value(QStringLiteral("tune")) == QLatin1String("1");
         }
@@ -8721,6 +8757,17 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
                                  << "(tune" << m_flexTuneAn
                                  << ", two_tone" << m_flexTuneZweiton << ")";
             emit flexZweitonGeaendert(flexZweitonAktiv());
+        }
+        // Die Maschine hat den Traeger selbst beendet (Frontplatte,
+        // Verriegelung, Zeitgrenze): auch bei uns TUNE loesen und den
+        // vom Knopf gestellten Modus zuruecknehmen.
+        if (m_flexZweitonVomKnopf && traegerWar && !m_flexTuneAn) {
+            qCInfo(lcConnection) << "Flex-Zweiton: die Maschine hat den "
+                                    "Traeger beendet";
+            flexZweitonSenden(false);
+        } else if (traegerWar != m_flexTuneAn
+                   || zweitonWar != m_flexTuneZweiton) {
+            emit flexZweitonStandGeaendert();
         }
     }
 
@@ -8810,6 +8857,52 @@ bool RadioModel::flexZweitonModus(bool an)
     // Modus steht, gesendet wird erst mit dem Abstimmtraeger.
     qCInfo(lcConnection) << "Flex-Zweiton:" << (an ? "two_tone" : "single_tone")
                          << "gestellt — TUNE loest ihn aus, nicht dieser Befehl";
+    return true;
+}
+
+bool RadioModel::flexZweitonSenden(bool an)
+{
+    if (!istFlexVerbunden()) { return false; }
+
+    if (!an) {
+        // Aufhoeren geht immer. Erst die Marke weg, damit der Weg
+        // ueber `flexAbstimmen(false)` nicht ein zweites Mal aufraeumt;
+        // dann der Traeger, danach der Modus.
+        m_flexZweitonVomKnopf = false;
+        setTune(false);
+        // Auch ohne eigenes TUNE (an der Maschine begonnen).
+        flexAbstimmen(false);
+        flexZweitonModus(false);
+        emit flexZweitonStandGeaendert();
+        return true;
+    }
+
+    // Nur aus dem Empfang heraus: waehrend MOX laege sonst der Traeger
+    // ueber der Sprache, waehrend TUNE wuerde mitten in der Sendung
+    // umgeschaltet.
+    if (m_isTuning || m_transmitModel.isTune() || m_flexSendetGerade
+        || (m_moxController && m_moxController->isMox())) {
+        qCWarning(lcConnection)
+            << "Flex-Zweiton: nicht begonnen — es wird schon gesendet";
+        emit flexNichtGetastet(
+            tr("stop transmitting before starting the two-tone test"));
+        return false;
+    }
+
+    m_flexZweitonVomKnopf = true;
+    flexZweitonModus(true);
+    setTune(true);
+    // Abgewiesen (Verriegelung, Transverter, Bandplan, Riegel): dann
+    // ist TUNE schon wieder aus, und der Modus geht mit zurueck.
+    if (!m_transmitModel.isTune()) {
+        if (m_flexZweitonVomKnopf) {
+            m_flexZweitonVomKnopf = false;
+            flexZweitonModus(false);
+        }
+        emit flexZweitonStandGeaendert();
+        return false;
+    }
+    emit flexZweitonStandGeaendert();
     return true;
 }
 
@@ -9417,7 +9510,14 @@ void RadioModel::startFlexStreams()
                 // zurueck (siehe `FlexAbstimmRegler`). Der Riegel
                 // oben hat Vorrang: liegt die Stehwelle daneben, ist
                 // der Traeger ohnehin schon geloest.
-                if (fwdW && m_flexAbstimmtGerade) {
+                // Beim Zweiton liegt die gemessene Leistung unter der
+                // des einen Tons. Herunterregeln darf er weiter; daraus
+                // nach oben lernen nicht (2026-11-29).
+                const bool zweiton =
+                    m_flexZweitonVomKnopf || m_flexTuneZweiton;
+                if (fwdW && m_flexAbstimmtGerade
+                    && (!zweiton
+                        || *fwdW > m_flexAbstimmRegler.zielWatt())) {
                     const auto neuProzent = m_flexAbstimmRegler.messung(
                         m_flexAbstimmBand, m_flexAbstimmProzent, *fwdW);
                     if (neuProzent && *neuProzent != m_flexAbstimmProzent) {
@@ -9456,6 +9556,34 @@ void RadioModel::startFlexStreams()
                         << " W vorwaerts, "
                         << (refW ? *refW : 0.0) << " W rueckwaerts";
                 }
+            }
+
+            // ── Temperatur der Endstufe (2026-11-18) ────────────────
+            //
+            // Betreiber: „temperaturanzeige von den geräten wäre auch
+            // im bereich des logo longpath oben interessant".
+            //
+            // `PATEMP` lag seit dem ersten Tag im Messwertstrom und
+            // stand nur als Rohwert in der Protokollzeile, weil der
+            // Teiler nicht belegt war. Das ist er jetzt
+            // (`FlexVita::meterScaled`, degC). Der Wert geht denselben
+            // Weg wie bei der Hermes Lite: in `RadioStatus`, und von
+            // dort lesen ihn Kopf, Fussleiste und Diagnoseseite.
+            //
+            // Nur die Maschine selbst: eine angeschlossene Endstufe
+            // meldet unter der Quelle AMP ebenfalls Temperaturen, und
+            // die gehoeren nicht in dieses Feld
+            // (From AetherSDR MeterModel.cpp:163 [@d58e2b8a] —
+            // `def.source != "AMP" && def.name == "PATEMP"`).
+            for (const auto& s : w) {
+                const auto def = m_flexMesswertNamen.value(s.index);
+                if (def.first != QLatin1String("PATEMP")) { continue; }
+                if (m_flexMesswertQuellen.value(s.index)
+                        .startsWith(QLatin1String("AMP"))) { continue; }
+                if (const auto grad = FlexVita::meterScaled(s.raw, def.second)) {
+                    m_radioStatus.setPaTemperature(*grad);
+                }
+                break;
             }
 
             // Hoechstens alle fuenf Sekunden eine Zeile: die Maschine
@@ -9772,6 +9900,17 @@ void RadioModel::setFlexSliceAntenna(const QString& antenna, bool senden)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) { return; }
     if (m_flexSliceId.isEmpty()) { return; }
+    // Nur Antennen, die das Geraet fuehrt (2026-11-26). Die Liste kommt
+    // aus der APD-Messung der Maschine: ein FLEX-8400 hat kein ANT3/ANT4
+    // und lehnt sie mit 0x50000004 ab. Die Befehlsleiste graut sie schon
+    // aus; die Pillen im RX-Panel und im VFO-Flag schreiben hier durch.
+    // Ist die Liste noch leer (keine APD-Antwort), bleibt alles frei.
+    const QStringList gefuehrt = flexSendeantennen();
+    if (!gefuehrt.isEmpty() && !gefuehrt.contains(antenna)) {
+        qCInfo(lcConnection) << "Flex: Antenne" << antenna
+                             << "wird vom Geraet nicht gefuehrt, nicht gesendet";
+        return;
+    }
     const QString befehl =
         FlexCommandWire::setSliceAntennaCommand(m_flexSliceId, senden, antenna);
     if (befehl.isEmpty()) { return; }
@@ -9935,6 +10074,9 @@ void RadioModel::teardownFlexConnection()
     // die lokale Stummschaltung zurueck. Ohne das bleibt Martins
     // Station stumm, nachdem Longpath sich getrennt hat.
     if (m_flexConnection->isConnected()) {
+        // Ein vom Knopf begonnener Zweiton endet mit der Verbindung —
+        // sonst bliebe die Maschine auf Zweiton stehen.
+        if (m_flexZweitonVomKnopf) { flexZweitonSenden(false); }
         // Die Lauschscheibe zuerst: sonst legt die Maschine sie beim
         // naechsten Anmelden unter derselben Kennung wieder hin.
         if (m_flexLausch) { m_flexLausch->abbauen(); }
@@ -13163,6 +13305,11 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
             m_dspWorker, &RxDspWorker::processExternalDiversityIqBatch,
             Qt::QueuedConnection);
     m_dspThread->start();
+    // Ab jetzt treibt der DSP-Thread den Mischer; Kiwi-, Flex- und
+    // RADE-Ton werden ihm nachgereicht (AudioEngine::submitRxBlock).
+    if (m_audioEngine) {
+        m_audioEngine->setMixThreadContext(m_dspWorker);
+    }
 
     // ── Phase 3F Sub-Epic I closeout, defect F1 ─────────────────────────
     //
@@ -15507,11 +15654,17 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
     //
     // Full dolly-filter support (SetRXAmpeakFilFreq wiring) is deferred to a later
     // phase when the ampeak API is added to RxChannel.
+    //
+    // Longpath 2026-11-30: der Durchlass kommt jetzt aus
+    // SliceModel::rttyDurchlass. Hier stand er ohne Vorzeichen -- in
+    // DIGL, der Betriebsart fuer RTTY, setzte eine Mark-Aenderung damit
+    // das Filter ins OBERE Seitenband (an der Flex wörtlich so als
+    // `filt`), und das Signal war weg. Ausserhalb von DIGL/DIGU fasst
+    // eine Mark-Aenderung das Filter nicht mehr an.
     auto updateRttyFilter = [slice]() {
-        const int mark  = slice->rttyMarkHz();
-        const int shift = slice->rttyShiftHz();
-        const int low   = mark - shift / 2 - 100;
-        const int high  = mark + shift / 2 + 100;
+        const auto [low, high] = SliceModel::rttyDurchlass(
+            slice->dspMode(), slice->rttyMarkHz(), slice->rttyShiftHz());
+        if (low == high) { return; }
         slice->setFilter(low, high);
     };
     connect(slice, &SliceModel::rttyMarkHzChanged,  this, updateRttyFilter);
@@ -16774,6 +16927,9 @@ void RadioModel::teardownConnection()
         QObject::disconnect(m_connection, nullptr, m_dspWorker, nullptr);
         QObject::disconnect(m_receiverManager, nullptr, m_dspWorker, nullptr);
     }
+    if (m_audioEngine) {
+        m_audioEngine->setMixThreadContext(nullptr);
+    }
     if (m_dspThread != nullptr) {
         m_dspThread->quit();
         m_dspThread->wait();
@@ -17738,6 +17894,15 @@ void RadioModel::setTune(bool on)
         // byte mid-TUN.  Mirrors Thetis console.cs:46665 [v2.10.3.13]
         // which reads `chkTUN.Checked` directly.
         m_transmitModel.setTune(true);
+
+        // Flex (2026-11-29): weist die Maschine den Traeger ab, nimmt
+        // der Flex-Weg das Zeichen im selben Aufruf zurueck. Dann hier
+        // aufhoeren — sonst tastete MOX darunter die Sprache.
+        if (istFlexVerbunden() && !m_transmitModel.isTune()) {
+            m_isTuning = false;
+            emit tuneRefused(QStringLiteral("The radio refused to tune."));
+            return;
+        }
 
         // Issue #177 — cancel any pending TUN-off completion.  If the user
         // double-clicks TUN (off → on within the rxReady + 100 ms settle
