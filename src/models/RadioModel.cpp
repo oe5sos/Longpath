@@ -9809,10 +9809,18 @@ void RadioModel::startFlexStreams()
                 // siehe 2026-12-06) -- und ein Paket ganz ohne SWR setzt
                 // nichts, damit die Anzeige nicht zwischen zwei Quellen
                 // springt (2026-10-31).
-                if (swrGeraet && *swrGeraet <= 1.01 && fwdW && refW
-                    && *fwdW > 0.01 && *refW >= 0.0) {
-                    const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
-                    swrGeraet = (1.0 + gamma) / (1.0 - gamma);
+                //
+                // Ein Paket, das NUR den Platzhalter bringt (kein Paar),
+                // laesst die Anzeige stehen -- sonst springt sie zwischen
+                // Rechnung und 1,0 (2026-12-07).
+                if (swrGeraet && *swrGeraet <= 1.01) {
+                    if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
+                        const double gamma =
+                            std::min(0.999, std::sqrt(*refW / *fwdW));
+                        swrGeraet = (1.0 + gamma) / (1.0 - gamma);
+                    } else {
+                        swrGeraet.reset();
+                    }
                 }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
 

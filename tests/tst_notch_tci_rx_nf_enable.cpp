@@ -164,12 +164,14 @@ private slots:
 
         // From Thetis TCIServer.cs:1315-1320 [v2.10.3.15]: NfChanged calls
         // sendRxNfEnable(0, newState) then sendRxNfEnable(1, newState).
-        QCOMPARE(drain(p),
+        // Neben Thetis' zwei Zeilen geht fuer die App die Kerbenliste
+        // hinaus (2026-12-12); geprueft wird hier nur rx_nf_enable.
+        QCOMPARE(drain(p).filter(QStringLiteral("rx_nf_enable:")),
                  (QStringList{QStringLiteral("rx_nf_enable:0,true;"),
                               QStringLiteral("rx_nf_enable:1,true;")}));
 
         m.notchModel()->setGlobalEnabled(false);
-        QCOMPARE(drain(p),
+        QCOMPARE(drain(p).filter(QStringLiteral("rx_nf_enable:")),
                  (QStringList{QStringLiteral("rx_nf_enable:0,false;"),
                               QStringLiteral("rx_nf_enable:1,false;")}));
     }
@@ -211,7 +213,9 @@ private slots:
         drain(p);
 
         m.notchModel()->setGlobalEnabled(true);
-        QCOMPARE(drain(p),
+        // Neben Thetis' zwei Zeilen geht fuer die App die Kerbenliste
+        // hinaus (2026-12-12); geprueft wird hier nur rx_nf_enable.
+        QCOMPARE(drain(p).filter(QStringLiteral("rx_nf_enable:")),
                  (QStringList{QStringLiteral("rx_nf_enable:0,true;"),
                               QStringLiteral("rx_nf_enable:1,true;")}));
     }
