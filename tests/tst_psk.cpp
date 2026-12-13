@@ -16,6 +16,7 @@
 #include <cmath>
 #include <random>
 
+#include "core/AudioEngine.h"
 #include "core/PskDecoder.h"
 #include "core/PskSucher.h"
 #include "core/PskVaricode.h"
@@ -163,6 +164,38 @@ private slots:
             for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); }
         }
         a.feedForTest(st.constData(), int(st.size() / 2));
+        QVERIFY2(a.textForTest()->toPlainText().contains(soll),
+                 qPrintable(a.textForTest()->toPlainText()));
+    }
+
+    // Der ganze Weg wie im Betrieb: Ton geht durch AudioEngine::rxBlockReady
+    // in den Abgriff, der Takt des Fensters leert den Ring, Dekoder, Text.
+    void appletUeberDenTonabgriff()
+    {
+        RadioModel radio;
+        const int id = radio.addSlice();
+        SliceModel* slice = radio.sliceById(id);
+        QVERIFY(slice);
+        slice->setFrequency(14'070'000);
+        slice->setDspMode(DSPMode::DIGU);
+        PskDecoderApplet a(&radio);
+        a.setSlice(slice);
+        a.show();
+        a.toneForTest()->setValue(1000);
+        const QString soll = QStringLiteral("CQ DE OE5SOS");
+        const QVector<float> m12 = modulate(soll, 31.25, 1000.0, 0.0);
+        QVector<float> st;
+        st.reserve(m12.size() * 8);
+        for (float x : m12) { for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); } }
+        st.append(QVector<float>(48000 * 2, 0.0f));
+        const int frames = int(st.size() / 2);
+        constexpr int kStueck = 4800;
+        for (int pos = 0; pos < frames; pos += kStueck) {
+            const int n = std::min(kStueck, frames - pos);
+            radio.audioEngine()->rxBlockReady(id, st.constData() + pos * 2, n);
+            QTest::qWait(60);
+        }
+        QTest::qWait(300);
         QVERIFY2(a.textForTest()->toPlainText().contains(soll),
                  qPrintable(a.textForTest()->toPlainText()));
     }
