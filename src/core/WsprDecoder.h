@@ -16,6 +16,7 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
+#include <QUrl>
 #include <QVector>
 
 #include <atomic>
@@ -40,6 +41,15 @@ struct WsprSpot {
 /// Die Nachricht in Rufzeichen, Locator und Leistung zerlegen. Statisch
 /// und ohne Dekoder -- der Pruefstand braucht weder Faden noch Datei.
 WsprSpot wsprSpotAusNachricht(const QString& nachricht);
+
+/// Die Meldung EINES Funds an wsprnet.org, als Adresse fuer ein GET -- so
+/// wie WSJT-X sie schickt (function=wspr, mode=2). Leer, wenn sie nicht
+/// gemeldet werden darf: ohne eigenes Rufzeichen oder Locator, oder wenn
+/// das gehoerte Rufzeichen nur als Hash bekannt ist ("<...>").
+QUrl wsprNetMeldung(const WsprSpot& fund, double dialMhz,
+                    const QString& eigenesRufzeichen,
+                    const QString& eigenerLocator,
+                    const QString& fassung, const QUrl& ziel);
 
 class WsprDecoder : public QObject {
     Q_OBJECT

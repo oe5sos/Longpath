@@ -12,13 +12,19 @@
 
 #include <QtTest>
 #include <QSignalSpy>
+#include <QPushButton>
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUrlQuery>
 #include <QTemporaryDir>
+#include <QTimeZone>
 
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 
+#include "core/AppSettings.h"
 #include "core/WsprDecoder.h"
 #include "core/WsprFrequenzen.h"
 #include "core/WsprStream.h"
@@ -327,6 +333,63 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(a.zeilen() >= 1, 120000);
         QCOMPARE(a.tabelleForTest()->item(0, 5)->text(), QStringLiteral("OE5SOS"));
 #endif
+    }
+
+    // REPORT (wsprnet.org): ab Werk aus; an, geht je Fund eine Anfrage an
+    // das Ziel -- hier ein Server auf diesem Rechner, nie das Netz.
+    void meldetNurMitSchalter()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QByteArray gelesen;
+        connect(&server, &QTcpServer::newConnection, this, [&]() {
+            QTcpSocket* s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, this, [&, s]() {
+                gelesen += s->readAll();
+                s->write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
+                         "Connection: close\r\n\r\n");
+                s->disconnectFromHost();
+            });
+        });
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"),
+                                         QStringLiteral("OE5SOS"));
+        AppSettings::instance().setValue(QStringLiteral("User/GridSquare"),
+                                         QStringLiteral("JN67"));
+        AppSettings::instance().setValue(QStringLiteral("Wspr/ReportToWsprnet"),
+                                         QStringLiteral("False"));
+
+        RadioModel radio;
+        WsprDecoderApplet a(&radio);
+        a.setzeMeldeZielForTest(QUrl(QStringLiteral("http://127.0.0.1:%1/post/")
+                                         .arg(server.serverPort())));
+        a.setzeDialForTest(14.0956);
+
+        WsprSpot f = wsprSpotAusNachricht(QStringLiteral("EA8/DL1ABC JN77 30"));
+        f.slotStart = QDateTime(QDate(2026, 12, 13), QTime(20, 4), QTimeZone::UTC);
+        f.freqMhz = 14.097100;
+        f.snrDb = -21.0f;
+        WsprSpot hash = f;
+        hash.call = QStringLiteral("...");
+
+        QVERIFY(!a.meldeKnopfForTest()->isChecked());
+        a.zeigeFundeForTest(f.slotStart, { f });
+        QTest::qWait(300);
+        QVERIFY(gelesen.isEmpty());
+
+        a.meldeKnopfForTest()->setChecked(true);
+        a.zeigeFundeForTest(f.slotStart, { f, hash });
+        QTRY_VERIFY(gelesen.contains("\r\n\r\n"));
+        QTest::qWait(300);
+        QCOMPARE(gelesen.count("GET "), 1);      // der Hash wird nicht gemeldet
+        const QByteArray zeile = gelesen.left(gelesen.indexOf("\r\n"));
+        for (const char* teil : { "function=wspr", "rcall=OE5SOS", "rgrid=JN67",
+                                  "rqrg=14.095600", "date=261213", "time=2004",
+                                  "sig=-21", "tqrg=14.097100",
+                                  "tcall=EA8%2FDL1ABC", "tgrid=JN77", "dbm=30",
+                                  "mode=2" }) {
+            QVERIFY2(zeile.contains(teil), teil);
+        }
+        a.meldeKnopfForTest()->setChecked(false);
     }
 };
 

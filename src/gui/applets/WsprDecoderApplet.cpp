@@ -18,6 +18,9 @@
 
 #include <QHeaderView>
 #include <QLabel>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTimer>
@@ -36,6 +39,7 @@ constexpr int kPumpIntervalMs = 100;
 constexpr int kMaxZeilen = 500;
 
 constexpr auto kTiefKey = "Wspr/Deep";
+constexpr auto kMeldeKey = "Wspr/ReportToWsprnet";
 
 } // namespace
 
@@ -167,6 +171,20 @@ void WsprDecoderApplet::buildUI()
     });
     knoepfe->addWidget(m_tiefKnopf);
 
+    m_meldeKnopf = blueToggle(tr("REPORT"), 64);
+    m_meldeKnopf->setCheckable(true);
+    m_meldeKnopf->setToolTip(tr(
+        "Report what you hear to wsprnet.org. It appears there publicly,\n"
+        "with your callsign and locator."));
+    m_meldeKnopf->setChecked(AppSettings::instance()
+        .value(QString::fromLatin1(kMeldeKey), QStringLiteral("False"))
+        .toString() == QStringLiteral("True"));
+    connect(m_meldeKnopf, &QPushButton::toggled, this, [](bool an) {
+        AppSettings::instance().setValue(QString::fromLatin1(kMeldeKey),
+            an ? QStringLiteral("True") : QStringLiteral("False"));
+    });
+    knoepfe->addWidget(m_meldeKnopf);
+
     m_leerKnopf = styledButton(tr("Clear"), 56);
     connect(m_leerKnopf, &QPushButton::clicked, this,
             [this]() { m_tabelle->setRowCount(0); aktualisiereStatus(); });
@@ -182,6 +200,7 @@ void WsprDecoderApplet::buildUI()
         m_tabelle->setEnabled(false);
         m_freqKnopf->setEnabled(false);
         m_tiefKnopf->setEnabled(false);
+        m_meldeKnopf->setEnabled(false);
     }
 }
 
@@ -289,7 +308,7 @@ void WsprDecoderApplet::onSlotReady(const QVector<float>& proben,
         m_letzteMeldung = tr("Set the mode to DIGU (or USB) to decode WSPR");
     } else if (dial <= 0.0) {
         m_letzteMeldung = tr("No receiver — skipped");
-    } else if (!m_decoder->decode(proben, dial, start)) {
+    } else if (!m_decoder->decode(proben, (m_dialMhzDekodiert = dial), start)) {
         m_letzteMeldung = tr("Decoder still busy — window skipped");
     } else {
         m_letzteMeldung = tr("Decoding %1 UTC …").arg(start.toString(QStringLiteral("HH:mm")));
@@ -331,6 +350,37 @@ void WsprDecoderApplet::onDecoded(const QDateTime& start,
         : tr("%1 UTC: %2 heard").arg(start.toString(QStringLiteral("HH:mm")))
               .arg(funde.size());
     aktualisiereStatus();
+    melde(funde);
+}
+
+void WsprDecoderApplet::melde(const QVector<WsprSpot>& funde)
+{
+    if (!m_meldeKnopf->isChecked() || funde.isEmpty()) { return; }
+    const QString ruf = AppSettings::stationCallsign();
+    const QString loc = AppSettings::stationGridSquare();
+    if (ruf.isEmpty() || loc.isEmpty()) {
+        m_letzteMeldung = tr("Not reported: callsign or locator missing");
+        aktualisiereStatus();
+        return;
+    }
+    if (!m_netz) { m_netz = new QNetworkAccessManager(this); }
+    for (const WsprSpot& fund : funde) {
+        const QUrl url = wsprNetMeldung(
+            fund, m_dialMhzDekodiert, ruf, loc,
+            QStringLiteral("Longpath %1").arg(QStringLiteral(LONGPATH_VERSION)),
+            m_meldeZiel);
+        if (url.isEmpty()) { continue; }
+        QNetworkRequest anfrage(url);
+        anfrage.setTransferTimeout(15000);
+        QNetworkReply* antwort = m_netz->get(anfrage);
+        connect(antwort, &QNetworkReply::finished, this, [this, antwort]() {
+            antwort->deleteLater();
+            if (antwort->error() != QNetworkReply::NoError) {
+                m_letzteMeldung = tr("wsprnet.org: %1").arg(antwort->errorString());
+                aktualisiereStatus();
+            }
+        });
+    }
 }
 
 void WsprDecoderApplet::aktualisiereStatus()
