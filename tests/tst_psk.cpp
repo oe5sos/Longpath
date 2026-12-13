@@ -27,6 +27,8 @@ using namespace Longpath;
 
 namespace {
 
+constexpr double kPi = 3.14159265358979323846;   // M_PI fehlt unter MSVC
+
 QVector<float> modulate(const QString& text, double baud, double hz,
                         double rauschen, unsigned seed = 7)
 {
@@ -49,13 +51,13 @@ QVector<float> modulate(const QString& text, double baud, double hz,
             double amp = 1.0;
             if (umkehr) {
                 // Von der alten zur neuen Lage ueber einen Cosinus.
-                amp = std::cos(M_PI * i / sym);
+                amp = std::cos(kPi * i / sym);
                 amp = amp * vorzAlt;      // Anfang: alte Lage, Ende: neue
             } else {
                 amp = vorz;
             }
             double s = amp * std::sin(phase);
-            phase += 2.0 * M_PI * hz / rate;
+            phase += 2.0 * kPi * hz / rate;
             (void)w;
             out.append(float(0.5 * s + rauschen * nd(rng)));
         }
