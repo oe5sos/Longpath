@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThread>
+#include <QUrlQuery>
 
 #ifdef LONGPATH_HAS_WSPR
 extern "C" {
@@ -56,6 +57,43 @@ WsprSpot wsprSpotAusNachricht(const QString& nachricht)
         if (ok) { s.powerDbm = dbm; }
     }
     return s;
+}
+
+QUrl wsprNetMeldung(const WsprSpot& fund, double dialMhz,
+                    const QString& eigenesRufzeichen,
+                    const QString& eigenerLocator,
+                    const QString& fassung, const QUrl& ziel)
+{
+    if (eigenesRufzeichen.isEmpty() || eigenerLocator.isEmpty()
+        || fund.call.isEmpty() || fund.call.contains(QLatin1Char('.'))
+        || !fund.slotStart.isValid() || dialMhz <= 0.0) {
+        return {};
+    }
+    const QDateTime utc = fund.slotStart.toUTC();
+    QUrlQuery q;
+    // Werte einzeln kodieren: ein "+" oder "/" im Rufzeichen muss ankommen.
+    const auto feld = [&q](const char* name, const QString& wert) {
+        q.addQueryItem(QLatin1String(name),
+                       QString::fromLatin1(QUrl::toPercentEncoding(wert)));
+    };
+    feld("function", QStringLiteral("wspr"));
+    feld("rcall", eigenesRufzeichen);
+    feld("rgrid", eigenerLocator);
+    feld("rqrg", QString::number(dialMhz, 'f', 6));
+    feld("date", utc.toString(QStringLiteral("yyMMdd")));
+    feld("time", utc.toString(QStringLiteral("HHmm")));
+    feld("sig", QString::number(qRound(fund.snrDb)));
+    feld("dt", QString::number(double(fund.dtSec), 'f', 1));
+    feld("drift", QString::number(fund.driftHz));
+    feld("tqrg", QString::number(fund.freqMhz, 'f', 6));
+    feld("tcall", fund.call);
+    feld("tgrid", fund.locator);
+    feld("dbm", fund.powerDbm >= 0 ? QString::number(fund.powerDbm) : QString());
+    feld("version", fassung);
+    feld("mode", QStringLiteral("2"));
+    QUrl url = ziel;
+    url.setQuery(q);
+    return url;
 }
 
 // ── Der Faden ───────────────────────────────────────────────────────

@@ -4,8 +4,9 @@
 //
 // Longpath-eigen. Das Fenster hoert zu, dekodiert alle zwei Minuten
 // (core/WsprStream + core/WsprDecoder) und listet, wer gehoert wurde.
-// Es SENDET nicht und meldet nichts ins Netz -- weder zu wsprnet.org
-// noch sonstwohin. Beides waere eine eigene Entscheidung des Betreibers.
+// Es SENDET nicht. Ins Netz meldet es nur mit dem Schalter REPORT (ab
+// Werk aus): dann gehen die Funde an wsprnet.org, oeffentlich unter dem
+// eigenen Rufzeichen.
 //
 // Modification history (Longpath):
 //   2026-12-13 -- Angelegt von Ralph Martin Fischer (OE5SOS),
@@ -17,6 +18,7 @@
 #include "core/WsprDecoder.h"
 
 #include <QPointer>
+#include <QUrl>
 
 #include <memory>
 
@@ -28,6 +30,12 @@ class QTimer;
 namespace Longpath {
 
 class AudioTapRing;
+}  // namespace Longpath
+
+class QNetworkAccessManager;
+
+namespace Longpath {
+
 class HGauge;
 class SliceModel;
 class WsprStream;
@@ -69,6 +77,9 @@ public:
     void zeigeFundeForTest(const QDateTime& start, const QVector<WsprSpot>& f)
     { onDecoded(start, f); }
     void pumpeForTest() { pumpe(); }
+    QPushButton*  meldeKnopfForTest() const { return m_meldeKnopf; }
+    void setzeMeldeZielForTest(const QUrl& u) { m_meldeZiel = u; }
+    void setzeDialForTest(double mhz) { m_dialMhzDekodiert = mhz; }
 #endif
 
 protected:
@@ -83,6 +94,7 @@ private:
     void onSlotReady(const QVector<float>& proben, const QDateTime& start);
     void onDecoded(const QDateTime& start, const QVector<WsprSpot>& funde);
     bool modusPasst() const;
+    void melde(const QVector<WsprSpot>& funde);
 
     QPointer<SliceModel> m_slice;
     WsprStream*  m_stream{nullptr};
@@ -94,6 +106,8 @@ private:
     // Auf welcher Dial-Frequenz das LAUFENDE Fenster begann, und ob sie
     // sich seither geaendert hat (dann ist das Fenster nichts wert).
     double m_dialMhzFenster{0.0};
+    // Dial des Fensters, das gerade dekodiert wird (fuer die Meldung).
+    double m_dialMhzDekodiert{0.0};
     bool   m_frequenzGeaendert{false};
     bool   m_aktiv{false};
     QString m_letzteMeldung;
@@ -105,6 +119,10 @@ private:
     QPushButton*  m_freqKnopf{nullptr};
     QPushButton*  m_tiefKnopf{nullptr};
     QPushButton*  m_leerKnopf{nullptr};
+    QPushButton*  m_meldeKnopf{nullptr};
+
+    QNetworkAccessManager* m_netz{nullptr};
+    QUrl m_meldeZiel{QStringLiteral("http://wsprnet.org/post/")};
 };
 
 } // namespace Longpath
