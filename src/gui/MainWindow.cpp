@@ -9143,6 +9143,13 @@ void MainWindow::populateDefaultMeter()
     m_ft8PlaetzeApplet->setVisible(false);
     connect(m_ft8Applet, &Ft8Applet::plaetzeGeaendert,
             m_ft8PlaetzeApplet, &Ft8PlaetzeApplet::zeigeStand);
+#ifdef HAVE_WEBSOCKETS
+    // FT8 Slots fuer die App (2026-12-13), nur lesen.
+    if (m_tciServer) {
+        connect(m_ft8Applet, &Ft8Applet::plaetzeGeaendert,
+                m_tciServer, &TciServer::meldeFt8Plaetze);
+    }
+#endif
     // Und zurueck nur EINES (2026-11-26): eine Station loeschen. Was
     // das heisst -- Platz frei, Sperrfrist, kein Logeintrag --,
     // entscheidet das FT8-Fenster, das die Ablaeufe fuehrt.

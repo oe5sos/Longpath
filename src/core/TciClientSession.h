@@ -335,6 +335,8 @@ struct TciClientSession {
     bool kiwiTonAbo{false};
     // CW-/RTTY-Dekoder fuer die App (2026-12-12): `dekoder:1;`.
     bool dekoderAbo{false};
+    // FT8 Slots fuer die App (2026-12-13): `ft8_plaetze:1;`.
+    bool ft8PlaetzeAbo{false};
 
     // From Thetis handleTxSensorsEnable (TCIServer.cs:4460-4469 [v2.10.3.13]).
     bool txSensorsEnabled{false};

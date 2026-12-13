@@ -49,6 +49,7 @@
 #include "core/WsprDecoder.h"   // WsprSpot
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include "gui/applets/Ft8PlatzStand.h"
 #include <QBuffer>
 #include <QImage>
 #include "core/SpotCollectorClient.h"
@@ -2964,6 +2965,39 @@ void TciServer::meldeSstvBild(const QImage& bild, const QString& modus, bool kom
     dekoderAnAbonnenten(z);
 }
 
+QStringList TciServer::ft8PlaetzeZeilen(const Ft8PlaetzeStand& stand)
+{
+    const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList z;
+    for (int i = 0; i < stand.plaetze.size(); ++i) {
+        const Ft8PlatzStand& p = stand.plaetze[i];
+        // Zusammensetzen statt .arg(): ein kodiertes „%2C" im Text waere
+        // sonst selbst ein Platzhalter.
+        z << QStringList{QStringLiteral("ft8_platz:") + QString::number(i), pk(p.partner), pk(p.land),
+                         QString::number(p.tonHz), pk(p.zug), QString::number(p.gesendet),
+                         QString::number(p.empfangen), QString::number(p.stufe)}
+                 .join(QLatin1Char(',')) + QLatin1Char(';');
+    }
+    for (const Ft8WartenderStand& w : stand.wartende) {
+        z << QStringLiteral("ft8_wartend:") + pk(w.partner) + QLatin1Char(',') + pk(w.land)
+                 + QLatin1Char(',') + QString::number(w.snr) + QLatin1Char(';');
+    }
+    z << QStringLiteral("ft8_plaetze_ok:%1,%2;").arg(stand.plaetzeGesamt).arg(stand.sendet ? 1 : 0);
+    return z;
+}
+
+void TciServer::meldeFt8Plaetze(const Ft8PlaetzeStand& stand)
+{
+    m_ft8Plaetze = ft8PlaetzeZeilen(stand);
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->ft8PlaetzeAbo || !session->authenticated) { continue; }
+        for (const QString& z : std::as_const(m_ft8Plaetze)) {
+            session->sendQueue.push(TciSendQueue::Priority::Control, z);
+        }
+    }
+}
+
 // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────
 //
 //     kiwi_wf:1;   -> Liste (siehe unten), dann jede Zeile jedes Streifens
@@ -4838,6 +4872,28 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                     for (const QString& z : std::as_const(m_sstvBilder)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                }
+                return;
+            }
+        }
+
+        // ── FT8 Slots abonnieren (2026-12-13), nur lesen ───────────────────
+        //
+        //     ft8_plaetze:1;  -> der letzte Stand, dann jeder neue
+        //     ft8_plaetze:0;  -> abbestellen
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("ft8_plaetze:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(12).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->ft8PlaetzeAbo;
+                session->ft8PlaetzeAbo = an;
+                if (neu) {
+                    const QStringList z = m_ft8Plaetze.isEmpty()
+                        ? ft8PlaetzeZeilen(Ft8PlaetzeStand{}) : m_ft8Plaetze;
+                    for (const QString& zeile : z) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
                     }
                 }
                 return;

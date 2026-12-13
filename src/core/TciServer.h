@@ -66,6 +66,8 @@ class QDateTime;
 
 class QImage;
 
+namespace Longpath { struct Ft8PlaetzeStand; }
+
 namespace Longpath {
 
 struct Ft8Gehoert;
@@ -141,6 +143,12 @@ public:
     void meldeAprsRahmen(const QString& zeit, const QString& quelle, const QString& ziel,
                          const QString& pfad, const QString& inhalt);
     void meldeSstvBild(const QImage& bild, const QString& modus, bool komplett);
+    // FT8 Slots fuer die App (2026-12-13), nur lesen. `ft8_plaetze:1;` ->
+    //     ft8_platz:<nr>,<partner%>,<land%>,<tonHz>,<zug%>,<gesendet>,<empfangen>,<stufe>;
+    //     ft8_wartend:<partner%>,<land%>,<snr>;
+    //     ft8_plaetze_ok:<plaetzeGesamt>,<sendet 0|1>;   (Schluss jedes Standes)
+    void meldeFt8Plaetze(const Ft8PlaetzeStand& stand);
+    static QStringList ft8PlaetzeZeilen(const Ft8PlaetzeStand& stand);
     static QString sstvBildZeile(const QImage& bild, const QString& modus, bool komplett);
     // WSPR-Funde fuer die App (2026-12-13), wie ft8_fund: an Abonnenten von
     // `wspr_fund:1;`:
@@ -744,7 +752,8 @@ private:
     QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
     QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
-    QStringList m_sstvBilder;   // juengste sstv_bild:-Zeilen, aelteste vorne
+    QStringList m_sstvBilder;
+    QStringList m_ft8Plaetze;   // die Zeilen des letzten Standes   // juengste sstv_bild:-Zeilen, aelteste vorne
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     QStringList m_wsprFunde;  // juengste WSPR-Zeilen (wspr_fund/wspr_slot), aelteste vorne

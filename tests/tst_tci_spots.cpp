@@ -47,6 +47,7 @@
 #include "core/DxSpot.h"
 #include "models/SpotTableModel.h"
 #include "core/TciServer.h"
+#include "gui/applets/Ft8PlatzStand.h"
 #include "core/StepAttenuatorController.h"
 #include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
@@ -75,7 +76,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -285,6 +286,35 @@ private slots:
         QVERIFY(zeilenMit(QStringLiteral("wspr_")).isEmpty());
         for (int i = 0; i < TciServer::kWsprFundVorrat; ++i) { server.meldeWsprFenster(start, { s }); }
         QCOMPARE(server.wsprFundVorrat(), TciServer::kWsprFundVorrat);
+    }
+
+    void ft8PlaetzeNurLesen()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_plaetze:1;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_plaetze_ok:1,0;")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:")).size(), 0);
+        Ft8PlaetzeStand st;
+        st.plaetzeGesamt = 3;
+        st.sendet = true;
+        Ft8PlatzStand p;
+        p.partner = QStringLiteral("F5PZT"); p.land = QStringLiteral("France");
+        p.tonHz = 1234; p.zug = QStringLiteral("R-12, ok"); p.gesendet = -7; p.empfangen = -12; p.stufe = 3;
+        st.plaetze << p << Ft8PlatzStand{};
+        st.wartende << Ft8WartenderStand{QStringLiteral("OE3TVJ"), QStringLiteral("Austria"), -5};
+        m_antworten.clear();
+        server.meldeFt8Plaetze(st);
+        QVERIFY(warteAuf(QStringLiteral("ft8_plaetze_ok:3,1;")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:0,")).value(0),
+                 QStringLiteral("ft8_platz:0,F5PZT,France,1234,R-12%2C%20ok,-7,-12,3;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:1,")).value(0),
+                 QStringLiteral("ft8_platz:1,,,0,,-99,-99,0;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_wartend:")).value(0),
+                 QStringLiteral("ft8_wartend:OE3TVJ,Austria,-5;"));
     }
 
     void pskAprsSstvWieDieApplets()
