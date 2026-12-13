@@ -130,6 +130,11 @@ void WsprDecoderApplet::buildUI()
     m_tabelle->setFont(Style::monoFont(font(), 11));
     m_tabelle->setMinimumHeight(120);
     m_tabelle->horizontalHeader()->setStretchLastSection(true);
+    // Die Ueberschrift links, wie die Zellen: sonst stand „dBm" mitten
+    // in der gedehnten letzten Spalte, weit rechts von den Werten
+    // (2026-12-13, am Bildschirm gesehen).
+    m_tabelle->horizontalHeader()->setDefaultAlignment(
+        Qt::AlignLeft | Qt::AlignVCenter);
     m_tabelle->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tabelle->setStyleSheet(QStringLiteral(
         "QTableWidget { background: %1; color: %2; border: 1px solid %3; }"
