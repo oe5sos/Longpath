@@ -211,8 +211,6 @@ class HotKeyBindings;
 class ZeroBeatService;
 class TxAudioCheck;
 class PstRotatorListener;
-class CwTastung;
-class FlexCwTastziel;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
 // (chunk F) + the TwoToneController activation orchestrator (chunk I).
 class MicProfileManager;
@@ -605,14 +603,6 @@ public:
     // Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846):
     // PstRotator-Befehle auf 127.0.0.1:12000, ab Werk aus. Geht an rotor().
     PstRotatorListener* pstRotator() const { return m_pstRotator.get(); }
-
-    // Die Morsetaste ueber MIDI (HaliKey, 2026-11-17). Hier aus demselben
-    // Grund wie die Tastenkuerzel: Setup-Seite und Geraet sehen dieselbe.
-    CwTastung* cwTastung() const { return m_cwTastung.get(); }
-    /// Darf MOX in CW durch die Betriebsarten-Pruefung? Nur, wenn die
-    /// Taste eingeschaltet ist, den Sender tasten soll und eine Flex
-    /// haengt -- die macht ihr CW selbst. Siehe BandPlanGuard.
-    bool cwTastwegOffen() const;
 
     // Die QSO-Aufnahme. Sie haengt an AudioEngine und TxWorkerThread,
     // sobald beide stehen — angeschlossen wird in wireConnectionSignals,
@@ -4259,10 +4249,6 @@ public:
     /// `isConnected()`: es gibt mehrere Geraeteklassen, und an der
     /// Flex kommen Bild und Ton ueber ganz andere Wege.
     bool istFlexVerbunden() const;
-    /// Hat die Maschine ihr `xmit 1` bekommen und noch kein `xmit 0`?
-    /// Nicht dasselbe wie `mox()`: `flexTasten` kann nach der Freigabe
-    /// noch nein sagen (Stehwelle, Transverter, Verriegelung).
-    bool flexGetastet() const { return m_flexGetastet; }
 
     /// Sende- und Abstimmleistung in Prozent (0..100).
     bool setzeFlexSendeleistung(int prozent);
@@ -4708,9 +4694,6 @@ private:
     std::unique_ptr<ZeroBeatService> m_zeroBeat;
     std::unique_ptr<TxAudioCheck> m_txAudioCheck;
     std::unique_ptr<PstRotatorListener> m_pstRotator;
-    // Das Ziel VOR der Tastung erklaert und damit NACH ihr zerstoert.
-    std::unique_ptr<FlexCwTastziel> m_cwTastziel;
-    std::unique_ptr<CwTastung> m_cwTastung;
     int m_dvkQuelleVorher{0};   // MicSource vor der Ansage
     QsoRecorderController m_qsoRecorder;
     RecordingModel        m_recording;
