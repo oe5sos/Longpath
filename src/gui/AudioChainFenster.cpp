@@ -25,12 +25,13 @@
 namespace Longpath {
 
 AudioChainFenster::AudioChainFenster(RadioModel* model, QWidget* parent)
-    : QDialog(parent)
+    : QWidget(parent)
     , m_model(model)
 {
     setWindowTitle(QStringLiteral("Audio Chain · Peak levels"));
     setObjectName(QStringLiteral("AudioChainFenster"));
     auto* col = new QVBoxLayout(this);
+    col->setContentsMargins(14, 10, 14, 12);
     m_kopf = new QLabel(QStringLiteral("TX · after each stage"), this);
     m_kopf->setStyleSheet(QStringLiteral("QLabel { color: %1; font-weight: bold; }")
                               .arg(QString::fromLatin1(Style::kTextSecondary)));
@@ -111,9 +112,7 @@ void AudioChainFenster::auffrischen()
     checkKnopf();
     for (int i = 0; i < m_werte.size(); ++i) {
         m_werte[i]->setText(s.text(i));
-        const double v = s.db[size_t(i)];
-        const bool ueber = (s.lage == AudioChainStand::Lage::Sendet || s.lage == AudioChainStand::Lage::Check)
-                           && std::isfinite(v) && v >= 0.0;
+        const bool ueber = s.ueber(i);
         m_werte[i]->setStyleSheet(ueber
             ? QStringLiteral("QLabel { color: %1; }").arg(QString::fromLatin1(Style::kAmberText))
             : QString());
@@ -127,9 +126,15 @@ QStringList AudioChainFenster::zeilenForTest() const
     return z;
 }
 
+AudioChainFenster::~AudioChainFenster()
+{
+    // Der Check gehoert zu diesem Fenster: weg heisst aus.
+    if (m_model && m_model->txAudioCheck()) { m_model->txAudioCheck()->beenden(); }
+}
+
 void AudioChainFenster::showEvent(QShowEvent* e)
 {
-    QDialog::showEvent(e);
+    QWidget::showEvent(e);
     auffrischen();
     m_takt.start();
 }
@@ -139,7 +144,7 @@ void AudioChainFenster::hideEvent(QHideEvent* e)
     m_takt.stop();
     // Der Check gehoert zu diesem Fenster: zu heisst aus.
     if (m_model && m_model->txAudioCheck()) { m_model->txAudioCheck()->beenden(); }
-    QDialog::hideEvent(e);
+    QWidget::hideEvent(e);
 }
 
 } // namespace Longpath

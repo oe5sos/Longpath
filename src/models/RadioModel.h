@@ -598,7 +598,7 @@ public:
     // Senden, fuer Tools > Audio Chain. Siehe TxAudioCheck.h.
     TxAudioCheck* txAudioCheck() const { return m_txAudioCheck.get(); }
 
-    // Audio Chain an der Flex (2026-12-13): MICPEAK, COMPPEAK oder HWALC in
+    // Audio Chain an der Flex (2026-12-13): MICPEAK, COMPPEAK oder ALC in
     // dB, wenn die Maschine ihn in den letzten 1,5 s gemeldet hat.
     std::optional<double> flexTxPegel(const QString& name) const;
 

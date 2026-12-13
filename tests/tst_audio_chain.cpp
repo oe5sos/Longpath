@@ -63,11 +63,17 @@ private slots:
     // EQ/Leveler/CFC meldet sie nicht; in Ruhe „Idle".
     void flex()
     {
-        AudioChainStand s = AudioChainStand::ausFlex(true, -9.7, -4.2, std::nullopt);
+        AudioChainStand s = AudioChainStand::ausFlex(true, -9.7, 17.72, std::nullopt);
         QCOMPARE(s.text(0), QStringLiteral("-9.7 dBFS"));
         QCOMPARE(s.text(1), QStringLiteral("not reported by the radio"));
         QCOMPARE(s.text(3), QStringLiteral("not reported by the radio"));
-        QCOMPARE(s.text(4), QStringLiteral("-4.2 dBFS"));
+        // COMPPEAK ist die Kompression (am Geraet 17,719), kein Pegel, nie OVER.
+        QCOMPARE(s.text(4), QStringLiteral("17.7 dB compression"));
+        QVERIFY(!s.ueber(4));
+        // Am 2026-12-13 gemessen: MICPEAK 1,648 dBFS.
+        s.db[0] = 1.648;
+        QCOMPARE(s.text(0), QStringLiteral("1.6 dBFS  OVER"));
+        QVERIFY(s.ueber(0));
         QCOMPARE(s.text(5), QStringLiteral("\u2014"));
         s = AudioChainStand::ausFlex(false, -9.7, -4.2, 0.0);
         QCOMPARE(s.text(0), QStringLiteral("Idle"));

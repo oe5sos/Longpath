@@ -9967,15 +9967,17 @@ void RadioModel::startFlexStreams()
 
             // ── Sendepegel fuer Audio Chain (2026-12-13) ─────────────
             //
-            // MICPEAK/COMPPEAK (src=COD-) und HWALC liegen im selben
+            // MICPEAK/COMPPEAK (src=COD-) und ALC liegen im selben
             // Strom und standen bisher nur in der Protokollzeile. Tools >
             // Audio Chain zeigt sie an der Flex, wie es an den eigenen
-            // Geraeten die WDSP-Messer zeigt.
+            // Geraeten die WDSP-Messer zeigt. NICHT HWALC: das ist die
+            // ALC-Buchse fuer eine Endstufe und steht ohne eine immer auf
+            // 0,000 (am 2026-12-13 als falsches „OVER“ gesehen).
             for (const auto& s : w) {
                 const auto def = m_flexMesswertNamen.value(s.index);
                 if (def.first != QLatin1String("MICPEAK")
                     && def.first != QLatin1String("COMPPEAK")
-                    && def.first != QLatin1String("HWALC")) { continue; }
+                    && def.first != QLatin1String("ALC")) { continue; }
                 if (const auto v = FlexVita::meterScaled(s.raw, def.second)) {
                     m_flexTxPegel.insert(def.first, qMakePair(*v, jetzt));
                 }

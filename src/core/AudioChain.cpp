@@ -51,7 +51,7 @@ AudioChainStand AudioChainStand::lies(RadioModel* model)
     if (model->istFlexVerbunden()) {
         return ausFlex(model->mox(), model->flexTxPegel(QStringLiteral("MICPEAK")),
                        model->flexTxPegel(QStringLiteral("COMPPEAK")),
-                       model->flexTxPegel(QStringLiteral("HWALC")));
+                       model->flexTxPegel(QStringLiteral("ALC")));
     }
     const bool check = model->txAudioCheck() && model->txAudioCheck()->laeuft();
     return lies(model->txChannel(), model->mox(), check);
@@ -86,8 +86,22 @@ QString AudioChainStand::text(int stufe) const
     if (aus[size_t(stufe)]) { return QStringLiteral("Bypassed"); }
     const double v = db[size_t(stufe)];
     if (!std::isfinite(v)) { return QStringLiteral("—"); }
+    // From AetherSDR MeterModel.cpp:39-44 [@d58e2b8a] — "The radio reports
+    // COMPPEAK directly as the compression amount."
+    if (flex && stufe == 4) {
+        return QStringLiteral("%1 dB compression").arg(std::fabs(v), 0, 'f', 1);
+    }
     return QStringLiteral("%1 dBFS%2").arg(v, 0, 'f', 1)
-        .arg(v >= 0.0 ? QStringLiteral("  OVER") : QString());
+        .arg(ueber(stufe) ? QStringLiteral("  OVER") : QString());
+}
+
+bool AudioChainStand::ueber(int stufe) const
+{
+    if (lage != Lage::Sendet && lage != Lage::Check) { return false; }
+    if (aus[size_t(stufe)]) { return false; }
+    if (flex && stufe == 4) { return false; }
+    const double v = db[size_t(stufe)];
+    return std::isfinite(v) && v >= 0.0;
 }
 
 } // namespace Longpath

@@ -14410,15 +14410,25 @@ void MainWindow::buildMenuBar()
         chainAction->setToolTip(QStringLiteral(
             "Peak level after each transmit stage (microphone, EQ, leveler, CFC, "
             "compressor, ALC). Read only."));
+        // Im ToolWindow wie alle schwebenden Fenster (Betreiber 2026-12-13:
+        // „ich sehe, dass dieses fenster eckig ist ... alle fenster sollten
+        // das gleiche design haben“). × und Andock-Pfeil schliessen es.
         connect(chainAction, &QAction::triggered, this, [this]() {
-            auto* f = findChild<AudioChainFenster*>(QStringLiteral("AudioChainFenster"));
-            if (f == nullptr) {
-                f = new AudioChainFenster(m_radioModel, this);
-                f->setAttribute(Qt::WA_DeleteOnClose);
+            auto* w = findChild<ToolWindow*>(QStringLiteral("AudioChainWindow"));
+            if (w == nullptr) {
+                w = new ToolWindow(new AudioChainFenster(m_radioModel),
+                                   QStringLiteral("AudioChain"),
+                                   QStringLiteral("Audio Chain \u00B7 Peak levels"), this);
+                w->setObjectName(QStringLiteral("AudioChainWindow"));
+                w->setAttribute(Qt::WA_DeleteOnClose);
+                connect(w, &ToolWindow::dockRequested, w, [w]() { w->close(); });
+                w->show();
+                w->applyDefaultSize(QSize(440, 330));
+            } else {
+                w->show();
             }
-            f->show();
-            f->raise();
-            f->activateWindow();
+            w->raise();
+            w->activateWindow();
         });
     }
 
