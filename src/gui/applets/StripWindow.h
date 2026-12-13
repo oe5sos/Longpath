@@ -318,11 +318,20 @@ private:
     void chooseInsertPlugin(int slot);
     void refreshInsertCard(int slot);
     void refreshInsertCards();
+    void followInsertParams();
     void rebuildPluginCatalogue();
     void dropPluginAt(const QString& identifier, int position);
     void clearInsert(int slot);
     static QString insertPositionName(int at);
 
+    struct ParamRow {
+        quint32           id;
+        QPointer<QSlider> slider;
+        QPointer<QLabel>  value;
+        float             lo;
+        float             hi;
+        QString           unit;
+    };
     struct InsertUi {
         QComboBox*   plugin{nullptr};
         QComboBox*   position{nullptr};
@@ -331,6 +340,7 @@ private:
         QLabel*      note{nullptr};
         QWidget*     params{nullptr};
         QFormLayout* paramForm{nullptr};
+        std::vector<ParamRow> rows;
     };
     std::array<InsertUi, 2> m_insertUi{};
     QVector<PluginDescriptor> m_plugins;

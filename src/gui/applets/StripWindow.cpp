@@ -17,6 +17,7 @@
 #include "gui/applets/StripWindow.h"
 
 #include "gui/StyleConstants.h"
+#include "gui/widgets/RadSchutz.h"
 #include "core/strip/EqBandLayout.h"
 #include "core/strip/StripRichtwerte.h"
 #include "core/strip/VoiceVariants.h"
@@ -197,6 +198,7 @@ StripWindow::StripWindow(RadioModel* radio, QWidget* parent)
     , m_radio(radio)
 {
     setWindowTitle(QStringLiteral("Longpath Audio Channel Strip"));
+    new RadSchutz(this);   // Mausrad scrollt, verstellt nichts
     setModal(false);
     // Restore before the panels are built, so every control opens
     // showing what the chain actually holds rather than a default it
@@ -4507,6 +4509,7 @@ void StripWindow::refreshInsertCard(int slot)
     // Die Regler neu aufbauen. Ein Plugin wechselt seine Parameter
     // nicht im Betrieb, also geschieht das nur beim Wechsel -- und
     // dann vollstaendig, statt zu versuchen, alte Regler umzuwidmen.
+    ui.rows.clear();
     while (QLayoutItem* item = ui.paramForm->takeAt(0)) {
         if (QWidget* w = item->widget()) { w->deleteLater(); }
         delete item;
@@ -4560,6 +4563,7 @@ void StripWindow::refreshInsertCard(int slot)
         const float span = pp.maxValue - pp.minValue;
         auto* slider = new QSlider(Qt::Horizontal, row);
         slider->setRange(0, 1000);
+        slider->setObjectName(QStringLiteral("insertParam%1").arg(slot));
         const float now = p->parameterValue(pp.id);
         slider->setValue(span > 0.0f
             ? int(std::lround(1000.0 * double(now - pp.minValue) / double(span)))
@@ -4585,6 +4589,7 @@ void StripWindow::refreshInsertCard(int slot)
         h->addWidget(slider, 1);
         h->addWidget(value);
         ui.paramForm->addRow(pp.name, row);
+        ui.rows.push_back({id, slider, value, lo, hi, unit});
     }
     if (params.size() > shown) {
         auto* more = new QLabel(
@@ -4592,6 +4597,33 @@ void StripWindow::refreshInsertCard(int slot)
                 .arg(params.size() - shown), ui.params);
         more->setStyleSheet(dimStyle() + QStringLiteral("QLabel{border:none;}"));
         ui.paramForm->addRow(QString(), more);
+    }
+}
+
+// Im Messtakt: was am Plugin selbst verstellt wurde (sein eigenes
+// Fenster), auch an unseren Reglern zeigen. Nur anzeigen, nie
+// zurueckschreiben.
+void StripWindow::followInsertParams()
+{
+    StripChain* c = chain();
+    if (c == nullptr) { return; }
+    for (int slot = 0; slot < StripChain::kInsertCount; ++slot) {
+        AudioPlugin* p = c->insertPlugin(slot);
+        if (p == nullptr) { continue; }
+        for (const ParamRow& r : m_insertUi[static_cast<size_t>(slot)].rows) {
+            if (!r.slider || !r.value || r.slider->isSliderDown()
+                || r.hi <= r.lo) {
+                continue;
+            }
+            const float now = p->parameterValue(r.id);
+            const int pos = int(std::lround(1000.0 * double(now - r.lo)
+                                            / double(r.hi - r.lo)));
+            if (pos == r.slider->value()) { continue; }
+            const QSignalBlocker block(r.slider);
+            r.slider->setValue(pos);
+            r.value->setText(QStringLiteral("%1 %2")
+                                 .arg(double(now), 0, 'f', 2).arg(r.unit));
+        }
     }
 }
 
@@ -4781,6 +4813,7 @@ void StripWindow::refreshMeters()
 
     adoptChainIfArrived();
     if (m_chainView) { m_chainView->syncInserts(); }
+    followInsertParams();
 
     // Der Hinweistext haengt jetzt an der Verbindung, nicht mehr am
     // Vorhandensein des Kanalzugs -- also hier nachziehen, wenn das
