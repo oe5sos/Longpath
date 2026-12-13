@@ -79,6 +79,13 @@ private:
     void pruefeSuche();
     void springeAuf(double hz);
     bool aufPskFrequenz();
+    // Frequenz selbst suchen (2026-12-13, Martin: „die frequenzen muss
+    // sich der decoder schon selbst suchen"). geschuetzt: eine FT8/FT4/
+    // FT2/WSPR-Stelle bleibt stehen.
+    void folgeFrequenz(bool geschuetzt);
+    QMetaObject::Connection m_freqVerbindung;
+    int    m_letztesBand{-1};
+    qint64 m_erstellt{0};
 
     QPointer<SliceModel> m_slice;
     PskDecoder* m_decoder{nullptr};

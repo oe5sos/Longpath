@@ -177,13 +177,17 @@ private slots:
         QVector<float> x(n);
         std::mt19937 rng(5);
         std::normal_distribution<float> nd(0.0f, 0.25f);
-        for (int i = 0; i < n; ++i) { x[i] = a[i] + 0.6f * b[i] + nd(rng); }
+        for (int i = 0; i < n; ++i) {
+            // dazu ein Stoertraeger bei 1200 Hz: keine Spur
+            x[i] = a[i] + 0.6f * b[i] + 0.4f * float(std::sin(2.0 * kPi * 1200.0 * i / PskDecoder::kSampleRate)) + nd(rng);
+        }
         PskSucher s;
         s.feed(x.constData(), PskDecoder::kSampleRate * 4);
         const QVector<double> k = s.kandidaten();
         QVERIFY2(k.size() >= 2, qPrintable(QString::number(k.size())));
         QVERIFY2(std::abs(k[0] - 1650.0) < 8.0, qPrintable(QString::number(k[0])));
         QVERIFY2(std::abs(k[1] - 700.0) < 8.0, qPrintable(QString::number(k[1])));
+        for (double hz : k) { QVERIFY2(std::abs(hz - 1200.0) > 30.0, "Stoertraeger als Spur gemeldet"); }
     }
 
     void sucherImRauschenLeer()

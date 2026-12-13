@@ -6,6 +6,8 @@
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
+#include "core/DigiFrequenzen.h"
+#include "core/WsprFrequenzen.h"
 #include "core/Mono12k.h"
 #include "core/PskDecoder.h"
 #include "core/PskSucher.h"
@@ -17,6 +19,7 @@
 #include "models/SliceModel.h"
 
 #include <QComboBox>
+#include <QDateTime>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -77,6 +80,7 @@ PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
 
     m_mono = std::make_unique<Mono12k>();
     m_sucher = std::make_unique<PskSucher>();
+    m_erstellt = QDateTime::currentMSecsSinceEpoch();
     m_decoder = new PskDecoder(this);
     connect(m_decoder, &PskDecoder::textDecoded, this, [this](const QString& t) {
         m_text->moveCursor(QTextCursor::End);
@@ -255,6 +259,19 @@ void PskDecoderApplet::setSlice(SliceModel* slice)
     if (m_sucher) { m_sucher->reset(); }
     m_versucht.clear();
     m_seitSprungSek = 0.0;
+    disconnect(m_freqVerbindung);
+    m_letztesBand = -1;
+    if (m_slice) {
+        m_letztesBand = int(bandFromFrequency(m_slice->frequency()));
+        // Bandwechsel: auf die PSK-Stelle des neuen Bandes, ausser jemand
+        // hat dort FT8/FT4/FT2/WSPR gewaehlt.
+        m_freqVerbindung = connect(m_slice, &SliceModel::frequencyChanged, this, [this](double hz) {
+            const int band = int(bandFromFrequency(hz));
+            if (band == m_letztesBand) { return; }
+            m_letztesBand = band;
+            QTimer::singleShot(0, this, [this]() { folgeFrequenz(true); });
+        });
+    }
     updateAudioTap();
     aktualisiereStatus();
 }
@@ -264,6 +281,34 @@ void PskDecoderApplet::showEvent(QShowEvent* e)
     AppletWidget::showEvent(e);
     m_aktiv = true;
     updateAudioTap();
+    // Wer den PSK Decoder aufmacht, will PSK hoeren: auf die PSK-Stelle.
+    // In den ersten Sekunden nach dem Start (ein Profil blendet ihn ein)
+    // nur geschuetzt, sonst zoege er einen laufenden FT8-Betrieb weg.
+    const bool beimStart = QDateTime::currentMSecsSinceEpoch() - m_erstellt < 15000;
+    QTimer::singleShot(0, this, [this, beimStart]() { folgeFrequenz(beimStart); });
+}
+
+void PskDecoderApplet::folgeFrequenz(bool geschuetzt)
+{
+    if (!m_aktiv || !m_slice || !m_autoKnopf || !m_autoKnopf->isChecked()) { return; }
+    const DSPMode m = m_slice->dspMode();
+    if (m != DSPMode::DIGU && m != DSPMode::USB) { return; }
+    const double hz = m_slice->frequency();
+    const Band band = bandFromFrequency(hz);
+    const qint64 dial = pskDial(band);
+    if (dial <= 0) { return; }
+    // Steht schon im PSK-Bereich (Stelle bis +3 kHz): nichts tun.
+    if (hz >= dial - 500.0 && hz <= dial + 3000.0) { return; }
+    if (geschuetzt) {
+        using DigiFrequenzen::Digimodus;
+        for (Digimodus d : {Digimodus::Ft8, Digimodus::Ft4, Digimodus::Ft2}) {
+            const qint64 f = DigiFrequenzen::anruffrequenz(band, d);
+            if (f > 0 && std::abs(hz - double(f)) < 3500.0) { return; }
+        }
+        const qint64 w = WsprFrequenzen::dialFuerBand(band);
+        if (w > 0 && std::abs(hz - double(w)) < 3500.0) { return; }
+    }
+    aufPskFrequenz();
 }
 
 void PskDecoderApplet::hideEvent(QHideEvent* e)

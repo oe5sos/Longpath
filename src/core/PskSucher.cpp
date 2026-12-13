@@ -130,6 +130,16 @@ QVector<double> PskSucher::kandidaten(double breiteHz, int hoechstens) const
         // Schmal: links und rechts ausserhalb der Spur deutlich weniger.
         const int l = std::max(von, k - rand), r = std::min(bis, k + rand);
         if (g[l] > 0.5 * v || g[r] > 0.5 * v) { continue; }
+        // Ein einzelner Traeger (Stoerer, Pfeifstelle) steckt fast ganz in
+        // drei Bins; PSK31 verteilt sich ueber die Spur (im Leerlauf zwei
+        // Linien bei +-15,6 Hz, die Mitte ist dann sogar leer).
+        double spitzeWo = 0.0;
+        for (int j = -halb; j <= halb; ++j) { spitzeWo = std::max(spitzeWo, m_leistung[k + j]); }
+        int nahe = 0;
+        for (int j = -halb; j <= halb; ++j) {
+            if (m_leistung[k + j] >= 0.25 * spitzeWo) { ++nahe; }
+        }
+        if (nahe <= 3) { continue; }
         // Schwerpunkt fuer die genaue Mitte.
         double summe = 0.0, gewicht = 0.0;
         for (int j = -halb; j <= halb; ++j) {
