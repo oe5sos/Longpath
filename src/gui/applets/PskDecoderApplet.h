@@ -32,6 +32,7 @@ namespace Longpath {
 class AudioTapRing;
 class Mono12k;
 class PskDecoder;
+class PskSucher;
 class SliceModel;
 
 class PskDecoderApplet : public AppletWidget {
@@ -51,6 +52,7 @@ public:
     QPlainTextEdit* textForTest() const { return m_text; }
     QComboBox*      modeForTest() const { return m_modus; }
     QSpinBox*       toneForTest() const { return m_ton; }
+    QPushButton*    autoForTest() const { return m_autoKnopf; }
     void feedForTest(const float* stereo, int frames) { fuettere(stereo, frames); }
 #endif
 
@@ -73,10 +75,24 @@ private:
     void setzeStatusText();
     QString m_gemeldeterStatus;
     void speichere();
+    // Automatische Suche (2026-12-13): je halbe Sekunde Eingangszeit.
+    void pruefeSuche();
+    void springeAuf(double hz);
+    bool aufPskFrequenz();
 
     QPointer<SliceModel> m_slice;
     PskDecoder* m_decoder{nullptr};
     std::unique_ptr<Mono12k> m_mono;
+    std::unique_ptr<PskSucher> m_sucher;
+    QPushButton* m_autoKnopf{nullptr};
+    QPushButton* m_freqKnopf{nullptr};
+    qint64 m_probenSeitPruefung{0};
+    double m_zeitSek{0.0};          // Eingangszeit, nicht Wanduhr
+    double m_seitSprungSek{0.0};
+    double m_unverriegeltSek{0.0};
+    bool   m_hatteSignal{false};
+    int    m_spuren{0};
+    QVector<QPair<double, double>> m_versucht;   // (Hz, Zeit)
     std::unique_ptr<AudioTapRing> m_tapRing;
     QTimer* m_pumpTimer{nullptr};
     bool m_aktiv{false};

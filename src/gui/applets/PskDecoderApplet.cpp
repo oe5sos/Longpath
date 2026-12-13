@@ -8,9 +8,11 @@
 #include "core/AudioEngine.h"
 #include "core/Mono12k.h"
 #include "core/PskDecoder.h"
+#include "core/PskSucher.h"
 #include "core/audio/AudioTapRing.h"
 #include "gui/StyleConstants.h"
 #include "gui/widgets/FlowLayout.h"
+#include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -18,11 +20,14 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace Longpath {
@@ -36,6 +41,32 @@ constexpr auto kModusKey  = "Psk/Mode";
 constexpr auto kTonKey    = "Psk/ToneHz";
 constexpr auto kAfcKey    = "Psk/Afc";
 constexpr auto kSperreKey = "Psk/Squelch";
+constexpr auto kAutoKey   = "Psk/Auto";
+
+// Automatische Suche (2026-12-13).
+constexpr int    kPruefProben     = PskDecoder::kSampleRate / 2;  // alle 0,5 s
+constexpr double kVersuchSek      = 4.0;   // so lange darf eine Spur einrasten
+constexpr double kVerlorenSek     = 6.0;   // nach Verlust so lange warten
+constexpr double kSperrfristSek   = 20.0;  // eine verworfene Spur ruht so lange
+constexpr double kGleichHz        = 25.0;
+
+// PSK31-Anruffrequenzen (USB-Traeger), die gebraeuchlichen Stellen je Band.
+qint64 pskDial(Band b)
+{
+    switch (b) {
+    case Band::Band160m: return 1'838'000;
+    case Band::Band80m:  return 3'580'000;
+    case Band::Band40m:  return 7'040'000;
+    case Band::Band30m:  return 10'142'000;
+    case Band::Band20m:  return 14'070'000;
+    case Band::Band17m:  return 18'100'000;
+    case Band::Band15m:  return 21'070'000;
+    case Band::Band12m:  return 24'920'000;
+    case Band::Band10m:  return 28'120'000;
+    case Band::Band6m:   return 50'290'000;
+    default:             return 0;
+    }
+}
 
 } // namespace
 
@@ -45,6 +76,7 @@ PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
     buildUI();
 
     m_mono = std::make_unique<Mono12k>();
+    m_sucher = std::make_unique<PskSucher>();
     m_decoder = new PskDecoder(this);
     connect(m_decoder, &PskDecoder::textDecoded, this, [this](const QString& t) {
         m_text->moveCursor(QTextCursor::End);
@@ -66,6 +98,7 @@ PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
     m_ton->setValue(as.value(QString::fromLatin1(kTonKey), QStringLiteral("1000")).toInt());
     m_afcKnopf->setChecked(as.value(QString::fromLatin1(kAfcKey), QStringLiteral("True")).toString() != QStringLiteral("False"));
     m_sperre->setValue(as.value(QString::fromLatin1(kSperreKey), QStringLiteral("40")).toInt());
+    m_autoKnopf->setChecked(as.value(QString::fromLatin1(kAutoKey), QStringLiteral("True")).toString() != QStringLiteral("False"));
     m_decoder->setMode(m_modus->currentIndex() == 1 ? PskDecoder::Mode::Psk63
                                                     : PskDecoder::Mode::Psk31);
     m_decoder->setCenterHz(m_ton->value());
@@ -78,12 +111,20 @@ PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
     });
     connect(m_ton, &QSpinBox::valueChanged, this, [this](int hz) {
         m_decoder->setCenterHz(hz);
+        m_seitSprungSek = 0.0;
+        m_hatteSignal = false;
         speichere();
     });
     connect(m_afcKnopf, &QPushButton::toggled, this, [this](bool an) {
         m_decoder->setAfc(an);
         m_decoder->setCenterHz(m_ton->value());   // Nachfuehrung zurueck auf die Mitte
         speichere();
+    });
+    connect(m_autoKnopf, &QPushButton::toggled, this, [this](bool) {
+        m_seitSprungSek = 0.0;
+        m_versucht.clear();
+        speichere();
+        aktualisiereStatus();
     });
     connect(m_sperre, &QSlider::valueChanged, this, [this](int v) {
         m_decoder->setSquelch(v);
@@ -149,6 +190,13 @@ void PskDecoderApplet::buildUI()
     m_ton->setToolTip(tr("Audio tone of the signal to decode (centre of the trace)."));
     knoepfe->addWidget(m_ton);
 
+    m_autoKnopf = blueToggle(QStringLiteral("Auto"), 50);
+    m_autoKnopf->setCheckable(true);
+    m_autoKnopf->setToolTip(tr(
+        "Finds the PSK traces in the passband by itself and moves on to the next "
+        "one when a trace does not decode. Receive only."));
+    knoepfe->addWidget(m_autoKnopf);
+
     m_afcKnopf = blueToggle(QStringLiteral("AFC"), 50);
     m_afcKnopf->setCheckable(true);
     m_afcKnopf->setToolTip(tr(
@@ -168,6 +216,13 @@ void PskDecoderApplet::buildUI()
     kasten->setMinimumWidth(150);
     knoepfe->addWidget(kasten);
 
+    m_freqKnopf = styledButton(tr("PSK freq"), 72);
+    m_freqKnopf->setToolTip(tr(
+        "Tunes this receiver to the PSK31 frequency of its band in DIGU "
+        "(14.070 on 20 m). Receive only, nothing is keyed."));
+    connect(m_freqKnopf, &QPushButton::clicked, this, [this]() { aufPskFrequenz(); });
+    knoepfe->addWidget(m_freqKnopf);
+
     m_leerKnopf = styledButton(tr("Clear"), 56);
     connect(m_leerKnopf, &QPushButton::clicked, this, [this]() { m_text->clear(); });
     knoepfe->addWidget(m_leerKnopf);
@@ -182,6 +237,8 @@ void PskDecoderApplet::speichere()
     as.setValue(QString::fromLatin1(kAfcKey),
                 m_afcKnopf->isChecked() ? QStringLiteral("True") : QStringLiteral("False"));
     as.setValue(QString::fromLatin1(kSperreKey), QString::number(m_sperre->value()));
+    as.setValue(QString::fromLatin1(kAutoKey),
+                m_autoKnopf->isChecked() ? QStringLiteral("True") : QStringLiteral("False"));
 }
 
 void PskDecoderApplet::syncFromModel()
@@ -195,6 +252,9 @@ void PskDecoderApplet::setSlice(SliceModel* slice)
     m_slice = slice;
     if (m_decoder) { m_decoder->reset(); }
     if (m_mono) { m_mono->reset(); }
+    if (m_sucher) { m_sucher->reset(); }
+    m_versucht.clear();
+    m_seitSprungSek = 0.0;
     updateAudioTap();
     aktualisiereStatus();
 }
@@ -237,7 +297,93 @@ void PskDecoderApplet::fuettere(const float* stereo, int frames)
 {
     if (!m_mono || !m_decoder) { return; }
     const QVector<float> mono = m_mono->process(stereo, frames);
-    if (!mono.isEmpty()) { m_decoder->feed(mono.constData(), int(mono.size())); }
+    if (mono.isEmpty()) { return; }
+    // In Stuecken einer halben Sekunde: so sieht die Suche dieselbe
+    // Zeitfolge, ob der Ton in 50-ms-Happen oder auf einmal kommt.
+    int pos = 0;
+    const int n = int(mono.size());
+    while (pos < n) {
+        const int stueck = int(std::min<qint64>(n - pos, kPruefProben - m_probenSeitPruefung));
+        m_decoder->feed(mono.constData() + pos, stueck);
+        if (m_sucher) { m_sucher->feed(mono.constData() + pos, stueck); }
+        pos += stueck;
+        m_probenSeitPruefung += stueck;
+        if (m_probenSeitPruefung >= kPruefProben) {
+            m_probenSeitPruefung = 0;
+            pruefeSuche();
+        }
+    }
+}
+
+// Die Suche: haelt eine Spur, die einrastet; springt weiter, wenn eine
+// Spur in kVersuchSek nicht einrastet oder ein Signal kVerlorenSek weg ist.
+void PskDecoderApplet::pruefeSuche()
+{
+    const double dt = double(kPruefProben) / PskDecoder::kSampleRate;
+    m_zeitSek += dt;
+    m_seitSprungSek += dt;
+    if (!m_sucher || !m_decoder) { return; }
+    const double breite = m_decoder->mode() == PskDecoder::Mode::Psk63 ? 36.0 : 18.0;
+    const QVector<double> kand = m_sucher->kandidaten(breite);
+    m_spuren = int(kand.size());
+    if (m_decoder->locked()) {
+        m_hatteSignal = true;
+        m_unverriegeltSek = 0.0;
+        return;
+    }
+    m_unverriegeltSek += dt;
+    if (!m_autoKnopf || !m_autoKnopf->isChecked()) { return; }
+    if (m_seitSprungSek < kVersuchSek) { return; }
+    if (m_hatteSignal && m_unverriegeltSek < kVerlorenSek) { return; }
+
+    // Alte Versuche vergessen.
+    for (int i = int(m_versucht.size()) - 1; i >= 0; --i) {
+        if (m_zeitSek - m_versucht[i].second > kSperrfristSek) { m_versucht.removeAt(i); }
+    }
+    const double jetzt = m_decoder->centerHz();
+    const auto versucht = [this](double hz) {
+        for (const auto& v : std::as_const(m_versucht)) {
+            if (std::abs(v.first - hz) < kGleichHz) { return true; }
+        }
+        return false;
+    };
+    // Die aktuelle Stelle gilt als versucht.
+    if (!versucht(jetzt)) { m_versucht.append({jetzt, m_zeitSek}); }
+    for (double hz : kand) {
+        if (!versucht(hz)) { springeAuf(hz); return; }
+    }
+    // Alles schon versucht: von vorn, mit der staerksten Spur.
+    if (!kand.isEmpty() && std::abs(kand.first() - jetzt) >= kGleichHz) {
+        m_versucht.clear();
+        springeAuf(kand.first());
+    }
+}
+
+void PskDecoderApplet::springeAuf(double hz)
+{
+    m_versucht.append({hz, m_zeitSek});
+    m_decoder->setCenterHz(hz);
+    m_seitSprungSek = 0.0;
+    m_hatteSignal = false;
+    m_unverriegeltSek = 0.0;
+    // Das Feld zeigt die neue Stelle; gespeichert wird sie nicht (sonst
+    // schriebe die Suche jede halbe Sekunde die Einstellungen).
+    const QSignalBlocker block(m_ton);
+    m_ton->setValue(int(std::lround(hz)));
+}
+
+bool PskDecoderApplet::aufPskFrequenz()
+{
+    if (!m_slice) { return false; }
+    const qint64 dial = pskDial(bandFromFrequency(m_slice->frequency()));
+    if (dial <= 0) { return false; }
+    // Nur Empfang: Betriebsart und Frequenz, nichts wird getastet.
+    m_slice->setDspMode(DSPMode::DIGU);
+    m_slice->setFrequency(double(dial));
+    if (m_sucher) { m_sucher->reset(); }
+    m_versucht.clear();
+    m_seitSprungSek = kVersuchSek;   // sofort suchen, sobald Spuren da sind
+    return true;
 }
 
 void PskDecoderApplet::pumpe()
@@ -276,6 +422,11 @@ void PskDecoderApplet::setzeStatusText()
     }
     if (m_decoder && m_decoder->locked()) {
         m_status->setText(tr("Signal at %1 Hz").arg(int(std::lround(m_decoder->trackedHz()))));
+    } else if (m_autoKnopf && m_autoKnopf->isChecked()) {
+        m_status->setText(m_spuren > 0
+            ? tr("Searching … %1 traces, trying %2 Hz").arg(m_spuren)
+                  .arg(int(std::lround(m_decoder ? m_decoder->centerHz() : 0.0)))
+            : tr("Searching … no PSK trace in the passband"));
     } else {
         m_status->setText(tr("Listening …"));
     }

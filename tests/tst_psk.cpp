@@ -17,9 +17,11 @@
 #include <random>
 
 #include "core/PskDecoder.h"
+#include "core/PskSucher.h"
 #include "core/PskVaricode.h"
 #include "gui/applets/PskDecoderApplet.h"
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include "models/RadioModel.h"
 
@@ -161,6 +163,63 @@ private slots:
             for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); }
         }
         a.feedForTest(st.constData(), int(st.size() / 2));
+        QVERIFY2(a.textForTest()->toPlainText().contains(soll),
+                 qPrintable(a.textForTest()->toPlainText()));
+    }
+
+    // 2026-12-13, Martin: „das sollte automatisch gehen". Zwei Spuren
+    // im Rauschen: der Sucher findet beide.
+    void sucherFindetSpuren()
+    {
+        const QVector<float> a = modulate(QStringLiteral("CQ DE OE5SOS CQ DE OE5SOS"), 31.25, 1650.0, 0.0);
+        const QVector<float> b = modulate(QStringLiteral("TEST DE DL2ABC TEST"), 31.25, 700.0, 0.0, 3);
+        const int n = int(std::min(a.size(), b.size()));
+        QVector<float> x(n);
+        std::mt19937 rng(5);
+        std::normal_distribution<float> nd(0.0f, 0.25f);
+        for (int i = 0; i < n; ++i) { x[i] = a[i] + 0.6f * b[i] + nd(rng); }
+        PskSucher s;
+        s.feed(x.constData(), PskDecoder::kSampleRate * 4);
+        const QVector<double> k = s.kandidaten();
+        QVERIFY2(k.size() >= 2, qPrintable(QString::number(k.size())));
+        QVERIFY2(std::abs(k[0] - 1650.0) < 8.0, qPrintable(QString::number(k[0])));
+        QVERIFY2(std::abs(k[1] - 700.0) < 8.0, qPrintable(QString::number(k[1])));
+    }
+
+    void sucherImRauschenLeer()
+    {
+        QVector<float> n(PskDecoder::kSampleRate * 10);
+        std::mt19937 rng(11);
+        std::normal_distribution<float> nd(0.0f, 0.3f);
+        for (float& x : n) { x = nd(rng); }
+        PskSucher s;
+        s.feed(n.constData(), int(n.size()));
+        QVERIFY2(s.kandidaten().isEmpty(), qPrintable(QString::number(s.kandidaten().size())));
+    }
+
+    // Auto: das Fenster steht auf 1000 Hz, die Station auf 1650 Hz --
+    // es findet sie allein und liest den Text.
+    void autoFindetDieSpur()
+    {
+        RadioModel radio;
+        PskDecoderApplet a(&radio);
+        a.toneForTest()->setValue(1000);
+        QVERIFY(a.autoForTest()->isChecked());
+        const QString soll = QStringLiteral("CQ DE OE5SOS OE5SOS PSE K");
+        const QVector<float> m12 = modulate(soll + QLatin1Char(' ') + soll + QLatin1Char(' ') + soll,
+                                            31.25, 1650.0, 0.1);
+        QVector<float> st;
+        st.reserve(m12.size() * 8);
+        for (float x : m12) {
+            for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); }
+        }
+        // In 50-ms-Happen wie im Betrieb.
+        const int happen = 48000 / 20;
+        for (int pos = 0; pos < st.size() / 2; pos += happen) {
+            a.feedForTest(st.constData() + 2 * pos, std::min<int>(happen, int(st.size() / 2) - pos));
+        }
+        QVERIFY2(std::abs(a.toneForTest()->value() - 1650) < 10,
+                 qPrintable(QString::number(a.toneForTest()->value())));
         QVERIFY2(a.textForTest()->toPlainText().contains(soll),
                  qPrintable(a.textForTest()->toPlainText()));
     }
