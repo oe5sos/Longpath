@@ -1705,7 +1705,7 @@ void MainWindow::wireKiwiTci()
         return liste;
     });
     m_tciServer->setKiwiStreifenZiel([this](const QString& befehl, const QString& id, int wert) -> QString {
-        if (!m_kiwiSdrManager->hasProfile(id)) { return QStringLiteral("kein solcher Kiwi"); }
+        if (!m_kiwiSdrManager->hasProfile(id)) { return TciServer::kiwiUnbekannt(); }
         if (befehl == QStringLiteral("sound")) {
             if (wert && !m_kiwiSdrManager->isProfilePowered(id)) { return QStringLiteral("erst einschalten"); }
             setKiwiSound(id, wert != 0);
@@ -1770,13 +1770,13 @@ void MainWindow::wireKiwiTci()
             if (name.isEmpty()) { name = endpoint; }
             QString id = m_kiwiSdrManager->profileIdForEndpoint(endpoint);
             if (id.isEmpty()) { id = m_kiwiSdrManager->addProfile(name, endpoint); }
-            if (id.isEmpty()) { return QStringLiteral("nicht angelegt"); }
+            if (id.isEmpty()) { return TciServer::kiwiNichtAngelegt(); }
             m_kiwiSdrManager->setWaterfallPreviewEnabled(id, true);
             zeigeKiwiFenster(id);
             return {};
         }
         const QString id = a.value(0);
-        if (!m_kiwiSdrManager->hasProfile(id)) { return QStringLiteral("kein solcher Kiwi"); }
+        if (!m_kiwiSdrManager->hasProfile(id)) { return TciServer::kiwiUnbekannt(); }
         if (befehl == QStringLiteral("close")) {
             closeKiwi(id);
             return {};

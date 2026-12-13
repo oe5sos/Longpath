@@ -168,7 +168,11 @@ MasterOutputWidget::MasterOutputWidget(AudioEngine* audio, QWidget* parent)
     // Pruefstaende (2026-12-11): ein offscreen gebautes MainWindow schaltete
     // den bewusst stummen Mac nachts laut. Im Testmodus bleibt der Mac,
     // wie er ist -- dort startet niemand ein Funkprogramm zum Hoeren.
-    if (!QStandardPaths::isTestModeEnabled()
+    bool darfLoesen = !QStandardPaths::isTestModeEnabled();
+#ifdef LONGPATH_BUILD_TESTS
+    darfLoesen = darfLoesen || s_loesenImPruefstand;
+#endif
+    if (darfLoesen
         && SystemOutputMute::isMuted() == SystemOutputMute::Muted) {
         const bool geloest = SystemOutputMute::setMuted(false);
         // Zwei getrennte Rufe statt eines Fragezeichens: der
