@@ -1381,6 +1381,7 @@ set(GUI_SOURCES
     src/core/strip/AetherPreset.cpp
     src/core/strip/BroadcastOptimizer.cpp
     src/core/strip/VoiceVariants.cpp
+    src/core/strip/StripRichtwerte.cpp
     src/core/strip/StripTuner.cpp
     src/core/strip/EqLoudness.cpp
     src/core/strip/StripCharacters.cpp

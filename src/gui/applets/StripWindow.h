@@ -71,6 +71,7 @@ class QWidget;
 class QJsonObject;
 
 class TstKanalzugVier;
+class TstRichtwerte;
 
 namespace Longpath {
 
@@ -85,6 +86,7 @@ class TxVoiceCheckDialog;
 class StripWindow : public QDialog {
     Q_OBJECT
     friend class ::TstKanalzugVier;
+    friend class ::TstRichtwerte;
 public:
     // Der Name, unter dem der Stand VOR einem Voreinstellungswechsel
     // landet. Eine Funktion und keine Konstante, damit die Übersetzung
@@ -236,6 +238,13 @@ private:
     // settings and the first slider touch undoes the preset.
     void reloadControls();
     void nimmVariante(int kind, const VoiceAnalysis& a);
+    void zeigeRichtwerte();
+    float wegDb(const StripChain& c, StripChain::Stage s) const;
+    QLabel* m_richtwerte{nullptr};
+    // Die groesste Absenkung der letzten drei Sekunden, je Stufe.
+    std::array<std::array<float, 30>, StripChain::kStageCount> m_wegRing{};
+    int  m_wegStelle{0};
+    int  m_stillTakte{0};
 
     // Notice the radio arriving. The window can be opened before the
     // connection exists, and every control then binds to nothing: the

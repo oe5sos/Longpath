@@ -18,6 +18,7 @@
 
 #include "gui/StyleConstants.h"
 #include "core/strip/EqBandLayout.h"
+#include "core/strip/StripRichtwerte.h"
 #include "core/strip/VoiceVariants.h"
 #include "core/strip/AetherPreset.h"
 #include "core/strip/ZeusKanalzug.h"
@@ -1388,6 +1389,15 @@ void StripWindow::buildUi()
     m_eingangNote->setStyleSheet(dimStyle());
     lebendeZeile(m_eingangNote);
     col->addWidget(m_eingangNote);
+
+    // Richtwerte zum gerade offenen Reiter.
+    m_richtwerte = new QLabel(this);
+    m_richtwerte->setObjectName(QStringLiteral("stripRichtwerte"));
+    m_richtwerte->setTextFormat(Qt::RichText);
+    m_richtwerte->setWordWrap(true);
+    m_richtwerte->setStyleSheet(dimStyle());
+    col->addWidget(m_richtwerte);
+    for (auto& ring : m_wegRing) { ring.fill(-1.0f); }
 
     // ── One tab per stage ────────────────────────────────────────────
     m_tabs = new QTabWidget(this);
@@ -4585,6 +4595,149 @@ void StripWindow::refreshInsertCard(int slot)
     }
 }
 
+// Was die Stufe gerade wegnimmt, als positive Zahl; -1 = misst nichts.
+float StripWindow::wegDb(const StripChain& c, StripChain::Stage s) const
+{
+    using Stage = StripChain::Stage;
+    if (!c.stageEnabled(s)) { return -1.0f; }
+    switch (s) {
+    case Stage::Gate:    return -c.gate().gainReductionDb();
+    case Stage::DeEss:   return -c.deEss().gainReductionDb();
+    case Stage::Comp:    return -c.comp().gainReductionDb();
+    case Stage::Limiter: return -c.limiter().gainReductionDb();
+    default:             return -1.0f;
+    }
+}
+
+void StripWindow::zeigeRichtwerte()
+{
+    using namespace StripRichtwerte;
+    using Stage = StripChain::Stage;
+    StripChain* c = displayChain();
+    if (!m_richtwerte || !c || !m_tabs) { return; }
+
+    // Gemessen wird nur beim Sprechen; in der Pause nimmt ein Gate
+    // zu Recht viel weg und ein Kompressor nichts.
+    const float roh = c->rawInputPeakDb();
+    const bool spricht =
+        roh > -110.0f && roh + c->effectiveInputGainDb() > -30.0f;
+    if (spricht) {
+        m_stillTakte = 0;
+        m_wegStelle = (m_wegStelle + 1) % 30;
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            m_wegRing[i][m_wegStelle] = wegDb(*c, Stage(i));
+        }
+    } else if (++m_stillTakte > 100) {      // zehn Sekunden still
+        for (auto& ring : m_wegRing) { ring.fill(-1.0f); }
+    }
+
+    Messung m;
+    if (c->speechPeakDb() > -119.0f) {
+        m.stimmeDbFs = c->speechPeakDb() + c->effectiveInputGainDb();
+    }
+
+    const auto zeilenFuer = [&](Stage s) {
+        Messung je = m;
+        for (float v : m_wegRing[int(s)]) { je.wegDb = std::max(je.wegDb, v); }
+        return pruefe(*c, s, je);
+    };
+    const auto stufenName = [](Stage s) {
+        return Sprache::T(QString::fromLatin1(StripChain::stageName(s)));
+    };
+    const auto wert = [](const QString& w) {
+        return (w == QStringLiteral("on") || w == QStringLiteral("off"))
+            ? Sprache::T(w) : w;
+    };
+    const auto reihe = [&](const QString& name, const Zeile& z) {
+        const bool passt = z.urteil == Urteil::Passt;
+        const QString urteil = Sprache::T(
+            passt ? QStringLiteral("✓ fits")
+            : z.urteil == Urteil::ZuViel ? QStringLiteral("▲ too much")
+                                         : QStringLiteral("▼ too little"));
+        const QString farbe = passt ? QString()
+            : QStringLiteral(" style='color:%1'")
+                  .arg(QString::fromLatin1(Style::kAmberText));
+        return QStringLiteral(
+            "<tr><td>%1</td><td>%2 <b>%3</b></td><td>%4 %5</td>"
+            "<td%6><b>%7</b> %8</td></tr>")
+            .arg(name, Sprache::T(QStringLiteral("now")), wert(z.ist),
+                 Sprache::T(QStringLiteral("aim")), wert(z.soll), farbe,
+                 urteil,
+                 z.tat.isEmpty() ? QString() : Sprache::T(z.tat));
+    };
+    const auto name = [](const Zeile& z) {
+        if (z.name.startsWith(QStringLiteral("Band "))) {
+            return Sprache::T(QStringLiteral("Band %1"))
+                .arg(z.name.mid(5));
+        }
+        return Sprache::T(z.name);
+    };
+
+    const QString reiter = m_tabs->tabText(m_tabs->currentIndex());
+    QString kopf;
+    QString rumpf;
+    if (m_tabs->currentIndex() == 0) {
+        // Der Reiter „Strip": nur, was nicht passt, aus allen Stufen.
+        kopf = Sprache::T(QStringLiteral("Guide values — whole chain"));
+        // Hoechstens sechs Zeilen, sonst drueckt die Uebersicht die
+        // Reiter aus dem Fenster.
+        constexpr int kHoechstens = 6;
+        int zuviele = 0;
+        int gezeigt = 0;
+        const auto nimm = [&](const QString& n, const Zeile& z) {
+            if (gezeigt < kHoechstens) { rumpf += reihe(n, z); ++gezeigt; }
+            else { ++zuviele; }
+        };
+        for (const Zeile& z : eingang(m)) {
+            if (z.urteil != Urteil::Passt) { nimm(name(z), z); }
+        }
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            for (const Zeile& z : zeilenFuer(Stage(i))) {
+                if (z.urteil == Urteil::Passt) { continue; }
+                nimm(QStringLiteral("%1 · %2")
+                         .arg(stufenName(Stage(i)), name(z)), z);
+            }
+        }
+        if (zuviele > 0) {
+            rumpf += QStringLiteral("<tr><td colspan='4'>%1</td></tr>")
+                .arg(Sprache::T(QStringLiteral("… and %1 more in the stage "
+                                               "tabs.")).arg(zuviele));
+        }
+        if (rumpf.isEmpty()) {
+            rumpf = QStringLiteral("<tr><td>%1</td></tr>").arg(Sprache::T(
+                QStringLiteral("✓ Everything is within the guide values.")));
+        }
+    } else {
+        int stufe = -1;
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            if (reiter == stufenName(Stage(i))) { stufe = i; break; }
+        }
+        if (stufe >= 0) {
+            kopf = Sprache::T(QStringLiteral("Guide values — %1"))
+                       .arg(reiter);
+            const auto zeilen = zeilenFuer(Stage(stufe));
+            for (const Zeile& z : zeilen) { rumpf += reihe(name(z), z); }
+            if (!c->stageEnabled(Stage(stufe))) {
+                rumpf = QStringLiteral("<tr><td>%1</td></tr>").arg(Sprache::T(
+                    QStringLiteral("This stage is off.")));
+            } else if (m_wegRing[stufe][m_wegStelle] < 0.0f
+                       && wegDb(*c, Stage(stufe)) >= 0.0f) {
+                rumpf += QStringLiteral("<tr><td colspan='4'>%1</td></tr>")
+                    .arg(Sprache::T(QStringLiteral(
+                        "Speak with \"Hear myself\" on to see how much "
+                        "it cuts.")));
+            }
+        }
+    }
+
+    const QString html = rumpf.isEmpty() ? QString()
+        : QStringLiteral("<b>%1</b><table cellspacing='0' cellpadding='2' "
+                         "width='100%'>%2</table>").arg(kopf, rumpf);
+    m_richtwerte->setVisible(!html.isEmpty());
+    // Zehnmal je Sekunde derselbe Text muss nicht neu gesetzt werden.
+    if (m_richtwerte->text() != html) { m_richtwerte->setText(html); }
+}
+
 void StripWindow::refreshMeters()
 {
     // ── Hat sich der Mithörer selbst stumm geschaltet? ───────────────
@@ -4625,6 +4778,8 @@ void StripWindow::refreshMeters()
     // nicht. Ein halber Umbau sieht aus wie gar keiner.
     StripChain* c = displayChain();
     if (!c) { return; }
+
+    zeigeRichtwerte();
 
     // The tiles are the primary reading; the text below each panel is
     // for someone who wants the number rather than the shape.
