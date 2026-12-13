@@ -89,6 +89,8 @@ private:
     QLabel*      m_status{nullptr};
     QLabel*      m_bildLabel{nullptr};
     QPushButton* m_leerKnopf{nullptr};
+    QPushButton* m_freqKnopf{nullptr};
+    bool aufSstvFrequenz();
 };
 
 } // namespace Longpath

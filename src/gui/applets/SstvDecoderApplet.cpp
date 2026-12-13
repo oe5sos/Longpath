@@ -11,6 +11,7 @@
 #include "core/audio/AudioTapRing.h"
 #include "gui/StyleConstants.h"
 #include "gui/widgets/FlowLayout.h"
+#include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -30,6 +31,21 @@ constexpr int kTapRingFloats  = 96000;
 constexpr int kPumpIntervalMs = 50;
 // Ein Bild, das nur einen kleinen Teil erreicht hat, ist Rauschen.
 constexpr double kMinAnteilTeilbild = 0.15;
+
+// SSTV-Anruffrequenzen (2026-12-13, „SSTV freq"): die gebraeuchlichen
+// Stellen je Band; unter 10 MHz LSB, darueber USB.
+struct SstvStelle { qint64 hz; DSPMode modus; };
+SstvStelle sstvStelle(Band b)
+{
+    switch (b) {
+    case Band::Band80m: return {3'735'000, DSPMode::LSB};
+    case Band::Band40m: return {7'165'000, DSPMode::LSB};
+    case Band::Band20m: return {14'230'000, DSPMode::USB};
+    case Band::Band15m: return {21'340'000, DSPMode::USB};
+    case Band::Band10m: return {28'680'000, DSPMode::USB};
+    default:            return {0, DSPMode::USB};
+    }
+}
 } // namespace
 
 QString SstvDecoderApplet::bilderOrdner()
@@ -125,6 +141,13 @@ void SstvDecoderApplet::buildUI()
         aktualisiereStatus();
     });
     knoepfe->addWidget(m_leerKnopf);
+
+    m_freqKnopf = styledButton(tr("SSTV freq"), 76);
+    m_freqKnopf->setToolTip(tr(
+        "Tunes this receiver to the SSTV frequency of its band "
+        "(14.230 USB on 20 m, 7.165 LSB on 40 m). Receive only, nothing is keyed."));
+    connect(m_freqKnopf, &QPushButton::clicked, this, [this]() { aufSstvFrequenz(); });
+    knoepfe->addWidget(m_freqKnopf);
     root->addLayout(knoepfe);
 }
 
@@ -251,6 +274,17 @@ void SstvDecoderApplet::speichere(const QImage& bild, const QString& modus, bool
     if (!komplett) { name += QStringLiteral("-partial"); }
     const QString pfad = bilderOrdner() + QLatin1Char('/') + name + QStringLiteral(".png");
     if (bild.save(pfad, "PNG")) { m_letzteDatei = pfad; }
+}
+
+bool SstvDecoderApplet::aufSstvFrequenz()
+{
+    if (!m_slice) { return false; }
+    const SstvStelle s = sstvStelle(bandFromFrequency(m_slice->frequency()));
+    if (s.hz <= 0) { return false; }
+    // Nur Empfang: Betriebsart und Frequenz, nichts wird getastet.
+    m_slice->setDspMode(s.modus);
+    m_slice->setFrequency(double(s.hz));
+    return true;
 }
 
 } // namespace Longpath
