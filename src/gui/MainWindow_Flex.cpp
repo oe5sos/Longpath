@@ -2240,6 +2240,12 @@ void MainWindow::verdrahteFlexSenden()
                 }
             }
 
+            // Fuer das Bild "Auf Sendung" im Kanalzug: was jetzt an die
+            // Maschine geht, nach Kette und Riegel.
+            if (AudioEngine* bild = m_radioModel->audioEngine()) {
+                bild->speiseSendeAbgriff(m_flexMikMono.data(), geholt);
+            }
+
             // ── 48 kHz hinein, 24 kHz hinaus ────────────────────────
             //
             // Je zwei Proben zu einer gemittelt — derselbe billige

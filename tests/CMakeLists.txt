@@ -8847,6 +8847,9 @@ longpath_add_test(tst_flex_sendetakt)
 # haelt den neuen Weg fest und fuehrt die alte Fassung als Gegenprobe
 # daneben.
 longpath_add_test(tst_flex_kanalzug)
+longpath_add_test(tst_kanalzug_vier)
+target_compile_definitions(tst_kanalzug_vier PRIVATE
+    LONGPATH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # 2026-10-30: dreiundzwanzig Mal „getastet, OHNE je eine
 # Verriegelungsmeldung gehoert zu haben" in einem Protokoll von

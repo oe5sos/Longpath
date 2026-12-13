@@ -832,6 +832,11 @@ public:
     const MicSpectrum& txSiphonSpectrum() const noexcept
     { return m_txSiphonRing; }
 
+    // Der Flex-Weg hat keinen Modulator in Longpath; er speist den
+    // Abgriff mit dem Ton, den er der Maschine uebergibt (48 kHz mono).
+    void speiseSendeAbgriff(const float* samples, int frames) noexcept
+    { m_txSiphonRing.feed(samples, frames); }
+
     // Pull TX-mic audio samples from the bound TX-input bus.
     //
     // Drains m_txInputBus->pull(...), converts the raw byte buffer to

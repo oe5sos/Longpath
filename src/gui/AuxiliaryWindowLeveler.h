@@ -128,6 +128,15 @@ public:
     /// Pruefstand haengt hier eine Attrappe ein und liest die Reihenfolge.
     void setOrdner(std::function<void(QWidget* fenster, QWidget* anker)> ordner);
 
+    /// Ein gestuftes Fenster kann seine Ebene wieder verlieren, ohne dass
+    /// ein Ereignis kommt (Kanalzug, 2026-12-13: 19:30 auf 3 gesetzt,
+    /// Sekunden spaeter auf 0 hinter allen Paletten). Solange Longpath
+    /// vorne ist, wird nachgesetzt. Liefert die Zahl der Reparaturen.
+    int pruefeEbenen(bool aktiv);
+    /// Attrappen fuer den Pruefstand: offscreen gibt es keine Ebenen.
+    void setEbenen(std::function<int(QWidget*)> lesen,
+                   std::function<void(QWidget*)> heben);
+
     // Fuer Tests: was der Filter gerade gehoben hat.
     QSet<QWidget*> trackedForTest() const { return m_tracked; }
     // Fuer Tests: die Fenster, zuletzt benutztes zuerst.
@@ -151,6 +160,8 @@ private:
     /// das zuletzt benutzte zuoberst.
     void ordneUeberDieEltern();
     std::function<void(QWidget*, QWidget*)> m_ordner;
+    std::function<int(QWidget*)> m_ebeneLesen;
+    std::function<void(QWidget*)> m_ebeneHeben;
 };
 
 } // namespace Longpath
