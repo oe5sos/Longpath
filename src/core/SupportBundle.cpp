@@ -83,6 +83,13 @@ SupportBundle::RadioDiagInfo SupportBundle::collectRadioInfo(const RadioModel* m
 
 QString SupportBundle::bundleDirPath()
 {
+#ifdef Q_OS_WIN
+    // 2026-12-08: auf den Desktop -- der Einstellungsordner liegt im
+    // versteckten AppData und war aus der Ferne nicht zu erreichen.
+    const QString desktop =
+        QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    if (!desktop.isEmpty()) { return desktop; }
+#endif
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
            + QStringLiteral("/Longpath/support");
 }

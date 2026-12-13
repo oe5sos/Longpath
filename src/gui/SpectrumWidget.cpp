@@ -15407,7 +15407,15 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
 void SpectrumWidget::render(QRhiCommandBuffer* cb)
 {
-    if (!m_rhiInitialized) { return; }
+    if (!m_rhiInitialized) {
+        // 2026-12-07 (Windows, Panadapter steht): resetGpuResources() gibt
+        // beim Ab-/Andocken frei; ruft Qt initialize() nicht neu, blieb das
+        // letzte Bild fuer immer stehen. Dann hier selbst neu aufbauen.
+        if (m_shutdownPrepared) { return; }
+        qWarning() << "SpectrumWidget: re-init in render()";
+        initialize(cb);
+        if (!m_rhiInitialized) { return; }
+    }
     renderGpuFrame(cb);
 }
 

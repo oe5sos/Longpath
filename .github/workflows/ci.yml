@@ -598,7 +598,7 @@ jobs:
         run: |
           mkdir -p third_party/fftw3/{include,lib,bin}
           curl -L -o /tmp/fftw3.zip "https://fftw.org/pub/fftw/fftw-3.3.5-dll64.zip"
-          cd /tmp && unzip -o fftw3.zip -d fftw3
+          cd /tmp && 7z x -y -offtw3 fftw3.zip  # unzip fehlt auf dem neuen Windows-Runner
           cp /tmp/fftw3/fftw3.h $GITHUB_WORKSPACE/third_party/fftw3/include/
           cp /tmp/fftw3/libfftw3-3.dll $GITHUB_WORKSPACE/third_party/fftw3/bin/
           cp /tmp/fftw3/libfftw3-3.def $GITHUB_WORKSPACE/third_party/fftw3/lib/
