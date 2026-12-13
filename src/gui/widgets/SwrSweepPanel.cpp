@@ -99,9 +99,9 @@ void SwrSweepPanel::buildUi()
             b->setToolTip(tip);
             return std::make_pair(l, b);
         };
-        auto [vonCap, von] = feld(QStringLiteral("VON"),
+        auto [vonCap, von] = feld(tr("FROM"),
             tr("Sweep start inside the chosen band (MHz)."));
-        auto [bisCap, bis] = feld(QStringLiteral("BIS"),
+        auto [bisCap, bis] = feld(tr("TO"),
             tr("Sweep end inside the chosen band (MHz)."));
         m_vonBox = von;
         m_bisBox = bis;
@@ -501,7 +501,7 @@ void SwrSweepPanel::startClicked()
     // Bereiche zurück, wird von hier aus aber nicht mehr aufgerufen.
     SwrSweepPlan plan = planAusFeldernForTest();
     if (SwrSweepPlan::forBand(band).isValid() && !plan.isValid()) {
-        m_status->setText(tr("VON must be below BIS."));
+        m_status->setText(tr("FROM must be below TO."));
         return;
     }
 
