@@ -558,11 +558,14 @@ void Ft8Ablauf::fensterVerstrichen()
 
     // Der CQ-Ruf laeuft so oft, wie der Betreiber es im Fenster
     // eingestellt hat; alles andere bleibt bei den fuenf Zuegen.
-    // Dasselbe fuer den Anruf an eine Station, die noch nicht
-    // geantwortet hat (2026-11-17, siehe `setzeAnrufWiederholungen`).
-    const int grenze = m_zustand == Zustand::RufeCq   ? m_cqWiederholungen
-                     : m_zustand == Zustand::RufeAn   ? m_anrufWiederholungen
-                                                      : kMaxWiederholungen;
+    // Der Anruf an eine Station, die nicht antwortet, hoechstens fuenfmal
+    // (2026-12-13, Betreiber: „nach 5 sendeversuchen und ohne antwort bitte
+    // antwort löschen“) -- „xN“ darf ihn kuerzen, nicht verlaengern. Das
+    // nimmt die Verlaengerung vom 2026-11-17 zurueck.
+    const int grenze = m_zustand == Zustand::RufeCq ? m_cqWiederholungen
+                     : m_zustand == Zustand::RufeAn
+                         ? qMin(m_anrufWiederholungen, int(kMaxWiederholungen))
+                         : kMaxWiederholungen;
     if (m_wiederholungen >= grenze) {
         m_zustand = Zustand::Abgebrochen;
     }

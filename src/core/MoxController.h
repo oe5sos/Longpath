@@ -145,6 +145,9 @@
 //                 whose click must say why it cannot call instead of doing
 //                 nothing. Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-13 — setAudioCheckBlocked(): TX Audio Check gate, from
+//                 NereusSDR 2026.12.1 (291faa0bf). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // no-port-check: Longpath-original file; Thetis state-machine
@@ -327,6 +330,18 @@ public:
     // gate stays setMox(true) — this is an early explanation, not a second
     // gate.
     QString txRefusalReason() const;
+
+    // ── TX Audio Check block (2026-12-13) ────────────────────────────────────
+    //
+    // While the TX Audio Check runs the transmit chain off air, nothing may
+    // key: every source (MOX, PTT, VOX, CAT, TCI, TUNE, two-tone) arrives as
+    // setMox(true) and is refused with "Stop TX Audio Check to transmit.".
+    // Unlike the key-block latch, setMox(false) does NOT release it; only
+    // setAudioCheckBlocked(false) does. Refuses to start (returns false) while
+    // MOX is on or a transition is live.
+    // From NereusSDR MoxController::setAudioCheckBlocked [2026.12.1 291faa0bf].
+    bool setAudioCheckBlocked(bool on);
+    bool audioCheckBlocked() const noexcept { return m_audioCheckBlocked; }
 
     // ── Setter ───────────────────────────────────────────────────────────────
     // setPttMode: idempotent; emits pttModeChanged on actual transition.
@@ -1121,6 +1136,7 @@ private:
     // Key-block latch -- see latchKeyBlock(). The reason travels with it so
     // the refusal that reaches the operator names the fault, not the gate.
     bool    m_keyBlockLatched = false;
+    bool    m_audioCheckBlocked = false;  // TX Audio Check (2026-12-13)
     QString m_keyBlockReason;
 
     // ── Phase 3P-II Task 87: TxInterlockPolicy gate ───────────────────────────

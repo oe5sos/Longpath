@@ -251,6 +251,21 @@ public:
     // Der Abgriff fuer den Bakenmonitor auf der eigenen Scheibe (2026-12-08).
     std::atomic<AudioTapRing*> m_bakenTap{nullptr};
     std::atomic<int>           m_bakenTapSlice{-1};
+    // Der Abgriff fuer den WSPR-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_wsprTap{nullptr};
+    std::atomic<int>           m_wsprTapSlice{-1};
+    // Der Abgriff fuer den PSK-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_pskTap{nullptr};
+    std::atomic<int>           m_pskTapSlice{-1};
+    // Der Abgriff fuer den APRS-Empfaenger (2026-12-13).
+    // Der Abgriff fuer Zero beat (ZeroBeatService, 2026-12-13).
+    std::atomic<AudioTapRing*> m_zeroBeatTap{nullptr};
+    std::atomic<int>           m_zeroBeatTapSlice{-1};
+    std::atomic<AudioTapRing*> m_aprsTap{nullptr};
+    std::atomic<int>           m_aprsTapSlice{-1};
+    // Der Abgriff fuer den SSTV-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_sstvTap{nullptr};
+    std::atomic<int>           m_sstvTapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -576,6 +591,19 @@ public:
     /// Der Bakenmonitor, wenn er die eigene Scheibe benutzt (2026-12-08).
     /// Eigener Ring, damit er neben CW- und FT8-Dekoder laufen kann.
     void setBakenTap(AudioTapRing* ring, int sliceId);
+    /// Der WSPR-Empfaenger (WsprDecoderApplet, 2026-12-13). Eigener Ring:
+    /// WSPR liest in Fenstern von zwei Minuten und soll neben FT8, CW
+    /// und RTTY laufen koennen.
+    void setWsprTap(AudioTapRing* ring, int sliceId);
+    /// Der PSK31/PSK63-Empfaenger (PskDecoderApplet, 2026-12-13), eigener Ring.
+    void setPskTap(AudioTapRing* ring, int sliceId);
+    /// Der APRS-/Packet-Empfaenger (AprsDecoderApplet, 2026-12-13), eigener Ring.
+    void setAprsTap(AudioTapRing* ring, int sliceId);
+    /// Zero beat (ZeroBeatService, 2026-12-13): eine knappe Sekunde Ton
+    /// der Scheibe, eigener Ring, laeuft neben allen Dekodern.
+    void setZeroBeatTap(AudioTapRing* ring, int sliceId);
+    /// Der SSTV-Empfaenger (SstvDecoderApplet, 2026-12-13), eigener Ring.
+    void setSstvTap(AudioTapRing* ring, int sliceId);
 
     /// ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
     ///
@@ -803,6 +831,11 @@ public:
     /// measurement is about the transmitter, not about listening.
     const MicSpectrum& txSiphonSpectrum() const noexcept
     { return m_txSiphonRing; }
+
+    // Der Flex-Weg hat keinen Modulator in Longpath; er speist den
+    // Abgriff mit dem Ton, den er der Maschine uebergibt (48 kHz mono).
+    void speiseSendeAbgriff(const float* samples, int frames) noexcept
+    { m_txSiphonRing.feed(samples, frames); }
 
     // Pull TX-mic audio samples from the bound TX-input bus.
     //
@@ -1365,6 +1398,11 @@ private:
     std::atomic<unsigned> m_cwTapBusy{0};
     std::atomic<unsigned> m_ft8TapBusy{0};
     std::atomic<unsigned> m_bakenTapBusy{0};
+    std::atomic<unsigned> m_wsprTapBusy{0};
+    std::atomic<unsigned> m_pskTapBusy{0};
+    std::atomic<unsigned> m_aprsTapBusy{0};
+    std::atomic<unsigned> m_zeroBeatTapBusy{0};
+    std::atomic<unsigned> m_sstvTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die
     // Platznummer steht im Kennungsfeld, damit derselbe Schreiber

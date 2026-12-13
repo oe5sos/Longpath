@@ -1537,8 +1537,9 @@ void TxApplet::wireControls()
     connect(m_profileCombo, &QComboBox::currentTextChanged,
             this, [this](const QString& name) {
         if (m_updatingFromModel) { return; }
-        if (!m_micProfileMgr) { return; }
         if (name.isEmpty()) { return; }
+        if (m_flexProfile) { emit flexTxProfilGewaehlt(name); return; }
+        if (!m_micProfileMgr) { return; }
         if (m_model) {
             m_micProfileMgr->setActiveProfile(name, &m_model->transmitModel());
         }
@@ -2282,7 +2283,7 @@ void TxApplet::setMicProfileManager(MicProfileManager* mgr)
         // setActiveProfile callback (m_updatingFromModel guards that).
         connect(m_micProfileMgr, &MicProfileManager::activeProfileChanged,
                 this, [this](const QString& name) {
-            if (!m_profileCombo) { return; }
+            if (!m_profileCombo || m_flexProfile) { return; }
             QSignalBlocker blk(m_profileCombo);
             m_updatingFromModel = true;
             const int idx = m_profileCombo->findText(name);
@@ -2459,6 +2460,7 @@ void TxApplet::setPureSignal(Longpath::PureSignal* coordinator)
 void TxApplet::rebuildProfileCombo()
 {
     if (!m_profileCombo) { return; }
+    if (m_flexProfile) { return; }   // Flex-Profile haben Vorrang
     if (!m_micProfileMgr) {
         // No manager → leave the placeholder "Default" item alone.
         return;
@@ -2478,6 +2480,23 @@ void TxApplet::rebuildProfileCombo()
         m_profileCombo->setCurrentIndex(idx);
     }
 
+    m_updatingFromModel = false;
+}
+
+// 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen" —
+// beim Flex die Profile der Maschine wie AetherSDR TxApplet [@d58e2b8a].
+void TxApplet::setFlexTxProfile(const QStringList& namen, const QString& aktiv)
+{
+    if (!m_profileCombo) { return; }
+    m_flexProfile = !namen.isEmpty();
+    if (!m_flexProfile) { rebuildProfileCombo(); return; }
+    QSignalBlocker blk(m_profileCombo);
+    m_updatingFromModel = true;
+    m_profileCombo->clear();
+    m_profileCombo->addItems(namen);
+    const int idx = m_profileCombo->findText(aktiv);
+    if (idx >= 0) { m_profileCombo->setCurrentIndex(idx); }
+    if (m_profileEcho) { m_profileEcho->setText(aktiv); }
     m_updatingFromModel = false;
 }
 

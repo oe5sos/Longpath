@@ -115,6 +115,11 @@ public:
     /// Ein Anruf, auf den noch niemand geantwortet hat, ist kein Zug
     /// MITTEN im QSO. Er bekommt darum wie der CQ-Ruf die Zahl des
     /// Betreibers; die Fuenf bleibt fuer Rapport und Bestaetigung.
+    ///
+    /// ── Zurueckgenommen (2026-12-13) ────────────────────────────────
+    /// Betreiber: „nach 5 sendeversuchen und ohne antwort bitte antwort
+    /// löschen“. Der Anruf endet jetzt nach hoechstens kMaxWiederholungen;
+    /// die Zahl hier kann ihn nur noch kuerzen.
     void setzeAnrufWiederholungen(int n);
     int  anrufWiederholungen() const { return m_anrufWiederholungen; }
 

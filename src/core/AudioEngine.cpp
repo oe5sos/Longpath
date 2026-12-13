@@ -1557,6 +1557,71 @@ void AudioEngine::setBakenTap(AudioTapRing* ring, int sliceId)
     }
 }
 
+void AudioEngine::setWsprTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_wsprTapSlice.store(sliceId, std::memory_order_release);
+        m_wsprTap.store(ring, std::memory_order_release);
+    } else {
+        m_wsprTap.store(nullptr, std::memory_order_seq_cst);
+        m_wsprTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_wsprTapBusy);
+    }
+}
+
+void AudioEngine::setZeroBeatTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_zeroBeatTapSlice.store(sliceId, std::memory_order_release);
+        m_zeroBeatTap.store(ring, std::memory_order_release);
+    } else {
+        m_zeroBeatTap.store(nullptr, std::memory_order_seq_cst);
+        m_zeroBeatTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_zeroBeatTapBusy);
+    }
+}
+
+void AudioEngine::setPskTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_pskTapSlice.store(sliceId, std::memory_order_release);
+        m_pskTap.store(ring, std::memory_order_release);
+    } else {
+        m_pskTap.store(nullptr, std::memory_order_seq_cst);
+        m_pskTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_pskTapBusy);
+    }
+}
+
+void AudioEngine::setAprsTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_aprsTapSlice.store(sliceId, std::memory_order_release);
+        m_aprsTap.store(ring, std::memory_order_release);
+    } else {
+        m_aprsTap.store(nullptr, std::memory_order_seq_cst);
+        m_aprsTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_aprsTapBusy);
+    }
+}
+
+void AudioEngine::setSstvTap(AudioTapRing* ring, int sliceId)
+{
+    // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
+    if (ring) {
+        m_sstvTapSlice.store(sliceId, std::memory_order_release);
+        m_sstvTap.store(ring, std::memory_order_release);
+    } else {
+        m_sstvTap.store(nullptr, std::memory_order_seq_cst);
+        m_sstvTapSlice.store(-1, std::memory_order_release);
+        waitForTapQuiescence(m_sstvTapBusy);
+    }
+}
+
 void AudioEngine::setFt8Tap(AudioTapRing* ring, int sliceId)
 {
     // Reihenfolge wie bei den anderen Abgriffen (siehe setRttyTap).
@@ -1943,6 +2008,26 @@ void AudioEngine::mixRxBlock(int sliceId, const float* samples, int frames,
 
     // Der Abgriff fuer den Bakenmonitor (2026-12-08): eigener Ring.
     writeToTapIfCurrent(m_bakenTap, m_bakenTapSlice, m_bakenTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den WSPR-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_wsprTap, m_wsprTapSlice, m_wsprTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den PSK-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_pskTap, m_pskTapSlice, m_pskTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer Zero beat (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_zeroBeatTap, m_zeroBeatTapSlice, m_zeroBeatTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den APRS-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_aprsTap, m_aprsTapSlice, m_aprsTapBusy, sliceId,
+                        samples, frames, m_tapWriteDelayHookForTest);
+
+    // Der Abgriff fuer den SSTV-Empfaenger (2026-12-13): eigener Ring.
+    writeToTapIfCurrent(m_sstvTap, m_sstvTapSlice, m_sstvTapBusy, sliceId,
                         samples, frames, m_tapWriteDelayHookForTest);
 
     // Flush synchronously on the DSP thread. thread_local scratch so the

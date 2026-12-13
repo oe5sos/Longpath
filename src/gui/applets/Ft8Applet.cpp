@@ -1378,9 +1378,9 @@ void Ft8Applet::buildUI()
     m_cqVersucheSpin->setPrefix(tr("x"));
     m_cqVersucheSpin->setMinimumWidth(m_cqVersucheSpin->sizeHint().width());
     m_cqVersucheSpin->setToolTip(tr(
-        "How many periods a CQ call — or a call to one station — "
-        "repeats by itself.\nIt stops earlier when somebody answers, "
-        "or on Stop."));
+        "How many periods a CQ call repeats by itself.\n"
+        "A call to one station that does not answer stops after at most 5.\n"
+        "It stops earlier when somebody answers, or on Stop."));
     // Die Zahl gilt seit dem 2026-11-17 auch fuer den Anruf an EINE
     // Station (siehe `Ft8Ablauf::setzeAnrufWiederholungen`).
     m_ablauf.setzeAnrufWiederholungen(m_cqVersucheSpin->value());
@@ -2739,6 +2739,24 @@ QString Ft8Applet::bandmarkeAusZeile(const QString& zeile)
     return m.hasMatch() ? m.captured(1) : QString();
 }
 
+std::optional<Ft8Periode> Ft8Applet::gegenperiodeZuZeile(
+    const QString& zeile, Ft8Decoder::Protocol p)
+{
+    const QString zeit =
+        ohneBandmarke(zeile).trimmed().section(QLatin1Char(' '), 0, 0);
+    static const QRegularExpression kZeit(QStringLiteral("^\\d{6}$"));
+    if (!kZeit.match(zeit).hasMatch()) { return std::nullopt; }
+    const qint64 ms = (zeit.left(2).toLongLong() * 3600
+                       + zeit.mid(2, 2).toLongLong() * 60
+                       + zeit.right(2).toLongLong()) * 1000;
+    // Gerundet, nicht abgeschnitten: bei FT2 (3,75 s) steht ein
+    // Fensteranfang wie :03,75 als „03" in der Zeile.
+    const qint64 nummer =
+        qRound64(double(ms) / double(Ft8Tx::fensterMs(p)));
+    const bool gehoertGerade = (nummer % 2) == 0;
+    return gehoertGerade ? Ft8Periode::Ungerade : Ft8Periode::Gerade;
+}
+
 QString Ft8Applet::nachrichtAusZeile(const QString& zeileMitMarke)
 {
     const QString zeile = ohneBandmarke(zeileMitMarke);
@@ -3125,6 +3143,23 @@ QString Ft8Applet::nimmFundAn(const QString& zeile)
             const QString nachricht = nachrichtAusZeile(zeile);
             const QString sauber = ohneBandmarke(zeile).simplified();
             const int snr = sauber.section(QLatin1Char(' '), 1, 1).toInt();
+
+            // ── In der Gegenperiode antworten (2026-12-13) ───────────
+            //
+            // `m_periode` stand seit dem 2026-10-15 fest auf „Gerade"
+            // und wurde nirgends umgestellt. Wer eine Station anrief,
+            // die selbst in der geraden Haelfte sendet, sendete
+            // GLEICHZEITIG mit ihr -- und hoerte ihre Antwort nie.
+            // WSJT-X stellt beim Doppelklick „Tx even/1st" auf die
+            // andere Haelfte; die App tut es seit dem 2026-12-13 auch.
+            //
+            // Mit Plaetzen und laufender Sendung bleibt die Haelfte:
+            // alle Plaetze gehen in EINEM Fenster hinaus.
+            if (const std::optional<Ft8Periode> gegen =
+                    gegenperiodeZuZeile(zeile, protocol());
+                gegen && !(mehrfachAn() && m_sendet)) {
+                m_periode = *gegen;
+            }
 
             // ── Mit Plaetzen: auf einen Platz (2026-11-17) ───────────
             //

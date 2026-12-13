@@ -263,6 +263,7 @@ warren@wpratt.com
 #include <optional>
 
 #include "MainWindow.h"
+#include "gui/AudioChainFenster.h"
 #include "gui/MacVollflaeche.h"
 #include "gui/DxccSpotColours.h"
 #include "gui/ScopedChildWidget.h"
@@ -282,6 +283,7 @@ warren@wpratt.com
 #include "PanLayoutDialog.h"
 
 #include <QColorDialog>
+#include "core/ZeroBeatService.h"
 #include "core/KiwiSdrManager.h"
 #include "core/FFTRouter.h"
 #include "core/FensterRandScroll.h"
@@ -367,6 +369,7 @@ warren@wpratt.com
 #include "RundumDialog.h"
 #include "gui/widgets/RasterOverlay.h"
 #include "gui/WindowPlacement.h"
+#include "gui/AuxiliaryWindowLeveler.h"
 #include "gui/SideAreaWindow.h"
 #include "gui/SettingsBackupDialog.h"
 #include "core/SettingsBackup.h"
@@ -428,6 +431,10 @@ warren@wpratt.com
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "applets/RttyDecoderApplet.h"
+#include "applets/WsprDecoderApplet.h"
+#include "applets/PskDecoderApplet.h"
+#include "applets/AprsDecoderApplet.h"
+#include "applets/SstvDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
 #include "Ft8KartenBruecke.h"
@@ -711,6 +718,12 @@ MainWindow::MainWindow(QWidget* parent)
         connect(&Ft8KartenBruecke::instanz(), &Ft8KartenBruecke::gehoert,
                 m_tciServer, &TciServer::meldeFt8Fund);
         m_tciServer->setFt8StatusQuelle([]() { return Ft8KartenBruecke::instanz().status(); });
+        // Satelliten fuer die QSO Map der App (2026-12-12), wie refreshSatellites.
+        m_tciServer->setSatQuelle([this]() {
+            ensureSatellites();
+            return m_satellites ? m_satellites->inView(QDateTime::currentDateTimeUtc(), QString(), 0.0)
+                                : QVector<SatelliteSight>{};
+        });
         m_tciServer->setFt8DurchgaengeZiel([](int n) { Ft8KartenBruecke::instanz().setzeDurchgaenge(n); });
         m_tciServer->setWorkedQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
@@ -720,6 +733,19 @@ MainWindow::MainWindow(QWidget* parent)
         m_tciServer->setQrzQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzZeile(ruf) : std::pair<QString, QString>{};
+        });
+        // Bakenmonitor aus der App (2026-12-12): das Fenster wird gebaut,
+        // aber nicht gezeigt -- verborgen misst es weiter (siehe 19368).
+        m_tciServer->setBakenBefehl([this](const QString& was, int band) {
+            BakenFenster* f = bakenFensterHolen();
+            if (!f) { return; }
+            if (was == QStringLiteral("start") && !f->monitor().laeuft()) { f->schalteUm(); }
+            else if (was == QStringLiteral("stop") && f->monitor().laeuft()) { f->schalteUm(); }
+            else if (was == QStringLiteral("band")) { f->waehleBandVonAussen(band < -1 || band > 4 ? -1 : band); }
+            bakenAnDieApp();
+        });
+        connect(m_tciServer, &TciServer::logbuchGeaendert, this, [this]() {
+            if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->logbuchVonAussenGeaendert(); }
         });
         m_tciServer->setQrzFotoQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
@@ -3132,6 +3158,17 @@ bool MainWindow::klickHoltNachVorne(QWidget* ziel)
                 fenster->raise();
             }
         } else if (fenster->windowType() == Qt::Tool) {
+            fenster->raise();
+        } else if (AuxiliaryWindowLeveler::isAuxiliaryWindow(fenster)
+                   && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            // Betreiber 2026-12-13 zum SpotHub: „kommt durch anklicken
+            // nicht in den vordergrund". Derselbe Fall wie der Kanalzug,
+            // nur bei jedem Dialog: liegt er auf der normalen Ebene, hebt
+            // ihn kein Klick ueber die Paletten. Also die Ebene der
+            // Paletten nachsetzen und heben -- wie holeKanalzugNachVorne.
+            if (const int ebene = fensterEbene(fenster); ebene >= 0 && ebene < kSchwebeEbene) {
+                setPaletteWindowLevel(fenster, true);
+            }
             fenster->raise();
         }
         return false;
@@ -8876,6 +8913,13 @@ void MainWindow::populateDefaultMeter()
     // MainWindow.cpp at lines 1283 / 2824 / 2834 / 2846 / 3029 / 3428).
     if (m_radioModel) {
         txApplet->setMicProfileManager(m_radioModel->micProfileManager());
+        // 2026-12-12: TX-Profile der Flex-Maschine.
+        txApplet->setFlexTxProfile(m_radioModel->flexTxProfile(),
+                                   m_radioModel->flexTxProfilAktiv());
+        connect(m_radioModel, &RadioModel::flexTxProfileGeaendert,
+                txApplet, &TxApplet::setFlexTxProfile);
+        connect(txApplet, &TxApplet::flexTxProfilGewaehlt,
+                m_radioModel, &RadioModel::ladeFlexTxProfil);
         txApplet->setTwoToneController(m_radioModel->twoToneController());
     }
     connect(txApplet, &TxApplet::txProfileMenuRequested, this, [this]() {
@@ -8995,11 +9039,67 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_rttyDecoderApplet);
     m_rttyDecoderApplet->setVisible(false);
 
+    // WsprDecoderApplet (2026-12-13) -- WSPR-Empfang, nur Dekodieren. Wie
+    // der FT8-Dekoder in DIGU bereit, ab Werk aber AUS: er rechnet alle
+    // zwei Minuten und gehoert nur auf den Schirm, wer WSPR hoert.
+    m_wsprDecoderApplet = new WsprDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_wsprDecoderApplet);
+    m_wsprDecoderApplet->setVisible(false);
+
+    // PskDecoderApplet (2026-12-13) -- PSK31/PSK63-Empfang, nur Dekodieren.
+    // In DIGU bereit, ab Werk AUS.
+    m_pskDecoderApplet = new PskDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_pskDecoderApplet);
+    m_pskDecoderApplet->setVisible(false);
+
+    // AprsDecoderApplet (2026-12-13) -- Packet-Radio/APRS-Empfang, nur
+    // Dekodieren. In FM/DIGU bereit, ab Werk AUS.
+    m_aprsDecoderApplet = new AprsDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_aprsDecoderApplet);
+    m_aprsDecoderApplet->setVisible(false);
+
+    // SstvDecoderApplet (2026-12-13) -- SSTV-Empfang, nur Dekodieren. In
+    // USB/LSB/DIGU bereit, ab Werk AUS.
+    m_sstvDecoderApplet = new SstvDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_sstvDecoderApplet);
+    m_sstvDecoderApplet->setVisible(false);
+
     // CwDecoderApplet (2026-09-21) -- visible only when the active slice's
     // mode is DSPMode::CWL or DSPMode::CWU. Same wiring as the RTTY one.
     m_cwDecoderApplet = new CwDecoderApplet(m_radioModel, nullptr);
     panel->addApplet(m_cwDecoderApplet);
     m_cwDecoderApplet->setVisible(false);
+#ifdef HAVE_WEBSOCKETS
+    // Was die beiden Dekoder zeigen, auch in der App (2026-12-12).
+    if (m_tciServer) {
+        connect(m_cwDecoderApplet, &CwDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("cw"), t); });
+        connect(m_cwDecoderApplet, &CwDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("cw"), t); });
+        connect(m_rttyDecoderApplet, &RttyDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("rtty"), t); });
+        connect(m_rttyDecoderApplet, &RttyDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("rtty"), t); });
+        // WSPR (2026-12-13): Funde je Fenster und die Statuszeile.
+        connect(m_wsprDecoderApplet, &WsprDecoderApplet::fensterDekodiert,
+                m_tciServer, &TciServer::meldeWsprFenster);
+        connect(m_wsprDecoderApplet, &WsprDecoderApplet::statusGezeigt,
+                m_tciServer, &TciServer::meldeWsprStatus);
+        // PSK31, APRS und SSTV (2026-12-13), nur lesen.
+        connect(m_pskDecoderApplet, &PskDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("psk"), t); });
+        connect(m_pskDecoderApplet, &PskDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("psk"), t); });
+        connect(m_aprsDecoderApplet, &AprsDecoderApplet::rahmenGezeigt,
+                m_tciServer, &TciServer::meldeAprsRahmen);
+        connect(m_aprsDecoderApplet, &AprsDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("aprs"), t); });
+        connect(m_sstvDecoderApplet, &SstvDecoderApplet::bildGezeigt,
+                m_tciServer, &TciServer::meldeSstvBild);
+        connect(m_sstvDecoderApplet, &SstvDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("sstv"), t); });
+    }
+#endif
 
     // EqApplet — Equalizer, Empfang und Senden (eingehaengt 2026-10-11).
     // Ft8Applet (2026-10-15) -- der native FT8/FT4-Dekoder, sichtbar in
@@ -9065,6 +9165,13 @@ void MainWindow::populateDefaultMeter()
     m_ft8PlaetzeApplet->setVisible(false);
     connect(m_ft8Applet, &Ft8Applet::plaetzeGeaendert,
             m_ft8PlaetzeApplet, &Ft8PlaetzeApplet::zeigeStand);
+#ifdef HAVE_WEBSOCKETS
+    // FT8 Slots fuer die App (2026-12-13), nur lesen.
+    if (m_tciServer) {
+        connect(m_ft8Applet, &Ft8Applet::plaetzeGeaendert,
+                m_tciServer, &TciServer::meldeFt8Plaetze);
+    }
+#endif
     // Und zurueck nur EINES (2026-11-26): eine Station loeschen. Was
     // das heisst -- Platz frei, Sperrfrist, kein Logeintrag --,
     // entscheidet das FT8-Fenster, das die Ablaeufe fuehrt.
@@ -10044,6 +10151,10 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Rade")]       = m_radeApplet;
     m_appletsById[QStringLiteral("RttyDecoder")] = m_rttyDecoderApplet;
     m_appletsById[QStringLiteral("CwDecoder")] = m_cwDecoderApplet;
+    m_appletsById[QStringLiteral("WsprDecoder")] = m_wsprDecoderApplet;
+    m_appletsById[QStringLiteral("PskDecoder")] = m_pskDecoderApplet;
+    m_appletsById[QStringLiteral("AprsDecoder")] = m_aprsDecoderApplet;
+    m_appletsById[QStringLiteral("SstvDecoder")] = m_sstvDecoderApplet;
     m_appletsById[QStringLiteral("Eq")]         = m_eqApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Ft8Decoder")] = m_ft8Applet;
@@ -10149,6 +10260,18 @@ void MainWindow::populateDefaultMeter()
     // FT8/FT4: dieselbe Form, gehaengt an die Datenmodi (2026-10-15).
     m_appletVis->registerApplet(QStringLiteral("Ft8Decoder"),
                                 QStringLiteral("FT8 Decoder"), true);
+    // WSPR (2026-12-13): ab Werk aus, siehe oben bei der Anlage.
+    m_appletVis->registerApplet(QStringLiteral("WsprDecoder"),
+                                QStringLiteral("WSPR Decoder"), false);
+    // PSK31/PSK63 (2026-12-13): ab Werk aus.
+    m_appletVis->registerApplet(QStringLiteral("PskDecoder"),
+                                QStringLiteral("PSK Decoder"), false);
+    // APRS/Packet (2026-12-13): ab Werk aus.
+    m_appletVis->registerApplet(QStringLiteral("AprsDecoder"),
+                                QStringLiteral("APRS Decoder"), false);
+    // SSTV (2026-12-13): ab Werk aus.
+    m_appletVis->registerApplet(QStringLiteral("SstvDecoder"),
+                                QStringLiteral("SSTV Decoder"), false);
     // Ab Werk AUS: mit einem Platz (der Voreinstellung) hat es nichts
     // zu zeigen. Wer `slots` hochstellt, holt es sich dazu -- und
     // bekommt dann auch den Hinweis, falls er es leer vorfindet.
@@ -10408,6 +10531,30 @@ void MainWindow::populateDefaultMeter()
         QStringLiteral("Digital"),
         {QStringLiteral("cw"), QStringLiteral("morse"), QStringLiteral("decoder"),
          QStringLiteral("telegrafie"), QStringLiteral("cwl"), QStringLiteral("cwu")});
+    m_appletVis->describeApplet(QStringLiteral("WsprDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("wspr"), QStringLiteral("digital"),
+         QStringLiteral("decoder"), QStringLiteral("beacon"),
+         QStringLiteral("weak"), QStringLiteral("signal"),
+         QStringLiteral("digu"), QStringLiteral("propagation")});
+    m_appletVis->describeApplet(QStringLiteral("PskDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("psk"), QStringLiteral("psk31"), QStringLiteral("psk63"),
+         QStringLiteral("bpsk"), QStringLiteral("digital"),
+         QStringLiteral("decoder"), QStringLiteral("varicode"),
+         QStringLiteral("digu")});
+    m_appletVis->describeApplet(QStringLiteral("AprsDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("aprs"), QStringLiteral("packet"), QStringLiteral("ax25"),
+         QStringLiteral("afsk"), QStringLiteral("digital"),
+         QStringLiteral("decoder"), QStringLiteral("position"),
+         QStringLiteral("fm"), QStringLiteral("1200")});
+    m_appletVis->describeApplet(QStringLiteral("SstvDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("sstv"), QStringLiteral("slow"), QStringLiteral("scan"),
+         QStringLiteral("tv"), QStringLiteral("picture"), QStringLiteral("image"),
+         QStringLiteral("martin"), QStringLiteral("scottie"),
+         QStringLiteral("robot"), QStringLiteral("pd")});
     m_appletVis->describeApplet(QStringLiteral("Ft8Decoder"),
         QStringLiteral("Digital"),
         {QStringLiteral("ft8"), QStringLiteral("ft4"), QStringLiteral("digital"),
@@ -10651,6 +10798,10 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->setAvailable(QStringLiteral("RttyDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("CwDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("PskDecoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("AprsDecoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("SstvDecoder"), false);
 
     // RF-Kit RF2K-S: available only when the master toggle is enabled.
     // Default OFF; live-updated via rfKitEnabledChanged below.
@@ -13562,6 +13713,33 @@ void MainWindow::buildMenuBar()
         divAction->setToolTip(QStringLiteral("NYI — Phase X"));
     }
 
+    // ── Zero beat (2026-12-13, aus NereusSDR @3343f8bcb) ────────────────
+    // Wie der 0-Beat-Knopf: das staerkste Signal im Filter auf die Zieltonlage
+    // der Betriebsart. Die Taste dazu (tune.zerobeat) hat keine Vorgabe.
+    {
+        dspMenu->addSeparator();
+        QAction* zbAction = dspMenu->addAction(QStringLiteral("&Zero beat"));
+        zbAction->setToolTip(QStringLiteral(
+            "Tune the strongest signal in the filter to your CW pitch (CW, SSB), "
+            "1500 Hz (DIGU) or 2210 Hz (DIGL)"));
+        connect(zbAction, &QAction::triggered, this, [this]() {
+            ZeroBeatService* zb = m_radioModel ? m_radioModel->zeroBeat() : nullptr;
+            if (zb == nullptr) { return; }
+            const QString grund = zb->request(m_radioModel->activeSlice());
+            if (!grund.isEmpty()) { showToast(grund, ToastSeverity::Info, 3000); }
+        });
+        if (ZeroBeatService* zb = m_radioModel ? m_radioModel->zeroBeat() : nullptr) {
+            connect(zb, &ZeroBeatService::finished, this, [this](int, bool found, int delta) {
+                if (m_shuttingDown) { return; }
+                showToast(found ? QStringLiteral("Zero beat: %1%2 Hz")
+                                      .arg(delta > 0 ? QStringLiteral("+") : QString())
+                                      .arg(delta)
+                                : QStringLiteral("Zero beat: no signal in the filter"),
+                          ToastSeverity::Info, 3000);
+            });
+        }
+    }
+
     // =========================================================================
     // BAND
     // =========================================================================
@@ -14243,6 +14421,35 @@ void MainWindow::buildMenuBar()
             "map which ones you hear, and how well."));
         connect(bakenAction, &QAction::triggered,
                 this, &MainWindow::openBakenFenster);
+    }
+
+    // Audio Chain (2026-12-13): Spitzenpegel nach jeder Sendestufe, nur lesen.
+    {
+        QAction* chainAction = toolsMenu->addAction(QStringLiteral("Audio &Chain..."));
+        chainAction->setObjectName(QStringLiteral("actAudioChain"));
+        chainAction->setToolTip(QStringLiteral(
+            "Peak level after each transmit stage (microphone, EQ, leveler, CFC, "
+            "compressor, ALC). Read only."));
+        // Im ToolWindow wie alle schwebenden Fenster (Betreiber 2026-12-13:
+        // „ich sehe, dass dieses fenster eckig ist ... alle fenster sollten
+        // das gleiche design haben“). × und Andock-Pfeil schliessen es.
+        connect(chainAction, &QAction::triggered, this, [this]() {
+            auto* w = findChild<ToolWindow*>(QStringLiteral("AudioChainWindow"));
+            if (w == nullptr) {
+                w = new ToolWindow(new AudioChainFenster(m_radioModel),
+                                   QStringLiteral("AudioChain"),
+                                   QStringLiteral("Audio Chain \u00B7 Peak levels"), this);
+                w->setObjectName(QStringLiteral("AudioChainWindow"));
+                w->setAttribute(Qt::WA_DeleteOnClose);
+                connect(w, &ToolWindow::dockRequested, w, [w]() { w->close(); });
+                w->show();
+                w->applyDefaultSize(QSize(440, 330));
+            } else {
+                w->show();
+            }
+            w->raise();
+            w->activateWindow();
+        });
     }
 
     // The channel strip. Next to the voice check because they are two
@@ -16869,6 +17076,18 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
     if (m_ft8Applet) {
         m_ft8Applet->setSlice(slice);
     }
+    if (m_wsprDecoderApplet) {
+        m_wsprDecoderApplet->setSlice(m_wsprDecoderApplet->boundSlice());
+    }
+    if (m_pskDecoderApplet) {
+        m_pskDecoderApplet->setSlice(m_pskDecoderApplet->boundSlice());
+    }
+    if (m_aprsDecoderApplet) {
+        m_aprsDecoderApplet->setSlice(m_aprsDecoderApplet->boundSlice());
+    }
+    if (m_sstvDecoderApplet) {
+        m_sstvDecoderApplet->setSlice(m_sstvDecoderApplet->boundSlice());
+    }
 
     if (!m_appletVis) { return; }
 
@@ -16877,6 +17096,10 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         m_appletVis->setAvailable(QStringLiteral("RttyDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("CwDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("PskDecoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("AprsDecoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("SstvDecoder"), false);
         return;
     }
 
@@ -16905,6 +17128,19 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // dieselbe, nach der ein Klick auf der QSO-Karte anrufen darf.
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"),
                                   Ft8Applet::istFt8Modus(mode));
+        // WSPR liegt wie FT8 in DIGU (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("WsprDecoder"),
+                                  mode == DSPMode::DIGU);
+        // PSK31/PSK63 liegen ebenfalls in DIGU (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("PskDecoder"),
+                                  mode == DSPMode::DIGU);
+        // APRS/Packet: FM (144,800 MHz) und die Datenmodi (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("AprsDecoder"),
+                                  mode == DSPMode::FM || mode == DSPMode::DIGU);
+        // SSTV: Kurzwelle (USB/LSB) und die Datenmodi (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("SstvDecoder"),
+                                  mode == DSPMode::USB || mode == DSPMode::LSB
+                                  || mode == DSPMode::DIGU);
     };
     applyForMode(slice->dspMode());
 
@@ -20961,7 +21197,7 @@ void MainWindow::holeAufDenArbeitsschirm(QWidget* fenster)
     fenster->activateWindow();
 }
 
-void MainWindow::openBakenFenster()
+BakenFenster* MainWindow::bakenFensterHolen()
 {
     // Einmal gebaut und behalten: die Messwerte von vorhin sind beim
     // naechsten Oeffnen noch da, mit ihrem Alter.
@@ -20971,7 +21207,31 @@ void MainWindow::openBakenFenster()
         // verschwindet es hinter ihnen (siehe openAntennaWindow()).
         m_bakenFenster->setWindowFlag(Qt::Tool, true);
         enableFullScreenAuxiliaryBehavior(m_bakenFenster);
+        // Stand an die App (2026-12-12): bei jeder Aenderung des Monitors.
+        Bakenmonitor* mon = &m_bakenFenster->monitor();
+        connect(mon, &Bakenmonitor::zustandGeaendert, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::gemessen, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::abgestimmt, this, &MainWindow::bakenAnDieApp);
+        connect(mon, &Bakenmonitor::abgebrochen, this, [this]() {
+            QTimer::singleShot(0, this, &MainWindow::bakenAnDieApp);
+        });
     }
+    return m_bakenFenster;
+}
+
+void MainWindow::bakenAnDieApp()
+{
+#ifdef HAVE_WEBSOCKETS
+    if (!m_tciServer || !m_bakenFenster) { return; }
+    m_tciServer->meldeBaken(TciServer::bakenIstZeile(m_bakenFenster->monitor(),
+        m_bakenFenster->gezeigtesBand(), m_bakenFenster->meldung(),
+        m_bakenFenster->empfaengerText(), QDateTime::currentMSecsSinceEpoch()));
+#endif
+}
+
+void MainWindow::openBakenFenster()
+{
+    bakenFensterHolen();
     m_bakenFenster->show();
     holeAufDenArbeitsschirm(m_bakenFenster);
 }

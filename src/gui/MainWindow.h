@@ -1307,6 +1307,8 @@ private:
     void openAntennaWindow();
     // Tools > Beacon Monitor (2026-12-08).
     void openBakenFenster();
+    class BakenFenster* bakenFensterHolen();
+    void bakenAnDieApp();
     void openChannelStrip();
     class RotorLogbookPanel* ensureRotorPanel();
 
@@ -1813,6 +1815,9 @@ private:
     void syncKiwiSdrTransmitMute();
     // Mein Signal am Kiwi (Entwurf C) -- MainWindow_KiwiOwnSignal.cpp.
     void wireKiwiOwnSignal();
+    // Kiwi-Streifen an die App ueber TCI (2026-12-12) -- MainWindow_KiwiGroup.cpp.
+    void wireKiwiTci();
+    QVector<QString> kiwiTciStreifenIds() const;
     void setKiwiOwnSignal(bool on);
     void setKiwiOwnSignalProfile(const QString& profileId, double km);
     void setKiwiProfileRate(const QString& profileId, int rate);
@@ -2404,6 +2409,10 @@ private:
     class RttyDecoderApplet* m_rttyDecoderApplet{nullptr};
     class CwDecoderApplet*   m_cwDecoderApplet{nullptr};
     class Ft8Applet*         m_ft8Applet{nullptr};
+    class WsprDecoderApplet* m_wsprDecoderApplet{nullptr};
+    class PskDecoderApplet*  m_pskDecoderApplet{nullptr};
+    class AprsDecoderApplet* m_aprsDecoderApplet{nullptr};
+    class SstvDecoderApplet* m_sstvDecoderApplet{nullptr};
     class Ft8PlaetzeApplet*  m_ft8PlaetzeApplet{nullptr};
     /// Das Plaetze-Panel geht von selbst auf, wenn etwas laeuft, und
     /// nach einer Nachlaufzeit wieder zu. Betreiber am 2026-10-30:

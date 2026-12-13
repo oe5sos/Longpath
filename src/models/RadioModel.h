@@ -208,6 +208,9 @@ class RadioMicSource;
 class VaxTxMicSource;  // VAX TX consumer (added 2026-05-06).
 class CompositeTxMicRouter;
 class HotKeyBindings;
+class ZeroBeatService;
+class TxAudioCheck;
+class PstRotatorListener;
 class CwTastung;
 class FlexCwTastziel;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
@@ -324,6 +327,11 @@ public:
     // bewusst KEINE RadioConnection-Unterklasse, deshalb steht er
     // neben m_connection und nicht darin.
     FlexRadioConnection* flexConnection() { return m_flexConnection; }
+    // 2026-12-12: TX-Profile der Maschine (leer ohne Flex).
+    QStringList flexTxProfile() const { return m_flexTxProfile; }
+    QString flexTxProfilAktiv() const { return m_flexTxProfilAktiv; }
+    // `profile tx load "<name>"` wie AetherSDR TransmitModel.cpp:440 [@d58e2b8a].
+    void ladeFlexTxProfil(const QString& name);
     // Der VITA-49-Strom. Nur belegt, solange ein Flex verbunden ist.
     FlexVitaStream* flexStream() { return m_flexStream; }
 
@@ -581,6 +589,22 @@ public:
     // im Hauptfenster. Gelesen wird sie vom Hauptfenster, sobald dessen
     // Menues stehen (die Menue-Kuerzel sind fuer Tasten gesperrt).
     HotKeyBindings* hotKeyBindings() const { return m_hotKeyBindings.get(); }
+
+    // Zero beat (2026-12-13, aus NereusSDR @3343f8bcb): einer fuer alle
+    // Ausloeser -- Taste, Menue, TCI (die App). Siehe ZeroBeatService.h.
+    ZeroBeatService* zeroBeat() const { return m_zeroBeat.get(); }
+
+    // TX Audio Check (2026-12-13, aus NereusSDR 2026.12.1): Sendekette ohne
+    // Senden, fuer Tools > Audio Chain. Siehe TxAudioCheck.h.
+    TxAudioCheck* txAudioCheck() const { return m_txAudioCheck.get(); }
+
+    // Audio Chain an der Flex (2026-12-13): MICPEAK, COMPPEAK oder ALC in
+    // dB, wenn die Maschine ihn in den letzten 1,5 s gemeldet hat.
+    std::optional<double> flexTxPegel(const QString& name) const;
+
+    // Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846):
+    // PstRotator-Befehle auf 127.0.0.1:12000, ab Werk aus. Geht an rotor().
+    PstRotatorListener* pstRotator() const { return m_pstRotator.get(); }
 
     // Die Morsetaste ueber MIDI (HaliKey, 2026-11-17). Hier aus demselben
     // Grund wie die Tastenkuerzel: Setup-Seite und Geraet sehen dieselbe.
@@ -1840,6 +1864,8 @@ public:
     void pruefeRxMeterOffset();
 
 signals:
+    // 2026-12-12: Liste oder aktives TX-Profil der Maschine geaendert.
+    void flexTxProfileGeaendert(const QStringList& namen, const QString& aktiv);
     // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
     // step-att enable/disable, attenuator dB change, or AppSettings
     // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
@@ -4515,7 +4541,11 @@ private:
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
     bool                 m_flexGetastet{false};   // xmit 1 ist draussen
-    std::optional<double> m_flexSwrGerechnet;      // aus Vor-/Ruecklauf, je Sendung
+    std::optional<double> m_flexSwrGerechnet;
+    QStringList m_flexTxProfile;
+    bool m_flexTxFilterBekannt{false};   // lo/hi der Maschine gelesen
+    bool m_flexTxFilterVonMaschine{false};
+    QString m_flexTxProfilAktiv;      // aus Vor-/Ruecklauf, je Sendung
     qint64               m_flexAnt1AbbruchMs{0};
     double               m_flexSweepStartHz{0.0};
     quint32              m_flexSendetonstromId{0};
@@ -4565,6 +4595,8 @@ private:
     /// ist der Empfangspegel einer Scheibe.
     QHash<int, QString>  m_flexMesswertQuellen;
     qint64               m_flexMesswertZuletztGemeldet{0};
+    // Audio Chain (2026-12-13): letzter Wert und Zeitpunkt (ms) je Sendemesser.
+    QHash<QString, QPair<double, qint64>> m_flexTxPegel;
     /// Letzter Empfangspegel der Flex-Scheibe (dBm) und sein Zeitpunkt.
     /// Der S-Meter-Umlauf liest WDSP, und beim Flex rechnet das Radio —
     /// dort steht nichts. Darum kommt die Zahl von der Maschine.
@@ -4673,6 +4705,9 @@ private:
     // der Router haelt einen nackten Zeiger auf die Quelle des Spielers.
     std::unique_ptr<VoiceKeyerPlayer> m_voiceKeyerPlayer;
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
+    std::unique_ptr<ZeroBeatService> m_zeroBeat;
+    std::unique_ptr<TxAudioCheck> m_txAudioCheck;
+    std::unique_ptr<PstRotatorListener> m_pstRotator;
     // Das Ziel VOR der Tastung erklaert und damit NACH ihr zerstoert.
     std::unique_ptr<FlexCwTastziel> m_cwTastziel;
     std::unique_ptr<CwTastung> m_cwTastung;

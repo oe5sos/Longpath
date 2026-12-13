@@ -321,6 +321,9 @@ warren@wpratt.com
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
+#include "core/ZeroBeatService.h"
+#include "core/TxAudioCheck.h"
+#include "core/PstRotatorListener.h"
 #include "core/cw/CwTastung.h"
 #include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
@@ -982,6 +985,10 @@ RadioModel::RadioModel(QObject* parent)
     // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
+    m_zeroBeat = std::make_unique<ZeroBeatService>(this);
+    m_txAudioCheck = std::make_unique<TxAudioCheck>(this);
+    m_pstRotator = std::make_unique<PstRotatorListener>([this]() { return rotor(); });
+    m_pstRotator->loadSettings();
 
     // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
     //
@@ -2801,6 +2808,13 @@ RadioModel::~RadioModel()
 {
     // Taste hoch und Ziel weg, solange das Geraet noch steht.
     if (m_cwTastung) { m_cwTastung->trenneZiel(); }
+    // Zero beat vor der Tonmaschine weg: er nimmt beim Zerstoeren
+    // seinen Abgriff zurueck.
+    m_zeroBeat.reset();
+    // TX Audio Check gibt Sperre und Pumpe frei, solange Kanal und
+    // MoxController noch stehen.
+    m_txAudioCheck.reset();
+    m_pstRotator.reset();
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
@@ -7397,6 +7411,32 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
+        // 2026-12-12: TX BW → Maschine, wie AetherSDR TransmitModel::
+        // setTxFilter (TransmitModel.cpp:699-711 [@d58e2b8a]). Erst wenn
+        // die Maschine ihren Wert gemeldet hat -- sonst ueberschriebe der
+        // gespeicherte Longpath-Wert beim Verbinden den der Maschine.
+        connect(&m_transmitModel, &TransmitModel::filterChanged,
+                this, [this](int lo, int hi) {
+            if (!m_flexConnection || !m_flexTxFilterBekannt
+                || m_flexTxFilterVonMaschine) { return; }
+            lo = qBound(0, lo, 10000 - 50);
+            hi = qBound(lo + 50, hi, 10000);
+            m_flexConnection->sendCommand(
+                QStringLiteral("transmit set filter_low=%1 filter_high=%2").arg(lo).arg(hi));
+        });
+
+        // 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen".
+        connect(m_flexConnection, &FlexRadioConnection::txProfileListReceived,
+                this, [this](const QStringList& namen) {
+            m_flexTxProfile = namen;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+        connect(m_flexConnection, &FlexRadioConnection::txProfileCurrentReceived,
+                this, [this](const QString& name) {
+            m_flexTxProfilAktiv = name;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+
         // ── Die Lauschscheibe (2026-11-19) ─────────────────────────
         //
         // FT8 auf einem zweiten Band. Sie spricht ueber DENSELBEN
@@ -7900,6 +7940,12 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
 
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
+            m_flexTxFilterBekannt = false;
+            if (!m_flexTxProfile.isEmpty() || !m_flexTxProfilAktiv.isEmpty()) {
+                m_flexTxProfile.clear();
+                m_flexTxProfilAktiv.clear();
+                emit flexTxProfileGeaendert({}, {});
+            }
             // Der Kanal ist weg: nichts mehr senden, nur vergessen.
             // Wurde dabei gesendet, merken: das Ende ging nicht mehr hinaus.
             if (!m_connection
@@ -8160,6 +8206,15 @@ bool RadioModel::sendeFlexBefehl(const QString& befehl)
 bool RadioModel::istFlexVerbunden() const
 {
     return m_flexConnection != nullptr && m_flexConnection->isConnected();
+}
+
+std::optional<double> RadioModel::flexTxPegel(const QString& name) const
+{
+    if (!istFlexVerbunden()) { return std::nullopt; }
+    const auto it = m_flexTxPegel.constFind(name);
+    if (it == m_flexTxPegel.constEnd()) { return std::nullopt; }
+    if (QDateTime::currentMSecsSinceEpoch() - it->second > 1500) { return std::nullopt; }
+    return it->first;
 }
 
 bool RadioModel::setzeFlexSendescheibe(const QString& sliceId)
@@ -9089,6 +9144,22 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
     // wird es festgehalten und bei jeder Aenderung EINMAL ins
     // Protokoll geschrieben -- damit die naechste Sitzung zeigt, was
     // die Maschine je Band wirklich hat, statt dass wir raten.
+    if (object == QLatin1String("transmit")
+        && (kv.contains(QStringLiteral("lo")) || kv.contains(QStringLiteral("hi")))) {
+        // 2026-12-12, Betreiber: „kann ich nur dort die bandbreite
+        // aussendung zb auf 4000 erhoehen". Die Sendebandbreite fuehrt
+        // die Maschine (`transmit lo= hi=`, AetherSDR FlexBackend.cpp:
+        // 891-892 [@d58e2b8a], 0..10000 Hz); das Feld TX BW zeigt sie.
+        m_flexTxFilterVonMaschine = true;
+        if (kv.contains(QStringLiteral("lo"))) {
+            m_transmitModel.setFilterLow(qBound(0, kv.value(QStringLiteral("lo")).toInt(), 10000));
+        }
+        if (kv.contains(QStringLiteral("hi"))) {
+            m_transmitModel.setFilterHigh(qBound(0, kv.value(QStringLiteral("hi")).toInt(), 10000));
+        }
+        m_flexTxFilterVonMaschine = false;
+        m_flexTxFilterBekannt = true;
+    }
     if (object == QLatin1String("transmit")) {
         static const QStringList kSchluessel = {
             QStringLiteral("rfpower"), QStringLiteral("max_power_level"),
@@ -9754,16 +9825,21 @@ void RadioModel::startFlexStreams()
                 // Ruecklauf (32,9 / 19,9 dBm) rund 1,5 ergaben. Kamen beide
                 // Leistungen in DIESEM Paket, gilt die Rechnung daraus und
                 // nicht der Geraetewert; der gilt nur, wo sie fehlt.
-                if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
+                //
+                // 2026-12-12, Betreiber: „aether auf 10 meter mit 2, hier
+                // 1,6". AetherSDR (MeterModel m_swrIdx) und SmartSDR
+                // zeigen den Geraetewert TX:SWR; die Rechnung aus den
+                // dBm-Werten lag darunter (10:00:00 Geraet 2,547, aus
+                // 28,695 / 17,969 dBm gerechnet 1,82). Jetzt gilt der
+                // Geraetewert wie dort. Gerechnet wird nur, wo die
+                // Maschine im selben Paket 1,00 meldet (ihr Platzhalter,
+                // siehe 2026-12-06) -- und ein Paket ganz ohne SWR setzt
+                // nichts, damit die Anzeige nicht zwischen zwei Quellen
+                // springt (2026-10-31).
+                if (swrGeraet && *swrGeraet <= 1.01 && fwdW && refW
+                    && *fwdW > 0.01 && *refW >= 0.0) {
                     const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
                     swrGeraet = (1.0 + gamma) / (1.0 - gamma);
-                    m_flexSwrGerechnet = swrGeraet;
-                } else if (swrGeraet && m_flexSwrGerechnet
-                           && *swrGeraet <= *m_flexSwrGerechnet) {
-                    // 2026-12-07: sonst wechselte die Anzeige zwischen
-                    // Rechnung und zu kleinem Geraetewert. Meldet die
-                    // Maschine MEHR als gerechnet, gilt ihr Wert.
-                    swrGeraet.reset();
                 }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
 
@@ -9946,6 +10022,24 @@ void RadioModel::startFlexStreams()
                     m_radioStatus.setPaTemperature(*grad);
                 }
                 break;
+            }
+
+            // ── Sendepegel fuer Audio Chain (2026-12-13) ─────────────
+            //
+            // MICPEAK/COMPPEAK (src=COD-) und ALC liegen im selben
+            // Strom und standen bisher nur in der Protokollzeile. Tools >
+            // Audio Chain zeigt sie an der Flex, wie es an den eigenen
+            // Geraeten die WDSP-Messer zeigt. NICHT HWALC: das ist die
+            // ALC-Buchse fuer eine Endstufe und steht ohne eine immer auf
+            // 0,000 (am 2026-12-13 als falsches „OVER“ gesehen).
+            for (const auto& s : w) {
+                const auto def = m_flexMesswertNamen.value(s.index);
+                if (def.first != QLatin1String("MICPEAK")
+                    && def.first != QLatin1String("COMPPEAK")
+                    && def.first != QLatin1String("ALC")) { continue; }
+                if (const auto v = FlexVita::meterScaled(s.raw, def.second)) {
+                    m_flexTxPegel.insert(def.first, qMakePair(*v, jetzt));
+                }
             }
 
             // Hoechstens alle fuenf Sekunden eine Zeile: die Maschine
@@ -22383,4 +22477,15 @@ void RadioModel::invokeCodecDdcAssignment()
     publishDdcAssignment(assignment);
 }
 
+} // namespace Longpath
+
+namespace Longpath {
+void RadioModel::ladeFlexTxProfil(const QString& name)
+{
+    // From AetherSDR TransmitModel.cpp:440 [@d58e2b8a] — profile tx load.
+    if (!m_flexConnection || name.isEmpty() || name == m_flexTxProfilAktiv) {
+        return;
+    }
+    m_flexConnection->sendCommand(QStringLiteral("profile tx load \"%1\"").arg(name));
+}
 } // namespace Longpath

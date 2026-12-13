@@ -24,6 +24,10 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include "TciServer.h"
+#include "QsoConfirmation.h"
+#include "core/ZeroBeatService.h"
+#include "core/AudioChain.h"
+#include "core/TxAudioCheck.h"
 #include "core/TransverterSetup.h"
 #include "TciClientSession.h"
 #include "TciProtocol.h"
@@ -31,11 +35,13 @@
 #include "core/LogbookDatei.h"
 #include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
+#include "core/LogbuchAendern.h"
 #include "core/AdifLog.h"
 #include "core/LogbookStats.h"
 #include "core/Maidenhead.h"
 #include "core/DxccFlag.h"
 #include <QFile>
+#include <QRegularExpression>
 #include "core/SpotAuswahl.h"
 #include <QColor>
 #include "core/RotorPeilung.h"
@@ -43,6 +49,19 @@
 #include "core/DxccColorProvider.h"
 #include "core/TciFeld.h"
 #include "core/LocatorJagd.h"   // Ft8Gehoert
+#include "core/WsprDecoder.h"   // WsprSpot
+#include "core/DxClusterClient.h"
+#include "core/WsjtxClient.h"
+#include "core/SupportBundle.h"
+#include "gui/applets/Ft8PlatzStand.h"
+#include <QBuffer>
+#include <QDir>
+#include <QImage>
+#include "core/SpotCollectorClient.h"
+#include "core/PotaClient.h"
+#include "core/SotaClient.h"
+#include "core/FreeDVReporterClient.h"
+#include "core/PskReporterClient.h"
 #include "core/RotorController.h"
 #include "models/SpotModel.h"
 #include "models/LogEntry.h"
@@ -55,6 +74,9 @@
 #include "models/MemoryRecord.h"
 #include "models/SpotTableModel.h"  // spot_liste: (2026-12-08)
 #include "models/SliceModel.h"  // Phase 3J-1 closeout: SliceModel signal wireup for local broadcast.
+#include "models/bandstack/BandStackController.h"
+#include "core/Bakenmonitor.h"
+#include "core/Bakenplan.h"
 #include "models/NotchModel.h"  // TNF section 6.4: master notch enable broadcast.
 #include "core/MicProfileManager.h"
 #include "core/dsp/RxLeveler.h"
@@ -98,6 +120,7 @@ void  destroy_resampleFV(void* ptr);
 #include <QNetworkInterface>
 #include <QHostInfo>
 #include <QUrl>
+#include <array>
 #include <QWebSocketCorsAuthenticator>  // Herkunftsprüfung, siehe start()
 #include <QWebSocketServer>
 #include <QDateTime>
@@ -199,6 +222,19 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     // to 1.0 (0 dB).  TciApplet pushes the persisted slice-A gain via
     // setSliceRxGainLinear on construction; this default is the fallback
     // before that hookup runs.
+    // Zero beat fuer die App (2026-12-13): das Ergebnis an alle, gleich
+    // von welchem Ausloeser -- auch Taste und Menue am Mac.
+    if (model != nullptr && model->zeroBeat() != nullptr) {
+        connect(model->zeroBeat(), &ZeroBeatService::finished, this,
+                [this](int, bool found, int delta) {
+            const QString z = QStringLiteral("zero_beat_ok:%1,%2,%3;")
+                                  .arg(m_zeroBeatTrx).arg(found ? 1 : 0).arg(delta);
+            for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+                if (!it.value()->authenticated) { continue; }
+                it.value()->sendQueue.push(TciSendQueue::Priority::Control, z);
+            }
+        });
+    }
     for (int rx = 0; rx < kMaxTciRxSlices; ++rx) {
         m_sliceRxGainLinear[rx].store(1.0f, std::memory_order_release);
         m_sliceRxPeakAbs[rx].store(0.0f, std::memory_order_release);
@@ -1080,7 +1116,28 @@ void TciServer::hookSliceBroadcasts()
                         m_protocol->enqueueLocalBroadcast(
                             QStringLiteral("rx_nf_enable:1,%1;").arg(boolStr));
                     });
+            // Die Kerben selbst fuer die App (2026-12-12): jede Aenderung,
+            // egal von wo (Mac, App, Wiederherstellen), geht als ganze
+            // Liste an alle -- es sind selten mehr als ein paar.
+            const auto kerbenMelden = [this]() {
+                m_protocol->enqueueLocalBroadcast(notchIstZeile());
+            };
+            connect(notch, &NotchModel::notchAdded, this, kerbenMelden);
+            connect(notch, &NotchModel::notchChanged, this, kerbenMelden);
+            connect(notch, &NotchModel::notchRemoved, this, kerbenMelden);
+            connect(notch, &NotchModel::notchesReset, this, kerbenMelden);
+            connect(notch, &NotchModel::globalEnabledChanged, this, kerbenMelden);
             m_notchBroadcastWired = true;
+        }
+    }
+    // Band Stack fuer die App (2026-12-12): jede Aenderung als ganze
+    // Liste des Bands der aktiven Scheibe an alle.
+    if (!m_bandstapelBroadcastWired) {
+        if (BandStackController* stapel = m_model->bandStack()) {
+            connect(stapel, &BandStackController::changed, this, [this]() {
+                m_protocol->enqueueLocalBroadcast(bandstapelIstZeile());
+            });
+            m_bandstapelBroadcastWired = true;
         }
     }
 }
@@ -1128,6 +1185,19 @@ void TciServer::wireSliceForBroadcast(SliceModel* slice, int sliceId)
         }
     }
     m_broadcastWiredSlices.append(QPointer<SliceModel>(slice));
+
+    // RX-Equalizer fuer die App (2026-12-12): nur die aktive Scheibe zaehlt,
+    // wie im EqApplet.
+    {
+        const auto eqMelden = [this, slice]() {
+            if (m_model && m_model->activeSlice() == slice) {
+                m_protocol->enqueueLocalBroadcast(rxEqIstZeile());
+            }
+        };
+        connect(slice, &SliceModel::rxEqEnabledChanged, this, eqMelden);
+        connect(slice, &SliceModel::rxEqPreampDbChanged, this, eqMelden);
+        connect(slice, &SliceModel::rxEqBandDbChanged, this, eqMelden);
+    }
 
     const bool exposed =
         (sliceId >= 0 && sliceId < TciProtocol::kExposedReceiverCount);
@@ -1654,6 +1724,18 @@ void TciServer::hookGlobalBroadcasts()
                 m_protocol->enqueueLocalBroadcast(
                     QStringLiteral("tune_drive:0,%1;").arg(std::clamp(pct, 0, 100)));
             });
+
+    // ── TX-Equalizer fuer die App (2026-12-12, Longpath-eigen) ────────────
+    // Wie rx_eq_ist: jede Aenderung, auch die am EqApplet, geht an alle.
+    {
+        const auto txEqMelden = [this]() {
+            m_protocol->enqueueLocalBroadcast(txEqIstZeile());
+        };
+        TransmitModel* tm = &m_model->transmitModel();
+        connect(tm, &TransmitModel::txEqEnabledChanged, this, txEqMelden);
+        connect(tm, &TransmitModel::txEqPreampChanged, this, txEqMelden);
+        connect(tm, &TransmitModel::txEqBandChanged, this, txEqMelden);
+    }
 
     // ── MON enable + volume (mon_enable: / mon_volume: lines) ──────────────
     // Source: Thetis MONChangedHandlers + MONVolumeChangedHandlers at
@@ -2911,6 +2993,361 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
     }
 }
 
+QString TciServer::wsprFundZeile(const QDateTime& start, const WsprSpot& s)
+{
+    const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+    return QStringLiteral("wspr_fund:%1,%2,%3,%4,%5,%6,%7,%8;")
+        .arg(start.toUTC().toSecsSinceEpoch())
+        .arg(int(std::lround(s.snrDb)))
+        .arg(QString::number(double(s.dtSec), 'f', 1), QString::number(s.freqMhz, 'f', 6))
+        .arg(s.driftHz)
+        .arg(pk(s.call), pk(s.locator),
+             s.powerDbm >= 0 ? QString::number(s.powerDbm) : QStringLiteral("-"));
+}
+
+void TciServer::meldeWsprFenster(const QDateTime& start, const QVector<WsprSpot>& funde)
+{
+    QStringList neu;
+    for (const WsprSpot& s : funde) { neu << wsprFundZeile(start, s); }
+    neu << QStringLiteral("wspr_slot:%1,%2;").arg(start.toUTC().toSecsSinceEpoch()).arg(funde.size());
+    m_wsprFunde << neu;
+    while (m_wsprFunde.size() > kWsprFundVorrat) { m_wsprFunde.removeFirst(); }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->wsprFundAbo || !session->authenticated) { continue; }
+        for (const QString& z : std::as_const(neu)) {
+            session->sendQueue.push(TciSendQueue::Priority::Control, z);
+        }
+    }
+}
+
+void TciServer::meldeWsprStatus(const QString& text)
+{
+    if (text == m_wsprStatus) { return; }
+    m_wsprStatus = text;
+    const QString z = QStringLiteral("wspr_status:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(text)));
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->wsprFundAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+    }
+}
+
+void TciServer::dekoderAnAbonnenten(const QString& zeile)
+{
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->dekoderAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+    }
+}
+
+void TciServer::meldeDekoderText(const QString& art, const QString& text)
+{
+    if (text.isEmpty()) { return; }
+    QString& v = m_dekoderVorrat[art];
+    v += text;
+    if (v.size() > kDekoderVorrat) { v = v.right(kDekoderVorrat); }
+    dekoderAnAbonnenten(QStringLiteral("dekoder_text:%1,%2;")
+        .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(text))));
+}
+
+void TciServer::meldeDekoderStatus(const QString& art, const QString& status)
+{
+    if (m_dekoderStatus.value(art) == status && m_dekoderStatus.contains(art)) { return; }
+    m_dekoderStatus.insert(art, status);
+    dekoderAnAbonnenten(QStringLiteral("dekoder_status:%1,%2;")
+        .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(status))));
+}
+
+void TciServer::meldeAprsRahmen(const QString& zeit, const QString& quelle,
+                                const QString& ziel, const QString& pfad,
+                                const QString& inhalt)
+{
+    const auto pk = [](const QString& s) {
+        return QString::fromLatin1(QUrl::toPercentEncoding(s));
+    };
+    const QString z = QStringLiteral("aprs_rahmen:%1,%2,%3,%4,%5;")
+        .arg(pk(zeit), pk(quelle), pk(ziel), pk(pfad), pk(inhalt));
+    m_aprsRahmen.append(z);
+    while (m_aprsRahmen.size() > kAprsVorrat) { m_aprsRahmen.removeFirst(); }
+    dekoderAnAbonnenten(z);
+}
+
+QString TciServer::sstvBildZeile(const QImage& bild, const QString& modus, bool komplett)
+{
+    QByteArray jpeg;
+    QBuffer puffer(&jpeg);
+    puffer.open(QIODevice::WriteOnly);
+    bild.save(&puffer, "JPEG", 85);
+    return QStringLiteral("sstv_bild:%1,%2,%3;")
+        .arg(QString::fromLatin1(QUrl::toPercentEncoding(modus)),
+             komplett ? QStringLiteral("1") : QStringLiteral("0"),
+             QString::fromLatin1(jpeg.toBase64()));
+}
+
+void TciServer::meldeSstvBild(const QImage& bild, const QString& modus, bool komplett)
+{
+    if (bild.isNull()) { return; }
+    const QString z = sstvBildZeile(bild, modus, komplett);
+    m_sstvBilder.append(z);
+    while (m_sstvBilder.size() > kSstvVorrat) { m_sstvBilder.removeFirst(); }
+    dekoderAnAbonnenten(z);
+}
+
+QStringList TciServer::ft8PlaetzeZeilen(const Ft8PlaetzeStand& stand)
+{
+    const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList z;
+    for (int i = 0; i < stand.plaetze.size(); ++i) {
+        const Ft8PlatzStand& p = stand.plaetze[i];
+        // Zusammensetzen statt .arg(): ein kodiertes „%2C" im Text waere
+        // sonst selbst ein Platzhalter.
+        z << QStringList{QStringLiteral("ft8_platz:") + QString::number(i), pk(p.partner), pk(p.land),
+                         QString::number(p.tonHz), pk(p.zug), QString::number(p.gesendet),
+                         QString::number(p.empfangen), QString::number(p.stufe)}
+                 .join(QLatin1Char(',')) + QLatin1Char(';');
+    }
+    for (const Ft8WartenderStand& w : stand.wartende) {
+        z << QStringLiteral("ft8_wartend:") + pk(w.partner) + QLatin1Char(',') + pk(w.land)
+                 + QLatin1Char(',') + QString::number(w.snr) + QLatin1Char(';');
+    }
+    z << QStringLiteral("ft8_plaetze_ok:%1,%2;").arg(stand.plaetzeGesamt).arg(stand.sendet ? 1 : 0);
+    return z;
+}
+
+void TciServer::meldeFt8Plaetze(const Ft8PlaetzeStand& stand)
+{
+    m_ft8Plaetze = ft8PlaetzeZeilen(stand);
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->ft8PlaetzeAbo || !session->authenticated) { continue; }
+        for (const QString& z : std::as_const(m_ft8Plaetze)) {
+            session->sendQueue.push(TciSendQueue::Priority::Control, z);
+        }
+    }
+}
+
+// ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────
+//
+//     kiwi_wf:1;   -> Liste (siehe unten), dann jede Zeile jedes Streifens
+//     kiwi_wf:0;   -> abbestellen
+//     kiwi_strips:;  -> nur die Liste
+//
+// Liste: je Streifen  kiwi_strip:<nr>,<id>,<name>,<lowHz>,<highHz>,<ton 0/1>,
+//        <an 0/1>,<eigen 0/1>;   dann als Schluss  kiwi_strips:<anzahl>;
+// Zeile: kiwi_wf:<id>,<lowHz>,<highHz>,<base64 von 256 Bytes, dBm+200>;
+//
+// Bedienung wie die Knoepfe des Streifens am Mac (nichts davon sendet):
+//     kiwi_sound:<id>,1|0;  kiwi_solo:<id>;  kiwi_power:<id>,1|0;
+//     kiwi_zoom:<id>,+1|-1;
+//  -> kiwi_ok:<befehl>,<id>;  oder  kiwi_err:<befehl>,<id>,<grund>;
+//     danach die Liste neu an alle Abonnenten.
+QString TciServer::kiwiZeileRahmen(const QString& id, const QVector<float>& binsDbm,
+                                   double lowHz, double highHz)
+{
+    QByteArray werte(kKiwiWerte, char(0));
+    const int n = binsDbm.size();
+    if (n > 0) {
+        for (int i = 0; i < kKiwiWerte; ++i) {
+            // Maximum je Abschnitt: ein schmales Signal darf nicht verschwinden.
+            int a = int(qint64(i) * n / kKiwiWerte);
+            int b = int(qint64(i + 1) * n / kKiwiWerte);
+            if (b <= a) { b = a + 1; }
+            float m = -1000.0f;
+            for (int k = a; k < b && k < n; ++k) { m = std::max(m, binsDbm[k]); }
+            const int byte = std::clamp(int(std::lround(m)) + 200, 0, 255);
+            werte[i] = char(uchar(byte));
+        }
+    }
+    return QStringLiteral("kiwi_wf:%1,%2,%3,%4;")
+        .arg(TciFeld::sicher(id),
+             QString::number(qint64(std::llround(lowHz))),
+             QString::number(qint64(std::llround(highHz))),
+             QString::fromLatin1(werte.toBase64()));
+}
+
+void TciServer::kiwiZeile(const QString& id, const QVector<float>& binsDbm,
+                          double lowHz, double highHz)
+{
+    if (highHz > lowHz) {
+        const auto alt = m_kiwiBereich.value(id, qMakePair(0.0, 0.0));
+        m_kiwiBereich.insert(id, qMakePair(lowHz, highHz));
+        // Neuer Bereich (Zoom): die Liste nennt ihn.
+        if (std::abs(alt.second - alt.first - (highHz - lowHz)) > 1.0) { kiwiStreifenGeaendert(); }
+    }
+    bool jemand = false;
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        if (it.value()->kiwiWfAbo && it.value()->authenticated) { jemand = true; break; }
+    }
+    if (!jemand || binsDbm.isEmpty()) { return; }
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    const qint64 zuletzt = m_kiwiLetzteZeileMs.value(id, 0);
+    if (jetzt - zuletzt < kKiwiZeileMs) { return; }
+    m_kiwiLetzteZeileMs.insert(id, jetzt);
+    const QString rahmen = kiwiZeileRahmen(id, binsDbm, lowHz, highHz);
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->kiwiWfAbo || !session->authenticated) { continue; }
+        // Zeilen sind ersetzbar: ein voller Puffer verliert lieber eine.
+        session->sendQueue.push(TciSendQueue::Priority::Control, rahmen);
+    }
+}
+
+void TciServer::kiwiVerzeichnis(const QVector<KiwiVerzeichnisEintrag>& liste,
+                                const QString& fehler)
+{
+    QStringList rahmen;
+    if (!fehler.isEmpty()) {
+        rahmen << QStringLiteral("kiwi_err:dir,,%1;").arg(TciFeld::sicher(fehler));
+    } else {
+        int nr = 0;
+        for (const KiwiVerzeichnisEintrag& e : liste) {
+            rahmen << QStringLiteral("kiwi_dir:%1,%2,%3,%4,%5,%6;")
+                .arg(QString::number(nr++), TciFeld::sicher(e.endpoint), TciFeld::sicher(e.name),
+                     QString::number(e.km), QString::number(e.users), QString::number(e.usersMax));
+        }
+        rahmen << QStringLiteral("kiwi_dirs:%1;").arg(liste.size());
+    }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        if (!it.value()->kiwiWfAbo || !it.value()->authenticated) { continue; }
+        for (const QString& r : std::as_const(rahmen)) {
+            it.value()->sendQueue.push(TciSendQueue::Priority::Control, r);
+        }
+    }
+}
+
+void TciServer::profilSenden(const QString& zeile)
+{
+    if (!m_profilFrager) { return; }
+    auto it = m_clients.find(m_profilFrager.data());
+    if (it == m_clients.end() || !it.value()->authenticated) { return; }
+    it.value()->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+}
+
+HoehenprofilAbfrage* TciServer::profilAbfrage()
+{
+    if (m_profil) { return m_profil; }
+    m_profil = new HoehenprofilAbfrage(this);
+    connect(m_profil, &HoehenprofilAbfrage::zwischenstand, this, [this](const QString& t) {
+        profilSenden(QStringLiteral("log_profil_status:%1;").arg(TciFeld::sicher(t, 160)));
+    });
+    connect(m_profil, &HoehenprofilAbfrage::fehlschlag, this, [this](const QString& t) {
+        profilSenden(QStringLiteral("log_profil_err:%1;").arg(TciFeld::sicher(t, 200)));
+    });
+    connect(m_profil, &HoehenprofilAbfrage::fertig, this, [this](const HoehenprofilAbfrage::Fertig& f) {
+        const auto& e = f.erg;
+        const int n = e.gelaende.size();
+        const auto z = [](double v, int st = 1) {
+            return std::isfinite(v) ? QString::number(v, 'f', st) : QStringLiteral("nan");
+        };
+        profilSenden(QStringLiteral("log_profil_kopf:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18,%19;")
+            .arg(n).arg(z(e.gesamtKm, 2), z(e.hoeheA), z(e.hoeheB), z(f.ein.antenneA), z(f.ein.antenneB),
+                        z(f.ein.freqMHz, 3))
+            .arg(f.gipfelA ? 1 : 0).arg(int(e.urteil)).arg(e.hatHorizont ? 1 : 0)
+            .arg(e.tangenteA).arg(e.tangenteB)
+            .arg(z(e.schnittKm, 2), z(e.schnittHoeheM), z(e.unsicherAKm, 2), z(e.unsicherBKm, 2))
+            .arg(e.maxUeberLinieIndex).arg(z(e.schnittUeberGrundM), z(e.streuwinkelGrad, 2)));
+        const auto text = [this](const char* art, const QString& t) {
+            profilSenden(QStringLiteral("log_profil_text:%1,%2;").arg(QLatin1String(art),
+                QString::fromLatin1(QUrl::toPercentEncoding(t))));
+        };
+        text("titel", f.titel); text("links", f.linksUnten); text("rechts", f.rechtsUnten);
+        text("kurz", f.kurz); text("text", f.text); text("quelle", f.quelle); text("genau", f.genauigkeit);
+        const auto reihe = [&](const char* name, const QVector<double>& v) {
+            QStringList w;
+            w.reserve(v.size());
+            for (double x : v) { w << z(x); }
+            profilSenden(QStringLiteral("log_profil_reihe:%1,%2;").arg(QLatin1String(name), w.join(QLatin1Char(' '))));
+        };
+        reihe("roh", f.ein.gelaendeM); reihe("gelaende", e.gelaende); reihe("ausbuchtung", e.ausbuchtung);
+        reihe("sicht", e.sicht); reihe("fresnel", e.fresnel);
+        const auto bits = [](const QVector<bool>& v) {
+            QString r; r.reserve(v.size());
+            for (bool b : v) { r += b ? QLatin1Char('1') : QLatin1Char('0'); }
+            return r;
+        };
+        profilSenden(QStringLiteral("log_profil_flags:%1,%2,%3;").arg(bits(e.inZone), bits(e.verdeckt), bits(e.unsicher)));
+        profilSenden(QStringLiteral("log_profil_ok:%1;").arg(n));
+    });
+    return m_profil;
+}
+
+void TciServer::kiwiTon(const QString& id, const QByteArray& pcm, float faktor)
+{
+    const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+    if (m_kiwiTonId != id) {
+        if (!m_kiwiTonId.isEmpty() && jetzt - m_kiwiTonMs < 1000) { return; }
+        m_kiwiTonId = id;
+    }
+    m_kiwiTonMs = jetzt;
+    bool jemand = false;
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        if (it.value()->kiwiTonAbo && it.value()->authenticated) { jemand = true; break; }
+    }
+    if (!jemand) { return; }
+    // 24 kHz stereo → 12 kHz mono: je zwei Bilder gemittelt (L+R, zwei Zeiten).
+    const float* f = reinterpret_cast<const float*>(pcm.constData());
+    const int bilder = int(pcm.size() / qsizetype(2 * sizeof(float)));
+    const int n = bilder / 2;
+    if (n <= 0) { return; }
+    std::vector<float> mono(size_t(n), 0.0f);
+    for (int i = 0; i < n; ++i) {
+        const int a = 4 * i;
+        mono[size_t(i)] = std::clamp((f[a] + f[a + 1] + f[a + 2] + f[a + 3]) * 0.25f * faktor,
+                                     -1.0f, 1.0f);
+    }
+    const QByteArray rahmen = TciBinaryFrame::buildStreamPayload(
+        kKiwiTonEmpfaenger, 12000, static_cast<int>(TciSampleType::Int16), n,
+        static_cast<int>(TciStreamType::RxAudioStream), 1, mono.data());
+    for (auto it = m_clients.cbegin(); it != m_clients.cend(); ++it) {
+        if (!it.value()->kiwiTonAbo || !it.value()->authenticated) { continue; }
+        QWebSocket* ws = it.key();
+        if (!rueckstauFrei(ws)) { continue; }
+        ws->sendBinaryMessage(rahmen);
+    }
+}
+
+void TciServer::kiwiStreifenGeaendert()
+{
+    if (!m_kiwiListeTimer) {
+        m_kiwiListeTimer = new QTimer(this);
+        m_kiwiListeTimer->setSingleShot(true);
+        m_kiwiListeTimer->setInterval(200);
+        connect(m_kiwiListeTimer, &QTimer::timeout, this, [this]() { kiwiListeSenden(nullptr); });
+    }
+    if (!m_kiwiListeTimer->isActive()) { m_kiwiListeTimer->start(); }
+}
+
+void TciServer::kiwiListeSenden(TciClientSession* nur)
+{
+    QStringList rahmen;
+    const QVector<KiwiStreifen> liste = m_kiwiStreifenQuelle ? m_kiwiStreifenQuelle()
+                                                             : QVector<KiwiStreifen>{};
+    int nr = 0;
+    for (const KiwiStreifen& k : liste) {
+        const auto b = m_kiwiBereich.value(k.id, qMakePair(0.0, 0.0));
+        rahmen << QStringLiteral("kiwi_strip:%1,%2,%3,%4,%5,%6,%7,%8,%9;")
+            .arg(QString::number(nr++), TciFeld::sicher(k.id), TciFeld::sicher(k.name),
+                 QString::number(qint64(std::llround(b.first))),
+                 QString::number(qint64(std::llround(b.second))),
+                 k.ton ? QStringLiteral("1") : QStringLiteral("0"),
+                 k.an ? QStringLiteral("1") : QStringLiteral("0"),
+                 k.eigen ? QStringLiteral("1") : QStringLiteral("0"),
+                 QString::number(k.volDb));
+    }
+    rahmen << QStringLiteral("kiwi_strips:%1;").arg(liste.size());
+    const auto schicke = [&rahmen](TciClientSession* s) {
+        for (const QString& r : std::as_const(rahmen)) {
+            s->sendQueue.push(TciSendQueue::Priority::Control, r);
+        }
+    };
+    if (nur) { schicke(nur); return; }
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        if (it.value()->kiwiWfAbo && it.value()->authenticated) { schicke(it.value().get()); }
+    }
+}
+
 int TciServer::totalResamplerInstances() const
 {
     int total = 0;
@@ -3385,6 +3822,200 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                               << "von" << session->peer;
                 antwort(QStringLiteral("log_qso_ok:%1;")
                             .arg(TciFeld::sicher(ruf)));
+                return;
+            }
+        }
+
+        // ── Einen Kontakt bearbeiten oder loeschen (2026-12-12) ────────────
+        //
+        //   log_detail:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>;
+        //       -> log_detail_ist:<feld>=<wert>,...;   (Felder wie der
+        //          Bearbeiten-Dialog am Mac, siehe LogbuchAendern::felder)
+        //   log_edit:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>,<feld>=<wert>,...;
+        //       -> log_edit_ok:<ruf>;   oder log_edit_err:<grund>;
+        //   log_delete:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>;
+        //       -> log_delete_ok:<ruf>; oder log_delete_err:<grund>;
+        //
+        // Werte prozentkodiert (UTF-8). Dieselbe Sperre wie Lesen und
+        // Eintragen (TciAllowRemoteLog). Die Rueckfrage vor dem Loeschen
+        // stellt die App, wie LogbookWindow::deleteSelected am Mac.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            // ── log_karte; (2026-12-12) -- „QSO Map" der App wie QsoMapWindow:
+            // jeder Kontakt mit lesbarem Locator als Punkt, dazu, wie viele
+            // ohne Locator fehlen (das Fenster sagt es, statt still weniger
+            // Punkte zu zeichnen). Juengster zuerst.
+            //   -> log_karte_ist:<gesamt>,<ohne loc>,<loc>:<ruf>:<band>:<yyyymmdd>|...;
+            // Gesperrt wie log_last.
+            if (kopf == QStringLiteral("log_karte") || kopf == QStringLiteral("log_karte;")) {
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) {
+                    antwort(QStringLiteral("log_karte_err:nicht freigegeben;"));
+                    return;
+                }
+                QVector<LogEntry> alle;
+                {
+                    QFile f(LogbookDatei::pfad());
+                    if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                }
+                std::stable_sort(alle.begin(), alle.end(), [](const LogEntry& x, const LogEntry& y) {
+                    if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                    return x.timeOn > y.timeOn;
+                });
+                static const QRegularExpression kLoc(
+                    QStringLiteral("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2}([0-9]{2})?)?$"));
+                const auto rein = [](QString x) {
+                    x = TciFeld::sicher(x, 20);
+                    x.remove(QLatin1Char(':')); x.remove(QLatin1Char('|'));
+                    return x;
+                };
+                QStringList punkte;
+                int ohne = 0;
+                for (const LogEntry& e : alle) {
+                    const QString loc = e.gridSquare.trimmed();
+                    if (!kLoc.match(loc).hasMatch()) { ++ohne; continue; }
+                    if (punkte.size() >= 20000) { ++ohne; continue; }
+                    punkte << loc.toUpper() + QLatin1Char(':') + rein(e.call) + QLatin1Char(':')
+                              + rein(e.band) + QLatin1Char(':')
+                              + (e.timeOn.isValid() ? e.timeOn.toUTC().toString(QStringLiteral("yyyyMMdd"))
+                                                    : QString())
+                              // 5. Feld: bestaetigt (QSL, LoTW oder eQSL) -- fuer das
+                              // Gitter wie LocatorMosaik::baue (2026-12-12).
+                              + (QsoConfirmation::isConfirmed(e) ? QStringLiteral(":1") : QStringLiteral(":0"))
+                              // 6. Feld: Betriebsart -- fuer „FT8 only" der Locator-Jagd
+                              // (LocatorMosaik::baue zaehlt dann nur FT8).
+                              // Wie QsoMapWindow::anzeigeModus: FT4 statt MFSK, aber SSB statt USB/LSB
+                              // -- fuer den Betriebsart-Filter der Karte (2026-12-12).
+                              + QLatin1Char(':') + rein([&e]() {
+                                    const QString sub = e.submode.trimmed().toUpper();
+                                    return (!sub.isEmpty() && sub != QLatin1String("USB") && sub != QLatin1String("LSB"))
+                                               ? sub : e.mode.trimmed().toUpper();
+                                }());
+                }
+                antwort(QStringLiteral("log_karte_ist:%1,%2,%3;")
+                            .arg(alle.size()).arg(ohne).arg(punkte.join(QLatin1Char('|'))));
+                return;
+            }
+
+            // ── sat_sicht; (2026-12-12) -- „Satellites" der QSO Map der App wie
+            // QsoMapWindow::refreshSatellites: Subsatellitenpunkt, Name und
+            // Hoehe ueber dem Horizont, nur was JETZT ueber dem eigenen
+            // Horizont steht. Kein Logbuchinhalt, daher ohne TciAllowRemoteLog.
+            //   -> sat_sicht_ist:<name>:<lat>:<lon>:<elev>:<hoehe km>|...;
+            if (kopf == QStringLiteral("sat_sicht") || kopf == QStringLiteral("sat_sicht;")) {
+                if (!session->authenticated) { return; }
+                const QVector<SatelliteSight> sichten = m_satQuelle ? m_satQuelle() : QVector<SatelliteSight>{};
+                QStringList teile;
+                for (const SatelliteSight& s : sichten) {
+                    QString name = TciFeld::sicher(s.name, 24);
+                    name.remove(QLatin1Char(':')); name.remove(QLatin1Char('|'));
+                    name.remove(QLatin1Char(';')); name.remove(QLatin1Char(','));
+                    if (name.isEmpty()) { continue; }
+                    teile << name + QLatin1Char(':') + QString::number(s.subLatDeg, 'f', 2)
+                             + QLatin1Char(':') + QString::number(s.subLonDeg, 'f', 2)
+                             + QLatin1Char(':') + QString::number(qRound(s.elevationDeg))
+                             + QLatin1Char(':') + QString::number(qRound(s.altitudeKm));
+                    if (teile.size() >= 200) { break; }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                                        QStringLiteral("sat_sicht_ist:%1;").arg(teile.join(QLatin1Char('|'))));
+                return;
+            }
+
+            if (kopf == QStringLiteral("log_detail") || kopf == QStringLiteral("log_edit")
+                || kopf == QStringLiteral("log_delete") || kopf == QStringLiteral("log_profil")) {
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) {
+                    antwort(QStringLiteral("%1_err:nicht freigegeben;").arg(kopf));
+                    return;
+                }
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const auto ent = [](const QString& s) {
+                    return QUrl::fromPercentEncoding(s.trimmed().toUtf8());
+                };
+                LogbuchAendern::Schluessel k{a.value(0).trimmed(), a.value(1).trimmed(),
+                                             ent(a.value(2)), ent(a.value(3)), ent(a.value(4))};
+                const QString pfad = LogbookDatei::pfad();
+                QString fehler;
+                QVector<LogEntry> alle = AdifLog::read(pfad, &fehler);
+                // Nur auf einer vollstaendig gelesenen Datei aendern: wer
+                // halb gelesen zurueckschreibt, verliert den Rest.
+                if (!fehler.isEmpty()) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf, TciFeld::sicher(fehler, 200)));
+                    return;
+                }
+                const int i = LogbuchAendern::finde(alle, k);
+                if (i < 0) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf,
+                        i == -2 ? QStringLiteral("mehrdeutig") : QStringLiteral("nicht gefunden")));
+                    return;
+                }
+                // log_profil:<schluessel>[,<antA>,<antB>]; (2026-12-12) -- das
+                // Hoehenprofil wie „Profile" in der Stationskarte
+                // (HoehenprofilAbfrage). Antworten kommen spaeter:
+                //   log_profil_status:<text>;  waehrend Gipfel/Hoehen geholt werden
+                //   log_profil_kopf:<n>,<km>,<hoeheA>,<hoeheB>,<antA>,<antB>,<MHz>,
+                //       <gipfelA>,<urteil 0-3>,<horizont>,<tangA>,<tangB>,<schnittKm>,
+                //       <schnittHoeheM>,<unsicherAKm>,<unsicherBKm>,<maxIdx>,
+                //       <schnittUeberGrundM>,<streuwinkelGrad>;
+                //   log_profil_text:<titel|links|rechts|kurz|text|quelle|genau>,<prozentkodiert>;
+                //   log_profil_reihe:<roh|gelaende|ausbuchtung|sicht|fresnel>,<w w w ...>;
+                //   log_profil_flags:<inZone>,<verdeckt>,<unsicher>;   je Punkt 0/1
+                //   log_profil_ok:<n>;   oder   log_profil_err:<grund>;
+                if (kopf == QStringLiteral("log_profil")) {
+                    bool okA = false, okB = false;
+                    const double antA = a.value(5).trimmed().toDouble(&okA);
+                    const double antB = a.value(6).trimmed().toDouble(&okB);
+                    m_profilFrager = ws;
+                    profilAbfrage()->start(alle.at(i),
+                        AppSettings::instance().value(QStringLiteral("StationGridSquare"), QString{})
+                            .toString().trimmed(),
+                        okA ? antA : -1.0, okB ? antB : -1.0);
+                    return;
+                }
+                if (kopf == QStringLiteral("log_detail")) {
+                    const QHash<QString, QString> f = LogbuchAendern::felder(alle.at(i));
+                    QStringList teile;
+                    for (const char* n : {"call", "utc", "band", "mode", "submode", "rst_s", "rst_r",
+                                          "grid", "mygrid", "myact", "theiract", "name", "qth",
+                                          "country", "comment"}) {
+                        const QString key = QString::fromLatin1(n);
+                        teile << key + QLatin1Char('=')
+                                     + QString::fromLatin1(QUrl::toPercentEncoding(f.value(key)));
+                    }
+                    antwort(QStringLiteral("log_detail_ist:%1;").arg(teile.join(QLatin1Char(','))));
+                    return;
+                }
+                const QString ruf = alle.at(i).call;
+                if (kopf == QStringLiteral("log_edit")) {
+                    QHash<QString, QString> neu;
+                    for (int j = 5; j < a.size(); ++j) {
+                        const QString p = a.at(j);
+                        const int gl = p.indexOf(QLatin1Char('='));
+                        if (gl <= 0) { continue; }
+                        neu.insert(p.left(gl).trimmed().toLower(), ent(p.mid(gl + 1)));
+                    }
+                    if (!LogbuchAendern::uebernehmen(alle[i], neu, &fehler)) {
+                        antwort(QStringLiteral("log_edit_err:%1;").arg(TciFeld::sicher(fehler, 200)));
+                        return;
+                    }
+                } else {
+                    alle.removeAt(i);
+                }
+                if (!LogbuchAendern::schreiben(pfad, alle, &fehler)) {
+                    antwort(QStringLiteral("%1_err:%2;").arg(kopf, TciFeld::sicher(fehler, 200)));
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer:" << kopf << ruf << "von" << session->peer;
+                antwort(QStringLiteral("%1_ok:%2;").arg(kopf, TciFeld::sicher(ruf)));
+                emit logbuchGeaendert();
                 return;
             }
         }
@@ -4497,6 +5128,124 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── TX Audio Check fuer die App (2026-12-13) ────────────────────────
+        //
+        //     tx_audio_check:1;  /  tx_audio_check:0;
+        //  -> tx_audio_check_ist:<0|1>,<grund%>;   (grund leer = in Ordnung)
+        //
+        // Sendet nie: laeuft die Sendekette ohne Senden und sperrt jedes Tasten.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("tx_audio_check:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                TxAudioCheck* c = m_model ? m_model->txAudioCheck() : nullptr;
+                QString grund;
+                const bool an = t.mid(15).startsWith(QLatin1Char('1'));
+                if (c == nullptr) { grund = QStringLiteral("no transmit channel"); }
+                else if (an) { grund = c->starten(); }
+                else { c->beenden(); }
+                const bool laeuft = c && c->laeuft();
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("tx_audio_check_ist:%1,%2;").arg(laeuft ? 1 : 0)
+                        .arg(QString::fromLatin1(QUrl::toPercentEncoding(grund))));
+                return;
+            }
+        }
+
+        // ── Audio Chain fuer die App (2026-12-13) ───────────────────────────
+        //
+        //     audio_chain:;  -> audio_chain_ist:<lage>,<mic>,<eq>,<lvlr>,<cfc>,<comp>,<alc>,<flex>;
+        //
+        // lage: 0 kein eigener Sendekanal (Flex), 1 Ruhe, 2 sendet, 3 TX Audio
+        // Check laeuft. Je Stufe
+        // dB mit einer Stelle, „off“ (Stufe aus) oder leer. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("audio_chain:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const AudioChainStand st = AudioChainStand::lies(m_model.data());
+                QStringList f;
+                f << QString::number(st.lage == AudioChainStand::Lage::KeinKanal ? 0
+                                     : st.lage == AudioChainStand::Lage::Ruhe ? 1
+                                     : st.lage == AudioChainStand::Lage::Sendet ? 2 : 3);
+                for (int i = 0; i < AudioChainStand::kStufen; ++i) {
+                    const double v = st.db[size_t(i)];
+                    f << (st.aus[size_t(i)] ? QStringLiteral("off")
+                          : std::isfinite(v) ? QString::number(v, 'f', 1) : QString());
+                }
+                f << (st.flex ? QStringLiteral("flex") : QString());   // 8. Feld (2026-12-13)
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("audio_chain_ist:") + f.join(QLatin1Char(',')) + QLatin1Char(';'));
+                return;
+            }
+        }
+
+        // ── Zero beat fuer die App (2026-12-13) ─────────────────────────────
+        //
+        //     zero_beat:<trx>;  -> spaeter zero_beat_ok:<trx>,<gefunden 0/1>,<hz>;
+        //                       -> sofort  zero_beat_err:<trx>,<grund%>;
+        //
+        // Wie DSP > Zero beat am Mac: misst 0,85 s Ton und verschiebt die
+        // Scheibe (oder die RIT, Setup "Zero Beat -  RIT"). Sendet nichts.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("zero_beat:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+                bool ok = false;
+                const int rx = t.section(QLatin1Char(':'), 1).remove(QLatin1Char(';'))
+                                   .split(QLatin1Char(',')).value(0).trimmed().toInt(&ok);
+                const int trx = ok ? rx : 0;
+                const QList<SliceModel*> sl = m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe = (trx >= 0 && trx < sl.size()) ? sl.at(trx) : nullptr;
+                ZeroBeatService* zb = m_model ? m_model->zeroBeat() : nullptr;
+                const QString grund = (zb == nullptr || scheibe == nullptr)
+                                          ? QStringLiteral("No receiver")
+                                          : zb->request(scheibe);
+                if (!grund.isEmpty()) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("zero_beat_err:%1,").arg(trx) + pk(grund) + QLatin1Char(';'));
+                    return;
+                }
+                m_zeroBeatTrx = trx;
+                return;
+            }
+        }
+
+        // ── Support Bundle fuer die App (2026-12-13) ────────────────────────
+        //
+        //     support_bundle:;  -> support_bundle_ok:<datei%>,<ordner%>;
+        //                       -> support_bundle_err:<grund%>;
+        //
+        // Wie Help > Support Bundle... > Create: dasselbe Paket (Einstellungen
+        // bereinigt), am Mac abgelegt. Nur der Name geht zurueck, die Datei
+        // bleibt am Mac. Hoechstens eines je 30 s.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("support_bundle:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+                const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                if (m_letztesBuendel > 0 && jetzt - m_letztesBuendel < 30000) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("support_bundle_err:") + pk(QStringLiteral("just made one, wait 30 s")) + QLatin1Char(';'));
+                    return;
+                }
+                m_letztesBuendel = jetzt;
+                const QString pfad = SupportBundle::createBundle(m_model);
+                if (pfad.isEmpty() || !QFileInfo::exists(pfad)) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("support_bundle_err:") + pk(QStringLiteral("could not create the bundle")) + QLatin1Char(';'));
+                    return;
+                }
+                const QFileInfo fi(pfad);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("support_bundle_ok:") + pk(fi.fileName()) + QLatin1Char(',')
+                        + pk(QDir::toNativeSeparators(fi.absolutePath())) + QLatin1Char(';'));
+                return;
+            }
+        }
+
         // ── FT8-Statuszeile (2026-12-08) ───────────────────────────────────
         //
         //     ft8_status:;  -> ft8_status_ist:<text>,<wasserfall 0/1>,<passes>;
@@ -4541,6 +5290,73 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── CW-/RTTY-Dekoder abonnieren (2026-12-12) ───────────────────────
+        //
+        //     dekoder:1;  -> dekoder_vorrat:cw,<text>; dekoder_vorrat:rtty,<text>;
+        //                    und die letzten dekoder_status:, dann laufend
+        //                    dekoder_text:<art>,<text>; / dekoder_status:<art>,<text>;
+        //     dekoder:0;  -> abbestellen
+        //
+        // <text> prozentkodiert (UTF-8), weil Dekodertext Komma und
+        // Semikolon enthalten kann. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("dekoder:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(8).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->dekoderAbo;
+                session->dekoderAbo = an;
+                if (neu) {
+                    // psk/aprs/sstv seit 2026-12-13 (aprs und sstv haben nur
+                    // eine Statuszeile, ihr Inhalt folgt als aprs_rahmen:/sstv_bild:).
+                    for (const QString& art : {QStringLiteral("cw"), QStringLiteral("rtty"),
+                                               QStringLiteral("psk"), QStringLiteral("aprs"),
+                                               QStringLiteral("sstv")}) {
+                        if (art == QStringLiteral("cw") || art == QStringLiteral("rtty")
+                            || m_dekoderVorrat.contains(art)) {
+                            session->sendQueue.push(TciSendQueue::Priority::Control,
+                                QStringLiteral("dekoder_vorrat:%1,%2;").arg(art,
+                                    QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderVorrat.value(art)))));
+                        }
+                        if (m_dekoderStatus.contains(art)) {
+                            session->sendQueue.push(TciSendQueue::Priority::Control,
+                                QStringLiteral("dekoder_status:%1,%2;").arg(art,
+                                    QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderStatus.value(art)))));
+                        }
+                    }
+                    for (const QString& z : std::as_const(m_aprsRahmen)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                    for (const QString& z : std::as_const(m_sstvBilder)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                }
+                return;
+            }
+        }
+
+        // ── FT8 Slots abonnieren (2026-12-13), nur lesen ───────────────────
+        //
+        //     ft8_plaetze:1;  -> der letzte Stand, dann jeder neue
+        //     ft8_plaetze:0;  -> abbestellen
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("ft8_plaetze:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(12).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->ft8PlaetzeAbo;
+                session->ft8PlaetzeAbo = an;
+                if (neu) {
+                    const QStringList z = m_ft8Plaetze.isEmpty()
+                        ? ft8PlaetzeZeilen(Ft8PlaetzeStand{}) : m_ft8Plaetze;
+                    for (const QString& zeile : z) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+                    }
+                }
+                return;
+            }
+        }
+
         // ── FT8-Funde abonnieren (2026-12-08) ──────────────────────────────
         //
         //     ft8_fund:1;  -> erst der Vorrat (bis 400 Zeilen), dann jede
@@ -4560,6 +5376,139 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
                 }
+                return;
+            }
+        }
+
+        // ── WSPR-Funde abonnieren (2026-12-13) ─────────────────────────────
+        //
+        //     wspr_fund:1;  -> Statuszeile, der Vorrat, dann jedes Fenster
+        //     wspr_fund:0;  -> abbestellen
+        //
+        // Siehe TciServer::meldeWsprFenster. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("wspr_fund:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const bool an = t.mid(10).trimmed() != QStringLiteral("0");
+                const bool neu = an && !session->wsprFundAbo;
+                session->wsprFundAbo = an;
+                if (neu) {
+                    if (!m_wsprStatus.isEmpty()) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("wspr_status:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(m_wsprStatus))));
+                    }
+                    for (const QString& z : std::as_const(m_wsprFunde)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                }
+                return;
+            }
+        }
+
+        // ── Spot-Quellen wie die Reiter des Spot Hub (2026-12-13) ──────────
+        //
+        //     spot_quellen:;        -> je Quelle spot_quelle:<id>,<an 0|1>,<detail%>;
+        //                              dann spot_quellen_ok:;
+        //     spot_quelle:<id>,<1|0>;  Connect/Start bzw. Disconnect/Stop mit den
+        //                              gespeicherten Einstellungen, wie die Knoepfe
+        //                              (Werte wie RadioModel::restoreSpotClientAutoStartState),
+        //                              danach wieder die Liste.
+        // ids: cluster rbn wsjtx spotcollector pota sota freedv psk. FreeDV und PSK
+        // brauchen die Stationsangaben -- die bleiben am Mac (nur Zustand).
+        {
+            const QString t = trimmed;
+            const bool liste = t.compare(QStringLiteral("spot_quellen"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("spot_quellen:"), Qt::CaseInsensitive);
+            const bool schalten = t.startsWith(QStringLiteral("spot_quelle:"), Qt::CaseInsensitive);
+            if (liste || schalten) {
+                if (!session->authenticated) { return; }
+                RadioModel* m = m_model.data();
+                auto& st = AppSettings::instance();
+                const auto wert = [&st](const char* k, const QVariant& v) { return st.value(QLatin1String(k), v); };
+                const auto ruf = [&st](const char* k) {
+                    QString v = st.value(QLatin1String(k)).toString();
+                    return v.isEmpty() ? st.value(QStringLiteral("User/Callsign")).toString() : v;
+                };
+                if (schalten && m) {
+                    const QStringList a = t.mid(12).split(QLatin1Char(','));
+                    const QString id = a.value(0).trimmed().toLower();
+                    const bool an = a.value(1).trimmed() != QStringLiteral("0");
+                    // Im Faden des Clients, wie die queued Knopf-Signale.
+                    if (id == QStringLiteral("cluster") || id == QStringLiteral("rbn")) {
+                        DxClusterClient* c = id == QStringLiteral("cluster") ? m->dxCluster() : m->rbn();
+                        const bool cl = id == QStringLiteral("cluster");
+                        const QString host = wert(cl ? "DxClusterHost" : "RbnHost",
+                            cl ? QStringLiteral("dxc.nc7j.com") : QStringLiteral("telnet.reversebeacon.net")).toString();
+                        const quint16 port = quint16(wert(cl ? "DxClusterPort" : "RbnPort", cl ? 7300 : 7000).toInt());
+                        const QString call = ruf(cl ? "DxClusterCallsign" : "RbnCallsign");
+                        if (c && (!an || !call.isEmpty())) {
+                            QMetaObject::invokeMethod(c, [c, an, host, port, call]() {
+                                if (an) { if (!c->isConnected()) { c->connectToCluster(host, port, call); } }
+                                else { c->disconnect(); }
+                            });
+                        }
+                    } else if (id == QStringLiteral("wsjtx") && m->wsjtx()) {
+                        WsjtxClient* c = m->wsjtx();
+                        const QString adr = wert("WsjtxAddress", QStringLiteral("224.0.0.1")).toString();
+                        const quint16 port = quint16(wert("WsjtxPort", 2237).toInt());
+                        QMetaObject::invokeMethod(c, [c, an, adr, port]() {
+                            if (an) { if (!c->isListening()) { c->startListening(adr, port); } } else { c->stopListening(); }
+                        });
+                    } else if (id == QStringLiteral("spotcollector") && m->spotCollector()) {
+                        SpotCollectorClient* c = m->spotCollector();
+                        const quint16 port = quint16(wert("SpotCollectorPort", 9999).toInt());
+                        QMetaObject::invokeMethod(c, [c, an, port]() {
+                            if (an) { if (!c->isListening()) { c->startListening(port); } } else { c->stopListening(); }
+                        });
+                    } else if (id == QStringLiteral("pota") && m->pota()) {
+                        PotaClient* c = m->pota();
+                        const int iv = wert("PotaPollInterval", 30).toInt();
+                        QMetaObject::invokeMethod(c, [c, an, iv]() {
+                            if (an) { if (!c->isPolling()) { c->startPolling(iv); } } else { c->stopPolling(); }
+                        });
+                    } else if (id == QStringLiteral("sota") && m->sota()) {
+                        SotaClient* c = m->sota();
+                        const int iv = wert("SotaPollInterval", 60).toInt();
+                        QMetaObject::invokeMethod(c, [c, an, iv]() {
+                            if (an) { if (!c->isPolling()) { c->startPolling(iv); } } else { c->stopPolling(); }
+                        });
+                    }
+                }
+                // Die Liste -- nach dem Schalten kurz warten, bis der Client
+                // seinen Zustand gesetzt hat (TCP-Anmeldung meldet spaeter).
+                std::weak_ptr<TciClientSession> schwach = session;
+                const auto melden = [this, schwach]() {
+                    const std::shared_ptr<TciClientSession> wer = schwach.lock();
+                    if (!wer) { return; }
+                    RadioModel* m = m_model.data();
+                    auto& st = AppSettings::instance();
+                    const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+                    const auto zeile = [&](const char* id, bool da, bool an, const QString& detail) {
+                        if (!da) { return; }
+                        wer->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("spot_quelle:%1,%2,%3;").arg(QLatin1String(id)).arg(an ? 1 : 0).arg(pk(detail)));
+                    };
+                    const auto sv = [&st](const char* k, const QVariant& v) { return st.value(QLatin1String(k), v).toString(); };
+                    zeile("cluster", m && m->dxCluster(), m && m->dxCluster() && m->dxCluster()->isConnected(),
+                          sv("DxClusterHost", QStringLiteral("dxc.nc7j.com")) + QLatin1Char(':') + sv("DxClusterPort", 7300));
+                    zeile("rbn", m && m->rbn(), m && m->rbn() && m->rbn()->isConnected(),
+                          sv("RbnHost", QStringLiteral("telnet.reversebeacon.net")) + QLatin1Char(':') + sv("RbnPort", 7000));
+                    zeile("wsjtx", m && m->wsjtx(), m && m->wsjtx() && m->wsjtx()->isListening(),
+                          sv("WsjtxAddress", QStringLiteral("224.0.0.1")) + QLatin1Char(':') + sv("WsjtxPort", 2237));
+                    zeile("spotcollector", m && m->spotCollector(), m && m->spotCollector() && m->spotCollector()->isListening(),
+                          QStringLiteral("UDP ") + sv("SpotCollectorPort", 9999));
+                    zeile("pota", m && m->pota(), m && m->pota() && m->pota()->isPolling(),
+                          QStringLiteral("every ") + sv("PotaPollInterval", 30) + QStringLiteral(" s"));
+                    zeile("sota", m && m->sota(), m && m->sota() && m->sota()->isPolling(),
+                          QStringLiteral("every ") + sv("SotaPollInterval", 60) + QStringLiteral(" s"));
+                    zeile("freedv", m && m->freeDvReporter(), m && m->freeDvReporter() && m->freeDvReporter()->isConnected(),
+                          QStringLiteral("qso.freedv.org"));
+                    zeile("psk", m && m->pskReporter(), m && m->pskReporter() && m->pskReporter()->isListening(),
+                          QStringLiteral("pskreporter.info"));
+                    wer->sendQueue.push(TciSendQueue::Priority::Control, QStringLiteral("spot_quellen_ok:;"));
+                };
+                if (schalten) { QTimer::singleShot(1500, this, melden); } else { melden(); }
                 return;
             }
         }
@@ -4623,10 +5572,253 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Notch-Filter aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     notch_list:;                     -> notch_ist:...
+        //     notch_add:<hz>[,narrow];         wie „Add notch here" (Breite
+        //                                      200 Hz, narrow 100 Hz)
+        //     notch_move:<id>,<hz>;            Mitte ziehen
+        //     notch_width:<id>,<hz>;           Breite
+        //     notch_active:<id>,<0|1>;         einzelne Kerbe ein/aus
+        //     notch_remove:<id>;  notch_remove_all:;
+        //     notch_tnf:<0|1>;                 alle gemeinsam (DSP -> TNF)
+        //
+        // Dieselben Wege wie MainWindow::onNotch*Requested: addNotchForSlice
+        // der aktiven Scheibe, sonst NotchModel direkt. Die Rueckfrage vor
+        // „alle entfernen" stellt die App. Jede Aenderung meldet notch_ist
+        // an alle (siehe oben), notch_list fragt sie einzeln ab;
+        // Abgelehntes -> notch_err:<grund>;
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf.startsWith(QStringLiteral("notch_"))) {
+                if (!session->authenticated) { return; }
+                NotchModel* nm = m_model ? m_model->notchModel() : nullptr;
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                if (!nm) { antwort(QStringLiteral("notch_err:kein notch;")); return; }
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                bool ok1 = false, ok2 = false;
+                const double z1 = a.value(0).trimmed().toDouble(&ok1);
+                const double z2 = a.value(1).trimmed().toDouble(&ok2);
+                bool getan = true;
+                if (kopf == QStringLiteral("notch_list")) {
+                    antwort(notchIstZeile());
+                    return;
+                } else if (kopf == QStringLiteral("notch_add") && ok1) {
+                    const bool schmal = a.value(1).trimmed().compare(QStringLiteral("narrow"), Qt::CaseInsensitive) == 0;
+                    const int id = m_model->addNotchForSlice(m_model->activeSlice(), z1,
+                        schmal ? NotchModel::kNarrowNotchWidthHz : NotchModel::kDefaultNotchWidthHz);
+                    getan = id >= 0;
+                } else if (kopf == QStringLiteral("notch_move") && ok1 && ok2) {
+                    getan = nm->setCenter(static_cast<int>(z1), z2);
+                } else if (kopf == QStringLiteral("notch_width") && ok1 && ok2) {
+                    getan = nm->setWidth(static_cast<int>(z1), z2);
+                } else if (kopf == QStringLiteral("notch_active") && ok1 && ok2) {
+                    getan = nm->setActive(static_cast<int>(z1), z2 != 0.0);
+                } else if (kopf == QStringLiteral("notch_remove") && ok1) {
+                    getan = nm->removeNotch(static_cast<int>(z1));
+                } else if (kopf == QStringLiteral("notch_remove_all")) {
+                    nm->clear();
+                } else if (kopf == QStringLiteral("notch_tnf") && ok1) {
+                    // DSP -> TNF der App (2026-12-13): alle Kerben gemeinsam
+                    // ein oder umgangen, wie m_tnfAction (NotchModel::
+                    // setGlobalEnabled). Das erste Feld von notch_ist meldet es.
+                    nm->setGlobalEnabled(z1 != 0.0);
+                } else {
+                    antwort(QStringLiteral("notch_err:unbekannt %1;").arg(TciFeld::sicher(kopf)));
+                    return;
+                }
+                if (!getan) { antwort(QStringLiteral("notch_err:abgelehnt;")); }
+                antwort(notchIstZeile());
+                return;
+            }
+        }
+
+        // ── Bakenmonitor aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     baken:;            -> baken_plan:... und baken_ist:...
+        //     baken_start:;  baken_stop:;  baken_band:<0..4|-1>;
+        //
+        // MainWindow fuehrt aus (Fenster bleibt verborgen); der Stand kommt
+        // ueber meldeBaken() an alle. Nur Empfang, wie am Mac.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("baken") || kopf == QStringLiteral("baken_start")
+                || kopf == QStringLiteral("baken_stop") || kopf == QStringLiteral("baken_band")) {
+                if (!session->authenticated) { return; }
+                if (kopf == QStringLiteral("baken")) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, bakenPlanZeile());
+                } else if (m_bakenBefehl) {
+                    bool ok = false;
+                    const int band = t.section(QLatin1Char(':'), 1).trimmed().toInt(&ok);
+                    m_bakenBefehl(kopf.mid(6), ok ? band : -1);
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    m_bakenStand.isEmpty() ? QStringLiteral("baken_ist:0,-1,-1,-1,,,;") : m_bakenStand);
+                return;
+            }
+        }
+
+        // ── RX-Equalizer aus der App (2026-12-12, Longpath-eigen) ───────────
+        //
+        //     rx_eq:;                          -> rx_eq_ist:...
+        //     rx_eq_set:on,<0|1>;  rx_eq_set:band,<0..9>,<dB>;
+        //     rx_eq_set:preamp,<dB>;  rx_eq_set:preset,<flat|speech>;
+        //
+        // Wie EqApplet, Seite RX: SliceModel::setRxEq* der aktiven Scheibe;
+        // die Modelle klammern selbst (-12..+15).
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("rx_eq") || kopf == QStringLiteral("rx_eq_set")) {
+                if (!session->authenticated) { return; }
+                SliceModel* sl = m_model ? m_model->activeSlice() : nullptr;
+                if (kopf == QStringLiteral("rx_eq_set") && sl) {
+                    const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                    const QString feld = a.value(0).trimmed().toLower();
+                    bool ok1 = false, ok2 = false;
+                    const int w1 = a.value(1).trimmed().toInt(&ok1);
+                    const int w2 = a.value(2).trimmed().toInt(&ok2);
+                    if (feld == QStringLiteral("on") && ok1) {
+                        sl->setRxEqEnabled(w1 != 0);
+                    } else if (feld == QStringLiteral("band") && ok1 && ok2
+                               && w1 >= 0 && w1 < SliceModel::kRxEqNumBands) {
+                        sl->setRxEqBandDb(w1, w2);
+                    } else if (feld == QStringLiteral("preamp") && ok1) {
+                        sl->setRxEqPreampDb(w1);
+                    } else if (feld == QStringLiteral("preset")) {
+                        // Dieselben Kurven wie EqApplet.cpp kKurveFlach /
+                        // kKurveSprache ([0] = Vorverstaerkung).
+                        static constexpr std::array<int, 11> kFlach{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+                        static constexpr std::array<int, 11> kSprache{{0, -12, -12, -12, -1, 1, 4, 9, 12, -10, -10}};
+                        const std::array<int, 11>& k =
+                            a.value(1).trimmed() == QStringLiteral("speech") ? kSprache : kFlach;
+                        sl->setRxEqPreampDb(k[0]);
+                        for (int i = 0; i < SliceModel::kRxEqNumBands; ++i) {
+                            sl->setRxEqBandDb(i, k[static_cast<std::size_t>(i) + 1]);
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, rxEqIstZeile());
+                return;
+            }
+            // TX-Seite (2026-12-12) wie EqApplet, Seite TX: TransmitModel.
+            //     tx_eq:;  tx_eq_set:on|band|preamp|preset,... wie oben.
+            // Formt nur den Klang; senden kann damit nichts.
+            if (kopf == QStringLiteral("tx_eq") || kopf == QStringLiteral("tx_eq_set")) {
+                if (!session->authenticated) { return; }
+                if (!m_model) { return; }
+                TransmitModel& tm = m_model->transmitModel();
+                if (kopf == QStringLiteral("tx_eq_set")) {
+                    const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                    const QString feld = a.value(0).trimmed().toLower();
+                    bool ok1 = false, ok2 = false;
+                    const int w1 = a.value(1).trimmed().toInt(&ok1);
+                    const int w2 = a.value(2).trimmed().toInt(&ok2);
+                    if (feld == QStringLiteral("on") && ok1) {
+                        tm.setTxEqEnabled(w1 != 0);
+                    } else if (feld == QStringLiteral("band") && ok1 && ok2
+                               && w1 >= 0 && w1 < tm.txEqNumBands()) {
+                        tm.setTxEqBand(w1, w2);
+                    } else if (feld == QStringLiteral("preamp") && ok1) {
+                        tm.setTxEqPreamp(w1);
+                    } else if (feld == QStringLiteral("preset")) {
+                        // Dieselben Kurven wie EqApplet.cpp kKurveFlach /
+                        // kKurveSprache ([0] = Vorverstaerkung).
+                        static constexpr std::array<int, 11> kFlach{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+                        static constexpr std::array<int, 11> kSprache{{0, -12, -12, -12, -1, 1, 4, 9, 12, -10, -10}};
+                        const std::array<int, 11>& k =
+                            a.value(1).trimmed() == QStringLiteral("speech") ? kSprache : kFlach;
+                        tm.setTxEqPreamp(k[0]);
+                        for (int i = 0; i < tm.txEqNumBands(); ++i) {
+                            tm.setTxEqBand(i, k[static_cast<std::size_t>(i) + 1]);
+                        }
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, txEqIstZeile());
+                return;
+            }
+        }
+
+        // ── Band Stack aus der App (2026-12-12, Longpath-eigen) ─────────────
+        //
+        //     bs_list:;                        -> bs_ist:...
+        //     bs_go:<id>;  bs_add:;  bs_save:<id>;  bs_delete:<id>;
+        //     bs_rename:<id>,<name prozentkodiert>;
+        //     bs_lock:<id>,<0|1>;  bs_always:<id>,<0|1>;
+        //
+        // Dieselben Aufrufe wie BandStackApplet (goTo/add/saveHere/edit/
+        // setReturn/remove), immer fuer die aktive Scheibe. Abgelehntes ->
+        // bs_err:<grund prozentkodiert>; danach immer bs_ist.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf.startsWith(QStringLiteral("bs_"))) {
+                if (!session->authenticated) { return; }
+                const auto antwort = [&](const QString& z) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                };
+                BandStackController* stapel = m_model ? m_model->bandStack() : nullptr;
+                SliceModel* aktiv = m_model ? m_model->activeSlice() : nullptr;
+                if (!stapel || !stapel->isReady() || !aktiv) {
+                    antwort(QStringLiteral("bs_err:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(
+                        stapel ? stapel->unavailableReason() : QStringLiteral("no band stack")))));
+                    antwort(bandstapelIstZeile());
+                    return;
+                }
+                const int sid = aktiv->sliceIndex();
+                const QStringList a = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const QString id = QUrl::fromPercentEncoding(a.value(0).trimmed().toUtf8());
+                const bool an = a.value(1).trimmed() == QStringLiteral("1");
+                QString grund;
+                bool ok = true;
+                if (kopf == QStringLiteral("bs_list")) {
+                    antwort(bandstapelIstZeile());
+                    return;
+                } else if (kopf == QStringLiteral("bs_go")) {
+                    ok = stapel->goTo(sid, id, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_add")) {
+                    ok = stapel->add(sid, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_save")) {
+                    ok = stapel->saveHere(sid, id, {}, &grund);
+                } else if (kopf == QStringLiteral("bs_delete")) {
+                    ok = stapel->remove(id, &grund);
+                } else if (kopf == QStringLiteral("bs_rename")) {
+                    const QString name = QUrl::fromPercentEncoding(a.value(1).toUtf8()).trimmed();
+                    ok = stapel->edit(id, name, std::nullopt, &grund);
+                } else if (kopf == QStringLiteral("bs_lock")) {
+                    ok = stapel->edit(id, std::nullopt, an, &grund);
+                } else if (kopf == QStringLiteral("bs_always")) {
+                    const BandStackEntry* e = stapel->store().entry(id);
+                    if (!e) {
+                        ok = false; grund = QStringLiteral("This entry no longer exists");
+                    } else {
+                        ok = stapel->setReturn(e->band,
+                            an ? BandStackReturnMode::Specific : BandStackReturnMode::Current,
+                            an ? id : QString(), &grund);
+                    }
+                } else {
+                    antwort(QStringLiteral("bs_err:unbekannt;"));
+                    return;
+                }
+                if (!ok) {
+                    antwort(QStringLiteral("bs_err:%1;").arg(QString::fromLatin1(QUrl::toPercentEncoding(
+                        grund.isEmpty() ? QStringLiteral("refused") : grund))));
+                }
+                antwort(bandstapelIstZeile());
+                return;
+            }
+        }
+
         // ── Was der RX-Reiter zeigt und TCI nicht kennt (2026-12-08) ────────
         //
         //     rx_fuss:;  -> rx_fuss_ist:<snb>,<rxl>,<apf hz>,<att name>,<att wert>,<agc auto>,<agc-t>,<tnf>,<kerben>,<rxl dB>,<ant sichtbar>;
         //     agc_t:<schwelle>;  -> setzt AGC-T (-160..0), Antwort rx_fuss_ist
+        //     rx_fuss_set:<rx>,<feld>,<wert>;  -> setzt SNB/RXL/APF/AUTO/ATT (2026-12-12)
+        //     (seit 2026-12-12 zusaetzlich ,<att liste a|b|c>,<att min>,<att max>)
         //
         // Fuer die aktive Scheibe, wie RxApplet sie setzt: SNB und RXL als
         // 0/1, der APF-Versatz in Hz, die ATT-Zeile als Name (ATT / S-ATT /
@@ -4635,7 +5827,70 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         {
             const QString t = trimmed;
             const bool setzeAgcT = t.startsWith(QStringLiteral("agc_t:"), Qt::CaseInsensitive);
-            if (setzeAgcT
+            // rx_fuss_set:<rx>,<feld>,<wert>; (2026-12-12, App: „ATT, AGC
+            // AUTO, SNB, APF, RXL bedienbar"). Dieselben Setzer wie die
+            // Knoepfe im RxApplet; nichts davon sendet. Felder:
+            //   snb 0|1      -> SliceModel::setSnbEnabled
+            //   rxl 0|1      -> setRxLevelerMode(Auto | Off); am Mac nimmt
+            //                   der Knopf die zuletzt gewaehlte Art, die
+            //                   kennt nur das Applet -- hier immer Auto
+            //   apf <hz>     -> setApfTuneHz, -500..500 wie m_apfSlider
+            //   auto 0|1     -> setAutoAgcEnabled (AUTO neben AGC-T)
+            //   att <dB>     -> StepAttenuatorController::setAttenuation
+            //                   (S-ATT, in den Grenzen des Geraets)
+            //   preamp <text> -> setPreampMode mit dem Eintrag dieses Namens
+            //                   (ATT-Klappliste, preampItemsForBoard)
+            // Antwort: rx_fuss_ist wie unten; Unbekanntes -> rx_fuss_err.
+            const bool setzeFeld = t.startsWith(QStringLiteral("rx_fuss_set:"), Qt::CaseInsensitive);
+            if (setzeFeld) {
+                if (!session->authenticated) { return; }
+                QString rest = t.mid(12);
+                if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                const QStringList f = rest.split(QLatin1Char(','));
+                const QString feld = f.value(1).trimmed().toLower();
+                const QString wert = f.value(2).trimmed();
+                SliceModel* sc = nullptr;
+                if (m_model) {
+                    bool okRx = false;
+                    const int rx = f.value(0).trimmed().toInt(&okRx);
+                    if (okRx) { sc = m_model->sliceById(rx); }
+                    if (!sc) { sc = m_model->activeSlice(); }
+                }
+                bool okW = false;
+                const int zahl = wert.toInt(&okW);
+                StepAttenuatorController* att = m_model ? m_model->stepAttController() : nullptr;
+                bool getan = false;
+                if (sc && okW && feld == QStringLiteral("snb")) { sc->setSnbEnabled(zahl != 0); getan = true; }
+                else if (sc && okW && feld == QStringLiteral("rxl")) {
+                    sc->setRxLevelerMode(zahl != 0 ? RxLevelerMode::Auto : RxLevelerMode::Off); getan = true;
+                }
+                else if (sc && okW && feld == QStringLiteral("apf")) { sc->setApfTuneHz(std::clamp(zahl, -500, 500)); getan = true; }
+                else if (sc && okW && feld == QStringLiteral("auto")) { sc->setAutoAgcEnabled(zahl != 0); getan = true; }
+                else if (att && okW && feld == QStringLiteral("att")) {
+                    att->setAttenuation(std::clamp(zahl, att->minAttenuation(), att->maxAttenuation()));
+                    getan = true;
+                }
+                else if (att && feld == QStringLiteral("preamp") && m_model) {
+                    const auto liste = BoardCapsTable::preampItemsForBoard(
+                        m_model->hardwareProfile().effectiveBoard,
+                        m_model->boardCapabilities().hasAlexFilters);
+                    const QString name = TciFeld::sicher(wert);
+                    for (const auto& e : liste) {
+                        if (TciFeld::sicher(QString::fromLatin1(e.label)) == name) {
+                            att->setPreampMode(static_cast<PreampMode>(e.modeInt));
+                            getan = true;
+                            break;
+                        }
+                    }
+                }
+                if (!getan) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("rx_fuss_err:%1;").arg(TciFeld::sicher(feld)));
+                    return;
+                }
+                // weiter unten antwortet rx_fuss_ist fuer diese Scheibe
+            }
+            if (setzeAgcT || setzeFeld
                 || t.compare(QStringLiteral("rx_fuss"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("rx_fuss:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
@@ -4654,7 +5909,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     : t.mid(dp + 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
                 SliceModel* scheibe = nullptr;
                 if (m_model) {
-                    const bool mitRx = setzeAgcT ? teile.size() >= 2 : teile.size() >= 1;
+                    const bool mitRx = (setzeAgcT || setzeFeld) ? teile.size() >= 2 : teile.size() >= 1;
                     if (mitRx) {
                         bool okRx = false;
                         const int rx = teile.at(0).trimmed().toInt(&okRx);
@@ -4675,6 +5930,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 // Feld 11: Antennenknoepfe im Kopf sichtbar -- dieselbe Regel
                 // wie RxApplet::setBoardCapabilities (Alex und >= 3 Eingaenge).
                 QString antSicht = b(false);
+                // Felder 12-14 (2026-12-12): die ATT-Klappliste (Eintraege mit
+                // „|" getrennt) und die Grenzen der S-ATT in dB, damit die App
+                // bedienen kann, was sie bisher nur zeigte.
+                QString attListe, attMin, attMax;
                 if (m_model) {
                     const BoardCapabilities& caps = m_model->boardCapabilities();
                     antSicht = b(caps.hasAlex && caps.antennaInputCount >= 3);
@@ -4700,6 +5959,17 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         autoAgc = b(s->autoAgcEnabled());
                     }
                     if (StepAttenuatorController* att = m_model->stepAttController()) {
+                        attMin = QString::number(att->minAttenuation());
+                        attMax = QString::number(att->maxAttenuation());
+                        {
+                            QStringList n;
+                            for (const auto& e : BoardCapsTable::preampItemsForBoard(
+                                     m_model->hardwareProfile().effectiveBoard,
+                                     m_model->boardCapabilities().hasAlexFilters)) {
+                                n << TciFeld::sicher(QString::fromLatin1(e.label)).replace(QLatin1Char('|'), QLatin1Char('/'));
+                            }
+                            attListe = n.join(QLatin1Char('|'));
+                        }
                         if (att->stepAttEnabled()) {
                             attName = att->autoAttEnabled() ? QStringLiteral("A-ATT") : QStringLiteral("S-ATT");
                             attWert = QStringLiteral("%1 dB").arg(att->attenuatorDb());
@@ -4715,9 +5985,101 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     }
                 }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11;")
+                    QStringLiteral("rx_fuss_ist:%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14;")
                         .arg(snb, rxl, apf, attName, TciFeld::sicher(attWert), autoAgc, agcT, tnf, kerben)
-                        .arg(rxlDb, antSicht));
+                        .arg(rxlDb, antSicht, attListe, attMin, attMax));
+                return;
+            }
+        }
+
+        // ── Kiwi aus der App: Verzeichnis, dazu, weg, Lautstaerke, Ton ──
+        //   kiwi_dir:;                 -> kiwi_dir:.. / kiwi_dirs:n;
+        //   kiwi_add:<endpoint>,<name>; kiwi_close:<id>; kiwi_vol:<id>,<dB>;
+        //   kiwi_ton:1|0;               -> RX-Audio Empfaenger 8 (siehe kiwiTon)
+        // Nur Empfang; Freitext prozentkodiert.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("kiwi_dir") || kopf == QStringLiteral("kiwi_add")
+                || kopf == QStringLiteral("kiwi_close") || kopf == QStringLiteral("kiwi_vol")
+                || kopf == QStringLiteral("kiwi_ton")) {
+                if (!session->authenticated) { return; }
+                QStringList teile = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                for (QString& x : teile) {
+                    x = QUrl::fromPercentEncoding(x.trimmed().toUtf8());
+                }
+                if (kopf == QStringLiteral("kiwi_ton")) {
+                    session->kiwiTonAbo = teile.value(0) == QStringLiteral("1");
+                    return;
+                }
+                const QString befehl = kopf.mid(5);
+                const QString grund = m_kiwiZusatz ? m_kiwiZusatz(befehl, teile)
+                                                   : QStringLiteral("keine Kiwis");
+                const QString id = befehl == QStringLiteral("dir") || befehl == QStringLiteral("add")
+                                       ? QString() : teile.value(0);
+                session->sendQueue.push(TciSendQueue::Priority::Control, grund.isEmpty()
+                    ? QStringLiteral("kiwi_ok:%1,%2;").arg(befehl, TciFeld::sicher(id))
+                    : QStringLiteral("kiwi_err:%1,%2,%3;").arg(befehl, TciFeld::sicher(id),
+                                                               TciFeld::sicher(grund)));
+                if (grund.isEmpty() && befehl != QStringLiteral("dir")) { kiwiStreifenGeaendert(); }
+                return;
+            }
+        }
+
+        // ── Kiwi-Wasserfallstreifen (2026-12-12) ──────────────────────────
+        //
+        // Siehe TciServer::kiwiZeileRahmen. Abo/Liste nur lesen; die
+        // Knoepfe tun, was die Knoepfe am Streifen tun -- nichts davon sendet.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("kiwi_wf") || kopf == QStringLiteral("kiwi_strips")
+                || kopf == QStringLiteral("kiwi_sound") || kopf == QStringLiteral("kiwi_solo")
+                || kopf == QStringLiteral("kiwi_power") || kopf == QStringLiteral("kiwi_zoom")) {
+                if (!session->authenticated) { return; }
+                const QStringList teile = t.section(QLatin1Char(':'), 1).split(QLatin1Char(','));
+                const QString id = teile.value(0).trimmed();
+                if (kopf == QStringLiteral("kiwi_wf")) {
+                    session->kiwiWfAbo = id != QStringLiteral("0");
+                    if (session->kiwiWfAbo) { kiwiListeSenden(session.get()); }
+                    return;
+                }
+                if (kopf == QStringLiteral("kiwi_strips")) {
+                    kiwiListeSenden(session.get());
+                    return;
+                }
+                const QString befehl = kopf.mid(5);
+                const QString w = teile.value(1).trimmed();
+                int wert = 0;
+                if (befehl == QStringLiteral("zoom")) {
+                    wert = (w == QStringLiteral("+1") || w == QStringLiteral("1")
+                            || w == QStringLiteral("in")) ? 1
+                         : (w == QStringLiteral("-1") || w == QStringLiteral("out")) ? -1 : 0;
+                } else if (befehl != QStringLiteral("solo")) {
+                    wert = (w == QStringLiteral("1") || w.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0
+                            || w.compare(QStringLiteral("on"), Qt::CaseInsensitive) == 0) ? 1
+                         : (w == QStringLiteral("0") || w.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0
+                            || w.compare(QStringLiteral("off"), Qt::CaseInsensitive) == 0) ? 0 : -1;
+                }
+                QString grund;
+                if (id.isEmpty()) { grund = QStringLiteral("kein Kiwi"); }
+                else if (befehl == QStringLiteral("zoom") ? wert == 0 : wert < 0) { grund = QStringLiteral("falscher Wert"); }
+                else if (!m_kiwiStreifenZiel) { grund = QStringLiteral("keine Kiwis"); }
+                else {
+                    bool bekannt = false;
+                    if (m_kiwiStreifenQuelle) {
+                        for (const KiwiStreifen& k : m_kiwiStreifenQuelle()) {
+                            if (k.id == id) { bekannt = true; break; }
+                        }
+                    }
+                    grund = bekannt ? m_kiwiStreifenZiel(befehl, id, wert)
+                                    : QStringLiteral("kein solcher Streifen");
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control, grund.isEmpty()
+                    ? QStringLiteral("kiwi_ok:%1,%2;").arg(befehl, TciFeld::sicher(id))
+                    : QStringLiteral("kiwi_err:%1,%2,%3;").arg(befehl, TciFeld::sicher(id),
+                                                               TciFeld::sicher(grund, 200)));
+                if (grund.isEmpty()) { kiwiStreifenGeaendert(); }
                 return;
             }
         }
@@ -6309,6 +7671,113 @@ QStringList TciServer::rxZusatzRahmen(double avgDbm) const
     return r;
 }
 
-} // namespace Longpath
-
 #endif // HAVE_WEBSOCKETS
+
+void TciServer::meldeBaken(const QString& zeile)
+{
+    if (zeile == m_bakenStand) { return; }
+    m_bakenStand = zeile;
+    if (m_protocol) { m_protocol->enqueueLocalBroadcast(zeile); }
+}
+
+// baken_plan:<call>:<ort>:<locator>|... in Sendereihenfolge; Baender 20..10 m.
+QString TciServer::bakenPlanZeile()
+{
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList b;
+    for (const Bakenplan::Bake& k : Bakenplan::baken()) {
+        b << QStringLiteral("%1:%2:%3").arg(pct(QString::fromLatin1(k.call)),
+                 pct(QString::fromUtf8(k.ort)), pct(QString::fromLatin1(k.locator)));
+    }
+    QStringList baender;
+    for (int i = 0; i < Bakenplan::kBaender; ++i) { baender << Bakenplan::bandName(i); }
+    return QStringLiteral("baken_plan:%1,%2;").arg(baender.join(QLatin1Char('|')), b.join(QLatin1Char('|')));
+}
+
+// baken_ist:<laeuft>,<bandwahl>,<gezeigt>,<bake jetzt>,<meldung>,<empfaenger>,<zellen>;
+// Zelle: <bake>.<band>:<g|n>:<striche>:<snr>:<alter s>, nur gemessene.
+QString TciServer::bakenIstZeile(const Bakenmonitor& m, int gezeigtesBand, const QString& meldung,
+                                 const QString& empfaenger, qint64 jetztMs)
+{
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList z;
+    for (int band = 0; band < Bakenplan::kBaender; ++band) {
+        for (int bake = 0; bake < Bakenplan::kBaken; ++bake) {
+            const Bakenmonitor::Messung* x = m.letzte(bake, band);
+            if (!x || x->ergebnis.befund == Bakenmessung::Befund::OhneDaten) { continue; }
+            const bool gehoert = x->ergebnis.befund == Bakenmessung::Befund::Gehoert;
+            z << QStringLiteral("%1.%2:%3:%4:%5:%6").arg(bake).arg(band).arg(gehoert ? QStringLiteral("g") : QStringLiteral("n"))
+                     .arg(gehoert ? x->ergebnis.striche : 0)
+                     .arg(gehoert ? QString::number(x->ergebnis.snrDb, 'f', 0) : QString())
+                     .arg(std::max<qint64>(0, (jetztMs - x->slotBeginnMs) / 1000));
+        }
+    }
+    return QStringLiteral("baken_ist:%1,%2,%3,%4,%5,%6,%7;").arg(m.laeuft() ? 1 : 0).arg(m.bandWahl())
+        .arg(gezeigtesBand).arg(m.bakeJetzt()).arg(pct(meldung), pct(empfaenger), z.join(QLatin1Char('|')));
+}
+
+// rx_eq_ist:<an>,<vorverst>,<b0|..|b9>,<f0|..|f9>;  leer ohne Scheibe.
+QString TciServer::rxEqIstZeile() const
+{
+    SliceModel* sl = m_model ? m_model->activeSlice() : nullptr;
+    if (!sl) { return QStringLiteral("rx_eq_ist:;"); }
+    QStringList b, f;
+    for (int i = 0; i < SliceModel::kRxEqNumBands; ++i) {
+        b << QString::number(sl->rxEqBandDb(i));
+        f << QString::number(sl->rxEqFreqHz(i));
+    }
+    return QStringLiteral("rx_eq_ist:%1,%2,%3,%4;").arg(sl->rxEqEnabled() ? 1 : 0)
+        .arg(sl->rxEqPreampDb()).arg(b.join(QLatin1Char('|')), f.join(QLatin1Char('|')));
+}
+
+// tx_eq_ist:<an>,<vorverst>,<b0|..|b9>,<f0|..|f9>;  wie rx_eq_ist, TransmitModel.
+QString TciServer::txEqIstZeile() const
+{
+    if (!m_model) { return QStringLiteral("tx_eq_ist:;"); }
+    const TransmitModel& tm = m_model->transmitModel();
+    QStringList b, f;
+    for (int i = 0; i < tm.txEqNumBands(); ++i) {
+        b << QString::number(tm.txEqBand(i));
+        f << QString::number(tm.txEqFreq(i));
+    }
+    return QStringLiteral("tx_eq_ist:%1,%2,%3,%4;").arg(tm.txEqEnabled() ? 1 : 0)
+        .arg(tm.txEqPreamp()).arg(b.join(QLatin1Char('|')), f.join(QLatin1Char('|')));
+}
+
+// bs_ist:<band>,<stelle>,<immer>,<id>:<hz>:<mode>:<lo>:<hi>:<gesperrt>:<name>|...;
+// IDs und Namen prozentkodiert. Leer, solange kein Stapel bereit ist.
+QString TciServer::bandstapelIstZeile() const
+{
+    BandStackController* stapel = m_model ? m_model->bandStack() : nullptr;
+    SliceModel* aktiv = m_model ? m_model->activeSlice() : nullptr;
+    if (!stapel || !stapel->isReady() || !aktiv) { return QStringLiteral("bs_ist:,,,;"); }
+    const int sid = aktiv->sliceIndex();
+    const Band band = stapel->stackBandFor(sid);
+    const auto pct = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+    QStringList k;
+    for (const BandStackEntry& e : stapel->store().entries(band)) {
+        k << QStringLiteral("%1:%2:%3:%4:%5:%6:%7").arg(pct(e.id)).arg(e.frequencyHz)
+                 .arg(pct(e.mode)).arg(e.filterLowHz).arg(e.filterHighHz)
+                 .arg(e.locked ? 1 : 0).arg(pct(e.name));
+    }
+    return QStringLiteral("bs_ist:%1,%2,%3,%4;").arg(pct(bandLabel(band)),
+        pct(stapel->shownPlace(sid, band)), pct(stapel->store().specificId(band)),
+        k.join(QLatin1Char('|')));
+}
+
+QString TciServer::notchIstZeile() const
+{
+    NotchModel* nm = m_model ? m_model->notchModel() : nullptr;
+    if (!nm) { return QStringLiteral("notch_ist:0;"); }
+    QStringList k;
+    for (const Notch& n : nm->notches()) {
+        k << QStringLiteral("%1:%2:%3:%4").arg(n.id)
+                 .arg(static_cast<qint64>(std::llround(n.centerHz)))
+                 .arg(static_cast<qint64>(std::llround(n.widthHz)))
+                 .arg(n.active ? 1 : 0);
+    }
+    return QStringLiteral("notch_ist:%1,%2;")
+        .arg(nm->globalEnabled() ? 1 : 0).arg(k.join(QLatin1Char('|')));
+}
+
+} // namespace Longpath

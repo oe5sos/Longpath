@@ -55,16 +55,26 @@
 #include "models/Band.h"
 #include "core/GridsGearbeitet.h"
 #include "core/WorkedBefore.h"
+#include "core/HoehenprofilAbfrage.h"
+#include "core/sat/SatelliteTracker.h"
+#include <QPointer>
 #include "core/audio/AudioRingSpsc.h"
 
 class QWebSocketServer;
 class QWebSocket;
 class QTimer;
+class QDateTime;
+
+class QImage;
+
+namespace Longpath { struct Ft8PlaetzeStand; }
 
 namespace Longpath {
 
 struct Ft8Gehoert;
+struct WsprSpot;
 
+class Bakenmonitor;
 class RadioModel;
 class RxChannel;
 class SliceModel;
@@ -119,10 +129,46 @@ public:
     // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
     // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
     void meldeFt8Fund(const Ft8Gehoert& g);
+    // CW-/RTTY-Dekoder fuer die App (2026-12-12): was das Applet zeigt,
+    // als dekoder_text:<cw|rtty>,<prozentkodiert>; an `dekoder:1;`-Abonnenten,
+    // die Statuszeile als dekoder_status:. Die letzten kDekoderVorrat
+    // Zeichen je Art gehen bei der Anmeldung als dekoder_vorrat: hinaus.
+    void meldeDekoderText(const QString& art, const QString& text);
+    void meldeDekoderStatus(const QString& art, const QString& status);
+    // PSK31 (art psk), APRS und SSTV fuer die App (2026-12-13). PSK-Text und
+    // alle Statuszeilen laufen ueber dekoder_text:/dekoder_status:, dazu:
+    //     aprs_rahmen:<zeit>,<quelle%>,<ziel%>,<pfad%>,<inhalt%>;
+    //     sstv_bild:<modus%>,<1 komplett|0>,<base64 JPEG>;
+    // Bei `dekoder:1;` gehen die letzten kAprsVorrat Rahmen und die letzten
+    // kSstvVorrat Bilder zuerst hinaus.
+    void meldeAprsRahmen(const QString& zeit, const QString& quelle, const QString& ziel,
+                         const QString& pfad, const QString& inhalt);
+    void meldeSstvBild(const QImage& bild, const QString& modus, bool komplett);
+    // FT8 Slots fuer die App (2026-12-13), nur lesen. `ft8_plaetze:1;` ->
+    //     ft8_platz:<nr>,<partner%>,<land%>,<tonHz>,<zug%>,<gesendet>,<empfangen>,<stufe>;
+    //     ft8_wartend:<partner%>,<land%>,<snr>;
+    //     ft8_plaetze_ok:<plaetzeGesamt>,<sendet 0|1>;   (Schluss jedes Standes)
+    void meldeFt8Plaetze(const Ft8PlaetzeStand& stand);
+    static QStringList ft8PlaetzeZeilen(const Ft8PlaetzeStand& stand);
+    static QString sstvBildZeile(const QImage& bild, const QString& modus, bool komplett);
+    // WSPR-Funde fuer die App (2026-12-13), wie ft8_fund: an Abonnenten von
+    // `wspr_fund:1;`:
+    //     wspr_fund:<fenster epoch s>,<snr>,<dt>,<freq mhz>,<drift>,<call%>,<loc%>,<dBm|->;
+    //     wspr_slot:<fenster epoch s>,<anzahl>;   (nach jedem Fenster, auch leer)
+    //     wspr_status:<text%>;                    (Statuszeile des Applets)
+    // Die letzten kWsprFundVorrat Zeilen gehen bei der Anmeldung zuerst hinaus.
+    void meldeWsprFenster(const QDateTime& start, const QVector<WsprSpot>& funde);
+    void meldeWsprStatus(const QString& text);
+    static QString wsprFundZeile(const QDateTime& start, const WsprSpot& s);
+    static constexpr int kDekoderVorrat = 2000;
+    static constexpr int kAprsVorrat = 100;
+    static constexpr int kSstvVorrat = 4;
     static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
     static bool ft8AnMich(const QString& nachricht);
     void appGridsNachlesen();
     static constexpr int kFt8FundVorrat = 400;
+    static constexpr int kWsprFundVorrat = 200;
+    int wsprFundVorrat() const { return m_wsprFunde.size(); }
     int ft8FundVorrat() const { return m_ft8Funde.size(); }
     // Die Statuszeile des FT8-Fensters (2026-12-08): `ft8_status:;` ->
     // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
@@ -144,9 +190,66 @@ public:
     // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
     // (eine gekuerzte Adresse waere eine andere).
     void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
+    // Bakenmonitor fuer die App (2026-12-12): MainWindow fuehrt die Befehle
+    // aus ("start", "stop", "band" mit 0..4 oder -1 = Auto) und meldet den
+    // Stand als fertige Zeile, siehe bakenIstZeile().
+    void setBakenBefehl(std::function<void(const QString&, int)> befehl) { m_bakenBefehl = std::move(befehl); }
+    void meldeBaken(const QString& zeile);
+    static QString bakenIstZeile(const Bakenmonitor& m, int gezeigtesBand,
+                                 const QString& meldung, const QString& empfaenger, qint64 jetztMs);
+    static QString bakenPlanZeile();
     // Eigenen Locator setzen (`station_grid:<loc>;`, 2026-12-11): ins Rotor/Log-
     // Panel wie „Your locator…". Ohne Ziel schreibt der Server den Schluessel.
     void setEigenerLocatorZiel(std::function<void(const QString&)> ziel) { m_eigenerLocatorZiel = std::move(ziel); }
+
+    // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ───────────────
+    //
+    // Dieselben Streifen wie am Mac (KIWI WATERFALLS und „Mein Signal am
+    // Kiwi“ unter dem Panadapter), mit derselben Bedienung ohne Senden:
+    // Sound, Solo, ⏻, Zoom ±. Der Server kennt die Oberflaeche nicht:
+    // MainWindow setzt Quelle und Ziel und reicht die Zeilen herein.
+    struct KiwiStreifen {
+        QString id;
+        QString name;
+        bool ton{false};     // zu hoeren (Sound eingerastet)
+        bool an{true};       // ⏻ ein
+        bool eigen{false};   // der Kiwi von „Mein Signal“
+        int volDb{0};        // Lautstaerke wie der Regler im Kiwi-Panel
+    };
+    // 2026-12-12: Verzeichnis, Hinzufuegen, Schliessen, Lautstaerke aus der
+    // App. befehl "dir" (args leer), "add" (endpoint, name), "close" (id),
+    // "vol" (id, dB). Rueckgabe leer = angenommen, sonst der Grund.
+    void setKiwiZusatz(std::function<QString(const QString&, const QStringList&)> z) { m_kiwiZusatz = std::move(z); }
+    // Das geholte Verzeichnis an die App: je Kiwi
+    //   kiwi_dir:<nr>,<endpoint>,<name>,<km>,<users>,<max>;  dann kiwi_dirs:<n>;
+    // oder bei Fehler kiwi_err:dir,,<grund>;
+    struct KiwiVerzeichnisEintrag { QString endpoint, name; int km{-1}, users{0}, usersMax{0}; };
+    void kiwiVerzeichnis(const QVector<KiwiVerzeichnisEintrag>& liste, const QString& fehler);
+    // Kiwi-Ton (24 kHz stereo float, wie decodedAudioReady) an die Sitzungen
+    // mit `kiwi_ton:1;` -- als RX-Audio-Rahmen, Empfaenger 8, mono 12 kHz int16.
+    // Nur EIN Kiwi auf einmal: der zuerst laufende, bis er 1 s schweigt.
+    void kiwiTon(const QString& id, const QByteArray& pcm24kStereoFloat, float faktor);
+    static constexpr int kKiwiTonEmpfaenger = 8;
+    void setKiwiStreifenQuelle(std::function<QVector<KiwiStreifen>()> quelle) { m_kiwiStreifenQuelle = std::move(quelle); }
+    // 2026-12-12: sat_sicht; -- die Satelliten ueber dem Horizont fuer die
+    // QSO Map der App, wie QsoMapWindow::refreshSatellites (inView vom
+    // eigenen Standort). Ohne Quelle antwortet der Server mit leerer Liste.
+    void setSatQuelle(std::function<QVector<SatelliteSight>()> quelle) { m_satQuelle = std::move(quelle); }
+    // befehl: "sound" (wert 0/1), "solo", "power" (0/1), "zoom" (+1/-1).
+    // Rueckgabe leer = ausgefuehrt, sonst der Grund der Ablehnung.
+    void setKiwiStreifenZiel(std::function<QString(const QString&, const QString&, int)> ziel) { m_kiwiStreifenZiel = std::move(ziel); }
+    // Eine Wasserfallzeile vom Manager. Geht gedrosselt (kKiwiZeileMs je
+    // Profil) an die Sitzungen mit `kiwi_wf:1;`; ohne Abo kostet sie nichts.
+    void kiwiZeile(const QString& id, const QVector<float>& binsDbm, double lowHz, double highHz);
+    // Liste, Ton oder Strom haben sich geaendert: alle Abonnenten bekommen
+    // die Liste neu (zusammengefasst, hoechstens alle 200 ms).
+    void kiwiStreifenGeaendert();
+    static constexpr int kKiwiZeileMs = 250;   // 4 Zeilen/s wie am Mac (normal)
+    static constexpr int kKiwiWerte = 256;
+    // Eine Zeile auf kKiwiWerte Werte (Maximum je Abschnitt), je Wert ein
+    // Byte: dBm + 200 (0..255), als Base64.
+    static QString kiwiZeileRahmen(const QString& id, const QVector<float>& binsDbm,
+                                   double lowHz, double highHz);
 
     // Empfangsmesswerte neben SignalAvg (2026-12-09), aus demselben Umlauf
     // wie die Instrumente (MeterPoller::readingUpdated): 0 = Signal Peak,
@@ -175,6 +278,7 @@ public:
     // Returns a snapshot of the client map. Const-correct; lifetimes managed
     // by TciServer (do NOT cache pointers across event-loop boundaries).
     QHash<QWebSocket*, std::shared_ptr<TciClientSession>> clients() const { return m_clients; }
+    HoehenprofilAbfrage* profilAbfrageForTest() { return profilAbfrage(); }
 
     // Phase 22: returns the raw QWebSocket* of the active TX audio client,
     // or nullptr when no client holds the TX mutex.  Used by ClientChainApplet
@@ -296,6 +400,12 @@ public:
     void setBandTaste(BandTaste taste) { m_bandTaste = std::move(taste); }
 
 signals:
+    // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
+    // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
+    // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten
+    // eigenen Speichern.
+    void logbuchGeaendert();
+
     // Emitted after the server begins listening.  port is the actual bound port
     // (useful when start() was called with port=0).
     void serverStarted(quint16 port);
@@ -649,13 +759,46 @@ private:
     // stop()/start() is a no-op (slice signals are also auto-disconnected
     // when the SliceModel goes away, so no manual disconnect required).
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
+    QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
+    QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
+    QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
+    QStringList m_sstvBilder;
+    QStringList m_ft8Plaetze;
+    int         m_zeroBeatTrx{0};      // zero_beat: der zuletzt gefragte Empfaenger
+    qint64      m_letztesBuendel{0};   // support_bundle: hoechstens je 30 s   // die Zeilen des letzten Standes   // juengste sstv_bild:-Zeilen, aelteste vorne
+    void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
+    QStringList m_wsprFunde;  // juengste WSPR-Zeilen (wspr_fund/wspr_slot), aelteste vorne
+    QString     m_wsprStatus;
     std::function<QString()> m_ft8StatusQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    std::function<void(const QString&, int)> m_bakenBefehl;
+    QString m_bakenStand;
     std::function<void(const QString&)> m_eigenerLocatorZiel;
+    std::function<QVector<KiwiStreifen>()> m_kiwiStreifenQuelle;
+    std::function<QVector<SatelliteSight>()> m_satQuelle;
+    std::function<QString(const QString&, const QString&, int)> m_kiwiStreifenZiel;
+    std::function<QString(const QString&, const QStringList&)> m_kiwiZusatz;
+    // 2026-12-12: log_profil (Hoehenprofil fuer die App) -- eine Abfrage
+    // zur Zeit; die Antwort geht an den, der zuletzt gefragt hat.
+    HoehenprofilAbfrage* profilAbfrage();
+    void profilSenden(const QString& zeile);
+    HoehenprofilAbfrage* m_profil{nullptr};
+    QPointer<QWebSocket> m_profilFrager;
+    QString m_kiwiTonId;
+    qint64 m_kiwiTonMs{0};
+    QHash<QString, qint64> m_kiwiLetzteZeileMs;   // Drossel je Profil
+    QHash<QString, QPair<double, double>> m_kiwiBereich;   // letzter low/high je Profil
+    QTimer* m_kiwiListeTimer{nullptr};
+    // notch_ist:<tnf>,<id>:<hz>:<breite>:<an>|... (2026-12-12, App-Notch)
+    QString notchIstZeile() const;
+    QString bandstapelIstZeile() const;
+    QString rxEqIstZeile() const;
+    QString txEqIstZeile() const;
+    void kiwiListeSenden(TciClientSession* nur);
     // log_export (2026-12-09): die zuletzt gebaute Exportdatei, damit das
     // Teil-fuer-Teil-Abholen sie nicht je Teil neu rechnet (60 s gueltig).
     QByteArray m_exportDaten;
@@ -682,6 +825,7 @@ private:
     // restart would add another subscriber and every flip would emit
     // duplicate rx_nf_enable frames.
     bool m_notchBroadcastWired{false};
+    bool m_bandstapelBroadcastWired{false};
 
     // Phase 3J-1 review P2.3: guard flag for the IQ tap connection.
     // hookAudioAndIqTaps() sets this to true after connecting

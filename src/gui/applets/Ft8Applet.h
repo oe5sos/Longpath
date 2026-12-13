@@ -450,6 +450,14 @@ public:
     /// Der Doppelklick auf eine Zeile, wie ihn die Liste weiterreicht.
     QString doppelklickForTest(const QString& angezeigteZeile)
     { return nimmZeileAn(angezeigteZeile); }
+    /// In welcher Haelfte der Minute gesendet wuerde.
+    Ft8Periode periodeForTest() const { return m_periode; }
+    /// Die Haelfte, in der auf eine Zeile geantwortet wird: die ANDERE
+    /// als die, in der sie gehoert wurde. Die Zeile beginnt mit dem
+    /// Fensteranfang „HHmmss" (UTC). Leer, wenn dort keine Uhrzeit
+    /// steht. Siehe nimmFundAn (2026-12-13).
+    static std::optional<Ft8Periode> gegenperiodeZuZeile(
+        const QString& zeile, Ft8Decoder::Protocol p);
     QLabel* uhrWarnungForTest() const { return m_uhrWarnung; }
     const Ft8Uhrversatz& uhrversatzForTest() const { return m_uhrversatz; }
     /// Ein gesendetes Fenster ist um. Im Betrieb kommt das von einem

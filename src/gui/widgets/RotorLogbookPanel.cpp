@@ -42,6 +42,9 @@
 //                 instead of being reconnected to forever; rotctld
 //                 exiting on its own is now reported. AI-assisted via
 //                 Anthropic Claude (Claude Code), operator Martin Fischer.
+//   2026-12-13 — Rotor settings: "Let other programs on this computer turn
+//                 the rotor" und Port (PstRotatorListener, aus NereusSDR
+//                 PR #846). KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "RotorLogbookPanel.h"
@@ -82,6 +85,7 @@
 #include "gui/widgets/StationPhoto.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "core/PstRotatorListener.h"
 #include "models/SliceModel.h"
 
 #include <QAction>
@@ -2108,6 +2112,50 @@ void RotorLogbookPanel::openRotorSetupDialog()
     netForm->addRow(QStringLiteral("Port"), portEdit);
     col->addWidget(netBox);
 
+    // ── Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846)
+    // N1MM, GridTracker, Log4OM senden PstRotator-Befehle an 127.0.0.1:12000.
+    // Nur dieser Mac, ab Werk aus. Gilt fuer den Rotor, der hier dran ist.
+    if (PstRotatorListener* pst = m_radio ? m_radio->pstRotator() : nullptr) {
+        auto* pstBox = new QWidget(&dlg);
+        auto* pstCol = new QVBoxLayout(pstBox);
+        pstCol->setContentsMargins(0, 8, 0, 0);
+        auto* pstOn = new QCheckBox(
+            tr("Let other programs on this computer turn the rotor"), pstBox);
+        pstOn->setObjectName(QStringLiteral("rotorDialogOtherPrograms"));
+        pstOn->setToolTip(tr("N1MM Logger+, GridTracker, Log4OM and others send PstRotator "
+                             "commands (UDP, this computer only). Set them to PstRotator, "
+                             "127.0.0.1 and the port below."));
+        pstOn->setChecked(pst->enabled());
+        pstCol->addWidget(pstOn);
+        auto* pstRow = new QHBoxLayout;
+        pstRow->addWidget(new QLabel(tr("Port"), pstBox));
+        auto* pstPort = new QSpinBox(pstBox);
+        pstPort->setObjectName(QStringLiteral("rotorDialogOtherProgramsPort"));
+        pstPort->setRange(PstRotatorListener::kMinPort, PstRotatorListener::kMaxPort);
+        pstPort->setValue(pst->port());
+        pstRow->addWidget(pstPort);
+        pstRow->addStretch(1);
+        pstCol->addLayout(pstRow);
+        auto* pstStatus = new QLabel(pstBox);
+        pstStatus->setObjectName(QStringLiteral("rotorDialogOtherProgramsStatus"));
+        pstStatus->setWordWrap(true);
+        pstCol->addWidget(pstStatus);
+        const auto zeige = [pst, pstStatus]() {
+            pstStatus->setText(pst->statusText());
+            pstStatus->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 11px; }")
+                .arg(QString::fromLatin1(pst->lastCommandRefused()
+                     || pst->state() == PstRotatorListener::State::PortInUse
+                         ? Style::kAmberText : Style::kTextSecondary)));
+        };
+        zeige();
+        connect(pst, &PstRotatorListener::stateChanged, pstStatus, zeige);
+        connect(pstOn, &QCheckBox::toggled, pst, [pst](bool on) { pst->setEnabled(on); });
+        connect(pstPort, &QSpinBox::editingFinished, pst, [pst, pstPort]() {
+            pst->setPort(quint16(pstPort->value()));
+        });
+        col->addWidget(pstBox);
+    }
+
     auto* status = new QLabel(&dlg);
     status->setWordWrap(true);
     status->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 11px; }")
@@ -3858,6 +3906,12 @@ void RotorLogbookPanel::sendSpot(const QString& line, const QString& call)
     setStatus(QStringLiteral("Spot sent: %1").arg(line.mid(3)));
     qCInfo(lcSpots).noquote() << "Spot gesendet:" << line;
     QMetaObject::invokeMethod(cluster, [cluster, line] { cluster->sendCommand(line); });
+}
+
+void RotorLogbookPanel::logbuchVonAussenGeaendert()
+{
+    refreshRecentList();
+    if (m_logWindow) { m_logWindow->reload(); }
 }
 
 } // namespace Longpath

@@ -1149,6 +1149,25 @@ longpath_add_test(tst_start_watch)
 longpath_add_test(tst_rtty_decoder)
 longpath_add_test(tst_rtty_decoder_sensitivity)
 longpath_add_test(tst_rtty_decoder_applet)
+# 2026-12-13: WSPR-Empfang. Echtes Kanalsymbol-Signal durch Dekoder,
+# Fenster-Sammler und Applet; Gegenprobe mit reinem Rauschen.
+longpath_add_test(tst_wspr)
+# 2026-12-13: PSK31/PSK63-Empfang (Varicode, Dekoder, Gegenprobe Rauschen).
+longpath_add_test(tst_psk)
+# 2026-12-13: Zero beat aus dem Ton (DIGU/USB/LSB/CWU, Skala und RIT).
+longpath_add_test(tst_zero_beat)
+# 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle ueber 127.0.0.1).
+longpath_add_test(tst_pst_rotator_listener)
+# 2026-12-13: Audio Chain (Spitzenpegel je Sendestufe, nur lesen).
+longpath_add_test(tst_audio_chain)
+# 2026-12-13: TX Audio Check (Sendekette ohne Senden, Sendesperre).
+longpath_add_test(tst_tx_audio_check)
+# 2026-12-13: alle Longpath-Dialoge im Longpath-Rahmen.
+longpath_add_test(tst_longpath_rahmen)
+# 2026-12-13: Packet-Radio/APRS-Empfang (CRC, AX.25, APRS, AFSK 1200, Applet).
+longpath_add_test(tst_aprs)
+# 2026-12-13: SSTV-Empfang (VIS, Bildaufbau, elf Betriebsarten, Gegenprobe Rauschen).
+longpath_add_test(tst_sstv)
 # 2026-10-16: RTTY SENDEN im Programm. Der Sender (core/RttyTx.h) war
 # seit PR #257 fertig und gruen — nur fuehrte von der Oberflaeche kein
 # Weg zu ihm. Dieser Lauf prueft die Verdrahtung: Knopf -> Text auf
@@ -2446,6 +2465,11 @@ longpath_add_test(tst_tci_antenne)
 #   Audio.MuteRX1), meldet GENAU einmal, der Lautsprecherknopf am Mac meldet
 #   an alle, nach stop()/start() nicht doppelt.
 longpath_add_test(tst_tci_stumm)
+# ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────────
+# tst_tci_kiwi: kiwi_wf:1; liefert die Liste und gedrosselte Zeilen (256 Werte,
+#   dBm+200, Maximum je Abschnitt); Sound/Solo/⏻/Zoom gehen ans Ziel, Unbekanntes
+#   und falsche Werte werden mit Grund abgelehnt; ohne Anmeldung kein Wort.
+longpath_add_test(tst_tci_kiwi)
 # ── Speicherkanaele fuer die App (2026-11-30) ────────────────────────────────
 # tst_tci_speicher: `memory_list:` aus RadioModel::memories() (Hz, Name ohne
 #   Komma), `memory_recall:` stellt die aktive Scheibe um, Sperre und
@@ -8875,6 +8899,9 @@ longpath_add_test(tst_flex_sendetakt)
 # haelt den neuen Weg fest und fuehrt die alte Fassung als Gegenprobe
 # daneben.
 longpath_add_test(tst_flex_kanalzug)
+longpath_add_test(tst_kanalzug_vier)
+target_compile_definitions(tst_kanalzug_vier PRIVATE
+    LONGPATH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # 2026-10-30: dreiundzwanzig Mal „getastet, OHNE je eine
 # Verriegelungsmeldung gehoert zu haben" in einem Protokoll von

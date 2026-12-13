@@ -251,6 +251,8 @@ void MainWindow::wireKiwiOwnSignal()
 
     // Wo werde ich gehoert: die Mithoerer (MainWindow_KiwiGroup.cpp).
     wireKiwiGroup();
+    // Die Streifen auch fuer die App (TCI kiwi_wf:, 2026-12-12).
+    wireKiwiTci();
 
     // Gemerkter Kiwi der letzten Sitzung. Der Modus selbst startet nie
     // von allein: er haengt an einer Verbindung zu einem fremden Server.

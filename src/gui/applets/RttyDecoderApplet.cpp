@@ -768,6 +768,7 @@ void RttyDecoderApplet::zeigeText(const QString& text)
     cursor.insertText(text);
     m_textOutput->setTextCursor(cursor);
     m_textOutput->ensureCursorVisible();
+    emit textGezeigt(text);
 
     m_charCount += text.size();
     if (m_charCount > kMaxCharCount) {
@@ -806,6 +807,8 @@ void RttyDecoderApplet::onStatsUpdated(float markLevel, float spaceLevel, float 
     // Fuer den Fund (siehe meldeFundWennRufzeichen): der Spot braucht
     // einen Rapport, und der steht nur hier.
     m_letzterSnrDb = static_cast<int>(std::lround(snrDb));
+    emit statusGezeigt(QStringLiteral("SNR %1 dB · %2").arg(snrDb, 0, 'f', 1)
+                           .arg(locked ? QStringLiteral("LOCK") : QStringLiteral("NO LOCK")));
 
     if (locked) {
         m_lockCapsule->setText(QStringLiteral("LOCK"));
