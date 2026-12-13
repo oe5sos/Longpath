@@ -47,6 +47,8 @@
 #include "core/DxSpot.h"
 #include "models/SpotTableModel.h"
 #include "core/TciServer.h"
+#include <QUrl>
+#include <QFileInfo>
 #include "gui/applets/Ft8PlatzStand.h"
 #include "core/StepAttenuatorController.h"
 #include "core/LocatorJagd.h"
@@ -76,7 +78,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -286,6 +288,29 @@ private slots:
         QVERIFY(zeilenMit(QStringLiteral("wspr_")).isEmpty());
         for (int i = 0; i < TciServer::kWsprFundVorrat; ++i) { server.meldeWsprFenster(start, { s }); }
         QCOMPARE(server.wsprFundVorrat(), TciServer::kWsprFundVorrat);
+    }
+
+    void supportBuendel()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("support_bundle:;"));
+        QVERIFY(warteAuf(QStringLiteral("support_bundle_ok:")));
+        const QString z = zeilenMit(QStringLiteral("support_bundle_ok:")).value(0);
+        const QStringList f = z.mid(18).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 2);
+        const QString datei = QUrl::fromPercentEncoding(f[0].toLatin1());
+        const QString ordner = QUrl::fromPercentEncoding(f[1].toLatin1());
+        QVERIFY2(datei.startsWith(QStringLiteral("support-bundle-")), qPrintable(datei));
+        QVERIFY(QFileInfo::exists(ordner + QLatin1Char('/') + datei));
+        QFile::remove(ordner + QLatin1Char('/') + datei);
+        // Gleich noch einmal: abgewiesen, kein zweites Paket.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("support_bundle:;"));
+        QVERIFY(warteAuf(QStringLiteral("support_bundle_err:")));
     }
 
     void ft8PlaetzeNurLesen()

@@ -49,8 +49,10 @@
 #include "core/WsprDecoder.h"   // WsprSpot
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include "core/SupportBundle.h"
 #include "gui/applets/Ft8PlatzStand.h"
 #include <QBuffer>
+#include <QDir>
 #include <QImage>
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
@@ -4785,6 +4787,40 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("log_qrz_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
                              TciFeld::sicher(loc, 10), foto));
+                return;
+            }
+        }
+
+        // ── Support Bundle fuer die App (2026-12-13) ────────────────────────
+        //
+        //     support_bundle:;  -> support_bundle_ok:<datei%>,<ordner%>;
+        //                       -> support_bundle_err:<grund%>;
+        //
+        // Wie Help > Support Bundle... > Create: dasselbe Paket (Einstellungen
+        // bereinigt), am Mac abgelegt. Nur der Name geht zurueck, die Datei
+        // bleibt am Mac. Hoechstens eines je 30 s.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("support_bundle:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+                const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                if (m_letztesBuendel > 0 && jetzt - m_letztesBuendel < 30000) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("support_bundle_err:") + pk(QStringLiteral("just made one, wait 30 s")) + QLatin1Char(';'));
+                    return;
+                }
+                m_letztesBuendel = jetzt;
+                const QString pfad = SupportBundle::createBundle(m_model);
+                if (pfad.isEmpty() || !QFileInfo::exists(pfad)) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("support_bundle_err:") + pk(QStringLiteral("could not create the bundle")) + QLatin1Char(';'));
+                    return;
+                }
+                const QFileInfo fi(pfad);
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("support_bundle_ok:") + pk(fi.fileName()) + QLatin1Char(',')
+                        + pk(QDir::toNativeSeparators(fi.absolutePath())) + QLatin1Char(';'));
                 return;
             }
         }
