@@ -6515,6 +6515,7 @@ target_compile_definitions(tst_aether_profil PRIVATE
 longpath_add_test(tst_broadcast_optimizer)
 longpath_add_test(tst_broadcast_optimizer_panel)
 longpath_add_test(tst_voice_check_without_radio)
+longpath_add_test(tst_stimm_varianten)
 longpath_add_test(tst_strip_works_without_radio)
 longpath_add_test(tst_strip_plugin_inserts)
 longpath_add_test(tst_eq_peak_hold_stands_still)

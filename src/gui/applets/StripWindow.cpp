@@ -18,6 +18,7 @@
 
 #include "gui/StyleConstants.h"
 #include "core/strip/EqBandLayout.h"
+#include "core/strip/VoiceVariants.h"
 #include "core/strip/AetherPreset.h"
 #include "core/strip/ZeusKanalzug.h"
 #include "core/ProfilHerkunft.h"
@@ -1466,6 +1467,9 @@ void StripWindow::buildUi()
         }
     });
 
+    connect(m_voiceCheck, &TxVoiceCheckDialog::variantRequested,
+            this, &StripWindow::nimmVariante);
+
     col->addWidget(m_tabs, 1);
 
     // Die Kachel der aufgeschlagenen Seite bekommt ihren Ring. Ueber
@@ -2790,6 +2794,29 @@ void StripWindow::deleteUserPreset()
 QString StripWindow::kLetzterStand()
 {
     return Sprache::T(QStringLiteral("Previously edited"));
+}
+
+// Eine Variante aus der Stimmpruefung in die Kette uebernehmen. Wie
+// bei einem Profil: erst der alte Stand unter den festen Namen, dann
+// aendern.
+void StripWindow::nimmVariante(int kind, const VoiceAnalysis& a)
+{
+    StripChain* c = chain();
+    if (!c) { return; }
+    StripSettings::saveUserPreset(kLetzterStand(), *c);
+    VoiceVariants::apply(VoiceVariants::Kind(kind), a, *c);
+    reloadControls();
+    refreshChainRow();
+    persist();
+    rebuildPresetBox(QString());
+    if (m_presetNote) {
+        m_presetNote->setText(
+            Sprache::T(QStringLiteral("Suggestion applied."))
+            + Sprache::T(QStringLiteral(" · Your previous state is "
+                                        "stored as \"%1\"."))
+                  .arg(kLetzterStand()));
+    }
+    if (m_voiceCheck) { m_voiceCheck->refreshSuggestions(); }
 }
 
 void StripWindow::applyPreset(const QString& name)

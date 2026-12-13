@@ -115,7 +115,7 @@ Result applyAnalysis(const VoiceAnalysis& a, StripChain& c)
             "Record again before letting anything set itself from it.");
         return r;
     }
-    if (a.clippedSamples > 0) {
+    if (a.clippedTooMuch()) {
         // Refused, not merely warned about. A clipped recording's
         // spectrum is the spectrum of its own flat tops, and setting a
         // whole chain from it would be confidently wrong in every

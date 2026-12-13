@@ -776,7 +776,7 @@ VoiceAnalysis VoiceAnalyzer::analyse(const float* samples, int frames,
     suggestEq(r.bandDb, r.suggestedEqDb, r.suggestedPreampDb);
 
     // ── Findings, worst first ────────────────────────────────────────
-    if (r.clippedSamples > 0) {
+    if (r.clippedTooMuch()) {
         r.findings << QStringLiteral(
             "Clipping — %1 samples hit the rail. Turn the microphone "
             "gain down and record again; nothing below this can be "

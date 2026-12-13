@@ -74,6 +74,8 @@ class TstKanalzugVier;
 
 namespace Longpath {
 
+struct VoiceAnalysis;
+
 class EqHost;
 class RadioModel;
 class StripLiveMonitor;
@@ -233,6 +235,7 @@ private:
     // has changed them underneath. Without it the panel shows the old
     // settings and the first slider touch undoes the preset.
     void reloadControls();
+    void nimmVariante(int kind, const VoiceAnalysis& a);
 
     // Notice the radio arriving. The window can be opened before the
     // connection exists, and every control then binds to nothing: the

@@ -168,7 +168,7 @@ private slots:
         QVERIFY(BroadcastOptimizer::plan(invalid).isEmpty());
 
         VoiceAnalysis clipped = ordinary();
-        clipped.clippedSamples = 1;
+        clipped.clippedSamples = 1000;
         QVERIFY(BroadcastOptimizer::plan(clipped).isEmpty());
     }
 

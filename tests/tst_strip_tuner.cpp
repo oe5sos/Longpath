@@ -67,7 +67,7 @@ void TstStripTuner::a_clipped_recording_changes_nothing()
     // confidently wrong in every stage at once — and every stage would
     // agree with every other, which is what makes it convincing.
     VoiceAnalysis a = ordinary();
-    a.clippedSamples = 12;
+    a.clippedSamples = 1200;
 
     StripChain c;
     c.prepare(48000.0);
