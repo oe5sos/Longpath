@@ -57,10 +57,21 @@ void QrzLogbookUploader::upload(const LogEntry& entry)
         return;
     }
 
-    QUrlQuery form;
-    form.addQueryItem(QStringLiteral("KEY"), m_apiKey);
-    form.addQueryItem(QStringLiteral("ACTION"), QStringLiteral("INSERT"));
-    form.addQueryItem(QStringLiteral("ADIF"), entry.toAdifRecord());
+    // Longpaths eigene Felder (APP_LONGPATH_…, etwa die Satelliten ueber
+    // dem Horizont, mit "°" und "·") gehen QRZ nichts an. Am 2026-12-13
+    // trugen alle drei QSOs, die QRZ mit "Unable to add QSO to database"
+    // abwies, genau dieses Feld.
+    LogEntry hinaus = entry;
+    hinaus.extras.removeIf([](const QPair<QString, QString>& kv) {
+        return kv.first.startsWith(QLatin1String("APP_LONGPATH_"),
+                                   Qt::CaseInsensitive);
+    });
+
+    // Jeden Wert selbst kodieren: QUrlQuery laesst "+" stehen, und der
+    // Server liest es als Leerzeichen (FT8-Rapport "+00").
+    const QByteArray rumpf =
+        "KEY=" + QUrl::toPercentEncoding(m_apiKey)
+        + "&ACTION=INSERT&ADIF=" + QUrl::toPercentEncoding(hinaus.toAdifRecord());
 
     // POST, not GET: an ADIF record easily exceeds what is sane in a
     // query string, and the key would land in every proxy log.
@@ -75,8 +86,7 @@ void QrzLogbookUploader::upload(const LogEntry& entry)
                       .arg(QCoreApplication::applicationVersion()));
     req.setTransferTimeout(kTimeoutMs);
 
-    QNetworkReply* reply =
-        m_nam.post(req, form.toString(QUrl::FullyEncoded).toUtf8());
+    QNetworkReply* reply = m_nam.post(req, rumpf);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, call]() {
         reply->deleteLater();

@@ -251,6 +251,30 @@ private slots:
         QTRY_VERIFY(lokal().first().uploadedToQrz);
     }
 
+    // QRZ bekommt die Longpath-eigenen Felder nicht, und "+00" bleibt "+00".
+    void qrzBekommtKeineEigenenFelder()
+    {
+        KleinerServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.antworten.insert(kQrzPfad, kQrzJa);
+        QrzLogbookUploader qrz;
+        qrz.setApiKey(QStringLiteral("TEST-KEY-QRZ"));
+        qrz.setEndpointForTest(QUrl(server.basis() + kQrzPfad));
+
+        LogEntry e = ft8(QStringLiteral("G7LFC"), 2);
+        e.rstSent = QStringLiteral("+00");
+        e.extras.append({ QStringLiteral("APP_LONGPATH_SATS"),
+                          QStringLiteral("CO-55 el 47° · AO-10 el 16°") });
+        qrz.upload(e);
+        QTRY_COMPARE(server.an(kQrzPfad).size(), 1);
+
+        const QByteArray rumpf = server.an(kQrzPfad).first().rumpf;
+        QVERIFY2(!rumpf.contains('+'), "ein rohes + waere beim Server ein Leerzeichen");
+        const QString satz = QString::fromUtf8(QByteArray::fromPercentEncoding(rumpf));
+        QVERIFY(satz.contains(QStringLiteral("<RST_SENT:3>+00")));
+        QVERIFY(!satz.contains(QStringLiteral("APP_LONGPATH")));
+    }
+
     // (b) Wavelog lehnt ab, QRZ geht durch, das QSO steht lokal.
     void einDienstScheitertDerAndereGehtDurch()
     {
