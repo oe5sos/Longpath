@@ -25,6 +25,7 @@
 
 #include "TciServer.h"
 #include "QsoConfirmation.h"
+#include "core/ZeroBeatService.h"
 #include "core/TransverterSetup.h"
 #include "TciClientSession.h"
 #include "TciProtocol.h"
@@ -218,6 +219,19 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     // to 1.0 (0 dB).  TciApplet pushes the persisted slice-A gain via
     // setSliceRxGainLinear on construction; this default is the fallback
     // before that hookup runs.
+    // Zero beat fuer die App (2026-12-13): das Ergebnis an alle, gleich
+    // von welchem Ausloeser -- auch Taste und Menue am Mac.
+    if (model != nullptr && model->zeroBeat() != nullptr) {
+        connect(model->zeroBeat(), &ZeroBeatService::finished, this,
+                [this](int, bool found, int delta) {
+            const QString z = QStringLiteral("zero_beat_ok:%1,%2,%3;")
+                                  .arg(m_zeroBeatTrx).arg(found ? 1 : 0).arg(delta);
+            for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+                if (!it.value()->authenticated) { continue; }
+                it.value()->sendQueue.push(TciSendQueue::Priority::Control, z);
+            }
+        });
+    }
     for (int rx = 0; rx < kMaxTciRxSlices; ++rx) {
         m_sliceRxGainLinear[rx].store(1.0f, std::memory_order_release);
         m_sliceRxPeakAbs[rx].store(0.0f, std::memory_order_release);
@@ -4787,6 +4801,38 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("log_qrz_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
                              TciFeld::sicher(loc, 10), foto));
+                return;
+            }
+        }
+
+        // ── Zero beat fuer die App (2026-12-13) ─────────────────────────────
+        //
+        //     zero_beat:<trx>;  -> spaeter zero_beat_ok:<trx>,<gefunden 0/1>,<hz>;
+        //                       -> sofort  zero_beat_err:<trx>,<grund%>;
+        //
+        // Wie DSP > Zero beat am Mac: misst 0,85 s Ton und verschiebt die
+        // Scheibe (oder die RIT, Setup "Zero Beat -  RIT"). Sendet nichts.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("zero_beat:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const auto pk = [](const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
+                bool ok = false;
+                const int rx = t.section(QLatin1Char(':'), 1).remove(QLatin1Char(';'))
+                                   .split(QLatin1Char(',')).value(0).trimmed().toInt(&ok);
+                const int trx = ok ? rx : 0;
+                const QList<SliceModel*> sl = m_model ? m_model->slices() : QList<SliceModel*>{};
+                SliceModel* scheibe = (trx >= 0 && trx < sl.size()) ? sl.at(trx) : nullptr;
+                ZeroBeatService* zb = m_model ? m_model->zeroBeat() : nullptr;
+                const QString grund = (zb == nullptr || scheibe == nullptr)
+                                          ? QStringLiteral("No receiver")
+                                          : zb->request(scheibe);
+                if (!grund.isEmpty()) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("zero_beat_err:%1,").arg(trx) + pk(grund) + QLatin1Char(';'));
+                    return;
+                }
+                m_zeroBeatTrx = trx;
                 return;
             }
         }

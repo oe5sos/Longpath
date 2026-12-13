@@ -754,6 +754,7 @@ private:
     QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
     QStringList m_sstvBilder;
     QStringList m_ft8Plaetze;
+    int         m_zeroBeatTrx{0};      // zero_beat: der zuletzt gefragte Empfaenger
     qint64      m_letztesBuendel{0};   // support_bundle: hoechstens je 30 s   // die Zeilen des letzten Standes   // juengste sstv_bild:-Zeilen, aelteste vorne
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne

@@ -567,6 +567,8 @@ set(CORE_SOURCES
     src/core/PskVaricode.cpp
     src/core/PskDecoder.cpp
     src/core/PskSucher.cpp
+    src/core/ZeroBeat.cpp
+    src/core/ZeroBeatService.cpp
     src/core/Ax25Aprs.cpp
     src/core/AprsDecoder.cpp
     src/core/SstvDecoder.cpp

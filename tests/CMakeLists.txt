@@ -1122,6 +1122,8 @@ longpath_add_test(tst_rtty_decoder_applet)
 longpath_add_test(tst_wspr)
 # 2026-12-13: PSK31/PSK63-Empfang (Varicode, Dekoder, Gegenprobe Rauschen).
 longpath_add_test(tst_psk)
+# 2026-12-13: Zero beat aus dem Ton (DIGU/USB/LSB/CWU, Skala und RIT).
+longpath_add_test(tst_zero_beat)
 # 2026-12-13: Packet-Radio/APRS-Empfang (CRC, AX.25, APRS, AFSK 1200, Applet).
 longpath_add_test(tst_aprs)
 # 2026-12-13: SSTV-Empfang (VIS, Bildaufbau, elf Betriebsarten, Gegenprobe Rauschen).

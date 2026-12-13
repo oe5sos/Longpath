@@ -282,6 +282,7 @@ warren@wpratt.com
 #include "PanLayoutDialog.h"
 
 #include <QColorDialog>
+#include "core/ZeroBeatService.h"
 #include "core/KiwiSdrManager.h"
 #include "core/FFTRouter.h"
 #include "core/FensterRandScroll.h"
@@ -13689,6 +13690,33 @@ void MainWindow::buildMenuBar()
         QAction* divAction = dspMenu->addAction(QStringLiteral("&Diversity..."));
         divAction->setEnabled(false);
         divAction->setToolTip(QStringLiteral("NYI — Phase X"));
+    }
+
+    // ── Zero beat (2026-12-13, aus NereusSDR @3343f8bcb) ────────────────
+    // Wie der 0-Beat-Knopf: das staerkste Signal im Filter auf die Zieltonlage
+    // der Betriebsart. Die Taste dazu (tune.zerobeat) hat keine Vorgabe.
+    {
+        dspMenu->addSeparator();
+        QAction* zbAction = dspMenu->addAction(QStringLiteral("&Zero beat"));
+        zbAction->setToolTip(QStringLiteral(
+            "Tune the strongest signal in the filter to your CW pitch (CW, SSB), "
+            "1500 Hz (DIGU) or 2210 Hz (DIGL)"));
+        connect(zbAction, &QAction::triggered, this, [this]() {
+            ZeroBeatService* zb = m_radioModel ? m_radioModel->zeroBeat() : nullptr;
+            if (zb == nullptr) { return; }
+            const QString grund = zb->request(m_radioModel->activeSlice());
+            if (!grund.isEmpty()) { showToast(grund, ToastSeverity::Info, 3000); }
+        });
+        if (ZeroBeatService* zb = m_radioModel ? m_radioModel->zeroBeat() : nullptr) {
+            connect(zb, &ZeroBeatService::finished, this, [this](int, bool found, int delta) {
+                if (m_shuttingDown) { return; }
+                showToast(found ? QStringLiteral("Zero beat: %1%2 Hz")
+                                      .arg(delta > 0 ? QStringLiteral("+") : QString())
+                                      .arg(delta)
+                                : QStringLiteral("Zero beat: no signal in the filter"),
+                          ToastSeverity::Info, 3000);
+            });
+        }
     }
 
     // =========================================================================

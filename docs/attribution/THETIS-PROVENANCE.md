@@ -442,6 +442,10 @@ Discovery-reply hex fixtures are covered by `tests/fixtures/discovery/README.md`
 | src/core/audio/WavRecorder.cpp | Project Files/Source/Console/clsAudioRecordPlayback.cs | full | reference | MW0LGE | Umsetzung zu WavRecorder.h; kein Zeilenport |
 | src/core/audio/IqRecorder.h | Project Files/Source/Console/clsAudioRecordPlayback.cs | full | reference | MW0LGE | AudioRecordRxSource.ReceiverInputIQ ("pre"-Abgriff vor der Demodulation) als Vorbild fuer den Rohabtastwert-Abgriff; baugleich zu WavRecorder.h, andere Quelle/Vorgabeformat; design doc docs/architecture/phase3m-recording-design.md §4, §7.2 |
 | src/core/audio/IqRecorder.cpp | Project Files/Source/Console/clsAudioRecordPlayback.cs | full | reference | MW0LGE | Umsetzung zu IqRecorder.h; kein Zeilenport |
+| src/core/ZeroBeat.h | Project Files/Source/Console/console.cs | 14658; 14693; 36095-36258 | port | thetis-samphire | Zero beat via NereusSDR @3343f8bcb (PR #858, IU3QEZ): zeroBucket, findPeakHz (FindPeakFreqInPassband) and deltaHz (btnZeroBeat_Click mode table, CW/SSB pitch, DIG click-tune defaults 1500/2210, AM/SAM/FM); failure is std::nullopt instead of -1 [v2.10.3.15] |
+| src/core/ZeroBeat.cpp | Project Files/Source/Console/console.cs | 36095-36258 | port | thetis-samphire | impl pairs with .h; switch and search ported line by line with the //MW0LGE_21d tags and inline comments, unchanged from NereusSDR @3343f8bcb [v2.10.3.15] |
+| src/core/ZeroBeatService.h | Project Files/Source/Console/console.cs | 12165-12170; 36095-36182 | port | thetis-samphire | ZeroBeatRIT key for zero_beat_rit; measurement is Longpath's own (slice audio at 12 kHz, mirrored to a 0-Hz-centred frame, four averaged 4096-point frames) so it works on every radio incl. FlexRadio [v2.10.3.15] |
+| src/core/ZeroBeatService.cpp | Project Files/Source/Console/console.cs | 36174-36181 | port | thetis-samphire | impl pairs with .h; udRIT/chkRIT or VFOAFreq move as NereusSDR searchAverage; a locked slice keeps its dial; AM/SAM/FM refused (carrier not in the audio) [v2.10.3.15] |
 
 ## Files derived from TAPR WDSP
 

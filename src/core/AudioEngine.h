@@ -258,6 +258,9 @@ public:
     std::atomic<AudioTapRing*> m_pskTap{nullptr};
     std::atomic<int>           m_pskTapSlice{-1};
     // Der Abgriff fuer den APRS-Empfaenger (2026-12-13).
+    // Der Abgriff fuer Zero beat (ZeroBeatService, 2026-12-13).
+    std::atomic<AudioTapRing*> m_zeroBeatTap{nullptr};
+    std::atomic<int>           m_zeroBeatTapSlice{-1};
     std::atomic<AudioTapRing*> m_aprsTap{nullptr};
     std::atomic<int>           m_aprsTapSlice{-1};
     // Der Abgriff fuer den SSTV-Empfaenger (2026-12-13).
@@ -596,6 +599,9 @@ public:
     void setPskTap(AudioTapRing* ring, int sliceId);
     /// Der APRS-/Packet-Empfaenger (AprsDecoderApplet, 2026-12-13), eigener Ring.
     void setAprsTap(AudioTapRing* ring, int sliceId);
+    /// Zero beat (ZeroBeatService, 2026-12-13): eine knappe Sekunde Ton
+    /// der Scheibe, eigener Ring, laeuft neben allen Dekodern.
+    void setZeroBeatTap(AudioTapRing* ring, int sliceId);
     /// Der SSTV-Empfaenger (SstvDecoderApplet, 2026-12-13), eigener Ring.
     void setSstvTap(AudioTapRing* ring, int sliceId);
 
@@ -1390,6 +1396,7 @@ private:
     std::atomic<unsigned> m_wsprTapBusy{0};
     std::atomic<unsigned> m_pskTapBusy{0};
     std::atomic<unsigned> m_aprsTapBusy{0};
+    std::atomic<unsigned> m_zeroBeatTapBusy{0};
     std::atomic<unsigned> m_sstvTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die

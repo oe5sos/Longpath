@@ -321,6 +321,7 @@ warren@wpratt.com
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
+#include "core/ZeroBeatService.h"
 #include "core/cw/CwTastung.h"
 #include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
@@ -981,6 +982,7 @@ RadioModel::RadioModel(QObject* parent)
     // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
+    m_zeroBeat = std::make_unique<ZeroBeatService>(this);
 
     // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
     //
@@ -2800,6 +2802,9 @@ RadioModel::~RadioModel()
 {
     // Taste hoch und Ziel weg, solange das Geraet noch steht.
     if (m_cwTastung) { m_cwTastung->trenneZiel(); }
+    // Zero beat vor der Tonmaschine weg: er nimmt beim Zerstoeren
+    // seinen Abgriff zurueck.
+    m_zeroBeat.reset();
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
