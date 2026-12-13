@@ -367,6 +367,7 @@ warren@wpratt.com
 #include "RundumDialog.h"
 #include "gui/widgets/RasterOverlay.h"
 #include "gui/WindowPlacement.h"
+#include "gui/AuxiliaryWindowLeveler.h"
 #include "gui/SideAreaWindow.h"
 #include "gui/SettingsBackupDialog.h"
 #include "core/SettingsBackup.h"
@@ -3135,6 +3136,17 @@ bool MainWindow::klickHoltNachVorne(QWidget* ziel)
                 fenster->raise();
             }
         } else if (fenster->windowType() == Qt::Tool) {
+            fenster->raise();
+        } else if (AuxiliaryWindowLeveler::isAuxiliaryWindow(fenster)
+                   && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            // Betreiber 2026-12-13 zum SpotHub: „kommt durch anklicken
+            // nicht in den vordergrund". Derselbe Fall wie der Kanalzug,
+            // nur bei jedem Dialog: liegt er auf der normalen Ebene, hebt
+            // ihn kein Klick ueber die Paletten. Also die Ebene der
+            // Paletten nachsetzen und heben -- wie holeKanalzugNachVorne.
+            if (const int ebene = fensterEbene(fenster); ebene >= 0 && ebene < kSchwebeEbene) {
+                setPaletteWindowLevel(fenster, true);
+            }
             fenster->raise();
         }
         return false;
