@@ -561,6 +561,8 @@ set(CORE_SOURCES
     src/core/Ft8Ablauf.cpp
     src/core/Ft8Mehrfach.cpp
     src/core/Ft8Stream.cpp
+    src/core/WsprDecoder.cpp
+    src/core/WsprStream.cpp
     src/core/Ft8Uhrversatz.cpp
     src/core/Ft8Tx.cpp
     # Eine freie Sendestelle suchen -- Longpath-eigen, weder WSJT-X
@@ -1413,6 +1415,7 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
     src/gui/applets/CwDecoderApplet.cpp
+    src/gui/applets/WsprDecoderApplet.cpp
     src/gui/applets/Ft8Applet.cpp
     src/gui/applets/BandStackApplet.cpp
     src/gui/applets/Ft8PlaetzeApplet.cpp
@@ -2105,6 +2108,43 @@ endif()
 target_link_libraries(LongpathObjs PUBLIC ft8_static)
 
 # --------------------------------------------------------------------------
+# ── WSPR-Dekoder (wsprd, GPL-3), Empfang (2026-12-13) ───────────────
+#
+# Herkunft und Umfang: third_party/wspr/WSPR-PROVENANCE.md. wsprd nutzt
+# POSIX-getopt und unistd.h; MSVC hat beides nicht -- dort wird nichts
+# gebaut, LONGPATH_HAS_WSPR fehlt, und die Oberflaeche sagt es.
+if(NOT MSVC)
+    set(WSPR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wspr)
+    add_library(wspr_static STATIC
+        ${WSPR_DIR}/zeus_wspr_decode.c
+        ${WSPR_DIR}/osdwspr_stub.c
+        ${WSPR_DIR}/vendor/wsprd.c
+        ${WSPR_DIR}/vendor/wsprd_utils.c
+        ${WSPR_DIR}/vendor/wsprsim_utils.c
+        ${WSPR_DIR}/vendor/fano.c
+        ${WSPR_DIR}/vendor/jelinek.c
+        ${WSPR_DIR}/vendor/nhash.c
+        ${WSPR_DIR}/vendor/tab.c
+        ${WSPR_DIR}/vendor/pffft.c)
+    # metric_tables.c wird von wsprd.c eingebunden, nie einzeln uebersetzt.
+    # main() wird zur aufrufbaren Funktion; die Datei selbst bleibt unberuehrt.
+    set_source_files_properties(${WSPR_DIR}/vendor/wsprd.c
+        PROPERTIES COMPILE_DEFINITIONS "main=wsprd_cli_main")
+    target_include_directories(wspr_static PUBLIC ${WSPR_DIR})
+    target_include_directories(wspr_static PRIVATE ${WSPR_DIR}/vendor)
+    set_target_properties(wspr_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Fremder Quelltext: keine Warnungen.
+    target_compile_options(wspr_static PRIVATE -w)
+    if(WIN32)
+        target_compile_definitions(wspr_static PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(wspr_static PUBLIC m Threads::Threads)
+    endif()
+    target_link_libraries(LongpathObjs PUBLIC wspr_static)
+    target_compile_definitions(LongpathObjs PUBLIC LONGPATH_HAS_WSPR=1)
+endif()
+
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)
 # Sub-epic C-1. Library is built by ./setup-deepfilter.sh (external to CMake
 # because the Rust build is slow + needs rustc). If the lib is absent at

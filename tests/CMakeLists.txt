@@ -1117,6 +1117,9 @@ longpath_add_test(tst_start_watch)
 longpath_add_test(tst_rtty_decoder)
 longpath_add_test(tst_rtty_decoder_sensitivity)
 longpath_add_test(tst_rtty_decoder_applet)
+# 2026-12-13: WSPR-Empfang. Echtes Kanalsymbol-Signal durch Dekoder,
+# Fenster-Sammler und Applet; Gegenprobe mit reinem Rauschen.
+longpath_add_test(tst_wspr)
 # 2026-10-16: RTTY SENDEN im Programm. Der Sender (core/RttyTx.h) war
 # seit PR #257 fertig und gruen — nur fuehrte von der Oberflaeche kein
 # Weg zu ihm. Dieser Lauf prueft die Verdrahtung: Knopf -> Text auf

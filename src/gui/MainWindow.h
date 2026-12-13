@@ -2409,6 +2409,7 @@ private:
     class RttyDecoderApplet* m_rttyDecoderApplet{nullptr};
     class CwDecoderApplet*   m_cwDecoderApplet{nullptr};
     class Ft8Applet*         m_ft8Applet{nullptr};
+    class WsprDecoderApplet* m_wsprDecoderApplet{nullptr};
     class Ft8PlaetzeApplet*  m_ft8PlaetzeApplet{nullptr};
     /// Das Plaetze-Panel geht von selbst auf, wenn etwas laeuft, und
     /// nach einer Nachlaufzeit wieder zu. Betreiber am 2026-10-30:

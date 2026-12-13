@@ -251,6 +251,9 @@ public:
     // Der Abgriff fuer den Bakenmonitor auf der eigenen Scheibe (2026-12-08).
     std::atomic<AudioTapRing*> m_bakenTap{nullptr};
     std::atomic<int>           m_bakenTapSlice{-1};
+    // Der Abgriff fuer den WSPR-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_wsprTap{nullptr};
+    std::atomic<int>           m_wsprTapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -576,6 +579,10 @@ public:
     /// Der Bakenmonitor, wenn er die eigene Scheibe benutzt (2026-12-08).
     /// Eigener Ring, damit er neben CW- und FT8-Dekoder laufen kann.
     void setBakenTap(AudioTapRing* ring, int sliceId);
+    /// Der WSPR-Empfaenger (WsprDecoderApplet, 2026-12-13). Eigener Ring:
+    /// WSPR liest in Fenstern von zwei Minuten und soll neben FT8, CW
+    /// und RTTY laufen koennen.
+    void setWsprTap(AudioTapRing* ring, int sliceId);
 
     /// ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
     ///
@@ -1365,6 +1372,7 @@ private:
     std::atomic<unsigned> m_cwTapBusy{0};
     std::atomic<unsigned> m_ft8TapBusy{0};
     std::atomic<unsigned> m_bakenTapBusy{0};
+    std::atomic<unsigned> m_wsprTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die
     // Platznummer steht im Kennungsfeld, damit derselbe Schreiber

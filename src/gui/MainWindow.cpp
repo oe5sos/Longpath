@@ -428,6 +428,7 @@ warren@wpratt.com
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "applets/RttyDecoderApplet.h"
+#include "applets/WsprDecoderApplet.h"
 #include "applets/CwDecoderApplet.h"
 #include "applets/Ft8Applet.h"
 #include "Ft8KartenBruecke.h"
@@ -9001,6 +9002,13 @@ void MainWindow::populateDefaultMeter()
     panel->addApplet(m_rttyDecoderApplet);
     m_rttyDecoderApplet->setVisible(false);
 
+    // WsprDecoderApplet (2026-12-13) -- WSPR-Empfang, nur Dekodieren. Wie
+    // der FT8-Dekoder in DIGU bereit, ab Werk aber AUS: er rechnet alle
+    // zwei Minuten und gehoert nur auf den Schirm, wer WSPR hoert.
+    m_wsprDecoderApplet = new WsprDecoderApplet(m_radioModel, nullptr);
+    panel->addApplet(m_wsprDecoderApplet);
+    m_wsprDecoderApplet->setVisible(false);
+
     // CwDecoderApplet (2026-09-21) -- visible only when the active slice's
     // mode is DSPMode::CWL or DSPMode::CWU. Same wiring as the RTTY one.
     m_cwDecoderApplet = new CwDecoderApplet(m_radioModel, nullptr);
@@ -10063,6 +10071,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Rade")]       = m_radeApplet;
     m_appletsById[QStringLiteral("RttyDecoder")] = m_rttyDecoderApplet;
     m_appletsById[QStringLiteral("CwDecoder")] = m_cwDecoderApplet;
+    m_appletsById[QStringLiteral("WsprDecoder")] = m_wsprDecoderApplet;
     m_appletsById[QStringLiteral("Eq")]         = m_eqApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Ft8Decoder")] = m_ft8Applet;
@@ -10168,6 +10177,9 @@ void MainWindow::populateDefaultMeter()
     // FT8/FT4: dieselbe Form, gehaengt an die Datenmodi (2026-10-15).
     m_appletVis->registerApplet(QStringLiteral("Ft8Decoder"),
                                 QStringLiteral("FT8 Decoder"), true);
+    // WSPR (2026-12-13): ab Werk aus, siehe oben bei der Anlage.
+    m_appletVis->registerApplet(QStringLiteral("WsprDecoder"),
+                                QStringLiteral("WSPR Decoder"), false);
     // Ab Werk AUS: mit einem Platz (der Voreinstellung) hat es nichts
     // zu zeigen. Wer `slots` hochstellt, holt es sich dazu -- und
     // bekommt dann auch den Hinweis, falls er es leer vorfindet.
@@ -10427,6 +10439,12 @@ void MainWindow::populateDefaultMeter()
         QStringLiteral("Digital"),
         {QStringLiteral("cw"), QStringLiteral("morse"), QStringLiteral("decoder"),
          QStringLiteral("telegrafie"), QStringLiteral("cwl"), QStringLiteral("cwu")});
+    m_appletVis->describeApplet(QStringLiteral("WsprDecoder"),
+        QStringLiteral("Digital"),
+        {QStringLiteral("wspr"), QStringLiteral("digital"),
+         QStringLiteral("decoder"), QStringLiteral("beacon"),
+         QStringLiteral("weak"), QStringLiteral("signal"),
+         QStringLiteral("digu"), QStringLiteral("propagation")});
     m_appletVis->describeApplet(QStringLiteral("Ft8Decoder"),
         QStringLiteral("Digital"),
         {QStringLiteral("ft8"), QStringLiteral("ft4"), QStringLiteral("digital"),
@@ -10670,6 +10688,7 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->setAvailable(QStringLiteral("RttyDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("CwDecoder"), false);
     m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"), false);
+    m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
 
     // RF-Kit RF2K-S: available only when the master toggle is enabled.
     // Default OFF; live-updated via rfKitEnabledChanged below.
@@ -16888,6 +16907,9 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
     if (m_ft8Applet) {
         m_ft8Applet->setSlice(slice);
     }
+    if (m_wsprDecoderApplet) {
+        m_wsprDecoderApplet->setSlice(m_wsprDecoderApplet->boundSlice());
+    }
 
     if (!m_appletVis) { return; }
 
@@ -16896,6 +16918,7 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         m_appletVis->setAvailable(QStringLiteral("RttyDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("CwDecoder"), false);
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"), false);
+        m_appletVis->setAvailable(QStringLiteral("WsprDecoder"), false);
         return;
     }
 
@@ -16924,6 +16947,9 @@ void MainWindow::rebindRttyRadeAvailability(SliceModel* slice)
         // dieselbe, nach der ein Klick auf der QSO-Karte anrufen darf.
         m_appletVis->setAvailable(QStringLiteral("Ft8Decoder"),
                                   Ft8Applet::istFt8Modus(mode));
+        // WSPR liegt wie FT8 in DIGU (2026-12-13).
+        m_appletVis->setAvailable(QStringLiteral("WsprDecoder"),
+                                  mode == DSPMode::DIGU);
     };
     applyForMode(slice->dspMode());
 
