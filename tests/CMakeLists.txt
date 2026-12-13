@@ -1124,6 +1124,8 @@ longpath_add_test(tst_wspr)
 longpath_add_test(tst_psk)
 # 2026-12-13: Zero beat aus dem Ton (DIGU/USB/LSB/CWU, Skala und RIT).
 longpath_add_test(tst_zero_beat)
+# 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle ueber 127.0.0.1).
+longpath_add_test(tst_pst_rotator_listener)
 # 2026-12-13: Packet-Radio/APRS-Empfang (CRC, AX.25, APRS, AFSK 1200, Applet).
 longpath_add_test(tst_aprs)
 # 2026-12-13: SSTV-Empfang (VIS, Bildaufbau, elf Betriebsarten, Gegenprobe Rauschen).

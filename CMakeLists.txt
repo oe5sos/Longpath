@@ -569,6 +569,8 @@ set(CORE_SOURCES
     src/core/PskSucher.cpp
     src/core/ZeroBeat.cpp
     src/core/ZeroBeatService.cpp
+    # 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle, NereusSDR PR #846)
+    src/core/PstRotatorListener.cpp
     src/core/Ax25Aprs.cpp
     src/core/AprsDecoder.cpp
     src/core/SstvDecoder.cpp
@@ -1835,6 +1837,9 @@ if(WIN32)
     # used by src/core/audio/RealtimeAudioPriority.cpp to join the
     # "Pro Audio" MMCSS task class.
     target_link_libraries(LongpathObjs PUBLIC avrt)
+    # iphlpapi (GetExtendedUdpTable): src/core/PstRotatorListener.cpp liest die
+    # UDP-Tabelle, damit ein auf 0.0.0.0 belegter Port als belegt gilt.
+    target_link_libraries(LongpathObjs PUBLIC iphlpapi)
 endif()
 
 if(Qt6SerialPort_FOUND)

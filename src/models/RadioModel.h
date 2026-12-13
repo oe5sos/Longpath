@@ -209,6 +209,7 @@ class VaxTxMicSource;  // VAX TX consumer (added 2026-05-06).
 class CompositeTxMicRouter;
 class HotKeyBindings;
 class ZeroBeatService;
+class PstRotatorListener;
 class CwTastung;
 class FlexCwTastziel;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
@@ -591,6 +592,10 @@ public:
     // Zero beat (2026-12-13, aus NereusSDR @3343f8bcb): einer fuer alle
     // Ausloeser -- Taste, Menue, TCI (die App). Siehe ZeroBeatService.h.
     ZeroBeatService* zeroBeat() const { return m_zeroBeat.get(); }
+
+    // Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846):
+    // PstRotator-Befehle auf 127.0.0.1:12000, ab Werk aus. Geht an rotor().
+    PstRotatorListener* pstRotator() const { return m_pstRotator.get(); }
 
     // Die Morsetaste ueber MIDI (HaliKey, 2026-11-17). Hier aus demselben
     // Grund wie die Tastenkuerzel: Setup-Seite und Geraet sehen dieselbe.
@@ -4654,6 +4659,7 @@ private:
     std::unique_ptr<VoiceKeyerPlayer> m_voiceKeyerPlayer;
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
     std::unique_ptr<ZeroBeatService> m_zeroBeat;
+    std::unique_ptr<PstRotatorListener> m_pstRotator;
     // Das Ziel VOR der Tastung erklaert und damit NACH ihr zerstoert.
     std::unique_ptr<FlexCwTastziel> m_cwTastziel;
     std::unique_ptr<CwTastung> m_cwTastung;

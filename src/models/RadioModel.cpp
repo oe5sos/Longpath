@@ -322,6 +322,7 @@ warren@wpratt.com
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "core/ZeroBeatService.h"
+#include "core/PstRotatorListener.h"
 #include "core/cw/CwTastung.h"
 #include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
@@ -983,6 +984,8 @@ RadioModel::RadioModel(QObject* parent)
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
     m_zeroBeat = std::make_unique<ZeroBeatService>(this);
+    m_pstRotator = std::make_unique<PstRotatorListener>([this]() { return rotor(); });
+    m_pstRotator->loadSettings();
 
     // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
     //
@@ -2805,6 +2808,7 @@ RadioModel::~RadioModel()
     // Zero beat vor der Tonmaschine weg: er nimmt beim Zerstoeren
     // seinen Abgriff zurueck.
     m_zeroBeat.reset();
+    m_pstRotator.reset();
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
