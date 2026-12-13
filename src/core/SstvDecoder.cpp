@@ -231,8 +231,13 @@ void SstvDecoder::blockKlasse(double mittel, qint64 blockNr)
         } else {
             m_wartKlasse = c;
             m_wartStart = blockNr;
+            // Nur hier: im Zweig davor wurde m_laeufe veraendert
+            // (append/removeLast/removeFirst), `akt` zeigte danach ins
+            // Leere -- ein Schreiben darueber war ein Heap-Fehler, den
+            // der Speicherpruefer am 2026-12-13 fand (tst_sstv stuerzte
+            // in jedem dritten Lauf spaeter in einer fremden Stelle ab).
+            akt.laenge = std::max<qint64>(akt.laenge, blockNr - akt.start);
         }
-        akt.laenge = std::max<qint64>(akt.laenge, blockNr - akt.start);
     }
     pruefeVisMuster();
 }
