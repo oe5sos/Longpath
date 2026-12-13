@@ -43,6 +43,57 @@ std::map<void*, NSWindow*>& windows()
     return m;
 }
 
+// ── Fensterebene (2026-12-13) ────────────────────────────────────────
+//
+// Betreiber: das Fenster eines Plugins ging HINTER dem Kanalzug auf und
+// liess sich auch mit Klicken nicht holen. Kanalzug und schwebende Felder
+// liegen auf NSFloatingWindowLevel, ein blankes NSWindow auf der normalen
+// Ebene darunter. Das Plugin-Fenster ist kein QWidget, der
+// AuxiliaryWindowLeveler sieht es also nicht -- darum dieselbe Regel hier:
+// oben, solange Longpath vorne ist, sonst normal, damit es nicht ueber
+// fremden Programmen schwebt.
+void setzeEbene(NSWindow* window, bool vorne)
+{
+    window.level = vorne ? NSFloatingWindowLevel : NSNormalWindowLevel;
+}
+
+void beobachteProgrammwechsel()
+{
+    static bool laeuft = false;
+    if (laeuft) { return; }
+    laeuft = true;
+
+    // Das Plugin-Fenster, in dem beim Verlassen gerade gearbeitet wurde.
+    static NSWindow* zuletztVorne = nil;   // nur ein Vergleichswert
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    [center addObserverForName:NSApplicationWillResignActiveNotification
+                        object:nil queue:nil
+                    usingBlock:^(NSNotification*) {
+        zuletztVorne = nil;
+        for (const auto& [unit, window] : windows()) {
+            if (window.isKeyWindow) { zuletztVorne = window; }
+            setzeEbene(window, false);
+        }
+    }];
+    [center addObserverForName:NSApplicationDidBecomeActiveNotification
+                        object:nil queue:nil
+                    usingBlock:^(NSNotification*) {
+        for (const auto& [unit, window] : windows()) {
+            setzeEbene(window, true);
+        }
+        // Der AuxiliaryWindowLeveler stellt 50 ms nach der Rueckkehr die
+        // Reihenfolge der Qt-Fenster her; danach erst dieses hier.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+            for (const auto& [unit, window] : windows()) {
+                if (window == zuletztVorne && window.isVisible) {
+                    [window orderFront:nil];
+                }
+            }
+        });
+    }];
+}
+
 // Die eigene Ansicht des Plugins, falls es eine hat.
 //
 // Zurueckgegeben wird eine Ansicht, die UNS NICHT gehoert (das
@@ -116,6 +167,7 @@ bool show(void* unit, const QString& title)
 
     const auto at = windows().find(unit);
     if (at != windows().end()) {
+        setzeEbene(at->second, true);
         [at->second makeKeyAndOrderFront:nil];
         return true;
     }
@@ -155,6 +207,11 @@ bool show(void* unit, const QString& title)
     [window setContentView:view];
     if (own) { [view release]; }   // das Fenster haelt sie jetzt
     [window center];
+    // Im nativen Vollbild dem Hauptfenster in dessen Space folgen.
+    window.collectionBehavior = window.collectionBehavior
+        | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    beobachteProgrammwechsel();
+    setzeEbene(window, true);
     [window makeKeyAndOrderFront:nil];
 
     windows()[unit] = window;
