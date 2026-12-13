@@ -3817,7 +3817,7 @@ void RotorLogbookPanel::openSpotDialog()
     was->setObjectName(QStringLiteral("spotReadout"));
     was->setAlignment(Qt::AlignCenter);
     was->setStyleSheet(Style::insetValueStyle()
-                       + QStringLiteral("QLabel { font-size: 18px; }"));
+                       + QStringLiteral("QLabel { font-size: 16px; }"));
     was->setMinimumHeight(34);
     col->addWidget(was);
 
