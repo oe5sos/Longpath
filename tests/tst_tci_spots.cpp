@@ -26,6 +26,7 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include "core/WsprDecoder.h"
+#include "core/SpotCollectorClient.h"
 #include <QtTest>
 #include <QDateTime>
 #include <QTimeZone>
@@ -73,7 +74,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -220,6 +221,34 @@ private slots:
     // Anmeldung nichts.
     // WSPR-Funde fuer die App (2026-12-13): Status, Vorrat, je Fenster die
     // Funde und eine wspr_slot:-Zeile (auch leer); abbestellt nichts mehr.
+    // Spot-Quellen wie die Reiter des Spot Hub (2026-12-13): Liste, Start
+    // und Stop mit den gespeicherten Werten. SpotCollector bindet nur UDP.
+    void spotQuellenWieDerSpotHub()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        AppSettings::instance().setValue(QStringLiteral("SpotCollectorPort"), 39971);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quellen:;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:")));
+        const QStringList z = zeilenMit(QStringLiteral("spot_quelle:"));
+        QVERIFY(z.contains(QStringLiteral("spot_quelle:spotcollector,0,UDP%2039971;")));
+        QVERIFY(z.contains(QStringLiteral("spot_quelle:cluster,0,dxc.nc7j.com%3A7300;")));
+        QCOMPARE(z.size(), 8);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quelle:spotcollector,1;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:"), 4000));
+        QVERIFY(zeilenMit(QStringLiteral("spot_quelle:")).contains(QStringLiteral("spot_quelle:spotcollector,1,UDP%2039971;")));
+        QVERIFY(model.spotCollector()->isListening());
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quelle:spotcollector,0;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:"), 4000));
+        QVERIFY(!model.spotCollector()->isListening());
+        AppSettings::instance().setValue(QStringLiteral("SpotCollectorPort"), QVariant());
+    }
+
     void wsprFundWieDasApplet()
     {
         RadioModel model;

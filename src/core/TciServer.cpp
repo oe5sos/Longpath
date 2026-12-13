@@ -47,6 +47,13 @@
 #include "core/TciFeld.h"
 #include "core/LocatorJagd.h"   // Ft8Gehoert
 #include "core/WsprDecoder.h"   // WsprSpot
+#include "core/DxClusterClient.h"
+#include "core/WsjtxClient.h"
+#include "core/SpotCollectorClient.h"
+#include "core/PotaClient.h"
+#include "core/SotaClient.h"
+#include "core/FreeDVReporterClient.h"
+#include "core/PskReporterClient.h"
 #include "core/RotorController.h"
 #include "models/SpotModel.h"
 #include "models/LogEntry.h"
@@ -4832,6 +4839,113 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
                 }
+                return;
+            }
+        }
+
+        // ── Spot-Quellen wie die Reiter des Spot Hub (2026-12-13) ──────────
+        //
+        //     spot_quellen:;        -> je Quelle spot_quelle:<id>,<an 0|1>,<detail%>;
+        //                              dann spot_quellen_ok:;
+        //     spot_quelle:<id>,<1|0>;  Connect/Start bzw. Disconnect/Stop mit den
+        //                              gespeicherten Einstellungen, wie die Knoepfe
+        //                              (Werte wie RadioModel::restoreSpotClientAutoStartState),
+        //                              danach wieder die Liste.
+        // ids: cluster rbn wsjtx spotcollector pota sota freedv psk. FreeDV und PSK
+        // brauchen die Stationsangaben -- die bleiben am Mac (nur Zustand).
+        {
+            const QString t = trimmed;
+            const bool liste = t.compare(QStringLiteral("spot_quellen"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("spot_quellen:"), Qt::CaseInsensitive);
+            const bool schalten = t.startsWith(QStringLiteral("spot_quelle:"), Qt::CaseInsensitive);
+            if (liste || schalten) {
+                if (!session->authenticated) { return; }
+                RadioModel* m = m_model.data();
+                auto& st = AppSettings::instance();
+                const auto wert = [&st](const char* k, const QVariant& v) { return st.value(QLatin1String(k), v); };
+                const auto ruf = [&st](const char* k) {
+                    QString v = st.value(QLatin1String(k)).toString();
+                    return v.isEmpty() ? st.value(QStringLiteral("User/Callsign")).toString() : v;
+                };
+                if (schalten && m) {
+                    const QStringList a = t.mid(12).split(QLatin1Char(','));
+                    const QString id = a.value(0).trimmed().toLower();
+                    const bool an = a.value(1).trimmed() != QStringLiteral("0");
+                    // Im Faden des Clients, wie die queued Knopf-Signale.
+                    if (id == QStringLiteral("cluster") || id == QStringLiteral("rbn")) {
+                        DxClusterClient* c = id == QStringLiteral("cluster") ? m->dxCluster() : m->rbn();
+                        const bool cl = id == QStringLiteral("cluster");
+                        const QString host = wert(cl ? "DxClusterHost" : "RbnHost",
+                            cl ? QStringLiteral("dxc.nc7j.com") : QStringLiteral("telnet.reversebeacon.net")).toString();
+                        const quint16 port = quint16(wert(cl ? "DxClusterPort" : "RbnPort", cl ? 7300 : 7000).toInt());
+                        const QString call = ruf(cl ? "DxClusterCallsign" : "RbnCallsign");
+                        if (c && (!an || !call.isEmpty())) {
+                            QMetaObject::invokeMethod(c, [c, an, host, port, call]() {
+                                if (an) { if (!c->isConnected()) { c->connectToCluster(host, port, call); } }
+                                else { c->disconnect(); }
+                            });
+                        }
+                    } else if (id == QStringLiteral("wsjtx") && m->wsjtx()) {
+                        WsjtxClient* c = m->wsjtx();
+                        const QString adr = wert("WsjtxAddress", QStringLiteral("224.0.0.1")).toString();
+                        const quint16 port = quint16(wert("WsjtxPort", 2237).toInt());
+                        QMetaObject::invokeMethod(c, [c, an, adr, port]() {
+                            if (an) { if (!c->isListening()) { c->startListening(adr, port); } } else { c->stopListening(); }
+                        });
+                    } else if (id == QStringLiteral("spotcollector") && m->spotCollector()) {
+                        SpotCollectorClient* c = m->spotCollector();
+                        const quint16 port = quint16(wert("SpotCollectorPort", 9999).toInt());
+                        QMetaObject::invokeMethod(c, [c, an, port]() {
+                            if (an) { if (!c->isListening()) { c->startListening(port); } } else { c->stopListening(); }
+                        });
+                    } else if (id == QStringLiteral("pota") && m->pota()) {
+                        PotaClient* c = m->pota();
+                        const int iv = wert("PotaPollInterval", 30).toInt();
+                        QMetaObject::invokeMethod(c, [c, an, iv]() {
+                            if (an) { if (!c->isPolling()) { c->startPolling(iv); } } else { c->stopPolling(); }
+                        });
+                    } else if (id == QStringLiteral("sota") && m->sota()) {
+                        SotaClient* c = m->sota();
+                        const int iv = wert("SotaPollInterval", 60).toInt();
+                        QMetaObject::invokeMethod(c, [c, an, iv]() {
+                            if (an) { if (!c->isPolling()) { c->startPolling(iv); } } else { c->stopPolling(); }
+                        });
+                    }
+                }
+                // Die Liste -- nach dem Schalten kurz warten, bis der Client
+                // seinen Zustand gesetzt hat (TCP-Anmeldung meldet spaeter).
+                std::weak_ptr<TciClientSession> schwach = session;
+                const auto melden = [this, schwach]() {
+                    const std::shared_ptr<TciClientSession> wer = schwach.lock();
+                    if (!wer) { return; }
+                    RadioModel* m = m_model.data();
+                    auto& st = AppSettings::instance();
+                    const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+                    const auto zeile = [&](const char* id, bool da, bool an, const QString& detail) {
+                        if (!da) { return; }
+                        wer->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("spot_quelle:%1,%2,%3;").arg(QLatin1String(id)).arg(an ? 1 : 0).arg(pk(detail)));
+                    };
+                    const auto sv = [&st](const char* k, const QVariant& v) { return st.value(QLatin1String(k), v).toString(); };
+                    zeile("cluster", m && m->dxCluster(), m && m->dxCluster() && m->dxCluster()->isConnected(),
+                          sv("DxClusterHost", QStringLiteral("dxc.nc7j.com")) + QLatin1Char(':') + sv("DxClusterPort", 7300));
+                    zeile("rbn", m && m->rbn(), m && m->rbn() && m->rbn()->isConnected(),
+                          sv("RbnHost", QStringLiteral("telnet.reversebeacon.net")) + QLatin1Char(':') + sv("RbnPort", 7000));
+                    zeile("wsjtx", m && m->wsjtx(), m && m->wsjtx() && m->wsjtx()->isListening(),
+                          sv("WsjtxAddress", QStringLiteral("224.0.0.1")) + QLatin1Char(':') + sv("WsjtxPort", 2237));
+                    zeile("spotcollector", m && m->spotCollector(), m && m->spotCollector() && m->spotCollector()->isListening(),
+                          QStringLiteral("UDP ") + sv("SpotCollectorPort", 9999));
+                    zeile("pota", m && m->pota(), m && m->pota() && m->pota()->isPolling(),
+                          QStringLiteral("every ") + sv("PotaPollInterval", 30) + QStringLiteral(" s"));
+                    zeile("sota", m && m->sota(), m && m->sota() && m->sota()->isPolling(),
+                          QStringLiteral("every ") + sv("SotaPollInterval", 60) + QStringLiteral(" s"));
+                    zeile("freedv", m && m->freeDvReporter(), m && m->freeDvReporter() && m->freeDvReporter()->isConnected(),
+                          QStringLiteral("qso.freedv.org"));
+                    zeile("psk", m && m->pskReporter(), m && m->pskReporter() && m->pskReporter()->isListening(),
+                          QStringLiteral("pskreporter.info"));
+                    wer->sendQueue.push(TciSendQueue::Priority::Control, QStringLiteral("spot_quellen_ok:;"));
+                };
+                if (schalten) { QTimer::singleShot(1500, this, melden); } else { melden(); }
                 return;
             }
         }
