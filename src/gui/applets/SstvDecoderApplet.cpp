@@ -67,6 +67,7 @@ SstvDecoderApplet::SstvDecoderApplet(RadioModel* model, QWidget* parent)
         zeigeBild();
         speichere(bild, modus, komplett);
         aktualisiereStatus();
+        emit bildGezeigt(bild, modus, komplett);
     });
 
     initReceiverBinding();
@@ -200,6 +201,16 @@ void SstvDecoderApplet::pumpe()
 }
 
 void SstvDecoderApplet::aktualisiereStatus()
+{
+    setzeStatusText();
+    // Fuer die App (2026-12-13): nur melden, wenn sich die Zeile aendert.
+    if (m_status && m_status->text() != m_gemeldeterStatus) {
+        m_gemeldeterStatus = m_status->text();
+        emit statusGezeigt(m_gemeldeterStatus);
+    }
+}
+
+void SstvDecoderApplet::setzeStatusText()
 {
     if (!m_status) { return; }
     if (!m_slice) {

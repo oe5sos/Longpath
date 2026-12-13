@@ -28,6 +28,7 @@
 #include "core/WsprDecoder.h"
 #include "core/SpotCollectorClient.h"
 #include <QtTest>
+#include <QImage>
 #include <QDateTime>
 #include <QTimeZone>
 #include <QColor>
@@ -74,7 +75,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -284,6 +285,52 @@ private slots:
         QVERIFY(zeilenMit(QStringLiteral("wspr_")).isEmpty());
         for (int i = 0; i < TciServer::kWsprFundVorrat; ++i) { server.meldeWsprFenster(start, { s }); }
         QCOMPARE(server.wsprFundVorrat(), TciServer::kWsprFundVorrat);
+    }
+
+    void pskAprsSstvWieDieApplets()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        server.meldeDekoderText(QStringLiteral("psk"), QStringLiteral("CQ CQ de OE5SOS, k;"));
+        server.meldeDekoderStatus(QStringLiteral("psk"), QStringLiteral("Signal at 1000 Hz"));
+        server.meldeDekoderStatus(QStringLiteral("aprs"), QStringLiteral("Frames: 1 good, 0 bad CRC"));
+        server.meldeAprsRahmen(QStringLiteral("10:11:12"), QStringLiteral("OE5XYZ-9"), QStringLiteral("APRS"),
+                               QStringLiteral("WIDE1-1,WIDE2-1"), QStringLiteral("47.9000N 13.8000E  hi, there;"));
+        QImage bild(320, 256, QImage::Format_RGB32);
+        bild.fill(Qt::darkGreen);
+        server.meldeSstvBild(bild, QStringLiteral("Martin M1"), true);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("sstv_bild:")));
+        QVERIFY(zeilenMit(QStringLiteral("dekoder_vorrat:psk,")).value(0)
+                    == QStringLiteral("dekoder_vorrat:psk,CQ%20CQ%20de%20OE5SOS%2C%20k%3B;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:psk,")).value(0),
+                 QStringLiteral("dekoder_status:psk,Signal%20at%201000%20Hz;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:aprs,")).size(), 1);
+        QCOMPARE(zeilenMit(QStringLiteral("aprs_rahmen:")).value(0),
+                 QStringLiteral("aprs_rahmen:10%3A11%3A12,OE5XYZ-9,APRS,WIDE1-1%2CWIDE2-1,47.9000N%2013.8000E%20%20hi%2C%20there%3B;"));
+        const QString s = zeilenMit(QStringLiteral("sstv_bild:")).value(0);
+        QVERIFY(s.startsWith(QStringLiteral("sstv_bild:Martin%20M1,1,")));
+        const QByteArray jpeg = QByteArray::fromBase64(s.mid(s.indexOf(QStringLiteral(",1,")) + 3).chopped(1).toLatin1());
+        QImage zurueck;
+        QVERIFY(zurueck.loadFromData(jpeg, "JPEG"));
+        QCOMPARE(zurueck.size(), QSize(320, 256));
+        // Laufend und gedeckelt.
+        m_antworten.clear();
+        server.meldeDekoderText(QStringLiteral("psk"), QStringLiteral("73"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_text:psk,73;")));
+        for (int i = 0; i < TciServer::kSstvVorrat + 3; ++i) { server.meldeSstvBild(bild, QStringLiteral("PD90"), false); }
+        for (int i = 0; i < TciServer::kAprsVorrat + 3; ++i) {
+            server.meldeAprsRahmen(QString(), QString(), QString(), QString(), QString());
+        }
+        client.sendTextMessage(QStringLiteral("dekoder:0;"));
+        QTest::qWait(200);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QTRY_COMPARE_WITH_TIMEOUT(zeilenMit(QStringLiteral("sstv_bild:")).size(), TciServer::kSstvVorrat, 4000);
+        QCOMPARE(zeilenMit(QStringLiteral("aprs_rahmen:")).size(), TciServer::kAprsVorrat);
     }
 
     void ft8FundWieDieFundliste()

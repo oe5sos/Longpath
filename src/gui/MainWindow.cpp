@@ -9063,6 +9063,19 @@ void MainWindow::populateDefaultMeter()
                 m_tciServer, &TciServer::meldeWsprFenster);
         connect(m_wsprDecoderApplet, &WsprDecoderApplet::statusGezeigt,
                 m_tciServer, &TciServer::meldeWsprStatus);
+        // PSK31, APRS und SSTV (2026-12-13), nur lesen.
+        connect(m_pskDecoderApplet, &PskDecoderApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("psk"), t); });
+        connect(m_pskDecoderApplet, &PskDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("psk"), t); });
+        connect(m_aprsDecoderApplet, &AprsDecoderApplet::rahmenGezeigt,
+                m_tciServer, &TciServer::meldeAprsRahmen);
+        connect(m_aprsDecoderApplet, &AprsDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("aprs"), t); });
+        connect(m_sstvDecoderApplet, &SstvDecoderApplet::bildGezeigt,
+                m_tciServer, &TciServer::meldeSstvBild);
+        connect(m_sstvDecoderApplet, &SstvDecoderApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("sstv"), t); });
     }
 #endif
 

@@ -49,6 +49,13 @@ public:
     void feedForTest(const float* stereo, int frames) { fuettere(stereo, frames); }
 #endif
 
+signals:
+    // Fuer die App ueber TCI (2026-12-13): je Rahmen eine Zeile wie in der
+    // Tabelle (Zeit, Quelle, Ziel, Pfad, Inhalt) und die Statuszeile.
+    void rahmenGezeigt(const QString& zeit, const QString& quelle, const QString& ziel,
+                       const QString& pfad, const QString& inhalt);
+    void statusGezeigt(const QString& status);
+
 protected:
     void showEvent(QShowEvent* e) override;
     void hideEvent(QHideEvent* e) override;
@@ -59,6 +66,8 @@ private:
     void fuettere(const float* stereo, int frames);
     void updateAudioTap();
     void aktualisiereStatus();
+    void setzeStatusText();
+    QString m_gemeldeterStatus;
     void zeigeRahmen(const Ax25Frame& f);
 
     QPointer<SliceModel> m_slice;

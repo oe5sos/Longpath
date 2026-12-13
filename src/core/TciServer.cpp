@@ -49,6 +49,8 @@
 #include "core/WsprDecoder.h"   // WsprSpot
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include <QBuffer>
+#include <QImage>
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/SotaClient.h"
@@ -2927,6 +2929,41 @@ void TciServer::meldeDekoderStatus(const QString& art, const QString& status)
         .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(status))));
 }
 
+void TciServer::meldeAprsRahmen(const QString& zeit, const QString& quelle,
+                                const QString& ziel, const QString& pfad,
+                                const QString& inhalt)
+{
+    const auto pk = [](const QString& s) {
+        return QString::fromLatin1(QUrl::toPercentEncoding(s));
+    };
+    const QString z = QStringLiteral("aprs_rahmen:%1,%2,%3,%4,%5;")
+        .arg(pk(zeit), pk(quelle), pk(ziel), pk(pfad), pk(inhalt));
+    m_aprsRahmen.append(z);
+    while (m_aprsRahmen.size() > kAprsVorrat) { m_aprsRahmen.removeFirst(); }
+    dekoderAnAbonnenten(z);
+}
+
+QString TciServer::sstvBildZeile(const QImage& bild, const QString& modus, bool komplett)
+{
+    QByteArray jpeg;
+    QBuffer puffer(&jpeg);
+    puffer.open(QIODevice::WriteOnly);
+    bild.save(&puffer, "JPEG", 85);
+    return QStringLiteral("sstv_bild:%1,%2,%3;")
+        .arg(QString::fromLatin1(QUrl::toPercentEncoding(modus)),
+             komplett ? QStringLiteral("1") : QStringLiteral("0"),
+             QString::fromLatin1(jpeg.toBase64()));
+}
+
+void TciServer::meldeSstvBild(const QImage& bild, const QString& modus, bool komplett)
+{
+    if (bild.isNull()) { return; }
+    const QString z = sstvBildZeile(bild, modus, komplett);
+    m_sstvBilder.append(z);
+    while (m_sstvBilder.size() > kSstvVorrat) { m_sstvBilder.removeFirst(); }
+    dekoderAnAbonnenten(z);
+}
+
 // ── Kiwi-Wasserfallstreifen fuer die App (2026-12-12) ────────────────────
 //
 //     kiwi_wf:1;   -> Liste (siehe unten), dann jede Zeile jedes Streifens
@@ -4779,15 +4816,28 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 const bool neu = an && !session->dekoderAbo;
                 session->dekoderAbo = an;
                 if (neu) {
-                    for (const QString& art : {QStringLiteral("cw"), QStringLiteral("rtty")}) {
-                        session->sendQueue.push(TciSendQueue::Priority::Control,
-                            QStringLiteral("dekoder_vorrat:%1,%2;").arg(art,
-                                QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderVorrat.value(art)))));
+                    // psk/aprs/sstv seit 2026-12-13 (aprs und sstv haben nur
+                    // eine Statuszeile, ihr Inhalt folgt als aprs_rahmen:/sstv_bild:).
+                    for (const QString& art : {QStringLiteral("cw"), QStringLiteral("rtty"),
+                                               QStringLiteral("psk"), QStringLiteral("aprs"),
+                                               QStringLiteral("sstv")}) {
+                        if (art == QStringLiteral("cw") || art == QStringLiteral("rtty")
+                            || m_dekoderVorrat.contains(art)) {
+                            session->sendQueue.push(TciSendQueue::Priority::Control,
+                                QStringLiteral("dekoder_vorrat:%1,%2;").arg(art,
+                                    QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderVorrat.value(art)))));
+                        }
                         if (m_dekoderStatus.contains(art)) {
                             session->sendQueue.push(TciSendQueue::Priority::Control,
                                 QStringLiteral("dekoder_status:%1,%2;").arg(art,
                                     QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderStatus.value(art)))));
                         }
+                    }
+                    for (const QString& z : std::as_const(m_aprsRahmen)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
+                    }
+                    for (const QString& z : std::as_const(m_sstvBilder)) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
                 }
                 return;

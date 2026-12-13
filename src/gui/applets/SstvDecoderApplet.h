@@ -52,6 +52,12 @@ public:
     void feedForTest(const float* stereo, int frames) { fuettere(stereo, frames); }
 #endif
 
+signals:
+    // Fuer die App ueber TCI (2026-12-13): jedes fertige Bild und die
+    // Statuszeile, wenn sie sich aendert.
+    void bildGezeigt(const QImage& bild, const QString& modus, bool komplett);
+    void statusGezeigt(const QString& status);
+
 protected:
     void showEvent(QShowEvent* e) override;
     void hideEvent(QHideEvent* e) override;
@@ -63,6 +69,8 @@ private:
     void fuettere(const float* stereo, int frames);
     void updateAudioTap();
     void aktualisiereStatus();
+    void setzeStatusText();
+    QString m_gemeldeterStatus;
     void zeigeBild();
     void speichere(const QImage& bild, const QString& modus, bool komplett);
 

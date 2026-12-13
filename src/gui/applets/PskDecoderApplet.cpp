@@ -57,6 +57,7 @@ PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
             c.removeSelectedText();
         }
         m_text->moveCursor(QTextCursor::End);
+        emit textGezeigt(t);
     });
 
     // Gespeichertes einlesen, dann erst verbinden (kein Rueckschreiben).
@@ -252,6 +253,16 @@ void PskDecoderApplet::pumpe()
 }
 
 void PskDecoderApplet::aktualisiereStatus()
+{
+    setzeStatusText();
+    // Fuer die App (2026-12-13): nur melden, wenn sich die Zeile aendert.
+    if (m_status && m_status->text() != m_gemeldeterStatus) {
+        m_gemeldeterStatus = m_status->text();
+        emit statusGezeigt(m_gemeldeterStatus);
+    }
+}
+
+void PskDecoderApplet::setzeStatusText()
 {
     if (!m_status) { return; }
     if (!m_slice) {

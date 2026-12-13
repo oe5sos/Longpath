@@ -64,6 +64,8 @@ class QWebSocket;
 class QTimer;
 class QDateTime;
 
+class QImage;
+
 namespace Longpath {
 
 struct Ft8Gehoert;
@@ -130,6 +132,16 @@ public:
     // Zeichen je Art gehen bei der Anmeldung als dekoder_vorrat: hinaus.
     void meldeDekoderText(const QString& art, const QString& text);
     void meldeDekoderStatus(const QString& art, const QString& status);
+    // PSK31 (art psk), APRS und SSTV fuer die App (2026-12-13). PSK-Text und
+    // alle Statuszeilen laufen ueber dekoder_text:/dekoder_status:, dazu:
+    //     aprs_rahmen:<zeit>,<quelle%>,<ziel%>,<pfad%>,<inhalt%>;
+    //     sstv_bild:<modus%>,<1 komplett|0>,<base64 JPEG>;
+    // Bei `dekoder:1;` gehen die letzten kAprsVorrat Rahmen und die letzten
+    // kSstvVorrat Bilder zuerst hinaus.
+    void meldeAprsRahmen(const QString& zeit, const QString& quelle, const QString& ziel,
+                         const QString& pfad, const QString& inhalt);
+    void meldeSstvBild(const QImage& bild, const QString& modus, bool komplett);
+    static QString sstvBildZeile(const QImage& bild, const QString& modus, bool komplett);
     // WSPR-Funde fuer die App (2026-12-13), wie ft8_fund: an Abonnenten von
     // `wspr_fund:1;`:
     //     wspr_fund:<fenster epoch s>,<snr>,<dt>,<freq mhz>,<drift>,<call%>,<loc%>,<dBm|->;
@@ -140,6 +152,8 @@ public:
     void meldeWsprStatus(const QString& text);
     static QString wsprFundZeile(const QDateTime& start, const WsprSpot& s);
     static constexpr int kDekoderVorrat = 2000;
+    static constexpr int kAprsVorrat = 100;
+    static constexpr int kSstvVorrat = 4;
     static QString ft8FundZeile(const Ft8Gehoert& g, bool anMich, bool neuesGrid);
     static bool ft8AnMich(const QString& nachricht);
     void appGridsNachlesen();
@@ -729,6 +743,8 @@ private:
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
     QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
+    QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
+    QStringList m_sstvBilder;   // juengste sstv_bild:-Zeilen, aelteste vorne
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne
     QStringList m_wsprFunde;  // juengste WSPR-Zeilen (wspr_fund/wspr_slot), aelteste vorne

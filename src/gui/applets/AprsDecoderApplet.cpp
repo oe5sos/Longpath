@@ -174,6 +174,16 @@ void AprsDecoderApplet::pumpe()
 
 void AprsDecoderApplet::aktualisiereStatus()
 {
+    setzeStatusText();
+    // Fuer die App (2026-12-13): nur melden, wenn sich die Zeile aendert.
+    if (m_status && m_status->text() != m_gemeldeterStatus) {
+        m_gemeldeterStatus = m_status->text();
+        emit statusGezeigt(m_gemeldeterStatus);
+    }
+}
+
+void AprsDecoderApplet::setzeStatusText()
+{
     if (!m_status) { return; }
     if (!m_slice) {
         m_status->setText(tr("No receiver"));
@@ -218,6 +228,7 @@ void AprsDecoderApplet::zeigeRahmen(const Ax25Frame& f)
     for (int i = 0; i < z.size(); ++i) {
         m_tabelle->setItem(0, i, new QTableWidgetItem(z[i]));
     }
+    emit rahmenGezeigt(z[0], z[1], z[2], z[3], z[4]);
 }
 
 } // namespace Longpath
