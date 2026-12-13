@@ -188,6 +188,8 @@ Knob addKnob(QFormLayout* form, const QString& name,
 
 } // namespace
 
+void lebendeZeile(QLabel* l);   // steht weiter unten
+
 StripWindow::StripWindow(RadioModel* radio, QWidget* parent)
     : QDialog(parent)
     , m_radio(radio)
