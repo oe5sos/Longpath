@@ -141,6 +141,7 @@ WindowTitleBar::WindowTitleBar(const QString& title, QWidget* parent)
     lay->addWidget(m_zoomBtn);
 
     auto* dock = new QPushButton(QStringLiteral("↙"), this);
+    m_dockBtn = dock;
     dock->setFixedSize(16, 16);
     dock->setToolTip(tr("Back into the column"));
     dock->setCursor(Qt::ArrowCursor);
@@ -170,6 +171,12 @@ WindowTitleBar::WindowTitleBar(const QString& title, QWidget* parent)
 void WindowTitleBar::setOptionsVisible(bool on)
 {
     if (m_optionsBtn) { m_optionsBtn->setVisible(on); }
+}
+
+void WindowTitleBar::setDockVisible(bool on)
+{
+    m_dockErlaubt = on;
+    if (m_dockBtn) { m_dockBtn->setVisible(on); }
 }
 
 void WindowTitleBar::setTitle(const QString& title)
@@ -318,7 +325,7 @@ void WindowTitleBar::toggleZoom()
 
 void WindowTitleBar::mouseDoubleClickEvent(QMouseEvent* ev)
 {
-    if (ev->button() == Qt::LeftButton) {
+    if (ev->button() == Qt::LeftButton && m_dockErlaubt) {
         emit dockRequested();
         ev->accept();
         return;
