@@ -1378,9 +1378,9 @@ void Ft8Applet::buildUI()
     m_cqVersucheSpin->setPrefix(tr("x"));
     m_cqVersucheSpin->setMinimumWidth(m_cqVersucheSpin->sizeHint().width());
     m_cqVersucheSpin->setToolTip(tr(
-        "How many periods a CQ call — or a call to one station — "
-        "repeats by itself.\nIt stops earlier when somebody answers, "
-        "or on Stop."));
+        "How many periods a CQ call repeats by itself.\n"
+        "A call to one station that does not answer stops after at most 5.\n"
+        "It stops earlier when somebody answers, or on Stop."));
     // Die Zahl gilt seit dem 2026-11-17 auch fuer den Anruf an EINE
     // Station (siehe `Ft8Ablauf::setzeAnrufWiederholungen`).
     m_ablauf.setzeAnrufWiederholungen(m_cqVersucheSpin->value());

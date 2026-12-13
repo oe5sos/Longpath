@@ -306,22 +306,32 @@ private slots:
         QVERIFY(!m.kennt(QStringLiteral("DL1ABC")));
     }
 
-    // Wer nie geantwortet hat, haelt den Platz nicht, solange jemand
-    // wartet. Ohne Wartende bleibt die Geduld aus „xN".
-    void stummerGibtDemWartendenPlatz()
+    // Wer nie geantwortet hat, ist nach fuenf Anrufen weg -- auch ohne
+    // Wartende und bei x30 (2026-12-13: „nach 5 sendeversuchen und ohne
+    // antwort bitte antwort löschen“); ein Wartender rueckt nach.
+    void stummerGibtNachFuenfAuf()
     {
         Ft8Mehrfach m = frisch(1);
         m.setzeAnrufWiederholungen(30);
         QVERIFY(m.nimmVonHand(QStringLiteral("LZ2HN"), -12));
-        for (int i = 0; i < 12; ++i) { m.fensterVerstrichen(); }
-        QVERIFY(m.kennt(QStringLiteral("LZ2HN")));          // niemand wartet
-
+        for (int i = 0; i < Ft8Ablauf::kMaxWiederholungen - 1; ++i) { m.fensterVerstrichen(); }
+        QVERIFY(m.kennt(QStringLiteral("LZ2HN")));
         QVERIFY(m.nimmAnrufer(QStringLiteral("KK4TCE"), -11));
         QCOMPARE(m.wartende(), 1);
         m.fensterVerstrichen();
         QVERIFY(!m.kennt(QStringLiteral("LZ2HN")));
         QCOMPARE(m.wartende(), 0);
         QVERIFY(m.kennt(QStringLiteral("KK4TCE")));
+    }
+
+    void stummerOhneWartendeAuchWeg()
+    {
+        Ft8Mehrfach m = frisch(1);
+        m.setzeAnrufWiederholungen(30);
+        QVERIFY(m.nimmVonHand(QStringLiteral("LZ2HN"), -12));
+        for (int i = 0; i < Ft8Ablauf::kMaxWiederholungen; ++i) { m.fensterVerstrichen(); }
+        m.raeumeAuf();
+        QVERIFY(!m.kennt(QStringLiteral("LZ2HN")));
     }
 
     void entferneAusDerSchlange()
