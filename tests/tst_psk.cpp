@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// tst_psk -- PSK31/PSK63-Empfang: Varicode und Dekoder.
+//
+// Der Pruefstand erzeugt das BPSK-Signal selbst (Text -> Varicode ->
+// differentielle Phase mit Cosinus-Huelle an den Umkehrungen) und gibt
+// es dem Dekoder. Gegenprobe: reines Rauschen darf keinen Text liefern.
+// Nichts wird gesendet, kein Funkgeraet noetig.
+//
+// Modification history (Longpath):
+//   2026-12-13 -- Angelegt von Ralph Martin Fischer (OE5SOS),
+//                 AI-assisted implementation via Anthropic Claude.
+
+#include <QtTest>
+
+#include <cmath>
+#include <random>
+
+#include "core/PskDecoder.h"
+#include "core/PskVaricode.h"
+#include "gui/applets/PskDecoderApplet.h"
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include "models/RadioModel.h"
+
+using namespace Longpath;
+
+namespace {
+
+QVector<float> modulate(const QString& text, double baud, double hz,
+                        double rauschen, unsigned seed = 7)
+{
+    const int rate = PskDecoder::kSampleRate;
+    const int sym = int(std::lround(rate / baud));
+    // Fuehrung aus Einsen (Leerlauf), dann der Text, dann Nachlauf.
+    QString bits = QString(160, QLatin1Char('0'))   // Nullen = dauernde Umkehr
+                 + PskVaricode::kodiere(text) + QString(160, QLatin1Char('0'));
+    QVector<float> out;
+    double phase = 0.0, w = 0.0;
+    int vorz = 1;
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    int vorzAlt = 1;
+    for (int b = 0; b < bits.size(); ++b) {
+        const bool umkehr = bits[b] == QLatin1Char('0');
+        vorzAlt = vorz;
+        if (umkehr) { vorz = -vorz; }
+        for (int i = 0; i < sym; ++i) {
+            double amp = 1.0;
+            if (umkehr) {
+                // Von der alten zur neuen Lage ueber einen Cosinus.
+                amp = std::cos(M_PI * i / sym);
+                amp = amp * vorzAlt;      // Anfang: alte Lage, Ende: neue
+            } else {
+                amp = vorz;
+            }
+            double s = amp * std::sin(phase);
+            phase += 2.0 * M_PI * hz / rate;
+            (void)w;
+            out.append(float(0.5 * s + rauschen * nd(rng)));
+        }
+    }
+    return out;
+}
+
+QString dekodiere(PskDecoder& d, const QVector<float>& in)
+{
+    QString text;
+    QObject::connect(&d, &PskDecoder::textDecoded,
+                     [&text](const QString& t) { text += t; });
+    for (int pos = 0; pos < in.size(); pos += 480) {
+        d.feed(in.constData() + pos, std::min<int>(480, in.size() - pos));
+    }
+    return text;
+}
+
+} // namespace
+
+class TstPsk : public QObject {
+    Q_OBJECT
+private slots:
+    void varicodeRundlauf()
+    {
+        for (int c = 0; c < 128; ++c) {
+            const QString b = PskVaricode::bits(char(c));
+            QVERIFY(!b.isEmpty());
+            QVERIFY(b.startsWith(QLatin1Char('1')) && b.endsWith(QLatin1Char('1')));
+            QVERIFY(!b.contains(QStringLiteral("00")));
+            quint32 v = 0;
+            for (QChar ch : b) { v = (v << 1) | quint32(ch == QLatin1Char('1')); }
+            QCOMPARE(PskVaricode::zeichen(v), c);
+        }
+        QCOMPARE(PskVaricode::bits('e'), QStringLiteral("11"));
+        QCOMPARE(PskVaricode::bits(' '), QStringLiteral("1"));
+    }
+
+    void psk31Sauber()
+    {
+        PskDecoder d;
+        d.setMode(PskDecoder::Mode::Psk31);
+        d.setCenterHz(1000.0);
+        const QString soll = QStringLiteral("CQ CQ DE OE5SOS PSE K");
+        const QString ist = dekodiere(d, modulate(soll, 31.25, 1000.0, 0.0));
+        QVERIFY2(ist.contains(soll), qPrintable(QStringLiteral("bekam: ") + ist));
+    }
+
+    void psk31MitRauschenUndVersatz()
+    {
+        PskDecoder d;
+        d.setMode(PskDecoder::Mode::Psk31);
+        d.setCenterHz(1000.0);
+        const QString soll = QStringLiteral("THE QUICK BROWN FOX 73");
+        // 5 Hz daneben: die Nachfuehrung muss es auffangen.
+        const QString ist = dekodiere(d, modulate(soll, 31.25, 1005.0, 0.15));
+        QVERIFY2(ist.contains(soll), qPrintable(QStringLiteral("bekam: ") + ist));
+    }
+
+    void psk31NurVersatz()
+    {
+        PskDecoder d;
+        d.setCenterHz(1000.0);
+        const QString soll = QStringLiteral("THE QUICK BROWN FOX 73");
+        const QString ist = dekodiere(d, modulate(soll, 31.25, 1005.0, 0.0));
+        QVERIFY2(ist.contains(soll), qPrintable(QStringLiteral("bekam: ") + ist));
+    }
+
+    void psk31NurRauschen()
+    {
+        PskDecoder d;
+        d.setCenterHz(1000.0);
+        const QString soll = QStringLiteral("THE QUICK BROWN FOX 73");
+        const QString ist = dekodiere(d, modulate(soll, 31.25, 1000.0, 0.15));
+        QVERIFY2(ist.contains(soll), qPrintable(QStringLiteral("bekam: ") + ist));
+    }
+
+    void psk63Sauber()
+    {
+        PskDecoder d;
+        d.setMode(PskDecoder::Mode::Psk63);
+        d.setCenterHz(1500.0);
+        const QString soll = QStringLiteral("Hello from Longpath 599");
+        const QString ist = dekodiere(d, modulate(soll, 62.5, 1500.0, 0.0));
+        QVERIFY2(ist.contains(soll), qPrintable(QStringLiteral("bekam: ") + ist));
+    }
+
+    // Das Fenster: Stereo-48-kHz-Ton hinein, Text im Feld.
+    void appletZeigtText()
+    {
+        RadioModel radio;
+        PskDecoderApplet a(&radio);
+        a.toneForTest()->setValue(1000);
+        const QString soll = QStringLiteral("CQ DE OE5SOS");
+        const QVector<float> m12 = modulate(soll, 31.25, 1000.0, 0.0);
+        // 12 kHz -> 48 kHz (Wiederholung genuegt fuer den Pruefstand;
+        // der Umtaster filtert) und Stereo.
+        QVector<float> st;
+        st.reserve(m12.size() * 8);
+        for (float x : m12) {
+            for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); }
+        }
+        a.feedForTest(st.constData(), int(st.size() / 2));
+        QVERIFY2(a.textForTest()->toPlainText().contains(soll),
+                 qPrintable(a.textForTest()->toPlainText()));
+    }
+
+    void gegenprobeRauschen()
+    {
+        PskDecoder d;
+        d.setMode(PskDecoder::Mode::Psk31);
+        d.setCenterHz(1000.0);
+        d.setSquelch(60);
+        // 30 s reines Rauschen.
+        const QVector<float> r = modulate(QString(), 31.25, 1000.0, 0.3)
+                                   .mid(0, 0);
+        QVector<float> n(PskDecoder::kSampleRate * 30);
+        std::mt19937 rng(99);
+        std::normal_distribution<float> nd(0.0f, 0.3f);
+        for (float& x : n) { x = nd(rng); }
+        const QString ist = dekodiere(d, n);
+        QVERIFY2(ist.size() <= 2, qPrintable(QStringLiteral("Phantomtext: ") + ist));
+    }
+};
+
+QTEST_MAIN(TstPsk)
+#include "tst_psk.moc"

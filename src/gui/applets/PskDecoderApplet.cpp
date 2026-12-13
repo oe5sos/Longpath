@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Longpath - PskDecoderApplet. Siehe PskDecoderApplet.h.
+
+#include "PskDecoderApplet.h"
+
+#include "core/AppSettings.h"
+#include "core/AudioEngine.h"
+#include "core/Mono12k.h"
+#include "core/PskDecoder.h"
+#include "core/audio/AudioTapRing.h"
+#include "gui/StyleConstants.h"
+#include "gui/widgets/FlowLayout.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+
+#include <QComboBox>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <vector>
+
+namespace Longpath {
+namespace {
+
+constexpr int kTapRingFloats  = 96000;
+constexpr int kPumpIntervalMs = 50;
+constexpr int kMaxZeichen     = 20000;   // der Textpuffer waechst nicht ohne Grenze
+
+constexpr auto kModusKey  = "Psk/Mode";
+constexpr auto kTonKey    = "Psk/ToneHz";
+constexpr auto kAfcKey    = "Psk/Afc";
+constexpr auto kSperreKey = "Psk/Squelch";
+
+} // namespace
+
+PskDecoderApplet::PskDecoderApplet(RadioModel* model, QWidget* parent)
+    : AppletWidget(model, parent)
+{
+    buildUI();
+
+    m_mono = std::make_unique<Mono12k>();
+    m_decoder = new PskDecoder(this);
+    connect(m_decoder, &PskDecoder::textDecoded, this, [this](const QString& t) {
+        m_text->moveCursor(QTextCursor::End);
+        m_text->insertPlainText(t);
+        if (m_text->document()->characterCount() > kMaxZeichen) {
+            QTextCursor c(m_text->document());
+            c.movePosition(QTextCursor::Start);
+            c.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor,
+                           m_text->document()->characterCount() - kMaxZeichen);
+            c.removeSelectedText();
+        }
+        m_text->moveCursor(QTextCursor::End);
+    });
+
+    // Gespeichertes einlesen, dann erst verbinden (kein Rueckschreiben).
+    auto& as = AppSettings::instance();
+    m_modus->setCurrentIndex(as.value(QString::fromLatin1(kModusKey), QStringLiteral("0")).toInt() == 1 ? 1 : 0);
+    m_ton->setValue(as.value(QString::fromLatin1(kTonKey), QStringLiteral("1000")).toInt());
+    m_afcKnopf->setChecked(as.value(QString::fromLatin1(kAfcKey), QStringLiteral("True")).toString() != QStringLiteral("False"));
+    m_sperre->setValue(as.value(QString::fromLatin1(kSperreKey), QStringLiteral("40")).toInt());
+    m_decoder->setMode(m_modus->currentIndex() == 1 ? PskDecoder::Mode::Psk63
+                                                    : PskDecoder::Mode::Psk31);
+    m_decoder->setCenterHz(m_ton->value());
+    m_decoder->setAfc(m_afcKnopf->isChecked());
+    m_decoder->setSquelch(m_sperre->value());
+
+    connect(m_modus, &QComboBox::currentIndexChanged, this, [this](int i) {
+        m_decoder->setMode(i == 1 ? PskDecoder::Mode::Psk63 : PskDecoder::Mode::Psk31);
+        speichere();
+    });
+    connect(m_ton, &QSpinBox::valueChanged, this, [this](int hz) {
+        m_decoder->setCenterHz(hz);
+        speichere();
+    });
+    connect(m_afcKnopf, &QPushButton::toggled, this, [this](bool an) {
+        m_decoder->setAfc(an);
+        m_decoder->setCenterHz(m_ton->value());   // Nachfuehrung zurueck auf die Mitte
+        speichere();
+    });
+    connect(m_sperre, &QSlider::valueChanged, this, [this](int v) {
+        m_decoder->setSquelch(v);
+        speichere();
+    });
+
+    initReceiverBinding();
+    connect(this, &AppletWidget::boundSliceChanged, this,
+            [this](SliceModel* s) { setSlice(s); });
+    if (m_model) {
+        connect(m_model, &RadioModel::sliceRemoved, this, [this](int index) {
+            if (m_slice && m_slice->sliceIndex() == index) { setSlice(nullptr); }
+        });
+    }
+
+    m_tapRing = std::make_unique<AudioTapRing>(kTapRingFloats);
+    m_pumpTimer = new QTimer(this);
+    m_pumpTimer->setInterval(kPumpIntervalMs);
+    connect(m_pumpTimer, &QTimer::timeout, this, [this]() { pumpe(); });
+
+    aktualisiereStatus();
+}
+
+PskDecoderApplet::~PskDecoderApplet()
+{
+    if (m_pumpTimer) { m_pumpTimer->stop(); }
+    if (m_model && m_model->audioEngine()) {
+        m_model->audioEngine()->setPskTap(nullptr, -1);
+    }
+}
+
+void PskDecoderApplet::buildUI()
+{
+    auto* root = new QVBoxLayout(this);
+
+    m_status = new QLabel(this);
+    m_status->setWordWrap(true);
+    m_status->setFont(Style::monoFont(font(), 11));
+    m_status->setStyleSheet(QStringLiteral("color: %1;").arg(Style::kTextSecondary));
+    m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_status->setMinimumWidth(120);
+    root->addWidget(m_status);
+
+    m_text = new QPlainTextEdit(this);
+    m_text->setReadOnly(true);
+    m_text->setFont(Style::monoFont(font(), 12));
+    m_text->setMinimumHeight(110);
+    m_text->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { background: %1; color: %2; border: 1px solid %3; }")
+        .arg(Style::kInsetBg, Style::kTextPrimary, Style::kInsetBorder));
+    root->addWidget(m_text, 1);
+
+    auto* knoepfe = new FlowLayout(nullptr, 6, 4);
+    m_modus = new QComboBox(this);
+    m_modus->addItem(QStringLiteral("PSK31"));
+    m_modus->addItem(QStringLiteral("PSK63"));
+    knoepfe->addWidget(m_modus);
+
+    m_ton = new QSpinBox(this);
+    m_ton->setRange(300, 3300);
+    m_ton->setSingleStep(10);
+    m_ton->setSuffix(QStringLiteral(" Hz"));
+    m_ton->setToolTip(tr("Audio tone of the signal to decode (centre of the trace)."));
+    knoepfe->addWidget(m_ton);
+
+    m_afcKnopf = blueToggle(QStringLiteral("AFC"), 50);
+    m_afcKnopf->setCheckable(true);
+    m_afcKnopf->setToolTip(tr(
+        "Follows a signal that is a few Hz off the chosen tone. Receive only."));
+    knoepfe->addWidget(m_afcKnopf);
+
+    auto* kasten = new QWidget(this);
+    auto* reihe = new QHBoxLayout(kasten);
+    reihe->setContentsMargins(0, 0, 0, 0);
+    reihe->setSpacing(4);
+    reihe->addWidget(new QLabel(tr("Squelch"), kasten));
+    m_sperre = new QSlider(Qt::Horizontal, kasten);
+    m_sperre->setRange(0, 100);
+    m_sperre->setToolTip(tr(
+        "Nothing is printed until a signal stands above the noise. 0 turns it off."));
+    reihe->addWidget(m_sperre, 1);
+    kasten->setMinimumWidth(150);
+    knoepfe->addWidget(kasten);
+
+    m_leerKnopf = styledButton(tr("Clear"), 56);
+    connect(m_leerKnopf, &QPushButton::clicked, this, [this]() { m_text->clear(); });
+    knoepfe->addWidget(m_leerKnopf);
+    root->addLayout(knoepfe);
+}
+
+void PskDecoderApplet::speichere()
+{
+    auto& as = AppSettings::instance();
+    as.setValue(QString::fromLatin1(kModusKey), QString::number(m_modus->currentIndex()));
+    as.setValue(QString::fromLatin1(kTonKey), QString::number(m_ton->value()));
+    as.setValue(QString::fromLatin1(kAfcKey),
+                m_afcKnopf->isChecked() ? QStringLiteral("True") : QStringLiteral("False"));
+    as.setValue(QString::fromLatin1(kSperreKey), QString::number(m_sperre->value()));
+}
+
+void PskDecoderApplet::syncFromModel()
+{
+    setSlice(boundSlice());
+}
+
+void PskDecoderApplet::setSlice(SliceModel* slice)
+{
+    if (m_slice == slice) { return; }
+    m_slice = slice;
+    if (m_decoder) { m_decoder->reset(); }
+    if (m_mono) { m_mono->reset(); }
+    updateAudioTap();
+    aktualisiereStatus();
+}
+
+void PskDecoderApplet::showEvent(QShowEvent* e)
+{
+    AppletWidget::showEvent(e);
+    m_aktiv = true;
+    updateAudioTap();
+}
+
+void PskDecoderApplet::hideEvent(QHideEvent* e)
+{
+    AppletWidget::hideEvent(e);
+    m_aktiv = false;
+    updateAudioTap();
+}
+
+// Zugehoert wird nur, solange das Fenster zu sehen ist.
+void PskDecoderApplet::updateAudioTap()
+{
+    const bool laufen = m_aktiv && m_slice;
+    if (m_model && m_model->audioEngine() && m_tapRing) {
+        if (laufen) {
+            m_model->audioEngine()->setPskTap(m_tapRing.get(), m_slice->sliceIndex());
+        } else {
+            m_model->audioEngine()->setPskTap(nullptr, -1);
+        }
+    }
+    if (m_pumpTimer) {
+        if (laufen) {
+            if (!m_pumpTimer->isActive()) { m_pumpTimer->start(); }
+        } else {
+            m_pumpTimer->stop();
+        }
+    }
+}
+
+void PskDecoderApplet::fuettere(const float* stereo, int frames)
+{
+    if (!m_mono || !m_decoder) { return; }
+    const QVector<float> mono = m_mono->process(stereo, frames);
+    if (!mono.isEmpty()) { m_decoder->feed(mono.constData(), int(mono.size())); }
+}
+
+void PskDecoderApplet::pumpe()
+{
+    if (!m_tapRing) { return; }
+    static thread_local std::vector<float> scratch;
+    if (static_cast<int>(scratch.size()) < kTapRingFloats) {
+        scratch.resize(kTapRingFloats);
+    }
+    const int got = m_tapRing->read(scratch.data(), kTapRingFloats);
+    if (got >= 2) { fuettere(scratch.data(), got / 2); }
+    aktualisiereStatus();
+}
+
+void PskDecoderApplet::aktualisiereStatus()
+{
+    if (!m_status) { return; }
+    if (!m_slice) {
+        m_status->setText(tr("No receiver"));
+        return;
+    }
+    const DSPMode m = m_slice->dspMode();
+    if (m != DSPMode::DIGU && m != DSPMode::USB) {
+        m_status->setText(tr("Set the mode to DIGU (or USB) to decode PSK"));
+        return;
+    }
+    if (m_decoder && m_decoder->locked()) {
+        m_status->setText(tr("Signal at %1 Hz").arg(int(std::lround(m_decoder->trackedHz()))));
+    } else {
+        m_status->setText(tr("Listening …"));
+    }
+}
+
+} // namespace Longpath

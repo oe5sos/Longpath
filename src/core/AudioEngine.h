@@ -254,6 +254,9 @@ public:
     // Der Abgriff fuer den WSPR-Empfaenger (2026-12-13).
     std::atomic<AudioTapRing*> m_wsprTap{nullptr};
     std::atomic<int>           m_wsprTapSlice{-1};
+    // Der Abgriff fuer den PSK-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_pskTap{nullptr};
+    std::atomic<int>           m_pskTapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -583,6 +586,8 @@ public:
     /// WSPR liest in Fenstern von zwei Minuten und soll neben FT8, CW
     /// und RTTY laufen koennen.
     void setWsprTap(AudioTapRing* ring, int sliceId);
+    /// Der PSK31/PSK63-Empfaenger (PskDecoderApplet, 2026-12-13), eigener Ring.
+    void setPskTap(AudioTapRing* ring, int sliceId);
 
     /// ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
     ///
@@ -1373,6 +1378,7 @@ private:
     std::atomic<unsigned> m_ft8TapBusy{0};
     std::atomic<unsigned> m_bakenTapBusy{0};
     std::atomic<unsigned> m_wsprTapBusy{0};
+    std::atomic<unsigned> m_pskTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die
     // Platznummer steht im Kennungsfeld, damit derselbe Schreiber
