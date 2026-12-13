@@ -26,6 +26,7 @@
 #include "TciServer.h"
 #include "QsoConfirmation.h"
 #include "core/ZeroBeatService.h"
+#include "core/AudioChain.h"
 #include "core/TransverterSetup.h"
 #include "TciClientSession.h"
 #include "TciProtocol.h"
@@ -4801,6 +4802,31 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("log_qrz_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(ruf), TciFeld::sicher(zeile, 160),
                              TciFeld::sicher(loc, 10), foto));
+                return;
+            }
+        }
+
+        // ── Audio Chain fuer die App (2026-12-13) ───────────────────────────
+        //
+        //     audio_chain:;  -> audio_chain_ist:<lage>,<mic>,<eq>,<lvlr>,<cfc>,<comp>,<alc>;
+        //
+        // lage: 0 kein eigener Sendekanal (Flex), 1 Ruhe, 2 sendet. Je Stufe
+        // dB mit einer Stelle, „off“ (Stufe aus) oder leer. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("audio_chain:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const AudioChainStand st = AudioChainStand::lies(m_model.data());
+                QStringList f;
+                f << QString::number(st.lage == AudioChainStand::Lage::KeinKanal ? 0
+                                     : st.lage == AudioChainStand::Lage::Ruhe ? 1 : 2);
+                for (int i = 0; i < AudioChainStand::kStufen; ++i) {
+                    const double v = st.db[size_t(i)];
+                    f << (st.aus[size_t(i)] ? QStringLiteral("off")
+                          : std::isfinite(v) ? QString::number(v, 'f', 1) : QString());
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("audio_chain_ist:") + f.join(QLatin1Char(',')) + QLatin1Char(';'));
                 return;
             }
         }

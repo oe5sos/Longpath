@@ -263,6 +263,7 @@ warren@wpratt.com
 #include <optional>
 
 #include "MainWindow.h"
+#include "gui/AudioChainFenster.h"
 #include "gui/MacVollflaeche.h"
 #include "gui/DxccSpotColours.h"
 #include "gui/ScopedChildWidget.h"
@@ -14400,6 +14401,25 @@ void MainWindow::buildMenuBar()
             "map which ones you hear, and how well."));
         connect(bakenAction, &QAction::triggered,
                 this, &MainWindow::openBakenFenster);
+    }
+
+    // Audio Chain (2026-12-13): Spitzenpegel nach jeder Sendestufe, nur lesen.
+    {
+        QAction* chainAction = toolsMenu->addAction(QStringLiteral("Audio &Chain..."));
+        chainAction->setObjectName(QStringLiteral("actAudioChain"));
+        chainAction->setToolTip(QStringLiteral(
+            "Peak level after each transmit stage (microphone, EQ, leveler, CFC, "
+            "compressor, ALC). Read only."));
+        connect(chainAction, &QAction::triggered, this, [this]() {
+            auto* f = findChild<AudioChainFenster*>(QStringLiteral("AudioChainFenster"));
+            if (f == nullptr) {
+                f = new AudioChainFenster(m_radioModel, this);
+                f->setAttribute(Qt::WA_DeleteOnClose);
+            }
+            f->show();
+            f->raise();
+            f->activateWindow();
+        });
     }
 
     // The channel strip. Next to the voice check because they are two

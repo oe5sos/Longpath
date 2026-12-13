@@ -571,6 +571,8 @@ set(CORE_SOURCES
     src/core/ZeroBeatService.cpp
     # 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle, NereusSDR PR #846)
     src/core/PstRotatorListener.cpp
+    # 2026-12-13: Audio Chain (Spitzenpegel je Sendestufe, nur lesen)
+    src/core/AudioChain.cpp
     src/core/Ax25Aprs.cpp
     src/core/AprsDecoder.cpp
     src/core/SstvDecoder.cpp
@@ -1030,6 +1032,8 @@ set(GUI_SOURCES
     src/gui/AntennaWindow.cpp
     src/gui/BakenFenster.h
     src/gui/BakenFenster.cpp
+    src/gui/AudioChainFenster.h
+    src/gui/AudioChainFenster.cpp
     src/gui/widgets/BakenAnzeige.h
     src/gui/widgets/BakenAnzeige.cpp
     src/gui/widgets/TxSpectrumWidget.h
