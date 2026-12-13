@@ -4609,6 +4609,24 @@ float StripWindow::wegDb(const StripChain& c, StripChain::Stage s) const
     }
 }
 
+float StripWindow::ruhigeStimme(float zuletzt)
+{
+    if (zuletzt <= -119.0f) {          // nichts gehoert, neues Mikrofon
+        m_stimmenZahl = 0;
+        m_stimmeZuletzt = -120.0f;
+        return zuletzt;
+    }
+    if (zuletzt != m_stimmeZuletzt) {
+        m_stimmeZuletzt = zuletzt;
+        m_stimmen[size_t(m_stimmenZahl) % m_stimmen.size()] = zuletzt;
+        ++m_stimmenZahl;
+    }
+    std::array<float, 5> s = m_stimmen;
+    const int n = std::min(m_stimmenZahl, int(s.size()));
+    std::sort(s.begin(), s.begin() + n);
+    return s[size_t(n / 2)];
+}
+
 void StripWindow::zeigeRichtwerte()
 {
     using namespace StripRichtwerte;
@@ -4633,7 +4651,8 @@ void StripWindow::zeigeRichtwerte()
 
     Messung m;
     if (c->speechPeakDb() > -119.0f) {
-        m.stimmeDbFs = c->speechPeakDb() + c->effectiveInputGainDb();
+        m.stimmeDbFs = ruhigeStimme(c->speechPeakDb())
+                       + c->effectiveInputGainDb();
     }
 
     const auto zeilenFuer = [&](Stage s) {
@@ -4892,7 +4911,8 @@ void StripWindow::refreshMeters()
         // abgeschaltetem Messwerk den letzten Zeigerstand behaelt,
         // ist schlimmer als keines.
         const bool laeuft = c->isEnabled();
-        const double roh = laeuft ? double(c->speechPeakDb()) : -120.0;
+        const double roh =
+            laeuft ? double(ruhigeStimme(c->speechPeakDb())) : -120.0;
         if (!laeuft) {
             // ── Aber der Mithörer misst weiter ──────────────────
             //

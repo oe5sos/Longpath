@@ -239,6 +239,12 @@ private:
     void reloadControls();
     void nimmVariante(int kind, const VoiceAnalysis& a);
     void zeigeRichtwerte();
+    float ruhigeStimme(float zuletzt);
+    // Die letzten fuenf gehoerten Sprachspitzen; die Anzeige nimmt den
+    // mittleren Wert, ein einzelnes lautes Stueck bewegt sie nicht.
+    std::array<float, 5> m_stimmen{};
+    int   m_stimmenZahl{0};
+    float m_stimmeZuletzt{-120.0f};
     float wegDb(const StripChain& c, StripChain::Stage s) const;
     QLabel* m_richtwerte{nullptr};
     // Die groesste Absenkung der letzten drei Sekunden, je Stufe.

@@ -68,7 +68,7 @@ QVector<Zeile> pruefe(const StripChain& c, StripChain::Stage s,
 
     switch (s) {
     case Stage::Denoise:
-        dazu(out, "Amount", c.nr().amount() * 100.0f, 20.0f, 60.0f, "%",
+        dazu(out, "Amount", c.nr().amount() * 100.0f, 30.0f, 80.0f, "%",
              "Turn Amount up if room noise is audible.",
              "Turn Amount down — the voice sounds hollow.");
         break;
