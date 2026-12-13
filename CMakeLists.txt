@@ -573,6 +573,7 @@ set(CORE_SOURCES
     src/core/PstRotatorListener.cpp
     # 2026-12-13: Audio Chain (Spitzenpegel je Sendestufe, nur lesen)
     src/core/AudioChain.cpp
+    src/core/TxAudioCheck.cpp
     src/core/Ax25Aprs.cpp
     src/core/AprsDecoder.cpp
     src/core/SstvDecoder.cpp

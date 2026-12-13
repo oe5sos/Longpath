@@ -322,6 +322,7 @@ warren@wpratt.com
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "core/ZeroBeatService.h"
+#include "core/TxAudioCheck.h"
 #include "core/PstRotatorListener.h"
 #include "core/cw/CwTastung.h"
 #include "models/FlexCwTastziel.h"
@@ -984,6 +985,7 @@ RadioModel::RadioModel(QObject* parent)
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
     m_zeroBeat = std::make_unique<ZeroBeatService>(this);
+    m_txAudioCheck = std::make_unique<TxAudioCheck>(this);
     m_pstRotator = std::make_unique<PstRotatorListener>([this]() { return rotor(); });
     m_pstRotator->loadSettings();
 
@@ -2808,6 +2810,9 @@ RadioModel::~RadioModel()
     // Zero beat vor der Tonmaschine weg: er nimmt beim Zerstoeren
     // seinen Abgriff zurueck.
     m_zeroBeat.reset();
+    // TX Audio Check gibt Sperre und Pumpe frei, solange Kanal und
+    // MoxController noch stehen.
+    m_txAudioCheck.reset();
     m_pstRotator.reset();
     teardownConnection();
     qDeleteAll(m_slices);

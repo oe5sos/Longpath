@@ -9,6 +9,7 @@
 
 #include "core/AudioChain.h"
 
+#include "core/TxAudioCheck.h"
 #include "core/TxChannel.h"
 #include "models/RadioModel.h"
 
@@ -23,13 +24,13 @@ QStringList AudioChainStand::namen()
             QStringLiteral("CFC"), QStringLiteral("Compressor"), QStringLiteral("ALC")};
 }
 
-AudioChainStand AudioChainStand::lies(const TxChannel* tx, bool sendet)
+AudioChainStand AudioChainStand::lies(const TxChannel* tx, bool sendet, bool check)
 {
     AudioChainStand s;
     s.db.fill(std::numeric_limits<double>::quiet_NaN());
     if (tx == nullptr) { return s; }
-    s.lage = sendet ? Lage::Sendet : Lage::Ruhe;
-    if (!sendet) { return s; }
+    s.lage = sendet ? Lage::Sendet : check ? Lage::Check : Lage::Ruhe;
+    if (s.lage == Lage::Ruhe) { return s; }
     const std::array<float, kStufen> w{tx->getTxMicMeter(), tx->getEqMeter(),
                                        tx->getLvlrMeter(), tx->getCfcMeter(),
                                        tx->getCompMeter(), tx->getAlcMeter()};
@@ -48,7 +49,8 @@ AudioChainStand AudioChainStand::lies(RadioModel* model)
     if (model == nullptr) { return lies(static_cast<const TxChannel*>(nullptr), false); }
     // Die Flex rechnet die Sendekette im Geraet; ihre Stufen sieht Longpath nicht.
     if (model->istFlexVerbunden()) { return lies(static_cast<const TxChannel*>(nullptr), false); }
-    return lies(model->txChannel(), model->mox());
+    const bool check = model->txAudioCheck() && model->txAudioCheck()->laeuft();
+    return lies(model->txChannel(), model->mox(), check);
 }
 
 QString AudioChainStand::text(int stufe) const
@@ -56,7 +58,8 @@ QString AudioChainStand::text(int stufe) const
     switch (lage) {
     case Lage::KeinKanal: return QStringLiteral("Not available on this radio");
     case Lage::Ruhe:      return QStringLiteral("Idle");
-    case Lage::Sendet:    break;
+    case Lage::Sendet:
+    case Lage::Check:     break;
     }
     if (aus[size_t(stufe)]) { return QStringLiteral("Bypassed"); }
     const double v = db[size_t(stufe)];

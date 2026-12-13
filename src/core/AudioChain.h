@@ -31,7 +31,8 @@ struct AudioChainStand {
     static constexpr int kStufen = 6;
     // Wie es um die Messung steht: keine (kein eigener TX-Kanal, z. B. Flex),
     // nicht gesendet (Ruhe), oder gesendet mit Werten.
-    enum class Lage { KeinKanal, Ruhe, Sendet };
+    // Check: TX Audio Check laeuft (Sendekette ohne Senden).
+    enum class Lage { KeinKanal, Ruhe, Sendet, Check };
     Lage lage{Lage::KeinKanal};
     // dB je Stufe; std::nan = aus (WDSP meldet -400) oder unbekannt.
     std::array<double, kStufen> db{};
@@ -39,7 +40,7 @@ struct AudioChainStand {
 
     static QStringList namen();
     // Aus einem Kanal (oder nullptr); `sendet` ob gerade gesendet wird.
-    static AudioChainStand lies(const TxChannel* tx, bool sendet);
+    static AudioChainStand lies(const TxChannel* tx, bool sendet, bool check = false);
     static AudioChainStand lies(RadioModel* model);
     // Text einer Zeile wie im Fenster: „-12.3 dBFS", „-0.4 dBFS  OVER",
     // „Bypassed", „Idle", „—".

@@ -10,10 +10,13 @@
 #include "gui/AudioChainFenster.h"
 
 #include "core/AudioChain.h"
+#include "core/TxAudioCheck.h"
 #include "gui/StyleConstants.h"
 #include "models/RadioModel.h"
 
 #include <QFormLayout>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QLabel>
 #include <QVBoxLayout>
 
@@ -41,14 +44,58 @@ AudioChainFenster::AudioChainFenster(RadioModel* model, QWidget* parent)
     }
     col->addLayout(form);
     auto* hinweis = new QLabel(QStringLiteral(
-        "Read only. Values appear while transmitting; a stage that is off shows Bypassed."), this);
+        "Read only. Values appear while transmitting or during the TX Audio Check; a stage that is off shows Bypassed."), this);
     hinweis->setWordWrap(true);
     hinweis->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 11px; }")
                                .arg(QString::fromLatin1(Style::kTextSecondary)));
     col->addWidget(hinweis);
+
+    // TX Audio Check (2026-12-13): Sendekette ohne Senden, Senden gesperrt.
+    auto* zeile = new QHBoxLayout;
+    m_check = new QPushButton(QStringLiteral("Start TX Audio Check"), this);
+    m_check->setObjectName(QStringLiteral("btnTxAudioCheck"));
+    m_check->setCheckable(true);
+    m_check->setToolTip(QStringLiteral(
+        "Runs your microphone through the transmit chain without going on air, "
+        "so the levels above move while you speak. Transmitting is blocked "
+        "while it runs; it stops by itself after two minutes."));
+    zeile->addWidget(m_check);
+    m_checkGrund = new QLabel(this);
+    m_checkGrund->setWordWrap(true);
+    m_checkGrund->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 11px; }")
+                                    .arg(QString::fromLatin1(Style::kAmberText)));
+    zeile->addWidget(m_checkGrund, 1);
+    col->addLayout(zeile);
+    connect(m_check, &QPushButton::clicked, this, [this](bool an) {
+        TxAudioCheck* c = m_model ? m_model->txAudioCheck() : nullptr;
+        if (c == nullptr) { m_check->setChecked(false); return; }
+        if (an) {
+            const QString grund = c->starten();
+            m_checkGrund->setText(grund.isEmpty() ? QString() : QStringLiteral("Cannot start: ") + grund);
+        } else {
+            c->beenden();
+            m_checkGrund->clear();
+        }
+        checkKnopf();
+    });
+    if (m_model && m_model->txAudioCheck()) {
+        connect(m_model->txAudioCheck(), &TxAudioCheck::laeuftGeaendert, this,
+                [this](bool) { checkKnopf(); });
+    }
+    checkKnopf();
+
     m_takt.setInterval(200);
     connect(&m_takt, &QTimer::timeout, this, &AudioChainFenster::auffrischen);
     auffrischen();
+}
+
+void AudioChainFenster::checkKnopf()
+{
+    const bool laeuft = m_model && m_model->txAudioCheck() && m_model->txAudioCheck()->laeuft();
+    m_check->setChecked(laeuft);
+    m_check->setText(laeuft ? QStringLiteral("Stop TX Audio Check")
+                            : QStringLiteral("Start TX Audio Check"));
+    m_check->setEnabled(m_model && m_model->txAudioCheck());
 }
 
 void AudioChainFenster::auffrischen()
@@ -57,7 +104,8 @@ void AudioChainFenster::auffrischen()
     for (int i = 0; i < m_werte.size(); ++i) {
         m_werte[i]->setText(s.text(i));
         const double v = s.db[size_t(i)];
-        const bool ueber = s.lage == AudioChainStand::Lage::Sendet && std::isfinite(v) && v >= 0.0;
+        const bool ueber = (s.lage == AudioChainStand::Lage::Sendet || s.lage == AudioChainStand::Lage::Check)
+                           && std::isfinite(v) && v >= 0.0;
         m_werte[i]->setStyleSheet(ueber
             ? QStringLiteral("QLabel { color: %1; }").arg(QString::fromLatin1(Style::kAmberText))
             : QString());
@@ -81,6 +129,8 @@ void AudioChainFenster::showEvent(QShowEvent* e)
 void AudioChainFenster::hideEvent(QHideEvent* e)
 {
     m_takt.stop();
+    // Der Check gehoert zu diesem Fenster: zu heisst aus.
+    if (m_model && m_model->txAudioCheck()) { m_model->txAudioCheck()->beenden(); }
     QDialog::hideEvent(e);
 }
 

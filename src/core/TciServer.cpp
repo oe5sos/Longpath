@@ -27,6 +27,7 @@
 #include "QsoConfirmation.h"
 #include "core/ZeroBeatService.h"
 #include "core/AudioChain.h"
+#include "core/TxAudioCheck.h"
 #include "core/TransverterSetup.h"
 #include "TciClientSession.h"
 #include "TciProtocol.h"
@@ -4806,11 +4807,36 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── TX Audio Check fuer die App (2026-12-13) ────────────────────────
+        //
+        //     tx_audio_check:1;  /  tx_audio_check:0;
+        //  -> tx_audio_check_ist:<0|1>,<grund%>;   (grund leer = in Ordnung)
+        //
+        // Sendet nie: laeuft die Sendekette ohne Senden und sperrt jedes Tasten.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("tx_audio_check:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                TxAudioCheck* c = m_model ? m_model->txAudioCheck() : nullptr;
+                QString grund;
+                const bool an = t.mid(15).startsWith(QLatin1Char('1'));
+                if (c == nullptr) { grund = QStringLiteral("no transmit channel"); }
+                else if (an) { grund = c->starten(); }
+                else { c->beenden(); }
+                const bool laeuft = c && c->laeuft();
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("tx_audio_check_ist:%1,%2;").arg(laeuft ? 1 : 0)
+                        .arg(QString::fromLatin1(QUrl::toPercentEncoding(grund))));
+                return;
+            }
+        }
+
         // ── Audio Chain fuer die App (2026-12-13) ───────────────────────────
         //
         //     audio_chain:;  -> audio_chain_ist:<lage>,<mic>,<eq>,<lvlr>,<cfc>,<comp>,<alc>;
         //
-        // lage: 0 kein eigener Sendekanal (Flex), 1 Ruhe, 2 sendet. Je Stufe
+        // lage: 0 kein eigener Sendekanal (Flex), 1 Ruhe, 2 sendet, 3 TX Audio
+        // Check laeuft. Je Stufe
         // dB mit einer Stelle, „off“ (Stufe aus) oder leer. Nur lesen.
         {
             const QString t = trimmed;
@@ -4819,7 +4845,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 const AudioChainStand st = AudioChainStand::lies(m_model.data());
                 QStringList f;
                 f << QString::number(st.lage == AudioChainStand::Lage::KeinKanal ? 0
-                                     : st.lage == AudioChainStand::Lage::Ruhe ? 1 : 2);
+                                     : st.lage == AudioChainStand::Lage::Ruhe ? 1
+                                     : st.lage == AudioChainStand::Lage::Sendet ? 2 : 3);
                 for (int i = 0; i < AudioChainStand::kStufen; ++i) {
                     const double v = st.db[size_t(i)];
                     f << (st.aus[size_t(i)] ? QStringLiteral("off")

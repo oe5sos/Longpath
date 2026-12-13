@@ -17,6 +17,7 @@
 #include <QTimer>
 
 class QLabel;
+class QPushButton;
 
 namespace Longpath {
 
@@ -28,6 +29,7 @@ public:
     explicit AudioChainFenster(RadioModel* model, QWidget* parent = nullptr);
     // Pruefstand: die Zeilen, wie sie gerade stehen.
     QStringList zeilenForTest() const;
+    QPushButton* checkKnopfForTest() const { return m_check; }
     void auffrischen();
 
 protected:
@@ -38,6 +40,9 @@ private:
     QPointer<RadioModel> m_model;
     QList<QLabel*> m_werte;
     QLabel* m_kopf{nullptr};
+    QPushButton* m_check{nullptr};
+    QLabel* m_checkGrund{nullptr};
+    void checkKnopf();
     QTimer m_takt;
 };
 
