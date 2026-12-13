@@ -8200,6 +8200,15 @@ bool RadioModel::istFlexVerbunden() const
     return m_flexConnection != nullptr && m_flexConnection->isConnected();
 }
 
+std::optional<double> RadioModel::flexTxPegel(const QString& name) const
+{
+    if (!istFlexVerbunden()) { return std::nullopt; }
+    const auto it = m_flexTxPegel.constFind(name);
+    if (it == m_flexTxPegel.constEnd()) { return std::nullopt; }
+    if (QDateTime::currentMSecsSinceEpoch() - it->second > 1500) { return std::nullopt; }
+    return it->first;
+}
+
 bool RadioModel::setzeFlexSendescheibe(const QString& sliceId)
 {
     if (!m_flexConnection || !m_flexConnection->isConnected()) { return false; }
@@ -9954,6 +9963,24 @@ void RadioModel::startFlexStreams()
                     m_radioStatus.setPaTemperature(*grad);
                 }
                 break;
+            }
+
+            // ── Sendepegel fuer Audio Chain (2026-12-13) ─────────────
+            //
+            // MICPEAK/COMPPEAK (src=COD-) und ALC liegen im selben
+            // Strom und standen bisher nur in der Protokollzeile. Tools >
+            // Audio Chain zeigt sie an der Flex, wie es an den eigenen
+            // Geraeten die WDSP-Messer zeigt. NICHT HWALC: das ist die
+            // ALC-Buchse fuer eine Endstufe und steht ohne eine immer auf
+            // 0,000 (am 2026-12-13 als falsches „OVER“ gesehen).
+            for (const auto& s : w) {
+                const auto def = m_flexMesswertNamen.value(s.index);
+                if (def.first != QLatin1String("MICPEAK")
+                    && def.first != QLatin1String("COMPPEAK")
+                    && def.first != QLatin1String("ALC")) { continue; }
+                if (const auto v = FlexVita::meterScaled(s.raw, def.second)) {
+                    m_flexTxPegel.insert(def.first, qMakePair(*v, jetzt));
+                }
             }
 
             // Hoechstens alle fuenf Sekunden eine Zeile: die Maschine

@@ -4833,7 +4833,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
 
         // ── Audio Chain fuer die App (2026-12-13) ───────────────────────────
         //
-        //     audio_chain:;  -> audio_chain_ist:<lage>,<mic>,<eq>,<lvlr>,<cfc>,<comp>,<alc>;
+        //     audio_chain:;  -> audio_chain_ist:<lage>,<mic>,<eq>,<lvlr>,<cfc>,<comp>,<alc>,<flex>;
         //
         // lage: 0 kein eigener Sendekanal (Flex), 1 Ruhe, 2 sendet, 3 TX Audio
         // Check laeuft. Je Stufe
@@ -4852,6 +4852,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     f << (st.aus[size_t(i)] ? QStringLiteral("off")
                           : std::isfinite(v) ? QString::number(v, 'f', 1) : QString());
                 }
+                f << (st.flex ? QStringLiteral("flex") : QString());   // 8. Feld (2026-12-13)
                 session->sendQueue.push(TciSendQueue::Priority::Control,
                     QStringLiteral("audio_chain_ist:") + f.join(QLatin1Char(',')) + QLatin1Char(';'));
                 return;

@@ -526,6 +526,7 @@ set(CORE_SOURCES
     src/core/antenna/RadioSweep.cpp
     src/core/AppSettings.cpp
     src/gui/FensterKnoepfe.cpp
+    src/gui/LongpathRahmen.cpp
     src/core/Sprache.cpp
     src/core/SpracheTabelle.cpp
     src/core/CrashReportDigest.cpp

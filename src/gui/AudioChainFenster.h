@@ -11,7 +11,7 @@
 //                KI-gestuetzt ueber Anthropic Claude (Claude Code).
 // =================================================================
 
-#include <QDialog>
+#include <QWidget>
 #include <QList>
 #include <QPointer>
 #include <QTimer>
@@ -23,10 +23,14 @@ namespace Longpath {
 
 class RadioModel;
 
-class AudioChainFenster : public QDialog {
+// Inhalt, kein eigenes Fenster (2026-12-13, Betreiber: „alle fenster sollten
+// das gleiche design haben“): MainWindow setzt ihn in ein ToolWindow --
+// Titelleiste, Schloss, Anfasser und Glasplatte wie alle schwebenden Fenster.
+class AudioChainFenster : public QWidget {
     Q_OBJECT
 public:
     explicit AudioChainFenster(RadioModel* model, QWidget* parent = nullptr);
+    ~AudioChainFenster() override;
     // Pruefstand: die Zeilen, wie sie gerade stehen.
     QStringList zeilenForTest() const;
     QPushButton* checkKnopfForTest() const { return m_check; }

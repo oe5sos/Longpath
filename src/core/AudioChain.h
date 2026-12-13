@@ -21,6 +21,7 @@
 #include <QStringList>
 
 #include <array>
+#include <optional>
 
 namespace Longpath {
 
@@ -42,9 +43,19 @@ struct AudioChainStand {
     // Aus einem Kanal (oder nullptr); `sendet` ob gerade gesendet wird.
     static AudioChainStand lies(const TxChannel* tx, bool sendet, bool check = false);
     static AudioChainStand lies(RadioModel* model);
+    // Flex (2026-12-13): die Maschine misst selbst und meldet Mikrofon-Spitze
+    // (MICPEAK, dBFS), Kompression (COMPPEAK, dB Absenkung, positiv) und ALC
+    // (ALC, dBFS); EQ, Leveler und CFC kennt sie so nicht.
+    // nullopt = nicht gemeldet.
+    static AudioChainStand ausFlex(bool sendet, std::optional<double> mic,
+                                   std::optional<double> comp, std::optional<double> alc);
+    bool flex{false};
     // Text einer Zeile wie im Fenster: „-12.3 dBFS", „-0.4 dBFS  OVER",
     // „Bypassed", „Idle", „—".
     QString text(int stufe) const;
+    // Ueber Vollaussteuerung (fuer die Farbe). An der Flex ist die
+    // Compressor-Zeile eine Kompressionsstaerke, kein Pegel: nie „ueber“.
+    bool ueber(int stufe) const;
 };
 
 } // namespace Longpath

@@ -1130,6 +1130,8 @@ longpath_add_test(tst_pst_rotator_listener)
 longpath_add_test(tst_audio_chain)
 # 2026-12-13: TX Audio Check (Sendekette ohne Senden, Sendesperre).
 longpath_add_test(tst_tx_audio_check)
+# 2026-12-13: alle Longpath-Dialoge im Longpath-Rahmen.
+longpath_add_test(tst_longpath_rahmen)
 # 2026-12-13: Packet-Radio/APRS-Empfang (CRC, AX.25, APRS, AFSK 1200, Applet).
 longpath_add_test(tst_aprs)
 # 2026-12-13: SSTV-Empfang (VIS, Bildaufbau, elf Betriebsarten, Gegenprobe Rauschen).

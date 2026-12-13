@@ -598,6 +598,10 @@ public:
     // Senden, fuer Tools > Audio Chain. Siehe TxAudioCheck.h.
     TxAudioCheck* txAudioCheck() const { return m_txAudioCheck.get(); }
 
+    // Audio Chain an der Flex (2026-12-13): MICPEAK, COMPPEAK oder ALC in
+    // dB, wenn die Maschine ihn in den letzten 1,5 s gemeldet hat.
+    std::optional<double> flexTxPegel(const QString& name) const;
+
     // Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846):
     // PstRotator-Befehle auf 127.0.0.1:12000, ab Werk aus. Geht an rotor().
     PstRotatorListener* pstRotator() const { return m_pstRotator.get(); }
@@ -4555,6 +4559,8 @@ private:
     /// ist der Empfangspegel einer Scheibe.
     QHash<int, QString>  m_flexMesswertQuellen;
     qint64               m_flexMesswertZuletztGemeldet{0};
+    // Audio Chain (2026-12-13): letzter Wert und Zeitpunkt (ms) je Sendemesser.
+    QHash<QString, QPair<double, qint64>> m_flexTxPegel;
     /// Letzter Empfangspegel der Flex-Scheibe (dBm) und sein Zeitpunkt.
     /// Der S-Meter-Umlauf liest WDSP, und beim Flex rechnet das Radio —
     /// dort steht nichts. Darum kommt die Zahl von der Maschine.

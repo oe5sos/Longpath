@@ -325,7 +325,7 @@ private slots:
         client.sendTextMessage(QStringLiteral("audio_chain:;"));
         QVERIFY(warteAuf(QStringLiteral("audio_chain_ist:")));
         QCOMPARE(zeilenMit(QStringLiteral("audio_chain_ist:")).value(0),
-                 QStringLiteral("audio_chain_ist:0,,,,,,;"));
+                 QStringLiteral("audio_chain_ist:0,,,,,,,;"));
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("tx_audio_check:1;"));
         QVERIFY(warteAuf(QStringLiteral("tx_audio_check_ist:")));

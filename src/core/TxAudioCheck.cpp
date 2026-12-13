@@ -49,8 +49,10 @@ QString TxAudioCheck::starten()
 {
     if (m_laeuft) { return {}; }
     RadioModel* m = m_model.data();
+    // Die Flex zuerst: sie zaehlt nicht als isConnected() (eigener Weg),
+    // und „no radio connected" waere an ihr falsch (am 2026-12-13 gesehen).
+    if (m != nullptr && m->istFlexVerbunden()) { return QStringLiteral("not available on the Flex (its transmit chain runs in the radio)"); }
     if (m == nullptr || !m->isConnected()) { return QStringLiteral("no radio connected"); }
-    if (m->istFlexVerbunden()) { return QStringLiteral("not available on the Flex (its transmit chain runs in the radio)"); }
     TxChannel* ch = m->txChannel();
     MoxController* block = m->moxController();
     if (ch == nullptr || block == nullptr) { return QStringLiteral("no transmit channel"); }
