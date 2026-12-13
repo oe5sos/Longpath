@@ -22,6 +22,7 @@
 #include <cmath>
 #include <random>
 
+#include "core/AudioEngine.h"
 #include "core/SstvDecoder.h"
 #include "gui/applets/SstvDecoderApplet.h"
 #include "models/RadioModel.h"
@@ -264,6 +265,39 @@ private slots:
         QVERIFY(!a.letzteDateiForTest().isEmpty());
         QVERIFY(QFile::exists(a.letzteDateiForTest()));
         QVERIFY(a.bildForTest()->pixmap().isNull() == false);
+    }
+
+    // Der ganze Weg wie im Betrieb: Ton (48 kHz Stereo) geht durch
+    // AudioEngine::rxBlockReady in den Abgriff, der Takt des Fensters leert
+    // den Ring, Dekoder, Bild, PNG. Nur die Tonquelle ist nachgebaut;
+    // der Ring fasst nur eine Sekunde, darum in kleinen Stuecken.
+    void appletUeberDenTonabgriff()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        RadioModel radio;
+        const int id = radio.addSlice();
+        SliceModel* slice = radio.sliceById(id);
+        QVERIFY(slice);
+        slice->setFrequency(14'230'000);
+        slice->setDspMode(DSPMode::USB);
+        SstvDecoderApplet a(&radio);
+        a.setSlice(slice);
+        a.show();
+        const SstvMode& m = *SstvDecoder::modeForVis(8);         // Robot 36
+        const QVector<float> m12 = synth(bauen(m), 0.0);
+        QVector<float> st;
+        st.reserve(m12.size() * 8);
+        for (float x : m12) { for (int k = 0; k < 4; ++k) { st.append(x); st.append(x); } }
+        const int frames = int(st.size() / 2);
+        constexpr int kStueck = 4800;                             // 100 ms
+        for (int pos = 0; pos < frames; pos += kStueck) {
+            const int n = std::min(kStueck, frames - pos);
+            radio.audioEngine()->rxBlockReady(id, st.constData() + pos * 2, n);
+            QTest::qWait(60);                                     // Takt 50 ms
+        }
+        QTest::qWait(300);
+        QVERIFY2(!a.letzteDateiForTest().isEmpty(), "kein Bild ueber den Tonabgriff");
+        QVERIFY(QFile::exists(a.letzteDateiForTest()));
     }
 
     void gegenprobeRauschen()
