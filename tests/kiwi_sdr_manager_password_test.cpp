@@ -327,6 +327,38 @@ int main(int argc, char** argv)
         store->completeNext({});
     }
 
+    {
+        // Ein/Aus je Kiwi (2026-12-07): Aus verhindert jedes Verbinden, Ein hebt es auf.
+        auto store = std::make_shared<FakeCredentialStore>(true);
+        KiwiSdrManager manager(nullptr, store);
+        const QString id = manager.addProfile("Power", "power.test:8073");
+        if (!manager.isProfilePowered(id)) {
+            return fail("a new Kiwi was not switched on");
+        }
+        manager.setProfilePowered(id, false);
+        if (manager.isProfilePowered(id)) {
+            return fail("switching a Kiwi off was not remembered");
+        }
+        manager.connectProfile(id);
+        if (manager.state(id) != KiwiSdrClient::State::Disconnected) {
+            return fail("a switched-off Kiwi connected anyway");
+        }
+        manager.setProfilePowered(id, true);
+        if (!manager.isProfilePowered(id)) {
+            return fail("switching a Kiwi on was not remembered");
+        }
+        // Aus-Stand ueberlebt einen Neustart (ein neuer Manager liest die Einstellungen).
+        manager.setProfilePowered(id, false);
+        {
+            KiwiSdrManager again(nullptr, store);
+            if (again.isProfilePowered(id)) {
+                return fail("a switched-off Kiwi came back on after a restart");
+            }
+            again.setProfilePowered(id, true);
+            again.removeProfile(id);
+        }
+    }
+
     clearProfiles();
     return 0;
 }

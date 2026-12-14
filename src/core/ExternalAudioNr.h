@@ -49,6 +49,9 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-29 — Messfenster: was hineinging und was herauskam, fuers
+//                 Protokoll. Martin Fischer, AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-11-24 — NR2 und NR4 dazu. Martin Fischer, AI-assisted via
 //                 Anthropic Claude Code.
 //   2026-10-28 — Created in C++20/Qt6 for Longpath by Martin Fischer,
@@ -56,6 +59,7 @@
 // =================================================================
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QtGlobal>
@@ -113,8 +117,28 @@ public:
     /// Zustand verwerfen — bei Bandwechsel, Stromabriss, Scheibentausch.
     void reset();
 
+    /// Was ein 5-s-Fenster am laufenden Ton gemessen hat (Mono, dBFS).
+    struct Messung {
+        double einDb{0.0};       // gesamter Pegel hinein
+        double ausDb{0.0};       // und heraus
+        double leiseEinDb{0.0};  // leise Stellen: unteres Fuenftel der
+        double leiseAusDb{0.0};  // 100-ms-Stuecke, je Seite fuer sich
+        float  stimme{-1.0f};    // NR3: mittlere Stimmwahrscheinlichkeit
+                                 // des Netzes, sonst -1
+    };
+
+    /// Das fertige Fenster abholen. Leer, solange keines voll ist oder
+    /// gar nichts rechnet.
+    std::optional<Messung> nimmMessung();
+
+    /// Name fuers Protokoll: "NR2", "NR3", "NR4", "MNR", sonst "aus".
+    static const char* name(NrSlot slot);
+
 private:
     void baueAuf();
+    void rechne(float* interleavedStereo, int frames);
+    void messe(const float* interleavedStereo, int frames);
+    void verwerfeMessung();
     void laufeBlockweise(float* interleavedStereo, int frames, void* handle);
 
     NrSlot m_slot{NrSlot::Off};
@@ -144,6 +168,16 @@ private:
     std::vector<float> m_fifoOut;   // Mono, fertig
     std::vector<float> m_block;
     std::vector<float> m_mono;
+
+    // Messfenster, siehe Messung.
+    std::vector<float>  m_messEin;      // Mono hinein, je Aufruf
+    std::vector<double> m_stueckEin;    // Leistung je 100-ms-Stueck
+    std::vector<double> m_stueckAus;
+    double m_summeEin{0.0};
+    double m_summeAus{0.0};
+    double m_summeStimme{0.0};
+    int    m_stueckProben{0};
+    std::optional<Messung> m_fertig;
 };
 
 } // namespace Longpath

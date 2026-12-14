@@ -9,6 +9,13 @@
 // Modification history (Longpath):
 //   2026-11-01 — Neu, von Martin Fischer, KI-gestuetzt ueber
 //                 Anthropic Claude (Cowork).
+//   2026-11-30 — `state` (SmartSDR 4.3) nach AetherSDR
+//                 (https://github.com/aethersdr/AetherSDR, GPLv3)
+//                 src/core/backends/flex/FlexBackend.cpp und
+//                 src/models/TransmitModel.cpp [@4944fe5cd] (#6659).
+//                 AetherSDR traegt keine Lizenzkoepfe je Datei; die
+//                 Angabe steht darum auf Projektebene
+//                 (docs/attribution/HOW-TO-PORT.md Regel 6).
 // =================================================================
 
 #include "FlexApdState.h"
@@ -109,6 +116,23 @@ bool FlexApdState::apply(const QString& object, const QMap<QString, QString>& kv
     nimm("enable",           m_eingeschaltet,   alsJaNein);
     nimm("configurable",     m_einstellbar,     alsJaNein);
     nimm("equalizer_active", m_kurveTraegt,     alsJaNein);
+
+    // `state` nach Namen, wie FlexLib APD.cs: ein unbekanntes Wort
+    // laesst den Lauf stehen, statt einen zu raten.
+    if (kvs.contains(QStringLiteral("state"))) {
+        const QString wort = kvs.value(QStringLiteral("state")).trimmed().toUpper();
+        std::optional<FlexApdLauf> neu;
+        if (wort == QLatin1String("OFF"))           { neu = FlexApdLauf::Aus; }
+        else if (wort == QLatin1String("IDLE"))     { neu = FlexApdLauf::Bereit; }
+        else if (wort == QLatin1String("TRAINING")) { neu = FlexApdLauf::Lernt; }
+        else if (wort == QLatin1String("ACTIVE"))   { neu = FlexApdLauf::Aktiv; }
+        else if (wort == QLatin1String("HOLD"))     { neu = FlexApdLauf::Haelt; }
+        else if (wort == QLatin1String("FAULT"))    { neu = FlexApdLauf::Stoerung; }
+        if (neu && m_lauf != neu) {
+            m_lauf = neu;
+            geaendert = true;
+        }
+    }
     nimm("ant",              m_antenne,         [](const QString& w) { return w.trimmed(); });
 
     if (kvs.contains(QStringLiteral("freq"))) {
@@ -131,6 +155,20 @@ bool FlexApdState::apply(const QString& object, const QMap<QString, QString>& kv
     }
 
     return geaendert;
+}
+
+QString FlexApdState::laufName() const
+{
+    if (!m_lauf) { return {}; }
+    switch (*m_lauf) {
+    case FlexApdLauf::Aus:      return QStringLiteral("off");
+    case FlexApdLauf::Bereit:   return QStringLiteral("idle");
+    case FlexApdLauf::Lernt:    return QStringLiteral("training");
+    case FlexApdLauf::Aktiv:    return QStringLiteral("active");
+    case FlexApdLauf::Haelt:    return QStringLiteral("hold");
+    case FlexApdLauf::Stoerung: return QStringLiteral("fault");
+    }
+    return {};
 }
 
 QStringList FlexApdState::sendeantennen() const

@@ -428,8 +428,8 @@ Ergebnis apply(const QJsonObject& wurzel, StripChain& c)
     // mitlaufen lassen, das in Aether nie dabei war -- sonst beurteilt
     // der Betreiber eine Kette, die er so nie eingestellt hat.
     c.setStageEnabled(Stage::Clip, false);
-    c.setInputAuto(false);
-    c.setInputGainDb(0.0f);
+    // Der Eingangspegel bleibt, wie er ist: er gehoert zum Mikrofon,
+    // nicht zum Profil (2026-12-13).
 
     if (wurzel.contains(QStringLiteral("rx"))) {
         e.hinweise << QStringLiteral(

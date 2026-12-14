@@ -13,10 +13,14 @@
 //                (OE5SOS), KI-gestuetzt ueber Anthropic Claude.
 //   2026-11-11 - Hinweise auch ins Protokoll; Sendetasten auch an der
 //                Flex. KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-13 - tune.zerobeat: Zero beat auf der Zielscheibe, Ergebnis als
+//                Hinweis. KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 // no-port-check: NereusSDR-original in der Gestalt, Inhalt Longpath-original.
 
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+
+#include "core/ZeroBeatService.h"
 
 #include "core/MoxController.h"
 #include "core/WdspTypes.h"
@@ -143,6 +147,12 @@ void MainWindowHotKeyTargets::runSliceAction(const QString& id, SliceModel* slic
         stepTuneStep(slice, 1);
     } else if (id == QLatin1String("step.smaller")) {
         stepTuneStep(slice, -1);
+    } else if (id == QLatin1String("tune.zerobeat")) {
+        ZeroBeatService* zb = model() != nullptr ? model()->zeroBeat() : nullptr;
+        if (zb != nullptr) {
+            const QString grund = zb->request(slice);
+            if (!grund.isEmpty()) { toast(grund); }
+        }
     } else if (id == QLatin1String("slice.lock")) {
         slice->setLocked(!slice->locked());
         toast(slice->locked() ? QStringLiteral("Slice %1 locked.").arg(slice->sliceLetter())

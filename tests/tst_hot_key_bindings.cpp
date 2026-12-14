@@ -16,6 +16,7 @@
 // Modification history (Longpath):
 //   2026-11-10 - Uebernommen und angepasst von Martin Fischer (OE5SOS),
 //                KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-13 - tune.zerobeat ohne Vorgabetaste (NereusSDR @3343f8bcb).
 // =================================================================
 // no-port-check: NereusSDR-original test, in Longpath uebernommen.
 
@@ -54,6 +55,7 @@ QList<ExpectedAction> expectedActions()
         {"step.larger", "Tuning", G::Press, false, {"]"}},
         {"step.smaller", "Tuning", G::Press, false, {"["}},
         {"slice.lock", "Tuning", G::Press, false, {"L"}},
+        {"tune.zerobeat", "Tuning", G::Press, false, {}},
         {"slice.next", "Tuning", G::Press, false, {"`"}},
         {"filter.next", "Filter", G::Press, false, {"B"}},
         {"filter.previous", "Filter", G::Press, false, {"V"}},
@@ -144,7 +146,7 @@ private slots:
     {
         const QList<ExpectedAction> expected = expectedActions();
         const QList<HotKeyAction>& actual = HotKeyActionList::all();
-        QCOMPARE(actual.size(), 48);
+        QCOMPARE(actual.size(), 49);
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
             const ExpectedAction& e = expected.at(i);
@@ -643,7 +645,7 @@ private slots:
         HotKeyBindings b;
         b.setPin("tune.up", QLatin1Char('D'));
         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(lines.size(), 49);
+        QCOMPARE(lines.size(), 50);
         QCOMPARE(lines.at(0), QStringLiteral("# Longpath shortcuts 1"));
         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));

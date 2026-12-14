@@ -64,6 +64,15 @@ struct KiwiPublicReceiver {
     // treated conservatively as "do not assume API is allowed".
     bool mayConnectViaApi() const { return extApi > 0; }
 
+    // Wahrscheinlich kein Programm-Platz frei: der Betreiber haelt Plaetze
+    // fuer den Browser zurueck, und es sind schon mindestens so viele Nutzer
+    // da, wie Programme zugelassen sind. Das Verzeichnis zaehlt Browser mit,
+    // darum nur "wahrscheinlich" (2026-11-28: 4 Nutzer, 4 Programm-Plaetze,
+    // Rauswurf nach 9 s).
+    bool programPlacesProbablyFull() const {
+        return apiPolicy() == ApiPolicy::Limited && users >= extApi;
+    }
+
     // Short human-readable badge for the receiver picker.
     QString apiBadge() const;
     bool advertisesConnectionLimit() const;
@@ -95,6 +104,13 @@ public:
     // Pure parser (no network) — extracts receivers from directory HTML.
     // Exposed so it can run offline and under test.
     static QVector<KiwiPublicReceiver> parse(const QByteArray& directoryHtml);
+
+    // Longpath (2026-12-06): Kiwis, die der Betreiber kennt, die aber nicht
+    // im oeffentlichen Verzeichnis stehen (status=private). Sie werden an
+    // jede geholte Liste angehaengt, sofern ihr Host dort nicht schon steht.
+    static QVector<KiwiPublicReceiver> knownReceivers();
+    static QVector<KiwiPublicReceiver> withKnownReceivers(
+        QVector<KiwiPublicReceiver> receivers);
 
     // The honest User-Agent AetherSDR identifies with.
     static QByteArray userAgent();

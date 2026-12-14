@@ -217,6 +217,7 @@ private:
     QLineEdit* m_bindIpEdit{nullptr};
     QSpinBox*  m_portSpin{nullptr};
     QCheckBox* m_pttCheck{nullptr};
+    QCheckBox* m_voiceMemCheck{nullptr};
     QLabel*    m_statusLabel{nullptr};
 
     void buildUI();

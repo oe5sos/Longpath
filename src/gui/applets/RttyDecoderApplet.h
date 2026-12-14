@@ -35,6 +35,7 @@
 #pragma once
 #include "AppletWidget.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
 
 #include <memory>
@@ -103,6 +104,12 @@ public:
     void abbrechen();
     bool sendetGerade() const { return m_sendet; }
 
+signals:
+    // Fuer die App (TCI dekoder_*, 2026-12-12): genau das, was das Feld
+    // zeigt (nach Schwelle/Rauschsperre), und die Statuszeile.
+    void textGezeigt(const QString& text);
+    void statusGezeigt(const QString& status);
+
 private slots:
     void onTextDecoded(const QString& text, float confidence);
     void onStatsUpdated(float markLevel, float spaceLevel, float snrDb, bool locked);
@@ -162,6 +169,9 @@ private:
 
     QMetaObject::Connection m_markHzConn;
     QMetaObject::Connection m_shiftHzConn;
+    // Die Betriebsart entscheidet, welcher Ton Mark ist (2026-11-30,
+    // SliceModel::rttyToene): ein Wechsel DIGU <-> DIGL dreht ihn um.
+    QMetaObject::Connection m_modeConn;
 
     // Row 1 -- status
     QLabel* m_lockCapsule{nullptr};
@@ -187,9 +197,14 @@ private:
     QString m_letzterGemeldeterRuf;
     /// Der Rapport aus onStatsUpdated, fuer den Fund.
     int m_letzterSnrDb{0};
+    // Kommt Ton an? (2026-12-01) -- siehe pruefeTonEingang().
+    QElapsedTimer m_letzterTon;
+    bool          m_tonDa{false};
+    void pruefeTonEingang(int proben);
     // Above this, drop characters whose confidence is too low to trust --
     // see RttyDecoderSensitivity.h for the slider-to-threshold mapping.
-    int m_sensitivity{0};
+    int m_sensitivity{22};   // = kRttySensitivityDefault (2026-12-01)
+    void    zeigeText(const QString& text);
 
     // Row 4 -- controls
     QComboBox*   m_baudCombo{nullptr};
@@ -216,6 +231,8 @@ public:
     QPushButton* sendButtonForTest() const { return m_sendBtn; }
     QPushButton* stopButtonForTest() const { return m_stopBtn; }
     QLabel*      sendeStatusForTest() const { return m_sendeStatus; }
+    QPlainTextEdit* textAusgabeForTest() const { return m_textOutput; }
+    RttyDecoder*  decoderForTest() const { return m_decoder; }
     /// Die Aussendung ist um. Im Betrieb kommt das von einem Zeitgeber
     /// nach der Laenge des Textes — im Prueflauf waeren das Sekunden
     /// Warten je Zug.

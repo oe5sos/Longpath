@@ -130,8 +130,15 @@ QsoMapWindow::QsoMapWindow(QWidget* parent) : QDialog(parent)
     buildUi();
 }
 
+void QsoMapWindow::done(int r)
+{
+    if (m_embedded) { return; }
+    QDialog::done(r);
+}
+
 void QsoMapWindow::closeEvent(QCloseEvent* e)
 {
+    if (m_embedded) { e->ignore(); return; }
     AppSettings::instance().setValue(QStringLiteral("QsoMapGeometry"),
                                      saveGeometry());
     QDialog::closeEvent(e);

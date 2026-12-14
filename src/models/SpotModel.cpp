@@ -118,6 +118,11 @@ void SpotModel::applySpotStatus(int index, const QMap<QString, QString>& kvs)
             spot.priority = val.toInt();
         else if (key == "snr")
             spot.snrDb = val.toInt();
+        else if (key == "dt") {
+            bool ok = false;
+            const double dt = val.toDouble(&ok);
+            if (ok) { spot.dtSek = dt; spot.dtGemessen = true; }
+        }
     }
 
     if (isNew)

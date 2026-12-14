@@ -1136,19 +1136,20 @@ private slots:
     }
 
     // Und auf den Plaetzen: wer von Hand angerufen wird und nicht
-    // antwortet, haelt seinen Platz so lange, wie eingestellt.
-    void einPlatzRuftSoOftWieEingestellt()
+    // antwortet, verliert den Platz nach fuenf Anrufen, auch bei x8
+    // (2026-12-13: „nach 5 sendeversuchen und ohne antwort ... löschen“).
+    void einPlatzRuftHoechstensFuenfmal()
     {
         Ft8Mehrfach m;
         m.setEigeneDaten(QStringLiteral("OE5SOS"), QStringLiteral("JN67"));
         m.setPlaetze(2);
         m.setzeAnrufWiederholungen(8);
         QVERIFY(m.nimmVonHand(QStringLiteral("TL8GD"), -12));
-        for (int i = 0; i < 7; ++i) {
+        for (int i = 0; i < Ft8Ablauf::kMaxWiederholungen - 1; ++i) {
             m.fensterVerstrichen();
             m.raeumeAuf();
             QVERIFY2(m.aktive() == 1, qPrintable(QStringLiteral(
-                "Platz nach %1 Anrufen verloren, eingestellt sind 8").arg(i + 1)));
+                "Platz nach %1 Anrufen verloren, erst nach 5 erwartet").arg(i + 1)));
         }
         m.fensterVerstrichen();
         m.raeumeAuf();

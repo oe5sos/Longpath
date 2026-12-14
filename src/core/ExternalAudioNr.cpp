@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-29 — Messfenster fuers Protokoll. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-24 — NR2 (WDSP-emnr) und NR4 (WDSP-sbnr) als freistehende
 //                 Einheiten, dieselben wie im Anvelina-Kanal.
 //   2026-10-28 — Created in C++20/Qt6 for Longpath by Martin Fischer,
@@ -15,6 +17,8 @@
 #include "ExternalAudioNr.h"
 
 #include <algorithm>
+#include <cmath>
+#include <numeric>
 
 #ifdef HAVE_WDSP
 extern "C" {
@@ -50,6 +54,9 @@ ExternalAudioNr::~ExternalAudioNr()
 
 namespace {
 constexpr int kBlock = 512;   // Proben je WDSP-Block, 48 kHz
+constexpr int kStueck = 4800;          // 100 ms bei 48 kHz
+constexpr size_t kStueckeJeFenster = 50;   // 5 s
+double inDb(double leistung) { return 10.0 * std::log10(leistung + 1e-20); }
 }
 
 void ExternalAudioNr::setNr2(int gainMethod, int npeMethod, bool aeFilter)
@@ -110,6 +117,7 @@ void ExternalAudioNr::setSlot(NrSlot slot)
 {
     if (slot == m_slot) { return; }
     m_slot = slot;
+    verwerfeMessung();
     baueAuf();
 }
 
@@ -181,8 +189,87 @@ void ExternalAudioNr::baueAuf()
 
 void ExternalAudioNr::process(float* interleavedStereo, int frames)
 {
-    if (!interleavedStereo || frames <= 0) { return; }
+    if (!interleavedStereo || frames <= 0 || !isActive()) { return; }
 
+    // Den Eingang merken, bevor an Ort und Stelle gerechnet wird.
+    if (static_cast<int>(m_messEin.size()) < frames) {
+        m_messEin.resize(static_cast<size_t>(frames));
+    }
+    for (int i = 0; i < frames; ++i) {
+        m_messEin[static_cast<size_t>(i)] =
+            0.5f * (interleavedStereo[2 * i] + interleavedStereo[2 * i + 1]);
+    }
+    rechne(interleavedStereo, frames);
+    messe(interleavedStereo, frames);
+}
+
+void ExternalAudioNr::messe(const float* io, int frames)
+{
+    for (int i = 0; i < frames; ++i) {
+        const double ein = m_messEin[static_cast<size_t>(i)];
+        const double aus = 0.5 * (double(io[2 * i]) + io[2 * i + 1]);
+        m_summeEin += ein * ein;
+        m_summeAus += aus * aus;
+        if (++m_stueckProben < kStueck) { continue; }
+
+        m_stueckEin.push_back(m_summeEin / kStueck);
+        m_stueckAus.push_back(m_summeAus / kStueck);
+        if (m_slot == NrSlot::NR3 && m_rnnoise) {
+            m_summeStimme += m_rnnoise->voiceProbability();
+        }
+        m_summeEin = m_summeAus = 0.0;
+        m_stueckProben = 0;
+        if (m_stueckEin.size() < kStueckeJeFenster) { continue; }
+
+        const double n = double(m_stueckEin.size());
+        auto mittel = [n](const std::vector<double>& v) {
+            return std::accumulate(v.begin(), v.end(), 0.0) / n;
+        };
+        Messung m;
+        m.einDb = inDb(mittel(m_stueckEin));
+        m.ausDb = inDb(mittel(m_stueckAus));
+        std::sort(m_stueckEin.begin(), m_stueckEin.end());
+        std::sort(m_stueckAus.begin(), m_stueckAus.end());
+        const size_t fuenftel = m_stueckEin.size() / 5;
+        m.leiseEinDb = inDb(m_stueckEin[fuenftel]);
+        m.leiseAusDb = inDb(m_stueckAus[fuenftel]);
+        if (m_slot == NrSlot::NR3) {
+            m.stimme = static_cast<float>(m_summeStimme / n);
+        }
+        verwerfeMessung();
+        m_fertig = m;
+    }
+}
+
+std::optional<ExternalAudioNr::Messung> ExternalAudioNr::nimmMessung()
+{
+    std::optional<Messung> m;
+    m.swap(m_fertig);
+    return m;
+}
+
+const char* ExternalAudioNr::name(NrSlot slot)
+{
+    switch (slot) {
+    case NrSlot::NR2: return "NR2";
+    case NrSlot::NR3: return "NR3";
+    case NrSlot::NR4: return "NR4";
+    case NrSlot::MNR: return "MNR";
+    default:          return "aus";
+    }
+}
+
+void ExternalAudioNr::verwerfeMessung()
+{
+    m_stueckEin.clear();
+    m_stueckAus.clear();
+    m_summeEin = m_summeAus = m_summeStimme = 0.0;
+    m_stueckProben = 0;
+    m_fertig.reset();
+}
+
+void ExternalAudioNr::rechne(float* interleavedStereo, int frames)
+{
     if (m_slot == NrSlot::NR2 && m_emnr) {
         laufeBlockweise(interleavedStereo, frames, m_emnr);
         return;
@@ -240,6 +327,7 @@ void ExternalAudioNr::reset()
 {
     m_fifoIn.clear();
     m_fifoOut.clear();
+    verwerfeMessung();
     if (m_rnnoise) { m_rnnoise->reset(); }
 #ifdef HAVE_MNR
     if (m_mnr) { m_mnr->reset(); }

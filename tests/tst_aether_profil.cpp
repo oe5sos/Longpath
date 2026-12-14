@@ -190,6 +190,7 @@ private slots:
             c.setStageEnabled(static_cast<StripChain::Stage>(i), true);
         }
         c.setInputAuto(true);
+        c.setInputGainDb(7.0f);
         c.comp().setAutoMakeup(true);
         c.comp().setDriveDb(6.0f);
         c.comp().setPhaseRotatorStages(4);
@@ -199,8 +200,9 @@ private slots:
         // rn2 ist in seiner Datei false.
         QCOMPARE(c.stageEnabled(StripChain::Stage::Denoise), false);
         QCOMPARE(c.stageEnabled(StripChain::Stage::Clip), false);
-        QCOMPARE(c.inputAuto(), false);
-        QCOMPARE(c.inputGainDb(), 0.0f);
+        // Der Eingang gehoert zum Mikrofon und ueberlebt den Import.
+        QCOMPARE(c.inputAuto(), true);
+        QCOMPARE(c.inputGainDb(), 7.0f);
         QCOMPARE(c.comp().autoMakeup(), false);
         QCOMPARE(c.comp().driveDb(), 0.0f);
         QCOMPARE(c.comp().phaseRotatorStages(), 0);

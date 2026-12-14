@@ -353,6 +353,56 @@ EigeneBewegung::~EigeneBewegung() { --s_eigeneBewegungen; }
 
 bool eigeneBewegungLebt() { return s_eigeneBewegungen > 0; }
 
+Flaechenanteile flaechenanteile(const QRect& rahmen, const QRect& flaeche,
+                                int grid, int luft)
+{
+    Flaechenanteile a;
+    if (!flaeche.isValid() || grid < 1) { return a; }
+    const int rechts = rahmen.x() + rahmen.width() + luft;
+    const int unten  = rahmen.y() + rahmen.height() + luft;
+    const double b = flaeche.width();
+    const double h = flaeche.height();
+    a.links  = (rahmen.x() - flaeche.x()) / b;
+    a.oben   = (rahmen.y() - flaeche.y()) / h;
+    a.rechts = (rechts - flaeche.x()) / b;
+    a.unten  = (unten - flaeche.y()) / h;
+    a.linksRaster  = rahmen.x() % grid == 0;
+    a.obenRaster   = rahmen.y() % grid == 0;
+    a.rechtsRaster = rechts % grid == 0;
+    a.untenRaster  = unten % grid == 0;
+    a.linksInnen  = rahmen.x() >= flaeche.x();
+    a.obenInnen   = rahmen.y() >= flaeche.y();
+    a.rechtsInnen = rechts <= flaeche.x() + flaeche.width() + luft;
+    a.untenInnen  = unten <= flaeche.y() + flaeche.height() + luft;
+    a.gemessenAn = flaeche.size();
+    return a;
+}
+
+QRect rahmenAusAnteilen(const Flaechenanteile& a, const QRect& flaeche,
+                        int grid, int luft)
+{
+    const bool anderes = flaeche.size() != a.gemessenAn;
+    const auto linie = [&](double anteil, bool aufRaster, bool innen,
+                           int anfang, int laenge) {
+        const double genau = anfang + anteil * laenge;
+        if (!anderes || !aufRaster || grid <= 1) { return qRound(genau); }
+        int l = static_cast<int>(std::lround(genau / grid)) * grid;
+        if (innen && l < anfang) { l += grid; }
+        if (innen && l > anfang + laenge + luft) { l -= grid; }
+        return l;
+    };
+    const int links  = linie(a.links, a.linksRaster, a.linksInnen,
+                             flaeche.x(), flaeche.width());
+    const int oben   = linie(a.oben, a.obenRaster, a.obenInnen,
+                             flaeche.y(), flaeche.height());
+    const int rechts = linie(a.rechts, a.rechtsRaster, a.rechtsInnen,
+                             flaeche.x(), flaeche.width());
+    const int unten  = linie(a.unten, a.untenRaster, a.untenInnen,
+                             flaeche.y(), flaeche.height());
+    return QRect(links, oben, qMax(1, rechts - luft - links),
+                 qMax(1, unten - luft - oben));
+}
+
 bool istRasterNachhall(const QRect& jetzt, const QRect& vorher, int grid)
 {
     if (!jetzt.isValid() || !vorher.isValid()) { return false; }

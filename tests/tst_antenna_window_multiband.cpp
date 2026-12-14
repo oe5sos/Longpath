@@ -52,6 +52,37 @@ class TestAntennaWindowMultiband : public QObject
     Q_OBJECT
 
 private slots:
+    // Vergleichsbild fuer die App (2026-12-11): mit LONGPATH_ANTENNA_BILD
+    // = Pfad legt er das Fenster mit einem V-foermigen 20-m-Sweep als PNG
+    // ab; ohne die Variable uebersprungen.
+    void bildFuerDieApp()
+    {
+        const QString pfad = qEnvironmentVariable("LONGPATH_ANTENNA_BILD");
+        if (pfad.isEmpty()) {
+            QSKIP("LONGPATH_ANTENNA_BILD nicht gesetzt");
+        }
+        AntennaWindow w;
+        w.resize(qEnvironmentVariableIntValue("LONGPATH_ANTENNA_BREITE") > 0
+                     ? qEnvironmentVariableIntValue("LONGPATH_ANTENNA_BREITE") : 900,
+                 qEnvironmentVariableIntValue("LONGPATH_ANTENNA_HOEHE") > 0
+                     ? qEnvironmentVariableIntValue("LONGPATH_ANTENNA_HOEHE") : 640);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w, kFensterFrist));
+        Sweep s;
+        s.source = QStringLiteral("20m");
+        s.magnitudeOnly = true;
+        for (int i = 0; i < 21; ++i) {
+            SweepPoint pt;
+            pt.freqHz = 14.105e6 + 9.5e3 * i;
+            const double swr = 1.05 + std::abs(pt.freqHz - 14.2e6) / 0.2e6;
+            pt.gamma = std::complex<double>((swr - 1.0) / (swr + 1.0), 0.0);
+            s.points.append(pt);
+        }
+        w.setSweep(s);
+        QTest::qWait(300);
+        QVERIFY(w.grab().save(pfad));
+    }
+
     void singleBandKeepsTheTiles()
     {
         AntennaWindow w;

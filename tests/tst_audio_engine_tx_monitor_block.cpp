@@ -51,6 +51,7 @@ private:
     static std::vector<float> drainMix(AudioEngine& engine, int frames)
     {
         std::vector<float> out(static_cast<size_t>(frames * 2), 0.0f);
+        engine.takeMonitorBlocksForTest();
         engine.masterMixForTest().tryDrain(out.data(), frames);
         return out;
     }

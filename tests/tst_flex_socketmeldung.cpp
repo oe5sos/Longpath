@@ -32,6 +32,52 @@ class TstFlexSocketmeldung : public QObject
     Q_OBJECT
 
 private slots:
+    // ── Paketgroesse fuer enge Wege (AetherSDR 5dde3f9f1, #6319) ─────
+
+    void einTailnetWirdErkannt()
+    {
+        using namespace FlexNetzMtu;
+        QVERIFY(istTailnetAdresse(QHostAddress(QStringLiteral("100.64.0.1"))));
+        QVERIFY(istTailnetAdresse(QHostAddress(QStringLiteral("100.127.255.254"))));
+        QVERIFY(!istTailnetAdresse(QHostAddress(QStringLiteral("100.128.0.1"))));
+        QVERIFY(!istTailnetAdresse(QHostAddress(QStringLiteral("100.63.255.255"))));
+        QVERIFY(!istTailnetAdresse(QHostAddress(QStringLiteral("172.30.30.12"))));
+        QVERIFY(!istTailnetAdresse(QHostAddress(QStringLiteral("10.77.0.2"))));
+        QVERIFY(istTailnetAdresse(QHostAddress(QStringLiteral("fd7a:115c:a1e0::1"))));
+        QVERIFY(istTailnetAdresse(QHostAddress(QStringLiteral("::ffff:100.100.1.2"))));
+        QVERIFY(!istTailnetAdresse(QHostAddress()));
+
+        // Die Maschine behaelt hinter einem Subnetz-Router ihre
+        // LAN-Adresse; dann verraet nur UNSER Ende den Weg.
+        QVERIFY(ueberTailnet(QHostAddress(QStringLiteral("192.168.1.50")),
+                             QHostAddress(QStringLiteral("100.101.2.3"))));
+        QVERIFY(!ueberTailnet(QHostAddress(QStringLiteral("172.30.30.12")),
+                              QHostAddress(QStringLiteral("172.30.30.110"))));
+    }
+
+    void ohneTailnetUndOhneEinstellungGehtNichtsHinaus()
+    {
+        // Der Weg, der heute traegt, laeuft unveraendert.
+        QVERIFY(!FlexNetzMtu::zuNennen(0, false).has_value());
+        QVERIFY(!FlexNetzMtu::zuNennen(-5, false).has_value());
+        QVERIFY(!FlexNetzMtu::zuNennen(100000, false).has_value());
+    }
+
+    void ueberEinTailnetWerden1200Verlangt()
+    {
+        QCOMPARE(FlexNetzMtu::zuNennen(0, true).value_or(-1), 1200);
+        QCOMPARE(FlexNetzMtu::zuNennen(1450, true).value_or(-1), 1200);
+        // Ein kleinerer Wunsch des Betreibers bleibt.
+        QCOMPARE(FlexNetzMtu::zuNennen(1000, true).value_or(-1), 1000);
+    }
+
+    void dieEinstellungGiltAuchOhneTailnet()
+    {
+        QCOMPARE(FlexNetzMtu::zuNennen(1300, false).value_or(-1), 1300);
+        QCOMPARE(FlexNetzMtu::befehl(1200),
+                 QStringLiteral("client set enforce_network_mtu=1 network_mtu=1200"));
+    }
+
     // Jeder Fall, den die Tabelle kennt, kommt englisch heraus.
     void keinDeutschInDerMaske()
     {

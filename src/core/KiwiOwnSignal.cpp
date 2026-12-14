@@ -4,6 +4,7 @@
 //
 //   2026-11-24 — Neu angelegt.
 
+#include <QUrl>
 #include "core/KiwiOwnSignal.h"
 
 #include "core/Maidenhead.h"
@@ -69,6 +70,25 @@ bool kiwiReceiverCoversFrequency(const KiwiPublicReceiver& receiver,
     return frequencyHz >= lo && frequencyHz <= hi;
 }
 
+bool kiwiReceiverLatLon(const KiwiPublicReceiver& receiver,
+                        double& lat, double& lon)
+{
+    if (parseGps(receiver.gps, lat, lon)
+        && !(lat == 0.0 && lon == 0.0)) {   // "(0, 0)" ist der Platzhalter
+        return true;
+    }
+    if (isValidGridSquare(receiver.grid)) {
+        calculateLatLonFromGridSquare(receiver.grid, lat, lon);
+        return true;
+    }
+    return false;
+}
+
+double kiwiGreatCircleKm(double lat1, double lon1, double lat2, double lon2)
+{
+    return greatCircleKm(lat1, lon1, lat2, lon2);
+}
+
 double kiwiReceiverDistanceKm(const KiwiPublicReceiver& receiver,
                               const QString& ownGrid)
 {
@@ -112,6 +132,44 @@ QVector<KiwiCandidate> kiwiPreselect(
     }
     if (maxCount > 0 && out.size() > maxCount) {
         out.resize(maxCount);
+    }
+    return out;
+}
+
+QString kiwiEndpointOf(const QString& url)
+{
+    const QUrl u(url);
+    QString ep = u.host();
+    if (u.port() > 0) {
+        ep += QStringLiteral(":") + QString::number(u.port());
+    }
+    return ep.isEmpty() ? url : ep;
+}
+
+QVector<KiwiCandidate> kiwiPickForGroup(
+    const QVector<KiwiPublicReceiver>& receivers,
+    const QString& ownGrid, double frequencyHz, int count,
+    const QSet<QString>& excluded)
+{
+    QVector<KiwiCandidate> out;
+    if (count <= 0) { return out; }
+    QVector<KiwiCandidate> frei;
+    for (const KiwiCandidate& c
+         : kiwiPreselect(receivers, ownGrid, frequencyHz)) {
+        if (excluded.contains(kiwiEndpointOf(c.receiver.url))) { continue; }
+        frei.append(c);
+    }
+    if (frei.size() <= count) { return frei; }
+    // Verteilt statt nur die naechsten: der erste (naechste), der letzte
+    // (fernste) und die uebrigen gleichmaessig dazwischen, in der Liste nach
+    // Entfernung. So sieht man auch, wie weit die Ausbreitung reicht, statt
+    // fuenf Kiwis aus derselben Gegend. Der Abstand zwischen zwei Plaetzen
+    // ist mindestens eine Stelle, also keine doppelte Wahl.
+    for (int i = 0; i < count; ++i) {
+        const int idx = (count == 1)
+            ? 0
+            : int(std::lround(double(i) * double(frei.size() - 1) / double(count - 1)));
+        out.append(frei[idx]);
     }
     return out;
 }
