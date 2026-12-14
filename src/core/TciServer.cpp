@@ -5772,7 +5772,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
         //
         //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
-        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>,<ps>;
+        //                    <vox>,<mon>,<lev>,<eq>,<cfc>,<2tone>,<apd>,<mic dB>,<swr prot>,<ps>,
+        //                    <proc>,<proc dB>,<dexp>;
         //
         // Dieselben drei Angaben, die TxApplet unten zeigt: die
         // Mikrofonquelle (wie TxApplet: "PC mic" / "Radio mic" / "VAX"),
@@ -5782,7 +5783,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //
         // TX-Schalter aus der App (2026-12-14), derselbe Befehl, den die
         // Flex-Bruecke fuer MON/APD kennt:
-        //     tx_schalter:;                 -> tx_schalter_kann:VOX|MON|LEV|EQ|CFC[|APD];
+        //     tx_schalter:;                 -> tx_schalter_kann:VOX|MON|LEV|EQ|CFC|PROC|PROCDB|DEXP[|APD];
+        //     tx_schalter:PROCDB,<0..20>;   Pegel des Sprachprozessors (PhoneCwApplet)
         //     tx_schalter:<Name>,<0|1>;     wie ein Klick auf den Knopf im
         //                                   TxApplet (TxApplet::schalteVonAussen),
         //                                   danach tx_fuss_ist wie unten.
@@ -5799,7 +5801,8 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 const QStringList f = rest.split(QLatin1Char(','), Qt::SkipEmptyParts);
                 if (f.size() < 2) {
                     QStringList kann{QStringLiteral("VOX"), QStringLiteral("MON"), QStringLiteral("LEV"),
-                                     QStringLiteral("EQ"), QStringLiteral("CFC")};
+                                     QStringLiteral("EQ"), QStringLiteral("CFC"), QStringLiteral("PROC"),
+                                     QStringLiteral("PROCDB"), QStringLiteral("DEXP")};
                     if (m_model && m_model->istFlexVerbunden()) { kann << QStringLiteral("APD"); }
                     session->sendQueue.push(TciSendQueue::Priority::Control,
                         QStringLiteral("tx_schalter_kann:%1;").arg(kann.join(QLatin1Char('|'))));
@@ -5808,13 +5811,35 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 const QString name = f.at(0).trimmed().toUpper();
                 const QString wert = f.at(1).trimmed();
                 static const QStringList erlaubt{QStringLiteral("VOX"), QStringLiteral("MON"),
-                    QStringLiteral("LEV"), QStringLiteral("EQ"), QStringLiteral("CFC"), QStringLiteral("APD")};
-                if (!erlaubt.contains(name) || (wert != QStringLiteral("0") && wert != QStringLiteral("1"))) {
+                    QStringLiteral("LEV"), QStringLiteral("EQ"), QStringLiteral("CFC"), QStringLiteral("APD"),
+                    QStringLiteral("PROC"), QStringLiteral("DEXP")};
+                // PROCDB: Pegel des Sprachprozessors 0..20 dB wie m_procSlider.
+                if (name == QStringLiteral("PROCDB")) {
+                    bool okDb = false;
+                    const int db = wert.toInt(&okDb);
+                    if (okDb && m_model) {
+                        m_model->transmitModel().setCpdrLevelDb(std::clamp(db, 0, 20));
+                    }
+                } else if (!erlaubt.contains(name) || (wert != QStringLiteral("0") && wert != QStringLiteral("1"))) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
                         QStringLiteral("tx_schalter_err:%1;").arg(TciFeld::sicher(name)));
                     return;
                 }
-                emit txSchalterGewuenscht(name, wert == QStringLiteral("1"));
+                if (name == QStringLiteral("PROCDB")) {
+                    // oben schon gesetzt
+                } else if (name == QStringLiteral("PROC") || name == QStringLiteral("DEXP")) {
+                    // Phone-Seite (PhoneCwApplet): PROC = TransmitModel::cpdrOn,
+                    // DEXP = dexpEnabled. Die Knoepfe dort folgen dem Modell
+                    // (Model -> UI, echo-geschuetzt), also derselbe Stand wie
+                    // nach einem Klick.
+                    if (m_model) {
+                        TransmitModel& txm = m_model->transmitModel();
+                        if (name == QStringLiteral("PROC")) { txm.setCpdrOn(wert == QStringLiteral("1")); }
+                        else { txm.setDexpEnabled(wert == QStringLiteral("1")); }
+                    }
+                } else {
+                    emit txSchalterGewuenscht(name, wert == QStringLiteral("1"));
+                }
                 // weiter: tx_fuss_ist mit dem neuen Stand
             }
             if (istSchalter
@@ -5853,7 +5878,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         // Feld 12: SWR Prot leuchtet (highSwrChanged, wie TxApplet).
                         b(m_model->swrProt().highSwr()),
                         // Feld 13: PS in der Fussleiste (TxSwitch Kind::Ps).
-                        b(m_model->pureSignal() && m_model->pureSignal()->isEnabled())
+                        b(m_model->pureSignal() && m_model->pureSignal()->isEnabled()),
+                        // Felder 14-16 (2026-12-14): Phone-Seite PROC an,
+                        // PROC-Pegel in dB, DEXP an.
+                        b(tx.cpdrOn()), QString::number(tx.cpdrLevelDb()), b(tx.dexpEnabled())
                     }.join(QLatin1Char(','));
                 }
                 if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0,0"); }

@@ -35,6 +35,7 @@
 #include "core/TciProtocol.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "models/TransmitModel.h"
 #include "models/SliceModel.h"
 
 using namespace Longpath;
@@ -118,7 +119,7 @@ private slots:
         client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())));
         QVERIFY(verbunden.wait(2000));
         client.sendTextMessage(QStringLiteral("tx_schalter:;"));
-        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_kann:VOX|MON|LEV|EQ|CFC;")), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_kann:VOX|MON|LEV|EQ|CFC|PROC|PROCDB|DEXP;")), 3000);
         zeilen.clear();
         client.sendTextMessage(QStringLiteral("tx_schalter:LEV,1;"));
         QTRY_VERIFY_WITH_TIMEOUT(std::any_of(zeilen.cbegin(), zeilen.cend(),
@@ -126,6 +127,17 @@ private slots:
         QCOMPARE(wunsch.count(), 1);
         QCOMPARE(wunsch.at(0).at(0).toString(), QStringLiteral("LEV"));
         QCOMPARE(wunsch.at(0).at(1).toBool(), true);
+        // PROC/DEXP und der PROC-Pegel gehen ans Modell, Felder 14-16 melden es.
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:PROC,1;"));
+        client.sendTextMessage(QStringLiteral("tx_schalter:PROCDB,7;"));
+        client.sendTextMessage(QStringLiteral("tx_schalter:DEXP,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(zeilen.cbegin(), zeilen.cend(),
+            [](const QString& z) { return z.startsWith(QStringLiteral("tx_fuss_ist:")) && z.endsWith(QStringLiteral(",1,7,1;")); }), 3000);
+        QVERIFY(model.transmitModel().cpdrOn());
+        QCOMPARE(model.transmitModel().cpdrLevelDb(), 7);
+        QVERIFY(model.transmitModel().dexpEnabled());
+        QCOMPARE(wunsch.count(), 1);   // PROC/DEXP gehen nicht ueber das Signal
         zeilen.clear();
         client.sendTextMessage(QStringLiteral("tx_schalter:2-Tone,1;"));
         QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_err:2-TONE;")), 3000);
