@@ -1859,6 +1859,8 @@ void TxApplet::fuelleProfilMenue(QMenu& menue)
 namespace {
 struct PluginQuelle { const char* kennung; const char* name; const char* seite; };
 constexpr PluginQuelle kPluginQuellen[] = {
+    { "au:61756678:53545131:416e6f62", "STEQ (Analog Obsession)",
+      "https://www.patreon.com/analogobsession" },
     { "au:61756678:42455131:416e6f62", "BlendEQ (Analog Obsession)",
       "https://www.patreon.com/analogobsession" },
     { "au:61756678:524c4631:416e6f62", "ReLife (Analog Obsession)",

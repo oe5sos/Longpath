@@ -18,6 +18,7 @@ starting point.
 | SSB_4000_KB2UKA | 4 kHz with scooped mids, after KB2UKA's videos | TDR Nova |
 | SSB_4000_KB2UKA_PULTEC | the same with a Pultec-style low end | TDR Nova |
 | K1GMM_ATM25 | 4 kHz, after K1GMM's "ATM25 4K" | BlendEQ, ReLife |
+| K1GMM_ATM25_STEQ | the same with STEQ as a third plugin, as in K1GMM's chain | BlendEQ, ReLife, STEQ |
 | K1GMM_HEADSET_3K | 3 kHz headset, after K1GMM's "3K PRO8HE" | BlendEQ, ReLife |
 
 ## Getting the plugins (free, Mac only)
@@ -26,7 +27,7 @@ The plugins are not part of Longpath. If one is missing, Longpath tells you and 
 download page.
 
 1. Download the **Mac** version:
-   - [BlendEQ and ReLife](https://www.patreon.com/analogobsession) (Analog Obsession)
+   - [BlendEQ, ReLife and STEQ](https://www.patreon.com/analogobsession) (Analog Obsession)
    - [TDR Nova](https://www.tokyodawn.net/tdr-nova/) (Tokyo Dawn Labs)
 2. Install it (double-click the installer).
 3. Restart Longpath and choose the profile again.

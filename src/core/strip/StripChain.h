@@ -160,7 +160,7 @@ public:
     // Einschuebe sind und keine neunte Stufe -- ein Kompressor vor dem
     // Entzerrer ist ein anderes Geraet als einer dahinter, und das
     // gehoert dem gewaehlt, der es hoert.
-    static constexpr int kInsertCount = 2;
+    static constexpr int kInsertCount = 3;
 
     // Hauptfaden. Uebernimmt das Plugin, bereitet es auf die laufende
     // Rate vor und haengt es ein. nullptr leert den Platz. Die

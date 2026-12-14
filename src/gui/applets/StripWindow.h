@@ -317,7 +317,7 @@ private:
         QWidget*     params{nullptr};
         QFormLayout* paramForm{nullptr};
     };
-    std::array<InsertUi, 2> m_insertUi{};
+    std::array<InsertUi, StripChain::kInsertCount> m_insertUi{};
     QVector<PluginDescriptor> m_plugins;
     bool m_pluginsScanned{false};
     QWidget*     m_catalogue{nullptr};
