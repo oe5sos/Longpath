@@ -38,6 +38,8 @@
 #include "core/LogbuchAendern.h"
 #include "core/AdifLog.h"
 #include "core/LogbookStats.h"
+#include "core/LogbuchBilder.h"
+#include "core/LogbuchGesamtbilder.h"
 #include "core/Maidenhead.h"
 #include "core/DxccFlag.h"
 #include <QFile>
@@ -3991,12 +3993,27 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             //   -> log_export_teil:<art>,<teil>,<teile>,<kontakte>,<base64>;
             const bool istExport =
                 t.startsWith(QStringLiteral("log_export:"), Qt::CaseInsensitive);
+            // log_bilder:<seite>[,<filter>]; (2026-12-14) -- die weiteren
+            // Seiten des Statistikdialogs (LogbookWindow, Seiten 1/2/4/5)
+            // fuer die App, ueber das ganze Logbuch und mit denselben
+            // Rechnungen (LogbuchBilder):
+            //   bs[,<EU|NA|..|!EU>] -> log_bild_bs:<band>,<h0>,...,<h23>;
+            //   rose  -> log_bild_rose:<s0>,...,<s35>,<ohneOrt>,<ausLand>;
+            //   uhr   -> log_bild_uhr:<kont>,<h0>,...,<h23>;  je Kontinent
+            //            log_bild_uhr_info:<gesamt>,<ohneZuordnung>;
+            //   wand  -> log_bild_wand:<praefix>,<name>,<kont>,<qsos>,
+            //                <bestaetigt 0|1>,<baender a/b/c>;  je Gebiet
+            //            log_bild_wand_info:<gearbeitet>,<bestaetigt>,<gesamt>;
+            //   immer zuletzt log_bilder_ok:<seite>;
+            const bool istBilder =
+                t.startsWith(QStringLiteral("log_bilder:"), Qt::CaseInsensitive);
             const bool istStats =
                 t.compare(QStringLiteral("log_stats"), Qt::CaseInsensitive) == 0
                 || t.compare(QStringLiteral("log_stats;"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("log_stats:"), Qt::CaseInsensitive);
-            if (istLast || istDup || istSeite || istStats || istExport) {
+            if (istLast || istDup || istSeite || istStats || istExport || istBilder) {
                 const QString art = istLast ? QStringLiteral("log_last")
+                                  : istBilder ? QStringLiteral("log_bilder")
                                   : istSeite ? QStringLiteral("log_seite")
                                   : istStats ? QStringLiteral("log_stats")
                                   : istExport ? QStringLiteral("log_export")
@@ -4105,6 +4122,84 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     antwort(QStringLiteral("log_export_teil:%1,%2,%3,%4,%5;")
                                 .arg(was).arg(teil).arg(teile).arg(m_exportKontakte)
                                 .arg(QString::fromLatin1(m_exportDaten.mid(static_cast<qsizetype>(teil) * kTeil, kTeil).toBase64())));
+                    return;
+                }
+
+                if (istBilder) {
+                    const QStringList a = t.mid(11).chopped(t.endsWith(QLatin1Char(';')) ? 1 : 0)
+                                              .split(QLatin1Char(','));
+                    const QString seite = a.value(0).trimmed().toLower();
+                    const QString filter = a.value(1).trimmed().toUpper();
+                    QVector<LogEntry> alle;
+                    {
+                        QFile f(LogbookDatei::pfad());
+                        if (f.open(QIODevice::ReadOnly)) { alle = AdifLog::parse(f.readAll()); }
+                    }
+                    const CtyDatParser* cty = nullptr;
+                    if (m_model) {
+                        if (DxccColorProvider* d = m_model->dxccColorProvider()) { cty = &d->ctyDat(); }
+                    }
+                    const auto reihe = [](const QVector<int>& v) {
+                        QStringList z;
+                        for (int n : v) { z << QString::number(n); }
+                        return z.join(QLatin1Char(','));
+                    };
+                    if (seite == QLatin1String("bs")) {
+                        // Derselbe Kontinentfilter wie m_bandStundeFilter.
+                        auto nimm = [cty, filter](const LogEntry& e) {
+                            if (filter.isEmpty() || !cty) { return true; }
+                            const DxccEntity* d = cty->entityByPrefix(cty->resolvePrimaryPrefix(e.call));
+                            if (!d) { return false; }
+                            return filter == QLatin1String("!EU") ? d->continent != QLatin1String("EU")
+                                                                  : d->continent == filter;
+                        };
+                        const LogbuchBilder::BandStunde b = LogbuchBilder::bandStunde(alle, nimm);
+                        for (const QString& band : b.zeilen) {
+                            antwort(QStringLiteral("log_bild_bs:%1,%2;")
+                                        .arg(TciFeld::sicher(band), reihe(b.anzahl.value(band))));
+                        }
+                    } else if (seite == QLatin1String("rose")) {
+                        // Eigenes Feld wie log_stats: juengster Eintrag mit Locator.
+                        QVector<LogEntry> neu = alle;
+                        std::stable_sort(neu.begin(), neu.end(), [](const LogEntry& x, const LogEntry& y) {
+                            if (x.timeOn.isValid() != y.timeOn.isValid()) { return x.timeOn.isValid(); }
+                            return x.timeOn > y.timeOn;
+                        });
+                        QString feld;
+                        for (const LogEntry& e : neu) {
+                            if (!e.mySotaRef.trimmed().isEmpty()) { continue; }
+                            if (isValidGridSquare(e.myGridSquare.trimmed())) { feld = e.myGridSquare.trimmed(); break; }
+                        }
+                        if (feld.isEmpty()) {
+                            feld = AppSettings::instance().value(QStringLiteral("StationGridSquare")).toString().trimmed();
+                        }
+                        const LogbuchBilder::Rose r = LogbuchBilder::rose(alle, cty, feld);
+                        antwort(QStringLiteral("log_bild_rose:%1,%2,%3;")
+                                    .arg(reihe(r.sektor)).arg(r.ohneOrt).arg(r.ausLand));
+                    } else if (seite == QLatin1String("uhr")) {
+                        const LogbuchBilder::KontinentUhr u = LogbuchBilder::kontinentUhr(alle, cty);
+                        for (const QString& k : LogbuchBilder::KontinentUhr::kontinente()) {
+                            antwort(QStringLiteral("log_bild_uhr:%1,%2;")
+                                        .arg(k, reihe(u.anzahl.value(k, QVector<int>(24, 0)))));
+                        }
+                        antwort(QStringLiteral("log_bild_uhr_info:%1,%2;").arg(u.gesamt).arg(u.ohneZuordnung));
+                    } else if (seite == QLatin1String("wand")) {
+                        const LogbuchBilder::DxccWand w = LogbuchBilder::dxccWand(alle, cty);
+                        for (const LogbuchBilder::DxccKachel& k : w.kacheln) {
+                            QStringList bd;
+                            for (const QString& b : LogbuchBilder::wandBaender()) {
+                                if (k.baender.contains(b.toLower())) { bd << b; }
+                            }
+                            antwort(QStringLiteral("log_bild_wand:%1,%2,%3,%4,%5,%6;")
+                                        .arg(TciFeld::sicher(k.praefix), TciFeld::sicher(k.name),
+                                             TciFeld::sicher(k.kontinent))
+                                        .arg(k.qsos).arg(k.bestaetigt ? 1 : 0)
+                                        .arg(bd.join(QLatin1Char('/'))));
+                        }
+                        antwort(QStringLiteral("log_bild_wand_info:%1,%2,%3;")
+                                    .arg(w.gearbeitet).arg(w.bestaetigt).arg(w.gesamt()));
+                    }
+                    antwort(QStringLiteral("log_bilder_ok:%1;").arg(TciFeld::sicher(seite)));
                     return;
                 }
 

@@ -47,6 +47,7 @@
 
 #include "core/AppSettings.h"
 #include "core/LogbookDatei.h"
+#include "core/LogbuchBilder.h"
 #include <QTimeZone>
 #include "core/AdifLog.h"
 #include "models/LogEntry.h"
@@ -495,6 +496,64 @@ private slots:
         QCOMPARE(zeilenMit(QStringLiteral("log_stats_woche:")).first().count(QLatin1Char(',')), 25);
         QCOMPARE(zeilenMit(QStringLiteral("log_stats_award:")).size(), 1);
         QVERIFY(!zeilenMit(QStringLiteral("log_stats_mode:")).isEmpty());
+    }
+
+    /// log_bilder (2026-12-14): die weiteren Seiten des Statistikdialogs.
+    void bilderFuerDieApp()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        {
+            // Ohne Modell traegt log_qso kein Band ein -- darum die Datei
+            // selbst: zwei Kontakte auf 20 m um 07 und 18 UTC.
+            QFile f(LogbookDatei::pfad());
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("<EOH>\n"
+                    "<CALL:6>OE1AAA<QSO_DATE:8>20261201<TIME_ON:6>070000<BAND:3>20m<MODE:3>SSB<EOR>\n"
+                    "<CALL:6>DL2BBB<QSO_DATE:8>20261202<TIME_ON:6>180000<BAND:3>20m<MODE:3>SSB<EOR>\n");
+        }
+
+        client.sendTextMessage(QStringLiteral("log_bilder:bs;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_bilder_ok:bs")), "bs ohne Abschluss");
+        int summe = 0;
+        for (const QString& z : zeilenMit(QStringLiteral("log_bild_bs:"))) {
+            const QStringList f = z.mid(12).chopped(1).split(QLatin1Char(','));
+            QCOMPARE(f.size(), 25);
+            for (int i = 1; i < f.size(); ++i) { summe += f.at(i).toInt(); }
+        }
+        QCOMPARE(summe, 2);
+        QVERIFY(zeilenMit(QStringLiteral("log_bild_bs:20m,0,0,0,0,0,0,0,1,")).size() == 1);
+        QCOMPARE(summe, Longpath::LogbuchBilder::bandStunde(Longpath::AdifLog::parse([] {
+            QFile f(LogbookDatei::pfad()); f.open(QIODevice::ReadOnly); return f.readAll(); }())).gesamt);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_bilder:uhr;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_bilder_ok:uhr")), "uhr ohne Abschluss");
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_uhr:")).size(), 6);
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_uhr:")).first().count(QLatin1Char(',')), 24);
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_uhr_info:")).size(), 1);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_bilder:rose;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_bilder_ok:rose")), "rose ohne Abschluss");
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_rose:")).size(), 1);
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_rose:")).first().count(QLatin1Char(',')), 37);
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_bilder:wand;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_bilder_ok:wand")), "wand ohne Abschluss");
+        QCOMPARE(zeilenMit(QStringLiteral("log_bild_wand_info:")).size(), 1);
+    }
+
+    void bilderGesperrt()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, /*loggenFrei=*/false));
+        client.sendTextMessage(QStringLiteral("log_bilder:bs;"));
+        QVERIFY2(warteAuf(QStringLiteral("log_bilder_err:")), "Abgelehnte Bilder blieben stumm");
+        QCOMPARE(zeilenMit(QStringLiteral("log_bilder_ok:")).size(), 0);
     }
 
     /// log_export (2026-12-09): dieselbe ADIF-Datei wie exportAdif, in Teilen.
