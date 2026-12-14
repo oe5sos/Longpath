@@ -12,6 +12,8 @@
 
 #include "AuxiliaryWindowLeveler.h"
 
+#include "core/LogCategories.h"
+
 #include "gui/MacFloatingWindowBehavior.h"
 
 #include <QEvent>
@@ -26,6 +28,12 @@ AuxiliaryWindowLeveler::AuxiliaryWindowLeveler(QObject* parent)
 {
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState) { onApplicationStateChanged(); });
+    auto* wache = new QTimer(this);
+    wache->setInterval(500);
+    connect(wache, &QTimer::timeout, this, [this]() {
+        pruefeEbenen(qApp->applicationState() == Qt::ApplicationActive);
+    });
+    wache->start();
 }
 
 bool AuxiliaryWindowLeveler::isAuxiliaryWindow(const QWidget* w)
@@ -100,6 +108,34 @@ void AuxiliaryWindowLeveler::applyLevel(QWidget* w) const
 {
     const bool active = qApp->applicationState() == Qt::ApplicationActive;
     setPaletteWindowLevel(w, active);
+}
+
+void AuxiliaryWindowLeveler::setEbenen(std::function<int(QWidget*)> lesen,
+                                       std::function<void(QWidget*)> heben)
+{
+    m_ebeneLesen = std::move(lesen);
+    m_ebeneHeben = std::move(heben);
+}
+
+int AuxiliaryWindowLeveler::pruefeEbenen(bool aktiv)
+{
+    if (!aktiv) { return 0; }
+    constexpr int kSchwebeEbene = 3;
+    int repariert = 0;
+    for (QWidget* w : std::as_const(m_tracked)) {
+        if (!w->isVisible() || w->isMinimized() || !wirdGestuft(w)) { continue; }
+        const int ebene = m_ebeneLesen ? m_ebeneLesen(w) : fensterEbene(w);
+        if (ebene < 0 || ebene >= kSchwebeEbene) { continue; }
+        qCInfo(lcContainer).nospace()
+            << "Fensterebene verloren: " << w->metaObject()->className()
+            << " lag auf " << ebene << ", nachgesetzt";
+        if (m_ebeneHeben) { m_ebeneHeben(w); }
+        else { setPaletteWindowLevel(w, true); }
+        ++repariert;
+    }
+    // Die Reihenfolge des Betreibers gilt weiter.
+    if (repariert > 0) { restoreRecentOrder(); }
+    return repariert;
 }
 
 void AuxiliaryWindowLeveler::onApplicationStateChanged()

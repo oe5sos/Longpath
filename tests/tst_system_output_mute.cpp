@@ -70,6 +70,12 @@ class TstSystemOutputMute : public QObject {
 
 private slots:
 
+    void initTestCase()
+    {
+        // setMuted/isMuted sind hier nachgebaut -- der Mac bleibt unberuehrt.
+        MasterOutputWidget::s_loesenImPruefstand = true;
+    }
+
     void init()
     {
         attrappeEinsetzen();

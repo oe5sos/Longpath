@@ -76,6 +76,28 @@ private slots:
     // Dieselbe Zeile mit Kennung 0 — so schickt sie die Maschine an
     // Clients, die sich nicht als GUI angemeldet haben, und einmal
     // auch danach (0,42 s, gemessen).
+    // 2026-12-12: TX-Profile -- Namen mit Leerzeichen und `^` als Trenner
+    // (AetherSDR FlexBackend::decodeProfileStatus [@d58e2b8a]).
+    void dieTxProfileKommenAn()
+    {
+        FlexRadioConnection conn;
+        conn.ingestLineForTesting(QStringLiteral("H7B4CB680"));
+        QSignalSpy liste(&conn, &FlexRadioConnection::txProfileListReceived);
+        QSignalSpy aktiv(&conn, &FlexRadioConnection::txProfileCurrentReceived);
+        conn.ingestLineForTesting(QStringLiteral(
+            "S7B4CB680|profile tx list=Default^Default FHM-1^SSB DX^"));
+        conn.ingestLineForTesting(QStringLiteral(
+            "S7B4CB680|profile tx current=Default FHM-1"));
+        conn.ingestLineForTesting(QStringLiteral(
+            "S7B4CB680|profile mic list=Default^Andere"));
+        QCOMPARE(liste.count(), 1);
+        QCOMPARE(liste.at(0).at(0).toStringList(),
+                 QStringList({QStringLiteral("Default"), QStringLiteral("Default FHM-1"),
+                              QStringLiteral("SSB DX")}));
+        QCOMPARE(aktiv.count(), 1);
+        QCOMPARE(aktiv.at(0).at(0).toString(), QStringLiteral("Default FHM-1"));
+    }
+
     void auchMitKennungNull()
     {
         FlexRadioConnection conn;

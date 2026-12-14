@@ -12,6 +12,11 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-04 - RxLevelerMode (Off, Auto, Custom), uebernommen aus dem
+//                 Upstream NereusSDR @ 9f67ed048 (PR #786; dort 2026-11-14,
+//                 NereusSDR-original, Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok). Martin Fischer (OE5SOS), KI-gestuetzt ueber
+//                 Anthropic Claude.
 // =================================================================
 
 /*  wdsp.cs
@@ -197,6 +202,15 @@ enum class AGCMode : int {
     Custom = 5
 };
 
+// Receive loudness rider. Defined with the other DSP enums so SliceModel
+// can publish it. The processor lives in dsp/RxLeveler.h.
+// From NereusSDR src/core/WdspTypes.h [@9f67ed048] (NereusSDR-original).
+enum class RxLevelerMode : int {
+    Off    = 0,
+    Auto   = 1,
+    Custom = 2
+};
+
 // RX meter types. Values match WDSP GetRXAMeter 'mt' argument.
 // From Thetis wdsp.cs rxaMeterType
 enum class RxMeterType : int {
@@ -321,3 +335,4 @@ Q_DECLARE_METATYPE(Longpath::NrPosition)
 Q_DECLARE_METATYPE(Longpath::EmnrGainMethod)
 Q_DECLARE_METATYPE(Longpath::EmnrNpeMethod)
 Q_DECLARE_METATYPE(Longpath::SbnrAlgo)
+Q_DECLARE_METATYPE(Longpath::RxLevelerMode)

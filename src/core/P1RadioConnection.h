@@ -11,6 +11,11 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-04 -- Test seams setDiscoveredRadioForTest and codecForTest, for
+//                 the two-receiver PureSignal map tests. From upstream
+//                 NereusSDR v2026.12.0 @0be988032 (J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*
@@ -973,6 +978,19 @@ public:
         }
         applyBoardQuirks();
     }
+    // Test-only: a radio discovery reported as `board` with `firmwareCode`,
+    // set up as `profile`'s model, built as connectToRadio builds it (caps
+    // from the profile, then applyBoardQuirks and selectCodec), without a
+    // socket. codecForTest is the codec that picked.
+    void setDiscoveredRadioForTest(HPSDRHW board, int firmwareCode,
+                                   const HardwareProfile& profile) {
+        m_radioInfo.boardType = board;
+        m_radioInfo.firmwareVersion = firmwareCode;
+        m_hardwareProfile = profile;
+        m_caps = profile.caps ? profile.caps : &BoardCapsTable::forBoard(board);
+        applyBoardQuirks();
+    }
+    const IP1Codec* codecForTest() const { return m_codec.get(); }
     int currentAttenForTest() const { return m_stepAttn[0]; }
     bool hl2ThrottledForTest() const { return m_hl2Throttled; }
     /// Einen Takt des Bandbreiten-Wachhunds fahren, ohne Funkgeraet:

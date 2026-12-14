@@ -34,6 +34,38 @@ FlexVitaStream::FlexVitaStream(QObject* parent)
 {
     connect(&m_socket, &QUdpSocket::readyRead,
             this, &FlexVitaStream::onReadyRead);
+    m_offenhalten.setInterval(kOffenhaltenMs);
+    connect(&m_offenhalten, &QTimer::timeout,
+            this, &FlexVitaStream::halteOffen);
+}
+
+void FlexVitaStream::setOffenhalten(quint16 port, int taktMs)
+{
+    m_offenhaltenPort = port;
+    m_offenhalten.setInterval(taktMs);
+}
+
+// Ein Byte an den Port, VON dem die Maschine ihre Stroeme schickt —
+// siehe die Begruendung an `kVitaQuellPort`.
+void FlexVitaStream::halteOffen()
+{
+    if (m_socket.state() != QAbstractSocket::BoundState
+        || m_radioAddress.isNull()) {
+        return;
+    }
+    const QByteArray byte(1, '\x00');
+    if (m_socket.writeDatagram(byte, m_radioAddress, m_offenhaltenPort) == 1) {
+        ++m_offenhaltenGesendet;
+    } else if (!m_offenhaltenGewarnt) {
+        // Einmal je Sitzung: alle fuenf Sekunden dieselbe Zeile hilft
+        // niemandem.
+        m_offenhaltenGewarnt = true;
+        qCWarning(lcFlexStream)
+            << "Offenhalte-Byte an" << m_radioAddress.toString() << ":"
+            << m_offenhaltenPort << "nicht hinausgegangen:"
+            << m_socket.errorString()
+            << "— hinter einer Firewall bleiben dann Bild und Ton aus";
+    }
 }
 
 quint16 FlexVitaStream::start(const QHostAddress& radioAddress)
@@ -55,6 +87,19 @@ quint16 FlexVitaStream::start(const QHostAddress& radioAddress)
     m_radioAddress = radioAddress;
     m_localPort = m_socket.localPort();
 
+    // Empfangspuffer gross stellen (2026-11-25): der Strom (Ton + Bild +
+    // Wasserfall, ~5 Mbit/s) wird im Hauptprogramm-Thread gelesen. Haengt
+    // die Oberflaeche kurz (Kiwi-Liste, Karte, Wasserfall), laeuft der
+    // Standardpuffer des Systems ueber und Pakete fehlen -- ein Loch im Ton,
+    // hoerbar als Krachen. Wie bei Protokoll 2 gleich 4 MB verlangt, der
+    // Kern darf kuerzen; nachgelesen wird, was er wirklich gab.
+    m_socket.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption,
+                             QVariant(0x400000));
+    qCInfo(lcFlexStream) << "Empfangspuffer:"
+        << m_socket.socketOption(
+               QAbstractSocket::ReceiveBufferSizeSocketOption).toInt()
+        << "Bytes (verlangt 4194304)";
+
     // From AetherSDR PanadapterStream.cpp:261-268 [@d58e2b8a] — ein
     // Null-Byte an die Maschine; sie lernt IP:Port aus der
     // Absenderadresse. Das ist der Weg, der sicher trägt; der
@@ -71,6 +116,11 @@ quint16 FlexVitaStream::start(const QHostAddress& radioAddress)
                              << ":" << kRadioPort
                              << "— hoere auf eigenem Port" << m_localPort;
     }
+
+    m_offenhaltenGesendet = 0;
+    m_offenhaltenGewarnt = false;
+    halteOffen();
+    m_offenhalten.start();
 
     // Alle fuenf Sekunden sagen, WAS ankommt. Ein Strom, der schweigt,
     // und ein Strom, der nur Ton bringt, sehen von aussen gleich aus —
@@ -389,6 +439,7 @@ void FlexVitaStream::stop()
     if (m_socket.state() != QAbstractSocket::UnconnectedState) {
         m_socket.close();
     }
+    m_offenhalten.stop();
     m_localPort = 0;
     m_tonHalt.clear();
 }

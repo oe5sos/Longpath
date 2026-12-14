@@ -6,10 +6,21 @@
 
 #include "gui/KiwiOwnSignalStrip.h"
 
+#include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
+#include "gui/KiwiWaterfallBackground.h"
 #include "gui/Zahlentext.h"
+#include "gui/widgets/KiwiLostOverlay.h"
 
+#include <QAction>
+#include <QActionGroup>
+#include <QDateTime>
+#include <QMenu>
+#include <QPainterPath>
 #include <QPainter>
+#include <QSignalBlocker>
+#include <QResizeEvent>
+#include <QToolButton>
 #include <QPaintEvent>
 #include <QPolygon>
 
@@ -19,6 +30,13 @@
 namespace Longpath {
 
 namespace {
+
+// Der gewaehlte Grund, sonst die bisherige Farbe.
+QColor groundOr(const QColor& usual)
+{
+    const QColor grey = KiwiBackground::greyColor();
+    return grey.isValid() ? grey : usual;
+}
 
 constexpr int kHeaderH = 26;
 constexpr int kAxisH = 18;
@@ -31,6 +49,33 @@ QColor warm()   { return QColor(Style::role("trace", Style::kSpectrumTrace)); }
 QColor markRed(){ return QColor(Style::kRedBorder); }
 QColor okGreen(){ return QColor(Style::kGreenText); }
 QColor warnAmber(){ return QColor(Style::kAmberWarn); }
+
+// Helligkeit: Abstand der untersten Stufe vom Rauschen; Kontrast: Spanne.
+constexpr double kFloorOffsetDb[3] = {+3.0, -4.0, -12.0};
+constexpr double kSpanDbByContrast[3] = {55.0, 39.0, 25.0};
+// Zeilentakt im Bild je Tempo (ms) und wf_speed beim Kiwi (0: Vorgabe).
+constexpr int kRowMsBySpeed[3] = {1000, 250, 0};
+constexpr int kServerRateBySpeed[3] = {1, 0, 4};
+
+// Wasserfallfarben von Nachtblau ueber Gruen und Gelb nach Rot, wie man es
+// vom Panadapter kennt.
+QRgb colourFor(double t)
+{
+    struct Stop { double at; int r, g, b; };
+    static constexpr Stop s[] = {
+        {0.00, 6, 8, 36},     {0.30, 16, 52, 150}, {0.52, 0, 150, 160},
+        {0.68, 60, 200, 80},  {0.82, 232, 214, 52}, {1.00, 224, 62, 44},
+    };
+    for (int i = 1; i < 6; ++i) {
+        if (t <= s[i].at) {
+            const double u = (t - s[i - 1].at) / (s[i].at - s[i - 1].at);
+            auto mix = [u](int a, int b) { return int(a + u * (b - a)); };
+            return qRgb(mix(s[i - 1].r, s[i].r), mix(s[i - 1].g, s[i].g),
+                        mix(s[i - 1].b, s[i].b));
+        }
+    }
+    return qRgb(224, 62, 44);
+}
 
 // "38 km", "1,4 s" -- mit der Schreibweise der Oberflaeche.
 QString kmText(double km)
@@ -60,9 +105,239 @@ double niceStepHz(double spanHz)
 
 KiwiOwnSignalStrip::KiwiOwnSignalStrip(QWidget* parent) : QWidget(parent)
 {
+    const QString btnStyle = QStringLiteral(
+        "QToolButton { color: %1; background: transparent; border: 1px solid %2; "
+        "border-radius: 6px; padding: 0 8px; font-size: 9px; }"
+        "QToolButton:hover { color: %3; }"
+        "QToolButton:checked { color: %3; border-color: %4; }")
+        .arg(QString::fromLatin1(Style::kTextSecondary),
+             QString::fromLatin1(Style::kBorderMuted),
+             QString::fromLatin1(Style::kTextPrimary),
+             QString::fromLatin1(Style::kBlueBorder));
+    m_zoomOut = new QToolButton(this);
+    m_zoomOut->setText(QStringLiteral("\u2212"));
+    m_zoomOut->setToolTip(tr("Show a wider frequency range"));
+    m_zoomOut->setAccessibleName(tr("Zoom out"));
+    m_zoomOut->setFixedSize(22, 18);
+    m_zoomOut->setStyleSheet(btnStyle);
+    connect(m_zoomOut, &QToolButton::clicked, this, [this]() { emit zoomRequested(-1); });
+    m_zoomIn = new QToolButton(this);
+    m_zoomIn->setText(QStringLiteral("+"));
+    m_zoomIn->setToolTip(tr("Show a narrower frequency range"));
+    m_zoomIn->setAccessibleName(tr("Zoom in"));
+    m_zoomIn->setFixedSize(22, 18);
+    m_zoomIn->setStyleSheet(btnStyle);
+    connect(m_zoomIn, &QToolButton::clicked, this, [this]() { emit zoomRequested(+1); });
+    m_soundButton = new QToolButton(this);
+    m_soundButton->setText(tr("Sound"));
+    m_soundButton->setCheckable(true);
+    m_soundButton->setCursor(Qt::PointingHandCursor);
+    m_soundButton->setToolTip(tr("Listen to this Kiwi (audio on / off)"));
+    m_soundButton->setAccessibleName(tr("Kiwi sound"));
+    m_soundButton->setFixedHeight(18);
+    m_soundButton->setStyleSheet(btnStyle + Style::aktivGelb(QStringLiteral("QToolButton:checked")));
+    connect(m_soundButton, &QToolButton::toggled, this, [this](bool on) { emit soundToggled(on); });
+    m_gear = new QToolButton(this);
+    m_gear->setText(QStringLiteral("\u2699"));
+    m_gear->setCursor(Qt::PointingHandCursor);
+    m_gear->setToolTip(tr("View options of this Kiwi picture"));
+    m_gear->setAccessibleName(tr("Kiwi view options"));
+    m_gear->setFixedSize(22, 18);
+    m_gear->setStyleSheet(btnStyle);
+    connect(m_gear, &QToolButton::clicked, this, [this]() {
+        QMenu* menu = buildOptionsMenu(window());
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(m_gear->mapToGlobal(QPoint(0, m_gear->height())));
+    });
+    m_lost = new KiwiLostOverlay(this);
+    connect(m_lost, &KiwiLostOverlay::chooseRequested, this,
+            &KiwiOwnSignalStrip::chooseOtherRequested);
+    layoutButtons();
+
     setObjectName(QStringLiteral("kiwiOwnSignalStrip"));
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    loadOptions();
+}
+
+void KiwiOwnSignalStrip::loadOptions()
+{
+    AppSettings& st = AppSettings::instance();
+    auto num = [&st](const char* key, int fallback, int lo, int hi) {
+        bool ok = false;
+        const int v = st.value(QLatin1String(key), QString::number(fallback))
+                          .toString().toInt(&ok);
+        return ok ? std::clamp(v, lo, hi) : fallback;
+    };
+    m_opt.speed = num("KiwiOwnSignal/Strip/Speed", -1, -1, 2);
+    m_opt.brightness = num("KiwiOwnSignal/Strip/Brightness", 1, 0, 2);
+    m_opt.contrast = num("KiwiOwnSignal/Strip/Contrast", 1, 0, 2);
+    m_opt.colour = num("KiwiOwnSignal/Strip/Colour", 0, 0, 1) == 1;
+    m_opt.trace = num("KiwiOwnSignal/Strip/Trace", 0, 0, 1) == 1;
+    m_opt.height = num("KiwiOwnSignal/Strip/Height", 0, 0, 2);
+    if (m_opt.speed >= 0) { m_rowIntervalMs = kRowMsBySpeed[m_opt.speed]; }
+    if (m_opt.height > 0) { setFixedHeight(kHeights[m_opt.height]); }
+}
+
+void KiwiOwnSignalStrip::setOptions(const Options& o)
+{
+    const Options old = m_opt;
+    m_opt.speed = std::clamp(o.speed, -1, 2);
+    m_opt.brightness = std::clamp(o.brightness, 0, 2);
+    m_opt.contrast = std::clamp(o.contrast, 0, 2);
+    m_opt.colour = o.colour;
+    m_opt.trace = o.trace;
+    m_opt.height = std::clamp(o.height, 0, 2);
+
+    AppSettings& st = AppSettings::instance();
+    auto put = [&st](const char* key, int v) {
+        st.setValue(QLatin1String(key), QString::number(v));
+    };
+    put("KiwiOwnSignal/Strip/Speed", m_opt.speed);
+    put("KiwiOwnSignal/Strip/Brightness", m_opt.brightness);
+    put("KiwiOwnSignal/Strip/Contrast", m_opt.contrast);
+    put("KiwiOwnSignal/Strip/Colour", m_opt.colour ? 1 : 0);
+    put("KiwiOwnSignal/Strip/Trace", m_opt.trace ? 1 : 0);
+    put("KiwiOwnSignal/Strip/Height", m_opt.height);
+
+    if (m_opt.height != old.height) { setFixedHeight(kHeights[m_opt.height]); }
+    if (m_opt.speed >= 0) { m_rowIntervalMs = kRowMsBySpeed[m_opt.speed]; }
+    m_lost->setGeometry(bodyRect());
+    update();
+    if (m_opt.speed != old.speed) { emit speedChanged(serverRate()); }
+}
+
+int KiwiOwnSignalStrip::serverRate() const
+{
+    return m_opt.speed >= 0 ? kServerRateBySpeed[m_opt.speed] : 0;
+}
+
+QMenu* KiwiOwnSignalStrip::buildOptionsMenu(QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    // Eine Gruppe aus Haken, von denen genau einer sitzt.
+    auto choice = [this, menu](const QString& title, const QStringList& texts,
+                               int current, int first,
+                               void (*set)(Options&, int)) {
+        menu->addSection(title);
+        auto* group = new QActionGroup(menu);
+        for (int i = 0; i < texts.size(); ++i) {
+            const int value = first + i;
+            QAction* a = menu->addAction(texts.at(i));
+            a->setCheckable(true);
+            a->setChecked(value == current);
+            group->addAction(a);
+            connect(a, &QAction::triggered, this, [this, set, value]() {
+                Options o = m_opt;
+                set(o, value);
+                setOptions(o);
+            });
+        }
+    };
+    choice(tr("Waterfall speed"),
+           {tr("Like the Kiwi waterfall window"), tr("Slow"), tr("Normal"), tr("Fast")},
+           m_opt.speed, -1, [](Options& o, int v) { o.speed = v; });
+    choice(tr("Height"), {tr("Small"), tr("Medium"), tr("Large")},
+           m_opt.height, 0, [](Options& o, int v) { o.height = v; });
+    choice(tr("Brightness"), {tr("Dark"), tr("Normal brightness"), tr("Bright")},
+           m_opt.brightness, 0, [](Options& o, int v) { o.brightness = v; });
+    choice(tr("Contrast"), {tr("Soft"), tr("Normal contrast"), tr("Strong")},
+           m_opt.contrast, 0, [](Options& o, int v) { o.contrast = v; });
+    // Gilt fuer alle Kiwi-Wasserfaelle, auch die im Fenster.
+    menu->addSection(KiwiBackground::menuTitle());
+    auto* grounds = new QActionGroup(menu);
+    for (const KiwiBackground::Choice& bg : KiwiBackground::kChoices) {
+        QAction* a = menu->addAction(KiwiBackground::label(bg));
+        a->setCheckable(true);
+        a->setChecked(KiwiBackground::current() == QLatin1String(bg.key));
+        grounds->addAction(a);
+        const QString key = QLatin1String(bg.key);
+        connect(a, &QAction::triggered, this, [this, key]() {
+            KiwiBackground::set(key);
+            update();
+        });
+    }
+    menu->addSeparator();
+    QAction* colour = menu->addAction(tr("Coloured waterfall"));
+    colour->setCheckable(true);
+    colour->setChecked(m_opt.colour);
+    connect(colour, &QAction::triggered, this, [this](bool on) {
+        Options o = m_opt;
+        o.colour = on;
+        setOptions(o);
+    });
+    QAction* trace = menu->addAction(tr("Spectrum line above the waterfall"));
+    trace->setCheckable(true);
+    trace->setChecked(m_opt.trace);
+    connect(trace, &QAction::triggered, this, [this](bool on) {
+        Options o = m_opt;
+        o.trace = on;
+        // Fuer Linie UND Wasserfall reicht die kleine Hoehe nicht.
+        if (on && o.height == 0) { o.height = 1; }
+        setOptions(o);
+    });
+    return menu;
+}
+
+QRect KiwiOwnSignalStrip::traceRect() const
+{
+    if (!m_opt.trace) { return {}; }
+    const QRect b = bodyRect();
+    return QRect(b.left(), b.top(), b.width(), b.height() * 45 / 100);
+}
+
+QRect KiwiOwnSignalStrip::waterfallRect() const
+{
+    QRect b = bodyRect();
+    if (m_opt.trace) { b.setTop(traceRect().bottom() + 1); }
+    return b;
+}
+
+// Die neuesten Zeilen als Linie: so sieht man Pegel und Breite des eigenen
+// Signals. Warm, weil gemessen.
+void KiwiOwnSignalStrip::paintTrace(QPainter& p, const QRect& r) const
+{
+    p.fillRect(r, groundOr(QColor(Style::kInsetBg)));
+    if (m_rows.isEmpty() || r.width() <= 1 || r.height() <= 4
+        || m_bandwidthHz <= 0.0) {
+        return;
+    }
+    const double bottomDbm = noiseFloorDbm() - 8.0;
+    constexpr double kRangeDb = 60.0;
+    const double lo = m_centerHz - m_bandwidthHz / 2.0;
+    const int rows = std::min<int>(3, m_rows.size());   // leicht geglaettet
+    QPainterPath path;
+    bool first = true;
+    for (int x = 0; x < r.width(); ++x) {
+        const double f = lo + (x + 0.5) / r.width() * m_bandwidthHz;
+        double sum = 0.0;
+        int n = 0;
+        for (int i = 0; i < rows; ++i) {
+            const Row& row = m_rows[i];
+            if (f < row.lowHz || f > row.highHz) { continue; }
+            const int bins = row.bins.size();
+            const int bi = std::clamp(
+                int((f - row.lowHz) / (row.highHz - row.lowHz) * bins), 0, bins - 1);
+            sum += row.bins[bi];
+            ++n;
+        }
+        if (n == 0) { first = true; continue; }
+        const double t = std::clamp((sum / n - bottomDbm) / kRangeDb, 0.0, 1.0);
+        const QPointF q(r.left() + x, r.bottom() - 1 - t * (r.height() - 3));
+        if (first) { path.moveTo(q); first = false; } else { path.lineTo(q); }
+    }
+    p.save();
+    p.setClipRect(r);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    // Alle 10 dB eine feine Linie.
+    p.setPen(QPen(border(), 1));
+    for (double d = 10.0; d < kRangeDb; d += 10.0) {
+        const int y = r.bottom() - 1 - int(d / kRangeDb * (r.height() - 3));
+        p.drawLine(r.left(), y, r.right(), y);
+    }
+    p.setPen(QPen(warm(), 1.4));
+    p.drawPath(path);
+    p.restore();
 }
 
 void KiwiOwnSignalStrip::setKiwiName(const QString& name)
@@ -102,6 +377,8 @@ void KiwiOwnSignalStrip::setPlotMargins(int left, int right)
 {
     m_marginLeft = std::max(0, left);
     m_marginRight = std::max(0, right);
+    m_lost->setGeometry(bodyRect());
+    layoutButtons();
     update();
 }
 
@@ -109,6 +386,11 @@ void KiwiOwnSignalStrip::pushRow(const QVector<float>& binsDbm, double lowHz,
                                  double highHz)
 {
     if (binsDbm.size() < 2 || highHz <= lowHz) { return; }
+    if (m_rowIntervalMs > 0) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (now - m_lastRowMs < m_rowIntervalMs - 5) { return; }
+        m_lastRowMs = now;
+    }
     Row r;
     r.bins = binsDbm;
     r.lowHz = lowHz;
@@ -121,6 +403,17 @@ void KiwiOwnSignalStrip::pushRow(const QVector<float>& binsDbm, double lowHz,
 void KiwiOwnSignalStrip::clearRows()
 {
     m_rows.clear();
+    update();
+}
+
+void KiwiOwnSignalStrip::setSignal(const QString& sUnits, bool overload)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (overload) { m_overloadUntilMs = now + 3000; }
+    // Die Werte kommen mit jedem Tonpaket; viermal je Sekunde genuegt.
+    if (!overload && now - m_signalPaintMs < 250) { return; }
+    m_signalPaintMs = now;
+    m_sUnits = sUnits;
     update();
 }
 
@@ -146,6 +439,11 @@ QString KiwiOwnSignalStrip::headerText() const
               + (m_name.isEmpty() ? QStringLiteral("—") : m_name.toUpper()));
     if (m_km >= 0.0) { parts << kmText(m_km); }
     if (m_delayMs > 0) { parts << delayText(m_delayMs, m_delayMeasured); }
+    if (!m_sUnits.isEmpty()) { parts << m_sUnits; }
+    if (QDateTime::currentMSecsSinceEpoch() < m_overloadUntilMs) {
+        // Vorn, damit es beim Kuerzen nicht wegfaellt.
+        parts.insert(1, tr("KIWI OVERLOADED"));
+    }
     return parts.join(QStringLiteral(" · "));
 }
 
@@ -225,12 +523,14 @@ void KiwiOwnSignalStrip::renderBody(QImage& img) const
 {
     const int W = img.width();
     const int H = img.height();
-    img.fill(QColor(Style::kInsetBg));
+    const QColor grey = KiwiBackground::greyColor();
+    img.fill(grey.isValid() ? grey : QColor(Style::kInsetBg));
     if (m_rows.isEmpty() || W <= 0 || H <= 0 || m_bandwidthHz <= 0.0) { return; }
 
-    // Grau-Rampe: Rauschen ein dunkles Grau, +35 dB ueber dem Rauschen weiss.
-    const double floorDbm = noiseFloorDbm() - 4.0;
-    constexpr double kSpanDb = 39.0;
+    // Rampe ueber dem Rauschen; Lage (Helligkeit) und Spanne (Kontrast)
+    // aus dem Zahnrad. Vorgabe: Rauschen dunkel, +35 dB darueber weiss.
+    const double floorDbm = noiseFloorDbm() + kFloorOffsetDb[m_opt.brightness];
+    const double spanDb = kSpanDbByContrast[m_opt.contrast];
     const double lo = m_centerHz - m_bandwidthHz / 2.0;
 
     for (int y = 0; y < H; ++y) {
@@ -247,9 +547,18 @@ void KiwiOwnSignalStrip::renderBody(QImage& img) const
             const int bi = std::clamp(
                 int((f - r.lowHz) / (r.highHz - r.lowHz) * N), 0, N - 1);
             const double t = std::clamp(
-                (double(r.bins[bi]) - floorDbm) / kSpanDb, 0.0, 1.0);
+                (double(r.bins[bi]) - floorDbm) / spanDb, 0.0, 1.0);
             const int g = 18 + int(t * 237.0);
-            line[x] = qRgb(g, g, g);
+            if (m_opt.colour) {
+                line[x] = colourFor(t);
+            } else if (grey.isValid()) {
+                // Vom gewaehlten Grund hinauf nach Weiss.
+                line[x] = qRgb(grey.red()   + int((255 - grey.red())   * t),
+                               grey.green() + int((255 - grey.green()) * t),
+                               grey.blue()  + int((255 - grey.blue())  * t));
+            } else {
+                line[x] = qRgb(g, g, g);
+            }
         }
     }
 }
@@ -273,39 +582,91 @@ QImage KiwiOwnSignalStrip::waterfallImage(int width) const
     return img;
 }
 
+int KiwiOwnSignalStrip::buttonsWidth() const
+{
+    return m_soundButton->sizeHint().width() + 3 * 22 + 4 * 4 + 8;
+}
+
+void KiwiOwnSignalStrip::layoutButtons()
+{
+    const int y = (kHeaderH - 2 - 18) / 2;
+    int x = width() - m_marginRight - 8;
+    x -= m_gear->width();     m_gear->move(x, y);
+    x -= 4 + m_zoomIn->width();   m_zoomIn->move(x, y);
+    x -= 4 + m_zoomOut->width(); m_zoomOut->move(x, y);
+    // Auch die Breite setzen: sonst behielt der Knopf die Vorgabe und lag
+    // ueber den Zoomknoepfen.
+    x -= 4 + m_soundButton->sizeHint().width();
+    m_soundButton->setGeometry(x, y, m_soundButton->sizeHint().width(), 18);
+}
+
+void KiwiOwnSignalStrip::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    layoutButtons();
+    m_lost->setGeometry(bodyRect());
+}
+
+void KiwiOwnSignalStrip::setLost(const QString& title, const QString& detail)
+{
+    m_lost->setGeometry(bodyRect());
+    m_lost->setLost(title, detail);
+    update();
+}
+
+QString KiwiOwnSignalStrip::bodyText() const
+{
+    if (!m_lost->isHidden() || !m_rows.isEmpty()) { return QString(); }
+    return tr("waiting for picture from the Kiwi");
+}
+
+void KiwiOwnSignalStrip::setSoundActive(bool on)
+{
+    if (m_soundButton->isChecked() == on) { return; }
+    const QSignalBlocker block(m_soundButton);
+    m_soundButton->setChecked(on);
+}
+
+bool KiwiOwnSignalStrip::soundActiveForTest() const { return m_soundButton->isChecked(); }
+
 void KiwiOwnSignalStrip::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
-    p.fillRect(rect(), QColor(Style::hexRole(Style::kAppBg)));
+    p.fillRect(rect(), groundOr(QColor(Style::hexRole(Style::kAppBg))));
 
     const QRect body = bodyRect();
 
     // ── Kopfzeile: Balken in Warm, Name/Entfernung/Verzug, Aussage ─────
     const QRect head(m_marginLeft, 0, body.width(), kHeaderH - 2);
-    p.fillRect(head, QColor(Style::hexRole(Style::kInsetBgTop)));
+    const QColor grey = KiwiBackground::greyColor();
+    p.fillRect(head, grey.isValid() ? grey.lighter(112)
+                                    : QColor(Style::hexRole(Style::kInsetBgTop)));
     p.fillRect(QRect(head.left(), head.top(), 3, head.height()), warm());
     p.setFont(Style::monoFont(font(), 11, QFont::DemiBold));
     p.setPen(ink());
     const QString status = statusText();
-    const int statusW = p.fontMetrics().horizontalAdvance(status) + 24;
+    const int statusW = p.fontMetrics().horizontalAdvance(status) + 24 + buttonsWidth();
     p.drawText(head.adjusted(14, 0, -statusW, 0),
                Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine,
                p.fontMetrics().elidedText(headerText(), Qt::ElideRight,
                                           head.width() - statusW - 14));
     p.setFont(Style::monoFont(font(), 11, QFont::Normal));
     p.setPen(statusColor());
-    p.drawText(head.adjusted(0, 0, -12, 0), Qt::AlignVCenter | Qt::AlignRight,
+    p.drawText(head.adjusted(0, 0, -12 - buttonsWidth(), 0), Qt::AlignVCenter | Qt::AlignRight,
                status);
 
     // ── Wasserfall ─────────────────────────────────────────────────────
     if (body.width() > 0 && body.height() > 0) {
-        QImage img(body.size(), QImage::Format_RGB32);
+        const QRect wf = waterfallRect();
+        if (m_opt.trace) { paintTrace(p, traceRect()); }
+        QImage img(wf.size(), QImage::Format_RGB32);
         renderBody(img);
-        p.drawImage(body.topLeft(), img);
-        if (m_rows.isEmpty()) {
+        p.drawImage(wf.topLeft(), img);
+        const QString middle = bodyText();
+        if (!middle.isEmpty()) {
             p.setFont(Style::monoFont(font(), 11, QFont::Normal));
             p.setPen(scale());
-            p.drawText(body, Qt::AlignCenter, tr("waiting for picture from the Kiwi"));
+            p.drawText(body, Qt::AlignCenter, middle);
         }
     }
     p.setPen(border());

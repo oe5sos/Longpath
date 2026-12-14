@@ -159,28 +159,28 @@ private slots:
     //   TXA_EQ_PK = 2, TXA_LVLR_PK = 4, TXA_CFC_PK = 7, TXA_COMP_PK = 10.
     // Full wiring deferred to 3M-3a per master design §5.2.1.
 
-    void getEqMeter_returnsZero()
+    void getEqMeter_uninitialised_returnsSentinel()
     {
         TxChannel ch(kChannelId);
-        QCOMPARE(ch.getEqMeter(), 0.0f);
+        QCOMPARE(ch.getEqMeter(), TxChannel::kMeterUninitialisedSentinel);
     }
 
-    void getLvlrMeter_returnsZero()
+    void getLvlrMeter_uninitialised_returnsSentinel()
     {
         TxChannel ch(kChannelId);
-        QCOMPARE(ch.getLvlrMeter(), 0.0f);
+        QCOMPARE(ch.getLvlrMeter(), TxChannel::kMeterUninitialisedSentinel);
     }
 
-    void getCfcMeter_returnsZero()
+    void getCfcMeter_uninitialised_returnsSentinel()
     {
         TxChannel ch(kChannelId);
-        QCOMPARE(ch.getCfcMeter(), 0.0f);
+        QCOMPARE(ch.getCfcMeter(), TxChannel::kMeterUninitialisedSentinel);
     }
 
-    void getCompMeter_returnsZero()
+    void getCompMeter_uninitialised_returnsSentinel()
     {
         TxChannel ch(kChannelId);
-        QCOMPARE(ch.getCompMeter(), 0.0f);
+        QCOMPARE(ch.getCompMeter(), TxChannel::kMeterUninitialisedSentinel);
     }
 
     // ── Sentinel distinctness ─────────────────────────────────────────────────
@@ -188,17 +188,6 @@ private slots:
     // These tests ensure the two "inactive" states are distinguishable:
     //   kMeterUninitialisedSentinel (-999.0f) — active meter, channel not running
     //   0.0f                                  — deferred meter, not yet wired
-
-    void deferredMeter_doesNotEqualSentinel()
-    {
-        // Deferred meters return 0.0f, NOT the -999 sentinel.
-        // UI code must handle both values differently.
-        TxChannel ch(kChannelId);
-        QVERIFY(ch.getEqMeter()   != TxChannel::kMeterUninitialisedSentinel);
-        QVERIFY(ch.getLvlrMeter() != TxChannel::kMeterUninitialisedSentinel);
-        QVERIFY(ch.getCfcMeter()  != TxChannel::kMeterUninitialisedSentinel);
-        QVERIFY(ch.getCompMeter() != TxChannel::kMeterUninitialisedSentinel);
-    }
 
     void activeMeter_sentinelDoesNotEqualZero()
     {

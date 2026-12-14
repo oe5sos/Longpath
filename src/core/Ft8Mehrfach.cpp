@@ -135,10 +135,11 @@ int Ft8Mehrfach::verarbeite(const QString& nachricht, int snr)
 QVector<float> Ft8Mehrfach::tonleiter(int anzahl) const
 {
     // Passt der volle Stapel unter die Grenze, bleibt es bei MSHV.
+    // Der Abstand kommt vom Verfahren (FT2: 250 Hz), siehe `setAbstandHz`.
     const float oberster = m_grundtonHz
-        + Ft8TxSource::kPlatzAbstandHz * static_cast<float>(m_plaetze - 1);
+        + m_abstandHz * static_cast<float>(m_plaetze - 1);
     if (m_plaetze <= 1 || oberster <= kPlatzObergrenzeHz) {
-        return Ft8TxSource::tonleiter(m_grundtonHz, anzahl);
+        return Ft8TxSource::tonleiter(m_grundtonHz, anzahl, m_abstandHz);
     }
 
     // Sonst nach unten, mit derselben Schrittweite und derselben
@@ -147,8 +148,7 @@ QVector<float> Ft8Mehrfach::tonleiter(int anzahl) const
     if (anzahl <= 0) { return aus; }
     aus.reserve(anzahl);
     for (int i = 0; i < anzahl; ++i) {
-        float f0 = m_grundtonHz
-                   - Ft8TxSource::kPlatzAbstandHz * static_cast<float>(i);
+        float f0 = m_grundtonHz - m_abstandHz * static_cast<float>(i);
         if (f0 < Ft8TxSource::kMinTonHz) { f0 = Ft8TxSource::kMinTonHz; }
         if (f0 > Ft8TxSource::kMaxTonHz) { f0 = Ft8TxSource::kMaxTonHz; }
         aus.append(f0);
@@ -177,6 +177,21 @@ void Ft8Mehrfach::fensterVerstrichen()
 {
     for (Ft8Ablauf& a : m_laufend) {
         if (a.laeuft()) { a.fensterVerstrichen(); }
+    }
+
+    // Wartet jemand, haelt eine Station, die auf den Anruf noch nie
+    // geantwortet hat, den Platz nur so lange wie jeder andere Zug
+    // (kMaxWiederholungen) statt so oft, wie „xN" es erlaubt. Ohne
+    // Wartende bleibt die lange Geduld fuer seltenes DX. (2026-12-13:
+    // LZ2HN schwieg und KK4TCE wartete in der Schlange.)
+    int frei = m_warteschlange.size();
+    for (int i = m_laufend.size() - 1; i >= 0 && frei > 0; --i) {
+        const Ft8Ablauf& a = m_laufend[i];
+        if (a.zustand() == Ft8Ablauf::Zustand::RufeAn
+            && a.wiederholungen() >= Ft8Ablauf::kMaxWiederholungen) {
+            m_laufend.removeAt(i);
+            --frei;
+        }
     }
 
     raeumeAuf();

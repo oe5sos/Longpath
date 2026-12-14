@@ -33,6 +33,9 @@
 //   2026-10-21 — mitMindestabstand(): zwei Punkte Luft zwischen
 //                 schwebenden Fenstern, aber nur beim Ziehen. Martin
 //                 Fischer, AI-assisted via Anthropic Claude.
+//   2026-12-01 — Flaechenanteile / rahmenAusAnteilen: mitgezogene
+//                 Fenster in gemeinsamen Rasterlinien. Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/StyleConstants.h"
@@ -191,6 +194,34 @@ void snapToGridAfterSettle(QWidget* w, int grid = kSnapGridPx,
 /// galt das als eigene Bewegung, und die schwebenden Fenster blieben
 /// bei einem schnellen Groessenzug stehen.
 bool istRasterNachhall(const QRect& jetzt, const QRect& vorher, int grid = kSnapGridPx);
+
+// ── Mitziehen: ein schwebendes Fenster auf eine andere Arbeitsflaeche ──
+//
+// 2026-12-01, Betreiber: „wenn ich auf formatfüllend gehe verändern sich
+// nciht alle fenster gleich". Umgerechnet werden die vier RASTERLINIEN
+// eines Fensters (links, oben; rechts und unten = ferne Kante + `luft`),
+// nicht Lage und Groesse. Zwei Fenster an derselben Linie bekommen damit
+// dieselbe neue Linie und rasten gemeinsam ein -- vorher rastete jedes
+// fuer sich, und es entstanden Luecken von einer Rasterweite.
+struct Flaechenanteile {
+    double links{0}, oben{0}, rechts{0}, unten{0};
+    // Lag die Linie auf dem Raster? Nur dann rastet sie wieder ein.
+    bool linksRaster{false}, obenRaster{false}, rechtsRaster{false}, untenRaster{false};
+    // Stand sie innerhalb der Flaeche? Dann bleibt sie darin.
+    bool linksInnen{false}, obenInnen{false}, rechtsInnen{false}, untenInnen{false};
+    // Groesse der Flaeche beim Messen. Dieselbe Groesse wieder: nichts
+    // rasten, die alten Abstaende gelten auf den Punkt (reiner Zug,
+    // Zurueck aus dem Vollbild).
+    QSize gemessenAn;
+};
+
+Flaechenanteile flaechenanteile(const QRect& rahmen, const QRect& flaeche,
+                                int grid = kSnapGridPx,
+                                int luft = Style::kFensterLuftPx);
+
+QRect rahmenAusAnteilen(const Flaechenanteile& anteile, const QRect& flaeche,
+                        int grid = kSnapGridPx,
+                        int luft = Style::kFensterLuftPx);
 
 // Ragt ein (maximiertes) Hauptfenster ueber den freien Platz des Schirms
 // hinaus -- mehr als das Raster? Dann war es mit einem anderen freien

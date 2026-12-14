@@ -48,6 +48,9 @@
 #include "gui/applets/AsrApplet.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/SpotModel.h"
+
+#include <QDateTime>
 
 namespace Longpath {
 
@@ -163,6 +166,36 @@ void MainWindow::uebernehmeAsrSprache()
     if (!m_asrService || !m_asrService->isRunning()) { return; }
     setAsrEnabled(false);
     setAsrEnabled(true);
+}
+
+// ── Der CQ-Rufer aus der Mitschrift als Spot (2026-12-02) ────────────
+//
+// Die Regel selbst steht in asr/RufzeichenLeser (nach SparkGap): gemeldet
+// wird nur, wer CQ ruft, und erst nach zwei sauberen Lesungen (drei fuer
+// ein Rufzeichen ausserhalb der MASTER.SCP). Hier wird daraus ein Spot
+// auf der gehoerten Frequenz, Quelle "Voice" — er steht im Panadapter
+// und in der Spot-Liste wie jeder andere, und geht nirgends hinaus.
+void MainWindow::meldeMitschriftSpot(const QString& call, double khz)
+{
+    SpotModel* spots = m_radioModel ? m_radioModel->spotModel() : nullptr;
+    if (!spots || call.isEmpty() || khz <= 0.0) { return; }
+
+    constexpr int kLebensdauerSek = 600;   // = POOL_S: so lange zaehlt eine Lesung
+    const double mhz = khz / 1000.0;
+    const QString quelle = QStringLiteral("Voice");
+    QMap<QString, QString> kvs;
+    kvs[QStringLiteral("callsign")] = call;
+    kvs[QStringLiteral("rx_freq")] = QString::number(mhz, 'f', 6);
+    kvs[QStringLiteral("tx_freq")] = QString::number(mhz, 'f', 6);
+    kvs[QStringLiteral("mode")] = QStringLiteral("SSB");
+    kvs[QStringLiteral("source")] = quelle;
+    kvs[QStringLiteral("spotter_callsign")] = quelle;
+    kvs[QStringLiteral("comment")] = tr("CQ · read from the transcript");
+    kvs[QStringLiteral("timestamp")] = QString::number(QDateTime::currentSecsSinceEpoch());
+    kvs[QStringLiteral("lifetime_seconds")] = QString::number(kLebensdauerSek);
+    spots->applySpotStatus(spots->dedupIndexFor(call, mhz), kvs);
+    qCInfo(lcDsp).nospace() << "Mitschrift: CQ-Rufer " << call << " auf " << khz
+                            << " kHz gemeldet";
 }
 
 } // namespace Longpath

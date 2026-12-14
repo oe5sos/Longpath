@@ -201,6 +201,9 @@ private slots:
         }
     }
 
+public:
+    void schreibenFuerTest(const QString& zeile) { schreiben(zeile); }
+
 private:
     void schreiben(const QString& zeile)
     {
@@ -950,6 +953,9 @@ private slots:
                  QList<int>({0, 1, 2}));
         // Unlesbare Glieder fallen heraus, lesbare bleiben.
         QCOMPARE(sliceListFromReply(QStringLiteral("0,xx,2")), QList<int>({0, 2}));
+        // Mit Leerzeichen, wie AetherSDR sie liest (2026-11-30).
+        QCOMPARE(sliceListFromReply(QStringLiteral("0 1")), QList<int>({0, 1}));
+        QCOMPARE(sliceListFromReply(QStringLiteral(" 0  1 2 ")), QList<int>({0, 1, 2}));
     }
 
     // ─── Der Rundlauf: Anmeldung gegen eine falsche Maschine ───────
@@ -1084,6 +1090,249 @@ private slots:
         QCOMPARE(angelegt.count(), 0);
         QVERIFY(!radio.empfangeneBefehle.contains(
             QStringLiteral("display panafall create x=100 y=100")));
+    }
+
+    // ── Fremde Scheiben (2026-11-30) ────────────────────────────────
+    //
+    // Mit `sub slice all` meldet die Maschine die Scheiben ALLER
+    // Bediener. Am 29.11. hielt Longpath die Scheibe 0 der Server-Bruecke
+    // (iPhone-App) fuer die eigene. Wem eine gehoert, steht in
+    // `client_handle` -- nicht in jeder Meldung.
+    void fremdeScheibeStelltKeineFrequenz()
+    {
+        FlexRadioConnection conn;
+        conn.ingestLineForTesting(QStringLiteral("H0A1B2C3D"));
+        QSignalSpy frequenz(&conn, &FlexRadioConnection::sliceFrequencyChanged);
+
+        // Die Bruecke: Scheibe 0, anderer Besitzer.
+        conn.ingestLineForTesting(QStringLiteral(
+            "S0A1B2C3D|slice 0 in_use=1 RF_frequency=7.150000 mode=LSB "
+            "client_handle=0x11111111"));
+        QVERIFY(conn.istFremdeScheibe(0));
+        QVERIFY(conn.gehoertAnderem(QStringLiteral("slice 0")));
+        QCOMPARE(frequenz.count(), 0);
+        QVERIFY(conn.sliceFrequenciesHz().isEmpty());
+
+        // Spaetere Teilmeldungen ohne Besitzer: bleibt fremd.
+        conn.ingestLineForTesting(QStringLiteral("S0A1B2C3D|slice 0 RF_frequency=7.160000"));
+        QCOMPARE(frequenz.count(), 0);
+
+        // Unsere eigene, auch ohne Praefix „0x" geschrieben.
+        conn.ingestLineForTesting(QStringLiteral(
+            "S0A1B2C3D|slice 1 in_use=1 RF_frequency=14.074000 client_handle=0A1B2C3D"));
+        QVERIFY(!conn.istFremdeScheibe(1));
+        QCOMPARE(frequenz.count(), 1);
+        QCOMPARE(frequenz.at(0).at(0).toInt(), 1);
+
+        // Unbekannter Besitzer gilt als eigen (aeltere Maschinen).
+        conn.ingestLineForTesting(QStringLiteral("S0A1B2C3D|slice 2 RF_frequency=21.074000"));
+        QVERIFY(!conn.istFremdeScheibe(2));
+        QCOMPARE(frequenz.count(), 2);
+
+        // Panadapter genauso -- auch die eines anderen stellt nichts.
+        conn.ingestLineForTesting(QStringLiteral(
+            "S0A1B2C3D|display pan 0x40000000 center=7.150000 client_handle=0x11111111"));
+        QVERIFY(conn.gehoertAnderem(QStringLiteral("display pan 0x40000000")));
+        QVERIFY(!conn.gehoertAnderem(QStringLiteral("display pan 0x40000001")));
+
+        // Gibt der andere die Scheibe frei und wir bekommen sie, gilt sie.
+        conn.ingestLineForTesting(QStringLiteral("S0A1B2C3D|slice 0 in_use=0"));
+        QVERIFY(!conn.istFremdeScheibe(0));
+        conn.ingestLineForTesting(QStringLiteral(
+            "S0A1B2C3D|slice 0 in_use=1 RF_frequency=3.700000 client_handle=0x0A1B2C3D"));
+        QCOMPARE(frequenz.count(), 3);
+        QCOMPARE(conn.sliceFrequenciesHz().value(0), 3'700'000.0);
+    }
+
+    // Stand die Frequenz schon da, bevor der Besitzer kam: raus damit.
+    void besitzerNachDerFrequenzNimmtSieZurueck()
+    {
+        FlexRadioConnection conn;
+        conn.ingestLineForTesting(QStringLiteral("H0A1B2C3D"));
+        conn.ingestLineForTesting(QStringLiteral("S0A1B2C3D|slice 0 RF_frequency=7.150000"));
+        QCOMPARE(conn.sliceFrequenciesHz().size(), 1);
+        conn.ingestLineForTesting(QStringLiteral("S0A1B2C3D|slice 0 client_handle=0x11111111"));
+        QVERIFY(conn.sliceFrequenciesHz().isEmpty());
+    }
+
+    // Die Maschine hat Scheiben, aber ALLE gehoeren anderen: dann legt
+    // Longpath eine eigene an. Bisher sah es „Scheiben da" und legte
+    // nichts an -- und nahm die fremde.
+    void nurFremdeScheibenDannEigeneAnlegen()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        radio.antworten.insert(QStringLiteral("client gui"), QStringLiteral("0|"));
+        radio.antworten.insert(QStringLiteral("slice list"), QStringLiteral("0|0"));
+        radio.vorschub.insert(QStringLiteral("slice list"),
+            {QStringLiteral("S5081495E|slice 0 in_use=1 RF_frequency=7.150000 mode=LSB "
+                            "client_handle=0x11111111")});
+        radio.antworten.insert(QStringLiteral("display panafall create"),
+                               QStringLiteral("0|0x40000001,0x42000001"));
+        radio.antworten.insert(QStringLiteral("slice create"), QStringLiteral("0|1"));
+        radio.nachschub.insert(QStringLiteral("slice create"),
+            {QStringLiteral("S5081495E|slice 1 in_use=1 RF_frequency=14.225000 mode=USB "
+                            "client_handle=0x5081495E")});
+
+        FlexRadioConnection conn;
+        conn.setGuiClientId(QStringLiteral("ABCDEF01-2345-6789-ABCD-EF0123456789"));
+        QSignalSpy angelegt(&conn, &FlexRadioConnection::defaultSliceCreated);
+        QSignalSpy frequenz(&conn, &FlexRadioConnection::sliceFrequencyChanged);
+
+        conn.connectToRadio(QHostAddress::LocalHost, radio.port());
+        QTRY_COMPARE_WITH_TIMEOUT(angelegt.count(), 1, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(frequenz.count(), 1, 5000);
+        QCOMPARE(frequenz.at(0).at(0).toInt(), 1);
+        QCOMPARE(frequenz.at(0).at(1).toDouble(), 14'225'000.0);
+        QVERIFY(radio.empfangeneBefehle.contains(
+            QStringLiteral("display panafall create x=100 y=100")));
+        // Die fremde Scheibe wurde nie angefasst.
+        for (const QString& befehl : radio.empfangeneBefehle) {
+            QVERIFY2(!befehl.startsWith(QStringLiteral("slice set 0 "))
+                         && !befehl.startsWith(QStringLiteral("slice tune 0 "))
+                         && !befehl.startsWith(QStringLiteral("slice remove 0")),
+                     qPrintable(befehl));
+        }
+    }
+
+    // Eine eigene Scheibe neben der fremden: nichts anlegen.
+    void eigeneNebenFremderLegtNichtsAn()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        radio.antworten.insert(QStringLiteral("client gui"), QStringLiteral("0|"));
+        radio.antworten.insert(QStringLiteral("slice list"), QStringLiteral("0|0,1"));
+        radio.vorschub.insert(QStringLiteral("slice list"),
+            {QStringLiteral("S5081495E|slice 0 in_use=1 RF_frequency=7.150000 "
+                            "client_handle=0x11111111"),
+             QStringLiteral("S5081495E|slice 1 in_use=1 RF_frequency=14.074000 "
+                            "client_handle=0x5081495E")});
+
+        FlexRadioConnection conn;
+        conn.setGuiClientId(QStringLiteral("ABCDEF01-2345-6789-ABCD-EF0123456789"));
+        QSignalSpy listeGelesen(&conn, &FlexRadioConnection::sliceListRead);
+        QSignalSpy angelegt(&conn, &FlexRadioConnection::defaultSliceCreated);
+        conn.connectToRadio(QHostAddress::LocalHost, radio.port());
+        QVERIFY(listeGelesen.wait(5000));
+        QTest::qWait(800);
+        QCOMPARE(angelegt.count(), 0);
+        QCOMPARE(conn.sliceFrequenciesHz().keys(), QList<int>({1}));
+    }
+
+    // Durch das ganze RadioModel: die fremde Scheibe stellt den VFO nie.
+    void radioModelNimmtDieFremdeScheibeNicht()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        radio.antworten.insert(QStringLiteral("client program"),
+                               QStringLiteral("10000002|unknown client program Longpath"));
+        radio.antworten.insert(QStringLiteral("client gui"),
+                               QStringLiteral("0|11112222-3333-4444-5555-666677778888"));
+        radio.antworten.insert(QStringLiteral("slice list"), QStringLiteral("0|0"));
+        radio.vorschub.insert(QStringLiteral("slice list"),
+            {QStringLiteral("S5081495E|slice 0 in_use=1 RF_frequency=7.150000 mode=LSB "
+                            "audio_level=50 client_handle=0x11111111")});
+        radio.antworten.insert(QStringLiteral("display panafall create"),
+                               QStringLiteral("0|0x40000001,0x42000001"));
+        radio.antworten.insert(QStringLiteral("slice create"), QStringLiteral("0|1"));
+        radio.nachschub.insert(QStringLiteral("slice create"),
+            {QStringLiteral("S5081495E|slice 1 in_use=1 RF_frequency=14.074000 mode=DIGU "
+                            "audio_level=40 client_handle=0x5081495E")});
+
+        RadioModel model;
+        QSignalSpy frequenz(&model, &RadioModel::flexSliceFrequencyChanged);
+        RadioInfo info;
+        info.protocol   = ProtocolVersion::Flex;
+        info.boardType  = HPSDRHW::Flex8400;
+        info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
+        info.macAddress = QStringLiteral("00:1C:2D:05:34:28");
+        info.address    = QHostAddress(QHostAddress::LocalHost);
+        info.port       = radio.port();
+        model.connectToRadio(info);
+        QVERIFY(frequenz.wait(8000));
+
+        // Der andere stimmt weiter und dreht seinen Ton -- bei uns kommt
+        // davon nichts an, und die eigene Scheibe bleibt die Hauptscheibe.
+        QTest::qWait(300);
+        frequenz.clear();
+        radio.schreibenFuerTest(QStringLiteral(
+            "S5081495E|slice 0 RF_frequency=7.180000 audio_level=50"));
+        QTest::qWait(300);
+        for (const QList<QVariant>& f : frequenz) {
+            QVERIFY2(f.at(0).toInt() != 0, "die fremde Scheibe stellte den VFO");
+        }
+        QCOMPARE(model.flexConnection()->sliceFrequenciesHz().keys(), QList<int>({1}));
+
+        radio.empfangeneBefehle.clear();
+        model.setFlexSliceMode(DSPMode::USB);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            radio.empfangeneBefehle.contains(QStringLiteral("slice set 1 mode=USB")), 3000);
+        for (const QString& befehl : radio.empfangeneBefehle) {
+            QVERIFY2(!befehl.startsWith(QStringLiteral("slice set 0 ")), qPrintable(befehl));
+        }
+        model.disconnectFromRadio();
+    }
+
+    // ── Antennen: gefuehrt (APD) ODER selbst genannt (2026-12-08) ───────
+    //
+    // Aus der Zusammenfuehrung von main und Dock: die APD-Liste kennt nur
+    // die Sendeantennen mit Messpunkt (hier ANT1, ANT2). RX_A und XVTA
+    // nennt die Maschine selbst in `ant_list=`/`tx_ant_list=`, sie gehen
+    // hinaus. ANT3 steht nirgends, RX_A ist keine Sendeantenne.
+    void antennenAusBeidenListenGehenHinausAndereNicht()
+    {
+        FalscheMaschine radio;
+        QVERIFY(radio.hoeren());
+        radio.antworten.insert(QStringLiteral("client program"),
+                               QStringLiteral("10000002|unknown client program Longpath"));
+        radio.antworten.insert(QStringLiteral("client gui"),
+                               QStringLiteral("0|11112222-3333-4444-5555-666677778888"));
+        radio.antworten.insert(QStringLiteral("slice list"), QStringLiteral("0|"));
+        radio.antworten.insert(QStringLiteral("display panafall create"),
+                               QStringLiteral("0|0x40000000,0x42000000"));
+        radio.antworten.insert(QStringLiteral("slice create"), QStringLiteral("0|0"));
+        radio.nachschub.insert(QStringLiteral("slice create"),
+            {QStringLiteral("S5081495E|slice 0 in_use=1 RF_frequency=14.225000 mode=USB "
+                            "rxant=ANT1 txant=ANT1 ant_list=ANT1,ANT2,RX_A "
+                            "tx_ant_list=ANT1,ANT2,XVTA audio_level=50 "
+                            "client_handle=0x5081495E"),
+             QStringLiteral("S5081495E|apd sampler tx_ant=ANT1 valid_samplers=RX_A "
+                            "selected_sampler=INVALID"),
+             QStringLiteral("S5081495E|apd sampler tx_ant=ANT2 valid_samplers=RX_A "
+                            "selected_sampler=INVALID")});
+
+        RadioModel model;
+        RadioInfo info;
+        info.protocol   = ProtocolVersion::Flex;
+        info.boardType  = HPSDRHW::Flex8400;
+        info.name       = QStringLiteral("FLEX-8400 (Pruefstand)");
+        info.macAddress = QStringLiteral("00:1C:2D:05:34:28");
+        info.address    = QHostAddress(QHostAddress::LocalHost);
+        info.port       = radio.port();
+        model.connectToRadio(info);
+        QTRY_COMPARE_WITH_TIMEOUT(model.flexSendeantennen(),
+            QStringList({QStringLiteral("ANT1"), QStringLiteral("ANT2")}), 8000);
+        QTRY_VERIFY(model.verfuegbareAntennen(false).contains(QStringLiteral("RX_A")));
+        radio.empfangeneBefehle.clear();
+
+        // Die beiden Abgelehnten zuerst: gingen sie hinaus, staenden sie
+        // vor den Angenommenen auf dem Draht.
+        model.setFlexSliceAntenna(QStringLiteral("ANT3"), false);
+        model.setFlexSliceAntenna(QStringLiteral("RX_A"), true);
+        model.setFlexSliceAntenna(QStringLiteral("RX_A"), false);
+        model.setFlexSliceAntenna(QStringLiteral("XVTA"), true);
+
+        const QString xvta = FlexCommandWire::setSliceAntennaCommand(
+            QStringLiteral("0"), true, QStringLiteral("XVTA"));
+        QTRY_VERIFY2_WITH_TIMEOUT(radio.empfangeneBefehle.contains(xvta),
+                                  qPrintable(radio.empfangeneBefehle.join(QLatin1Char('\n'))), 3000);
+        const QStringList antennenBefehle = radio.empfangeneBefehle.filter(
+            QRegularExpression(QStringLiteral("^slice set \\d+ (rx|tx)ant=")));
+        QCOMPARE(antennenBefehle,
+                 QStringList({FlexCommandWire::setSliceAntennaCommand(
+                                  QStringLiteral("0"), false, QStringLiteral("RX_A")),
+                              xvta}));
+        model.disconnectFromRadio();
     }
 
     void abgelehnteAnmeldungLegtNichtsAn()

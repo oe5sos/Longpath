@@ -1285,7 +1285,9 @@ void TxApplet::wireControls()
         if (m_updatingFromModel) { return; }
         if (!m_model) { return; }
         m_model->setTune(on);
-        if (on) {
+        // Nach dem Knopf fragen, nicht nach dem Klick: eine Abweisung
+        // hat ihn eben wieder geloest.
+        if (m_tuneBtn->isChecked()) {
             m_tuneBtn->setText(QStringLiteral("TUNING..."));
         } else {
             m_tuneBtn->setText(QStringLiteral("TUNE"));
@@ -1324,6 +1326,16 @@ void TxApplet::wireControls()
             QSignalBlocker b(m_moxBtn);
             m_updatingFromModel = true;
             m_moxBtn->setChecked(on);
+            m_updatingFromModel = false;
+        });
+
+        // Abgewiesen: es folgt kein moxStateChanged, der Knopf muss selbst
+        // zurueck (2026-12-01).
+        connect(mox, &MoxController::moxRejected,
+                this, [this, mox](const QString&) {
+            QSignalBlocker b(m_moxBtn);
+            m_updatingFromModel = true;
+            m_moxBtn->setChecked(mox->isMox());
             m_updatingFromModel = false;
         });
 
@@ -1597,8 +1609,9 @@ void TxApplet::wireControls()
     connect(m_profileCombo, &QComboBox::currentTextChanged,
             this, [this](const QString& name) {
         if (m_updatingFromModel) { return; }
-        if (!m_micProfileMgr) { return; }
         if (name.isEmpty()) { return; }
+        if (m_flexProfile) { emit flexTxProfilGewaehlt(name); return; }
+        if (!m_micProfileMgr) { return; }
         if (m_model) {
             m_micProfileMgr->setActiveProfile(name, &m_model->transmitModel());
         }
@@ -1657,9 +1670,20 @@ void TxApplet::wireControls()
     // toggled → TwoToneController::setActive.  Echo-guarded.
     connect(m_twoToneBtn, &QPushButton::toggled, this, [this](bool on) {
         if (m_updatingFromModel) { return; }
+        // An der Flex gibt es WDSPs Zweiton nicht; die Maschine bringt
+        // ihren eigenen mit.
+        if (m_model && m_model->istFlexVerbunden()) {
+            m_model->flexZweitonSenden(on);
+            zeigeFlexZweiton();
+            return;
+        }
         if (!m_twoToneCtrl) { return; }
         m_twoToneCtrl->setActive(on);
     });
+    if (m_model) {
+        connect(m_model, &RadioModel::flexZweitonStandGeaendert,
+                this, &TxApplet::zeigeFlexZweiton);
+    }
 
     // ── Phase 3M-4 Task 13: PS-A button wiring ───────────────────────────────
     // Source-first port of Thetis chkFWCATUBypass:
@@ -2524,7 +2548,7 @@ void TxApplet::setMicProfileManager(MicProfileManager* mgr)
         // setActiveProfile callback (m_updatingFromModel guards that).
         connect(m_micProfileMgr, &MicProfileManager::activeProfileChanged,
                 this, [this](const QString& name) {
-            if (!m_profileCombo) { return; }
+            if (!m_profileCombo || m_flexProfile) { return; }
             QSignalBlocker blk(m_profileCombo);
             m_updatingFromModel = true;
             const int idx = m_profileCombo->findText(name);
@@ -2572,6 +2596,13 @@ void TxApplet::setTwoToneController(TwoToneController* controller)
         m_twoToneBtn->setChecked(m_twoToneCtrl->isActive());
         m_updatingFromModel = false;
     }
+}
+
+void TxApplet::zeigeFlexZweiton()
+{
+    if (!m_twoToneBtn || !m_model) { return; }
+    const QSignalBlocker block(m_twoToneBtn);
+    m_twoToneBtn->setChecked(m_model->flexZweitonKnopfAn());
 }
 
 // ---------------------------------------------------------------------------
@@ -2694,6 +2725,7 @@ void TxApplet::setPureSignal(Longpath::PureSignal* coordinator)
 void TxApplet::rebuildProfileCombo()
 {
     if (!m_profileCombo) { return; }
+    if (m_flexProfile) { return; }   // Flex-Profile haben Vorrang
     if (!m_micProfileMgr) {
         // No manager → leave the placeholder "Default" item alone.
         return;
@@ -2713,6 +2745,23 @@ void TxApplet::rebuildProfileCombo()
         m_profileCombo->setCurrentIndex(idx);
     }
 
+    m_updatingFromModel = false;
+}
+
+// 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen" —
+// beim Flex die Profile der Maschine wie AetherSDR TxApplet [@d58e2b8a].
+void TxApplet::setFlexTxProfile(const QStringList& namen, const QString& aktiv)
+{
+    if (!m_profileCombo) { return; }
+    m_flexProfile = !namen.isEmpty();
+    if (!m_flexProfile) { rebuildProfileCombo(); return; }
+    QSignalBlocker blk(m_profileCombo);
+    m_updatingFromModel = true;
+    m_profileCombo->clear();
+    m_profileCombo->addItems(namen);
+    const int idx = m_profileCombo->findText(aktiv);
+    if (idx >= 0) { m_profileCombo->setCurrentIndex(idx); }
+    if (m_profileEcho) { m_profileEcho->setText(aktiv); }
     m_updatingFromModel = false;
 }
 

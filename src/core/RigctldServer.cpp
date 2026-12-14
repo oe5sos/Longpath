@@ -9,6 +9,7 @@
 
 #include "RigctldServer.h"
 
+#include "AppSettings.h"
 #include "LogCategories.h"
 
 #include <QtCore/QStringList>
@@ -26,6 +27,10 @@ const QString kRprtRefused = QStringLiteral("RPRT -1\n");
 // answers for a command it knows of but cannot serve; clients treat it
 // as "ask for something else", not as a broken link.
 const QString kRprtNotImpl = QStringLiteral("RPRT -11\n");
+// RIG_ERJCTED — "command rejected by the rig": the request was well
+// formed and allowed, but the radio side said no (empty voice slot,
+// band plan, a TS-590 guard). The reason goes to the operator as a toast.
+const QString kRprtRejected = QStringLiteral("RPRT -9\n");
 
 // Hamlib rmode_t bits, from the transcript's dump_state and the mode
 // tokens a client sends. Only the modes Longpath has are advertised.
@@ -270,6 +275,12 @@ QString RigctldServer::handleLine(const QString& line)
     if (cmd == QStringLiteral("l") || cmd == QStringLiteral("get_level")) {
         return handleGetLevel(parts);
     }
+    if (cmd == QStringLiteral("send_voice_mem")) {
+        return handleSendVoiceMem(parts);
+    }
+    if (cmd == QStringLiteral("stop_voice_mem")) {
+        return handleStopVoiceMem();
+    }
 
     qCDebug(lcRigctld) << "RigctldServer: no handler for" << line;
     return kRprtNotImpl;
@@ -416,6 +427,49 @@ QString RigctldServer::handleSetPtt(const QStringList& args)
     }
     QMetaObject::invokeMethod(m_radio, "setMox", Qt::DirectConnection,
                               Q_ARG(bool, wantTx));
+    return kRprtOk;
+}
+
+bool RigctldServer::voiceMemAllowed()
+{
+    return AppSettings::instance()
+               .value(QStringLiteral("RigctldAllowVoiceMem"), QStringLiteral("True"))
+               .toString()
+           == QStringLiteral("True");
+}
+
+// `\send_voice_mem <ch>`: play voice keyer slot <ch>, 1-based. Its own
+// switch, not the PTT gate -- see the header.
+QString RigctldServer::handleSendVoiceMem(const QStringList& args)
+{
+    if (args.isEmpty()) {
+        return kRprtRefused;
+    }
+    bool ok = false;
+    const int channel = args.last().trimmed().toInt(&ok);
+    if (!ok || channel < 1 || channel > kVoiceMemChannels) {
+        return kRprtRefused;
+    }
+    if (!voiceMemAllowed()) {
+        qCWarning(lcRigctld) << "RigctldServer: refused voice message" << channel
+                             << "— voice messages over rigctld are turned off";
+        emit voiceMemRefused();
+        return kRprtRefused;
+    }
+    QString refusal;
+    QMetaObject::invokeMethod(m_radio, "sendVoiceMemory", Qt::DirectConnection,
+                              Q_RETURN_ARG(QString, refusal), Q_ARG(int, channel));
+    if (!refusal.isEmpty()) {
+        qCInfo(lcRigctld) << "RigctldServer: voice message" << channel << "not sent:" << refusal;
+        return kRprtRejected;
+    }
+    return kRprtOk;
+}
+
+// Stopping is always allowed, whatever the switch says -- like unkeying.
+QString RigctldServer::handleStopVoiceMem()
+{
+    QMetaObject::invokeMethod(m_radio, "stopVoiceMemory", Qt::DirectConnection);
     return kRprtOk;
 }
 

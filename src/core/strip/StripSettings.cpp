@@ -699,7 +699,13 @@ bool saveUserPreset(const QString& rawName, const StripChain& chain)
 bool applyUserPreset(const QString& name, StripChain& chain)
 {
     if (!userPresetNames().contains(name)) { return false; }
+    // Der Eingangspegel gehoert zum Mikrofon, nicht zum Profil: ein
+    // Profilwechsel laesst ihn stehen (2026-12-13).
+    const bool  automatik = chain.inputAuto();
+    const float gainDb    = chain.inputGainDb();
     restoreFrom(userPrefix(name), chain);
+    chain.setInputAuto(automatik);
+    chain.setInputGainDb(gainDb);
     return true;
 }
 

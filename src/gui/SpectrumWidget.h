@@ -16,6 +16,10 @@
 //                 Claude Code.
 //                 Structural pattern follows AetherSDR (ten9876/AetherSDR,
 //                 GPLv3).
+//   2026-12-04 — setQrzLookup / requestQrzLookup: Lookup on QRZ asks the
+//                 window's QRZ panel (from NereusSDR v2026.12.0, Brian
+//                 Sutton W4KZO). Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 /*  enums.cs
@@ -152,6 +156,8 @@ mw0lge@grange-lane.co.uk
 
 #include <QWidget>
 #include <QVector>
+
+#include <functional>
 #include <QImage>
 #include <QPainterPath>
 #include <QPixmap>
@@ -990,6 +996,10 @@ public:
     // Pruefstand: wie viele Wasserfallzeilen bisher geschrieben wurden
     // (beide Wege: aus den Spektren und die fertige Zeile der Flex).
     quint64 waterfallRowsWrittenForTest() const { return m_wfZeilenGeschrieben; }
+    // Fremde Zeilen (Flex-Kacheln) kommen im Takt der Maschine (~25/s). Mit
+    // Bremse wird nur im eingestellten Zeilenabstand geschrieben (gemittelt
+    // wird weiter jede Kachel).
+    void setForeignRowThrottle(bool on) { m_fremdeZeilenGebremst = on; }
     void paintTxOverlayForTest(QPainter& p, const QRect& specRect)
     {
         drawTxFilterOverlay(p, specRect);
@@ -1750,6 +1760,13 @@ public slots:
     void setKiwiDisplaySource(bool kiwi);
     bool kiwiDisplaySource() const { return m_kiwiDisplaySource; }
 
+    /// Das Funkgeraet selbst liefert sein Panadapterbild ueber den
+    /// Fremdweg (Flex). Solange das gilt, ist er die einzige Quelle: er
+    /// laesst sich nicht abschalten, keine KIWI-Pille steht dafuer da, und
+    /// gemerkt wird er nicht.
+    void setFremdbildVomGeraet(bool vomGeraet);
+    bool fremdbildVomGeraet() const { return m_fremdbildVomGeraet; }
+
     // NF-aware grid slot — wired to ClarityController::noiseFloorChanged in MainWindow.
     // From Thetis console.cs:46074-46086 [v2.10.3.13] tmrAutoAGC_Tick NF grid block.
     // Range delta uses std::abs() — abs incase //MW0LGE [2.9.0.7] [original inline comment from console.cs:46081]
@@ -1945,6 +1962,12 @@ public:
     // suite asserts contract by inspecting these vectors after a
     // synthetic render pass.
     const QVector<SpotMarker>&   spotMarkersForTest()   const { return m_spotMarkers; }
+    // Lookup on QRZ (2026-12-04, from NereusSDR v2026.12.0): the window's
+    // QRZ panel. Without one, the spot menu opens the call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
+    // What the spot menu's "Lookup on QRZ" does: the window's lookup, or
+    // the call's QRZ page in the browser.
+    void requestQrzLookup(const QString& call);
     const QVector<SpotHitRect>&  spotClickRectsForTest() const { return m_spotClickRects; }
     const QVector<SpotCluster>&  spotClustersForTest()  const { return m_spotClusters; }
     // Die beiden Stellen, an denen der GPU-Weg die Spots malt.
@@ -2219,6 +2242,9 @@ signals:
     /// Panadapters — konnte vom anderen Weg nichts erfahren, und die
     /// Beschriftung blieb stehen.
     void spectrumRenderModeChanged(Longpath::SpectrumRenderMode mode);
+    /// Die Lupe (+/-10 kHz um den VFO) wurde ein- oder ausgeschaltet.
+    void passbandMagnifierChanged(bool on);
+    void fremdbildVomGeraetChanged(bool vomGeraet);
 
     /// Weitergereicht vom Rechtsklick-Menue (2026-08-18).
     void openSetupPageRequested(const QString& page);
@@ -2847,6 +2873,8 @@ private:
     double m_wfVorratBreiteHz{0.0};
     int m_wfVorratLauf{0};
     void merkeEmpfangszeile(const QVector<quint8>& zeile);
+    QVector<quint8> naechsteVorratzeile(int punkte);
+    bool haltEmpfangVonVorDemSenden(qint64 jetzt) const;
     // Beim Tasten gilt der Empfang von vor kVorlaufMs: was danach noch
     // hereinkam, kann Umschaltstoerung sein.
     static constexpr qint64 kVorlaufMs = 500;
@@ -2860,6 +2888,17 @@ private:
     QList<qint64> m_wfRxVorratMs;   // Zeitpunkt je Zeile des Vorrats
     void merkeEmpfangsbild();
     void nimmEmpfangVonVorDemTasten();
+    // Zoom, Schwenk und neue Fensterbreite beim Halten: m_bild* ist der
+    // Ausschnitt, zu dem m_renderedPixels gehoert, das Urbild das
+    // unverrechnete gehaltene Bild.
+    void passeHaltebildAn(int punkte = 0);
+    void nimmGehaltenesBild(const QVector<float>& bild);
+    double m_bildMitteHz{0.0};
+    double m_bildBreiteHz{0.0};
+    QVector<float> m_haltUrbild;
+    QVector<float> m_haltUrSpitzen;
+    double m_haltUrMitteHz{0.0};
+    double m_haltUrBreiteHz{0.0};
 
     // ---- Frequency range ----
     double m_centerHz{14225000.0};    // 14.225 MHz default
@@ -2871,6 +2910,7 @@ private:
     double m_sampleRateHz{768000.0};    // DDC sample rate
     double m_zoomObergrenzeHz{0.0};     // 0 = Abtastrate, siehe zoomObergrenzeHz()
     bool   m_kiwiDisplaySource{false};  // Stufe 6: Geraet oder KiwiSDR
+    bool   m_fremdbildVomGeraet{false}; // Flex: siehe setFremdbildVomGeraet
     QString m_persistKey;               // leer = nichts merken
     // Nur waehrend updateKiwiSpectrumDbm gesetzt. Ohne dieses
     // Merkmal wuerde die Sperre gegen fremde Bins auch den
@@ -3361,6 +3401,7 @@ private:
     // Backing store + per-frame click-rect / cluster vectors. Defaults
     // match AetherSDR src/gui/SpectrumWidget.h:634-651 [@0cd4559].
     QVector<SpotMarker>  m_spotMarkers;
+    std::function<void(const QString&)> m_qrzLookup;   // 2026-12-04
     QVector<SpotHitRect> m_spotClickRects;
     QVector<SpotCluster> m_spotClusters;
     // Der erste Klick eines Doppelklicks auf einen Spot stimmt ab. Wo das
@@ -3706,6 +3747,8 @@ private:
     void meldeDurchlassSchema() const;
     qint64  m_sendeEndeMs{0};        // Ende der letzten Sendung (Nachlauf)
     quint64 m_wfZeilenGeschrieben{0};
+    bool    m_fremdeZeilenGebremst{false};
+    qint64  m_fremdeZeileGeschriebenMs{0};
     // TX attenuator cal offset — applied as an additional dBm shift during TX.
     // From Thetis display.cs:4840 [v2.10.3.13]: if (!local_mox) fOffset += rx1_preamp_offset;
     // Upstream tags preserved: //MW0LGE (from cited upstream lines) [v2.10.3.15]

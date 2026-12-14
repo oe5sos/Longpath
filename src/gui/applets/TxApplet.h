@@ -356,6 +356,8 @@ signals:
     // MainWindow (Phase L) connects this to a slot opening SetupDialog at
     // the "TX Profile" page.  The signal carries no payload.
     void txProfileMenuRequested();
+    // 2026-12-12: Auswahl eines TX-Profils der Flex-Maschine.
+    void flexTxProfilGewaehlt(const QString& name);
 
     // ── Phase 3M-3a-iii bench polish (2026-05-04) ──────────────────────────
     /// Right-click on the VOX button opens Setup → Transmit → DEXP/VOX.
@@ -439,6 +441,13 @@ private:
     // when the manager is null.  Uses QSignalBlocker to suppress the
     // currentTextChanged echo that would otherwise call back into the model.
     void rebuildProfileCombo();
+public:
+    // 2026-12-12: Ist ein Flex verbunden, zeigt der Waehler dessen
+    // TX-Profile (wie AetherSDR/SmartSDR) statt der Mikrofonprofile;
+    // leere Liste = zurueck zu den eigenen.
+    void setFlexTxProfile(const QStringList& namen, const QString& aktiv);
+private:
+    bool m_flexProfile{false};
 
     // ── J.1/J.2: non-owning controller pointers ─────────────────────────────
     MicProfileManager* m_micProfileMgr{nullptr};
@@ -517,6 +526,8 @@ private:
     // Lazy-created on first right-click of [CFC] or first call to
     // requestOpenCfcDialog().  Lives until applet (parent window) is destroyed.
     TxCfcDialog* m_cfcDialog  = nullptr;
+    /// Flex: der Knopf „2-Tone“ zeigt, was RadioModel zum Zweiton sagt.
+    void zeigeFlexZweiton();
     // 5. MOX
     QPushButton* m_moxBtn     = nullptr;
     // 6. TUNE

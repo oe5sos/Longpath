@@ -50,6 +50,12 @@ public:
     // Der Kiwi-Name wird auf Buchstaben, Ziffern, '-' und '_' gekuerzt.
     static QString fileBaseName(const QString& kiwiName, const QDateTime& when);
 
+    // Der Kiwi-Name, wie er im Dateinamen steht (siehe fileBaseName).
+    static QString cleanKiwiName(const QString& kiwiName);
+
+    // Die neueste fertige WAV dieses Kiwis im Ordner, leer wenn keine da ist.
+    static QString latestFileFor(const QString& folder, const QString& kiwiName);
+
     // Legt den Ordner an und oeffnet die Datei. false mit Fehlertext,
     // wenn das nicht geht oder schon eine Aufnahme laeuft.
     bool start(const QString& folder, const QString& kiwiName,

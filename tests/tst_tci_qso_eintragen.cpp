@@ -125,6 +125,37 @@ private slots:
                  "Das Rufzeichen wurde nicht normalisiert");
     }
 
+    /// Der Kommentar wie das Feld „comment“ im RotorLogbookPanel
+    /// (2026-12-05) -- ein Komma darin gehoert zum Text.
+    void derKommentarKommtMit()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+
+        client.sendTextMessage(QStringLiteral("log_qso:OE3ABC,59,57,Hans, Wien;"));
+        QVERIFY2(warteAufAntwort(), "Keine Antwort auf log_qso");
+        QVERIFY2(m_antworten.first().startsWith(QStringLiteral("log_qso_ok:")),
+                 qPrintable(m_antworten.first()));
+        const QString inhalt = dateiInhalt();
+        QVERIFY2(inhalt.contains(QStringLiteral("<COMMENT:10>Hans, Wien")),
+                 qPrintable(inhalt));
+        QVERIFY2(inhalt.contains(QStringLiteral("<RST_RCVD:2>57")), qPrintable(inhalt));
+    }
+
+    /// Ohne Kommentar kein leeres COMMENT-Feld.
+    void ohneKommentarKeinFeld()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+
+        client.sendTextMessage(QStringLiteral("log_qso:OE3ABC,59,57;"));
+        QVERIFY2(warteAufAntwort(), "Keine Antwort auf log_qso");
+        QVERIFY2(!dateiInhalt().contains(QStringLiteral("<COMMENT")),
+                 qPrintable(dateiInhalt()));
+    }
+
     /// Ohne Anmeldung passiert NICHTS — auch keine Antwort.
     void ohneAnmeldungKeinEintrag()
     {

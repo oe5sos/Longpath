@@ -304,7 +304,16 @@ void AppletFloatingWindow::applyDefaultSize()
     // der Block darunter. Siehe AppletFensterMasse.h.
     if (const QSize gemerkt = AppletFensterMasse::gemerkt(m_panelId);
         gemerkt.isValid()) {
-        resize(gemerkt);
+        // Nie kleiner als das, was der Inhalt selbst als Untergrenze nennt
+        // (sonst bleibt ein einmal winzig gezogenes Fenster winzig).
+        QSize size = gemerkt;
+        if (m_applet) {
+            const QSize floor = m_applet->minimumSizeHint();
+            const int barH2 = m_titleBar ? m_titleBar->height() : 0;
+            size.setWidth(qMax(size.width(), floor.width() + 4));
+            size.setHeight(qMax(size.height(), floor.height() + barH2));
+        }
+        resize(size);
         return;
     }
 
@@ -330,6 +339,45 @@ void AppletFloatingWindow::applyDefaultSize()
 }
 
 AppletFloatingWindow::~AppletFloatingWindow() = default;
+
+bool AppletFloatingWindow::istBriefmarke(const QSize& s) const
+{
+    // Dieselbe Regel wie in MainWindow::detachApplet: deutlich unter dem,
+    // was der Inhalt mindestens braucht.
+    if (!m_applet) { return false; }
+    const QSize inhalt = m_applet->minimumSizeHint();
+    const int kopf = m_titleBar ? m_titleBar->height() : 22;
+    return s.height() < inhalt.height() / 2 + kopf
+        || s.width() < (inhalt.width() * 3) / 4;
+}
+
+void AppletFloatingWindow::stelleLetzteGuteHer()
+{
+    if (!istBriefmarke(size())) { return; }
+    if (m_letzteGute.isValid() && !istBriefmarke(m_letzteGute.size())) {
+        setGeometry(m_letzteGute);
+        return;
+    }
+    // Nichts Gutes bekannt: die Startgroesse (gemerkt oder gerechnet).
+    m_sizedOnce = false;
+    applyDefaultSize();
+}
+
+void AppletFloatingWindow::showEvent(QShowEvent* ev)
+{
+    QWidget::showEvent(ev);
+    // ── Keine Briefmarke beim Zeigen (2026-12-01) ────────────────────
+    //
+    // Siehe setzeSollRechteck(). Unter Cocoa schrumpft ein natives Fenster
+    // beim show() spontan, und das teils erst NACH diesem Ereignis -- also
+    // gleich und nach einem Umlauf. Nur eine Briefmarke wird angefasst;
+    // was der Betreiber gezogen hat, bleibt.
+    stelleLetzteGuteHer();
+    QTimer::singleShot(0, this, [this]() {
+        if (isVisible()) { stelleLetzteGuteHer(); }
+    });
+}
+
 
 AppletWidget* AppletFloatingWindow::releaseApplet()
 {
@@ -425,6 +473,11 @@ void AppletFloatingWindow::moveEvent(QMoveEvent* ev)
 void AppletFloatingWindow::resizeEvent(QResizeEvent* ev)
 {
     QWidget::resizeEvent(ev);
+    // Die letzte gute Geometrie mitfuehren (2026-12-01, siehe
+    // stelleLetzteGuteHer) -- auch verborgen: das Layoutprofil setzt sie
+    // beim Start in einem nachgezogenen Schritt, solange das Fenster noch
+    // nicht gezeigt ist. Eine Briefmarke wird nie gemerkt.
+    if (!istBriefmarke(size())) { m_letzteGute = geometry(); }
     scheduleGeometryReport();
     // Raster auch fuer die Groesse (2026-09-26): alle vier Kanten, siehe
     // WindowPlacement.h snappedFrameRect.

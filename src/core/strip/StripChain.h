@@ -274,6 +274,9 @@ public:
     // Was gerade WIRKLICH verstärkt wird -- von Hand oder gefunden.
     // Die Anzeige liest diese Zahl, nicht inputGainDb().
     float effectiveInputGainDb() const noexcept;
+    // Die gefundene Verstaerkung vergessen -- bei einem anderen
+    // Mikrofon waere sie falsch und unter Umstaenden sehr laut.
+    void  resetAutoGain() noexcept { m_autoGainDb.store(0.0f); }
 
     // Was AM EINGANG ankommt, vor der Verstärkung -- also das, was
     // das Mikrofon liefert. Ein Augenblickswert: die Spitze des

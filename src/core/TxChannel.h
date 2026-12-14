@@ -1303,9 +1303,9 @@ public:
     /// UI code should treat this value as "channel not running" — distinct from
     /// "no signal" (which is typically -120 dB or -inf, not exactly -999).
     ///
-    /// Deferred meters (getEqMeter / getLvlrMeter / getCfcMeter / getCompMeter)
-    /// return 0.0f unconditionally; callers should treat 0.0f as "meter not yet
-    /// active" rather than the -999 "channel not initialised" sentinel.
+    /// EQ / Leveler / CFC / Compressor meters: wired 2026-12-13 (Audio Chain).
+    /// Like the others they return kMeterUninitialisedSentinel when the channel
+    /// is not open, and -400 while their stage is off (wdsp/meter.c).
     static constexpr float kMeterUninitialisedSentinel = -999.0f;
 
     /// TX mic input peak meter — reads WDSP TXA_MIC_PK channel state.
@@ -1338,7 +1338,7 @@ public:
     /// Porting from Thetis wdsp/meter.c:151-159 [v2.10.3.13] — GetTXAMeter impl.
     float getAlcMeter() const;
 
-    /// TX EQ meter — DEFERRED to 3M-3a. Returns 0.0f unconditionally in 3M-1b.
+    /// TX EQ peak meter (wired 2026-12-13).
     ///
     /// Callers should treat 0.0f as "meter not yet active" (distinct from the
     /// active meters' kMeterUninitialisedSentinel = -999.0f "channel not running").
@@ -1347,20 +1347,19 @@ public:
     /// Full wiring in 3M-3a per master design §5.2.1.
     float getEqMeter() const;
 
-    /// TX Leveler meter — DEFERRED to 3M-3a. Returns 0.0f unconditionally.
+    /// TX Leveler peak meter (wired 2026-12-13).
     ///
     /// Reads TXA_LVLR_PK (= 4) when wired. From Thetis wdsp/TXA.h:55 [v2.10.3.13].
     /// Full wiring in 3M-3a per master design §5.2.1.
     float getLvlrMeter() const;
 
-    /// TX CFC (continuous frequency compander) meter — DEFERRED to 3M-3a.
-    /// Returns 0.0f unconditionally.
+    /// TX CFC (continuous frequency compander) peak meter (wired 2026-12-13).
     ///
     /// Reads TXA_CFC_PK (= 7) when wired. From Thetis wdsp/TXA.h:58 [v2.10.3.13].
     /// Full wiring in 3M-3a per master design §5.2.1.
     float getCfcMeter() const;
 
-    /// TX Compressor meter — DEFERRED to 3M-3a. Returns 0.0f unconditionally.
+    /// TX Compressor peak meter (wired 2026-12-13).
     ///
     /// Reads TXA_COMP_PK (= 10) when wired. From Thetis wdsp/TXA.h:61 [v2.10.3.13].
     /// Full wiring in 3M-3a per master design §5.2.1.

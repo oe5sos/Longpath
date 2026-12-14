@@ -61,6 +61,11 @@ public:
     /// Betreiber.
     QString rufe(const Ft8Gehoert& g);
 
+    /// Die Statuszeile des FT8-Fensters, leer ohne Fenster (2026-12-08).
+    QString status() const;
+    /// „Passes" setzen wie am Fenster; ohne Fenster nur die Einstellung.
+    void setzeDurchgaenge(int n);
+
 signals:
     void gehoert(const Longpath::Ft8Gehoert& g);
 

@@ -146,6 +146,13 @@ public:
 
     bool istOffen() const;
 
+    /// Ist ein eigenes Funkgeraet im Logbuch eingetragen (TS-590S), liest es
+    /// Frequenz und Betriebsart dort. Haelt Longpath das Geraet selbst
+    /// (Begleitgeraet), ist `port` der Port seines rigctld und das Logbuch
+    /// fragt nur mit; 0 = Longpath haelt es nicht, das Logbuch startet
+    /// einen eigenen. Getastet wird dabei nie.
+    void setzeBegleitRigPort(quint16 port);
+
     /// Der Startcheck des Logbuchs („bereit?"). Sein Menue gibt es in
     /// Longpath nicht. false, wenn das Logbuch nicht offen ist.
     bool zeigeStartcheck();

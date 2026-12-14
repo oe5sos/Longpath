@@ -93,6 +93,12 @@ public:
     // The band last handed to CwDecoder::setPitchRange ({0,0} before).
     QPair<int, int> pitchBandForTest() const { return m_pitchBand; }
 
+signals:
+    // Fuer die App (TCI dekoder_*, 2026-12-12): genau das, was das Feld
+    // zeigt (nach Schwelle/Rauschsperre), und die Statuszeile.
+    void textGezeigt(const QString& text);
+    void statusGezeigt(const QString& status);
+
 private slots:
     void onTextDecoded(const QString& text, float cost);
     void onStatsUpdated(float pitchHz, float speedWpm);

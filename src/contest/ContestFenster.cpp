@@ -127,6 +127,7 @@ struct ContestFenster::Innen {
     QPointer<Contestprogramm::MainWindow>                 fenster;
     QPointer<QWidget>                                     startcheck;
     QPointer<LogbuchKreuz>                                kreuz;
+    quint16                                               begleitRigPort = 0;
 };
 
 ContestFenster::ContestFenster(QObject* parent)
@@ -187,10 +188,18 @@ bool ContestFenster::lade(QString* grund, QWidget* elternFenster)
         return false;
     }
 
+    // Gelaendekacheln und eigene Contest-Regeln dort, wo sie eigenstaendig
+    // liegen -- nicht in Longpaths Ordner (2026-12-05: dort lagen 11 GB
+    // zum zweiten Mal, und ohne Netz fehlten die des Contestprogramms).
+    Contestprogramm::setzeBeiwerkVerzeichnis(ordner);
+
     auto steuerung = std::make_unique<Contestprogramm::AppController>();
-    // CAT kommt hier von Longpath selbst; ein zweiter rigctld wuerde ihm
-    // den Anschluss wegnehmen.
+    // Ohne eigenes Funkgeraet im Logbuch kommt CAT von Longpath selbst; ein
+    // rigctld auf dessen Port wuerde ihm den Anschluss wegnehmen. Mit
+    // eingetragenem Geraet liest das Log dort (Betreiber 2026-12-05:
+    // "Ja, direkt vom 590").
     steuerung->setRigctldSelbstStarten(false);
+    steuerung->setGeraetImWirt(m_innen->begleitRigPort);
     QString fehler;
     if (!steuerung->openDatabase(Contestprogramm::datenbankPfad(ordner), &fehler)) {
         if (grund) {
@@ -600,6 +609,13 @@ bool ContestFenster::meldungGehoertNachAussen(const QString& text, bool* warnung
                    || t.startsWith(QStringLiteral("rotctld"));
     }
     return true;
+}
+
+void ContestFenster::setzeBegleitRigPort(quint16 port)
+{
+    if (port == m_innen->begleitRigPort) { return; }
+    m_innen->begleitRigPort = port;
+    if (m_innen->steuerung) { m_innen->steuerung->setGeraetImWirt(port); }
 }
 
 bool ContestFenster::zeigeStartcheck()

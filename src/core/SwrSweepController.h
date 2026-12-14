@@ -408,6 +408,20 @@ public:
     /// Answers whether a sweep may start at all (connected, powered).
     void setReadyFn(std::function<bool()> fn)
     { m_readyFn = std::move(fn); }
+    /// Optional: a station-specific reason not to start. Empty = go.
+    void setRefusalFn(std::function<QString()> fn)
+    { m_refusalFn = std::move(fn); }
+    /// Meter profile of the connected radio. A radio that reports watts
+    /// only (FlexRadio) needs a lower forward floor and slower steps.
+    /// edgeGuardHz keeps the carrier that far inside both ends.
+    void setStationProfile(double minFwdW, int minSettleMs, int minDwellMs,
+                           quint64 edgeGuardHz)
+    {
+        m_edgeGuardHz = edgeGuardHz;
+        m_minFwdW = minFwdW;
+        m_minSettleMs = minSettleMs;
+        m_minDwellMs = minDwellMs;
+    }
     /// Names the currently selected TX antenna for the result label.
     void setAntennaLabelFn(std::function<QString()> fn)
     { m_antennaLabelFn = std::move(fn); }
@@ -596,6 +610,11 @@ private:
     std::function<void(quint64)> m_txFrequencyFn;
     std::function<void()>        m_txFreqRestoreFn;
     std::function<bool()>        m_readyFn;
+    std::function<QString()>     m_refusalFn;
+    double m_minFwdW{kMinFwdW};
+    int    m_minSettleMs{0};
+    int    m_minDwellMs{0};
+    quint64 m_edgeGuardHz{0};
     std::function<QString()>     m_antennaLabelFn;
 
     State          m_state{State::Idle};

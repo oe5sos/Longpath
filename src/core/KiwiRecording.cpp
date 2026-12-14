@@ -18,8 +18,7 @@ KiwiRecording::~KiwiRecording()
     m_writer.close();
 }
 
-QString KiwiRecording::fileBaseName(const QString& kiwiName,
-                                    const QDateTime& when)
+QString KiwiRecording::cleanKiwiName(const QString& kiwiName)
 {
     QString clean;
     for (const QChar c : kiwiName.trimmed()) {
@@ -33,7 +32,25 @@ QString KiwiRecording::fileBaseName(const QString& kiwiName,
     }
     if (clean.size() > 32) { clean.truncate(32); }
     while (clean.endsWith(QLatin1Char('-'))) { clean.chop(1); }
+    return clean;
+}
+
+QString KiwiRecording::latestFileFor(const QString& folder, const QString& kiwiName)
+{
+    const QString clean = cleanKiwiName(kiwiName);
+    if (clean.isEmpty()) { return QString(); }
+    const QString prefix = QStringLiteral("Mein-Signal_") + clean + QLatin1Char('_');
+    // QDir::Time: neueste zuerst.
+    const QFileInfoList treffer = QDir(folder).entryInfoList(
+        QStringList{prefix + QStringLiteral("*.wav")}, QDir::Files, QDir::Time);
+    return treffer.isEmpty() ? QString() : treffer.first().absoluteFilePath();
+}
+
+QString KiwiRecording::fileBaseName(const QString& kiwiName,
+                                    const QDateTime& when)
+{
     QString base = QStringLiteral("Mein-Signal");
+    const QString clean = cleanKiwiName(kiwiName);
     if (!clean.isEmpty()) { base += QLatin1Char('_') + clean; }
     return base + QLatin1Char('_')
            + when.toString(QStringLiteral("yyyy-MM-dd_HHmmss"));

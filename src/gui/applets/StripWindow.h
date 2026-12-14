@@ -70,6 +70,8 @@ class QTimer;
 class QWidget;
 class QJsonObject;
 
+class TstKanalzugVier;
+
 namespace Longpath {
 
 class EqHost;
@@ -80,6 +82,7 @@ class TxVoiceCheckDialog;
 
 class StripWindow : public QDialog {
     Q_OBJECT
+    friend class ::TstKanalzugVier;
 public:
     // Der Name, unter dem der Stand VOR einem Voreinstellungswechsel
     // landet. Eine Funktion und keine Konstante, damit die Übersetzung
@@ -274,6 +277,10 @@ private:
     /// Den gespeicherten Stand dieses Geraets auf den Hauptschalter
     /// legen. Ist nichts gespeichert, bleibt alles, wie es ist.
     void wendeKettenStandAn(const QByteArray& geraeteId);
+    // Eingang (automatisch / dB) je Mikrofon.
+    void wendeEingangAn(const QByteArray& geraeteId);
+    void merkeEingang();
+    QString m_eingangSchluessel;
     StripChain* m_displayChain{nullptr};   // nicht besessen
     void updateLiveNote();
 

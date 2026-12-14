@@ -306,6 +306,9 @@ signals:
     /// die Einrichtungsseite. Die Flex-Kenntnis gehoert zum Aufrufer,
     /// nicht in dieses Applet.
     void anfQuickRequested(const QPoint& globalPos);
+    /// Rechtsklick auf RXL: die Einrichtungsseite mit dem Abschnitt
+    /// RX Leveler (Setup → DSP → AGC/ALC).
+    void openRxLevelerSetupRequested();
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
@@ -403,6 +406,14 @@ private:
     QPushButton* m_apfBtn      = nullptr;
     QSlider*     m_apfSlider   = nullptr;
     QLabel*      m_apfLabel    = nullptr;
+
+    // Receive leveler (RXL, aus NereusSDR @9f67ed048): an/aus und was er
+    // gerade tut. Links an/aus: aus, oder die zuletzt gewaehlte Art (Auto,
+    // bis die Einrichtung auf Custom stand) -- wie die Flagge upstream.
+    QPushButton* m_rxlBtn      = nullptr;
+    QLabel*      m_rxlGain     = nullptr;
+    Longpath::RxLevelerMode m_rxlLatched{Longpath::RxLevelerMode::Auto};
+    void refreshRxlReadout();
 
     /// Alle NR-Knoepfe in Reihenfolge, fuer das Nachfuehren aus dem
     /// Modell. Eine Liste statt sieben Zeilen: sieben Zeilen laufen
