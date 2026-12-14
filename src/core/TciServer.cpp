@@ -5192,6 +5192,47 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Der Geraetekasten der Fussleiste fuer die App (2026-12-14) ──────
+        //
+        //     station:;  -> station_ist:<name>,<zustand>;
+        //
+        // Wie StationBlock in der Fussleiste: der Name des zuletzt
+        // gewaehlten Geraets (RadioModel::lastRadioName, vor der ersten
+        // Verbindung der gespeicherte aus AppSettings::lastConnected) und
+        // an | verbindet | aus. Bis heute zeigte die App dort den
+        // TCI-Tarnnamen „SunSDR2PRO" -- das `device:` des Init-Bursts ist
+        // nicht das Funkgeraet. Nur lesen.
+        {
+            const QString t = trimmed;
+            if (t.compare(QStringLiteral("station"), Qt::CaseInsensitive) == 0
+                || t.startsWith(QStringLiteral("station:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                QString name;
+                QString zustand = QStringLiteral("aus");
+                if (m_model) {
+                    name = m_model->lastRadioName();
+                    const auto cs = m_model->connectionState();
+                    if (cs == Longpath::ConnectionState::Connected) {
+                        zustand = QStringLiteral("an");
+                    } else if (cs == Longpath::ConnectionState::Probing
+                               || cs == Longpath::ConnectionState::Connecting) {
+                        zustand = QStringLiteral("verbindet");
+                    }
+                }
+                if (name.isEmpty()) {
+                    AppSettings& st = AppSettings::instance();
+                    if (const auto saved = st.savedRadio(st.lastConnected())) {
+                        name = saved->info.name.isEmpty() ? saved->info.displayName()
+                                                          : saved->info.name;
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("station_ist:%1,%2;")
+                        .arg(TciFeld::sicher(name), zustand));
+                return;
+            }
+        }
+
         // ── Die Fusszeile des TX-Reiters fuer die App (2026-12-08) ──────────
         //
         //     tx_fuss:;  -> tx_fuss_ist:<mikrofon>,<profil>,<bandbreite>,
