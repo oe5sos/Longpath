@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2] - 2026-12-14
+
+Wöchentliche Fassung: 2 Änderungen seit der vorigen Veröffentlichung.
+
+- Windows: Panadapter baut sich nach dem Freigeben neu auf; Support-Paket auf den Desktop (#580)
+- tests: set_tests_properties im aufgeteilten CI-Lauf gegen Platzhalter absichern (#578)
+
 ## [0.11.1] - 2026-12-07
 
 Wöchentliche Fassung: 137 Änderungen seit der vorigen Veröffentlichung.
