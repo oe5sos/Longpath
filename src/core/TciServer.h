@@ -785,6 +785,19 @@ private:
         QByteArray  adif;      // fertig zusammengesetzt, wartet auf log_import_ok
         qint64      seit{0};
     } m_logImport;
+    // log_sota (2026-12-14): SOTA-Aktivierungsliste aus der App, wie
+    // Logbook > SOTA... am Mac: Vorschlaege, Auswahl, erst dann schreiben.
+    struct LogSota {
+        QString     id;
+        const void* von{nullptr};
+        int         teile{0};
+        int         naechster{0};
+        QByteArray  b64;
+        QStringList datensaetze;   // toAdifRecord je Vorschlag (Wiederfinden)
+        QStringList gipfel;        // MY_SOTA_REF je Vorschlag
+        QStringList gegenGipfel;   // SOTA_REF je Vorschlag (S2S), sonst leer
+        qint64      seit{0};
+    } m_logSota;
     qint64      m_letztesBuendel{0};   // support_bundle: hoechstens je 30 s   // die Zeilen des letzten Standes   // juengste sstv_bild:-Zeilen, aelteste vorne
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne

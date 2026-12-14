@@ -37,6 +37,8 @@
 #include <QFileInfo>
 #include "core/LogbuchRueckschau.h"
 #include "core/LogbuchAendern.h"
+#include "core/SotaNachtrag.h"
+#include "core/SotaGipfel.h"
 #include "core/AdifLog.h"
 #include "core/LogbookStats.h"
 #include "core/LogbuchBilder.h"
@@ -44,6 +46,7 @@
 #include "core/Maidenhead.h"
 #include "core/DxccFlag.h"
 #include <QFile>
+#include <QSet>
 #include <QRegularExpression>
 #include "core/SpotAuswahl.h"
 #include <QColor>
@@ -3848,6 +3851,148 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("log_import_fertig:%1,%2,%3,%4,%5;")
                         .arg(pk(id)).arg(r.added).arg(r.skipped).arg(r.enriched)
                         .arg(pk(QFileInfo(kopie).fileName())));
+                emit logbuchGeaendert();
+                return;
+            }
+        }
+
+        // ── SOTA-Gipfel nachtragen aus der App (2026-12-14) ───────────────
+        //
+        // Wie Logbook > SOTA... (LogbookWindow::sotaNachtragen): die
+        // Aktivierungsliste (CSV von sotadata) in Stuecken wie log_import,
+        //   log_sota:<id>,<teil>,<teile>,<base64>;
+        //   -> log_sota_vorschau:<id>,<schon gesetzt>,<tage ohne qso>,<format%>,
+        //        <mehrdeutig%>,<zeilen>;   zeilen = '|'-getrennt, je Zeile
+        //        <utc%>:<ruf%>:<band%>:<mode%>:<gipfel%>:<s2s%>:<vorgewaehlt>:<hinweis%>
+        //   log_sota_ok:<id>,<i>.<i>...;   die angehakten Zeilen
+        //   -> log_sota_fertig:<id>,<anzahl>,<sicherung%>;
+        //   log_sota_err:<id>,<grund%>;
+        // Geschrieben wird erst nach log_sota_ok, gegen den JETZIGEN Stand
+        // der Datei (die Kontakte am ganzen Datensatz wiedergefunden), mit
+        // Sicherung <datei>.before-sota-<zeit> vorher -- ohne sie gar nicht.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("log_sota") || kopf == QStringLiteral("log_sota_ok")) {
+                const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+                const QStringList a = t.mid(kopf.size() + 1).split(QLatin1Char(','));
+                const QString id = a.value(0).trimmed().left(40);
+                const auto fehler = [&](const QString& g) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_sota_err:%1,%2;").arg(pk(id), pk(g)));
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) { fehler(QStringLiteral("not allowed")); return; }
+                if (id.isEmpty()) { fehler(QStringLiteral("no id")); return; }
+                const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                if (!m_logSota.id.isEmpty() && jetzt - m_logSota.seit > 30 * 60 * 1000) { m_logSota = LogSota{}; }
+                const QString pfad = LogbookDatei::pfad();
+                QString err;
+
+                if (kopf == QStringLiteral("log_sota")) {
+                    const int teil = a.value(1).toInt(), teile = a.value(2).toInt();
+                    if (teile <= 0 || teil < 0 || teil >= teile) { fehler(QStringLiteral("bad part")); return; }
+                    if (teil == 0) {
+                        m_logSota = LogSota{};
+                        m_logSota.id = id; m_logSota.von = session.get(); m_logSota.teile = teile; m_logSota.seit = jetzt;
+                    }
+                    if (m_logSota.id != id || m_logSota.von != session.get() || teil != m_logSota.naechster
+                        || teile != m_logSota.teile) {
+                        m_logSota = LogSota{};
+                        fehler(QStringLiteral("parts out of order"));
+                        return;
+                    }
+                    m_logSota.b64 += a.value(3).trimmed().toLatin1();
+                    m_logSota.naechster = teil + 1;
+                    if (m_logSota.b64.size() > 8 * 1024 * 1024) { m_logSota = LogSota{}; fehler(QStringLiteral("file too large")); return; }
+                    if (m_logSota.naechster < teile) { return; }
+
+                    const SotaNachtrag::Datei d = SotaNachtrag::leseCsv(QByteArray::fromBase64(m_logSota.b64), &err);
+                    m_logSota.b64.clear();
+                    if (d.zeilen.isEmpty()) {
+                        m_logSota = LogSota{};
+                        fehler(err.isEmpty() ? QStringLiteral("no activations found in that file") : err);
+                        return;
+                    }
+                    const QVector<LogEntry> log = QFile::exists(pfad) ? AdifLog::read(pfad, &err) : QVector<LogEntry>{};
+                    if (!err.isEmpty()) { m_logSota = LogSota{}; fehler(err); return; }
+                    const SotaNachtrag::Ergebnis erg = SotaNachtrag::vorschlaege(log, d);
+                    QStringList zeilen;
+                    for (const SotaNachtrag::Vorschlag& v : erg.vorschlaege) {
+                        if (v.index < 0 || v.index >= log.size()) { continue; }
+                        const LogEntry& e = log.at(v.index);
+                        // Den Locator des Gipfels holen lassen, wie der Dialog am Mac.
+                        SotaGipfelVerzeichnis::instanz().anfragen(v.gipfel);
+                        SotaGipfelVerzeichnis::instanz().anfragen(v.gegenGipfel);
+                        m_logSota.datensaetze << e.toAdifRecord();
+                        m_logSota.gipfel << v.gipfel;
+                        m_logSota.gegenGipfel << v.gegenGipfel;
+                        zeilen << QStringList{
+                            pk(e.timeOn.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm"))),
+                            pk(e.call), pk(e.band), pk(e.mode), pk(v.gipfel), pk(v.gegenGipfel),
+                            v.vorgewaehlt ? QStringLiteral("1") : QStringLiteral("0"), pk(v.hinweis)}
+                            .join(QLatin1Char(':'));
+                    }
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_sota_vorschau:%1,%2,%3,%4,%5,%6;")
+                            .arg(pk(id)).arg(erg.schonGesetzt).arg(erg.tageOhneQso)
+                            .arg(pk(d.format), pk(erg.mehrdeutig.join(QStringLiteral("; "))),
+                                 zeilen.join(QLatin1Char('|'))));
+                    return;
+                }
+
+                // log_sota_ok
+                if (m_logSota.id != id || m_logSota.von != session.get() || m_logSota.datensaetze.isEmpty()) {
+                    fehler(QStringLiteral("nothing to apply (expired?)"));
+                    return;
+                }
+                const LogSota stand = m_logSota;
+                m_logSota = LogSota{};
+                QVector<LogEntry> neu = QFile::exists(pfad) ? AdifLog::read(pfad, &err) : QVector<LogEntry>{};
+                if (!err.isEmpty()) { fehler(err); return; }
+                QVector<SotaNachtrag::Vorschlag> gewaehlt;
+                QSet<int> vergeben;
+                for (const QString& teil : a.value(1).split(QLatin1Char('.'), Qt::SkipEmptyParts)) {
+                    bool ok = false;
+                    const int i = teil.toInt(&ok);
+                    if (!ok || i < 0 || i >= stand.datensaetze.size()) { continue; }
+                    // Am ganzen Datensatz wiederfinden -- der Index von damals kann
+                    // nach einem neuen QSO auf den Nachbarn zeigen.
+                    int gefunden = -1;
+                    for (int k = 0; k < neu.size(); ++k) {
+                        if (!vergeben.contains(k) && neu.at(k).toAdifRecord() == stand.datensaetze.at(i)) { gefunden = k; break; }
+                    }
+                    if (gefunden < 0) { continue; }
+                    vergeben.insert(gefunden);
+                    SotaNachtrag::Vorschlag v;
+                    v.index = gefunden;
+                    v.gipfel = stand.gipfel.at(i);
+                    v.gegenGipfel = stand.gegenGipfel.at(i);
+                    gewaehlt << v;
+                }
+                if (gewaehlt.isEmpty()) { fehler(QStringLiteral("none of the chosen contacts were found in the log")); return; }
+                const int n = SotaNachtrag::anwenden(neu, gewaehlt);
+                if (n == 0) { fehler(QStringLiteral("nothing changed")); return; }
+                for (const SotaNachtrag::Vorschlag& v : gewaehlt) {
+                    SotaGipfelVerzeichnis::instanz().wendeGipfelLocatorAn(neu[v.index]);
+                }
+                QString ziel;
+                if (QFile::exists(pfad)) {
+                    ziel = pfad + QStringLiteral(".before-sota-")
+                         + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+                    if (!QFile::copy(pfad, ziel)) {
+                        fehler(QStringLiteral("couldn't back up the log, nothing changed"));
+                        return;
+                    }
+                }
+                if (!LogbuchAendern::schreiben(pfad, neu, &err)) {
+                    fehler(err.isEmpty() ? QStringLiteral("couldn't save the log, the old file is untouched") : err);
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: SOTA-Gipfel an" << n << "Kontakten nachgetragen von"
+                              << session->peer << "-- Sicherung" << ziel;
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_sota_fertig:%1,%2,%3;").arg(pk(id)).arg(n).arg(pk(QFileInfo(ziel).fileName())));
                 emit logbuchGeaendert();
                 return;
             }

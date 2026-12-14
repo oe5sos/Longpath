@@ -798,6 +798,72 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("log_import_err:y,")));
     }
 
+    /// SOTA-Gipfel aus der App: erst Vorschlaege (nichts geschrieben), dann
+    /// nur die angehakten -- am Datensatz wiedergefunden, auch wenn
+    /// dazwischen ein neuer Kontakt ins Log kam. Sicherung vorher.
+    void sotaGipfelNachtragenAusDerApp()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        const QString pfad = LogbookDatei::pfad();
+        auto qso = [](const QString& c, int tag, int monat, int h, int m) {
+            Longpath::LogEntry e;
+            e.call = c; e.band = QStringLiteral("2m"); e.mode = QStringLiteral("SSB");
+            e.timeOn = QDateTime(QDate(2026, monat, tag), QTime(h, m), QTimeZone::UTC);
+            return e;
+        };
+        QVERIFY(Longpath::AdifLog::write(pfad, {qso(QStringLiteral("OM2Y"), 4, 7, 19, 8),
+                                                qso(QStringLiteral("SN7L"), 4, 7, 19, 26),
+                                                qso(QStringLiteral("OE5PEN"), 21, 6, 9, 39)}));
+        const QByteArray csv =
+            "V2,OE5SOS/P,OE/OO-106,04/07/2026,1908,144MHz,SSB,OM2Y,,\r\n"
+            "V2,OE5SOS/P,OE/OO-106,04/07/2026,1926,144MHz,SSB,SN7L,,\r\n"
+            "V2,OE5SOS/P,OE/OO-106,21/06/2026,0939,144MHz,FM,OE5PEN,OE/OO-120,\r\n";
+        const QByteArray vorher = [&]() { QFile g(pfad); g.open(QIODevice::ReadOnly); return g.readAll(); }();
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_sota:s1,0,1,%1;").arg(QString::fromLatin1(csv.toBase64())));
+        QVERIFY(warteAuf(QStringLiteral("log_sota_vorschau:s1,")));
+        const QString v = zeilenMit(QStringLiteral("log_sota_vorschau:")).first();
+        const QStringList zeilen = v.chopped(1).section(QLatin1Char(','), 5).split(QLatin1Char('|'));
+        QCOMPARE(zeilen.size(), 3);
+        { QFile g(pfad); QVERIFY(g.open(QIODevice::ReadOnly)); QCOMPARE(g.readAll(), vorher); }
+        // Welche Zeile ist OE5PEN? (Reihenfolge legt SotaNachtrag fest.)
+        int pen = -1, om = -1;
+        for (int i = 0; i < zeilen.size(); ++i) {
+            if (zeilen.at(i).section(QLatin1Char(':'), 1, 1) == QStringLiteral("OE5PEN")) { pen = i; }
+            if (zeilen.at(i).section(QLatin1Char(':'), 1, 1) == QStringLiteral("OM2Y")) { om = i; }
+        }
+        QVERIFY(pen >= 0 && om >= 0);
+        QCOMPARE(QUrl::fromPercentEncoding(zeilen.at(pen).section(QLatin1Char(':'), 5, 5).toLatin1()),
+                 QStringLiteral("OE/OO-120"));
+        // Dazwischen kommt ein aelterer Kontakt dazu (etwa ein Import) -- er
+        // sortiert nach vorne, die Indizes von damals zeigen daneben.
+        {
+            QVector<Longpath::LogEntry> l = Longpath::AdifLog::read(pfad);
+            l.prepend(qso(QStringLiteral("OE1NEU"), 1, 1, 8, 0));
+            QVERIFY(Longpath::AdifLog::write(pfad, l));
+        }
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_sota_ok:s1,%1.%2;").arg(pen).arg(om));
+        QVERIFY(warteAuf(QStringLiteral("log_sota_fertig:s1,2,")));
+        const QVector<Longpath::LogEntry> nach = Longpath::AdifLog::read(pfad);
+        QCOMPARE(nach.size(), 4);
+        int gesetzt = 0;
+        for (const Longpath::LogEntry& e : nach) {
+            if (e.call == QStringLiteral("OE5PEN")) { QCOMPARE(e.mySotaRef, QStringLiteral("OE/OO-106")); QCOMPARE(e.sotaRef, QStringLiteral("OE/OO-120")); ++gesetzt; }
+            if (e.call == QStringLiteral("OM2Y")) { QCOMPARE(e.mySotaRef, QStringLiteral("OE/OO-106")); ++gesetzt; }
+            if (e.call == QStringLiteral("SN7L") || e.call == QStringLiteral("OE1NEU")) { QVERIFY(e.mySotaRef.isEmpty()); }
+        }
+        QCOMPARE(gesetzt, 2);
+        const QString f = zeilenMit(QStringLiteral("log_sota_fertig:")).first();
+        const QString sich = QFileInfo(pfad).dir().filePath(
+            QUrl::fromPercentEncoding(f.chopped(1).section(QLatin1Char(','), 2).toLatin1()));
+        QVERIFY2(sich.contains(QStringLiteral(".before-sota-")) && QFile::exists(sich), qPrintable(sich));
+        QCOMPARE(Longpath::AdifLog::read(sich).size(), 4);
+        QFile::remove(sich);
+    }
+
     void einSemikolonImLogbuchBleibtEinFeld()
     {
         // Der Datensatz geht an `log_qso:` vorbei direkt in die Datei --
