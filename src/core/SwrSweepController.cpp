@@ -431,6 +431,13 @@ bool SwrSweepController::startSweep(const SwrSweepPlan& plan)
             "Not connected / not powered — sweep refused"));
         return false;
     }
+    if (m_refusalFn) {
+        const QString why = m_refusalFn();
+        if (!why.isEmpty()) {
+            emit reasonChanged(why);
+            return false;
+        }
+    }
     if (m_mox->state() != MoxState::Rx) {
         emit reasonChanged(QStringLiteral(
             "Radio is transmitting — sweep refused"));
@@ -438,6 +445,16 @@ bool SwrSweepController::startSweep(const SwrSweepPlan& plan)
     }
 
     m_plan   = plan;
+    m_plan.settleMs = std::max(m_plan.settleMs, m_minSettleMs);
+    m_plan.dwellMs  = std::max(m_plan.dwellMs, m_minDwellMs);
+    if (m_edgeGuardHz > 0
+        && m_plan.stopHz > m_plan.startHz + 3 * m_edgeGuardHz) {
+        m_plan.startHz += m_edgeGuardHz;
+        m_plan.stopHz  -= m_edgeGuardHz;
+        for (quint64& f : m_plan.freqs) {
+            f = std::clamp(f, m_plan.startHz, m_plan.stopHz);
+        }
+    }
     m_result = SwrSweepResult{};
     m_result.band = plan.band;
     m_result.startedAt = QDateTime::currentDateTime();
@@ -646,7 +663,7 @@ QString SwrSweepController::deadRunReason() const
                "Tune-Leistung höher stellen.")
         .arg(kAbortDeadRun)
         .arg(m_result.maxFwdW, 0, 'f', 2)
-        .arg(kMinFwdW, 0, 'f', 1);
+        .arg(m_minFwdW, 0, 'f', 1);
 }
 
 void SwrSweepController::closePoint()
@@ -671,7 +688,7 @@ void SwrSweepController::closePoint()
         const bool responded =
             haveRaw
                 ? (m_accFwdRawPeak > m_baselineRaw + kMinRawRise)
-                : (pt.fwdW >= kMinFwdW);
+                : (pt.fwdW >= m_minFwdW);
 
         // ── The ratio, from counts rather than watts ──────────────────
         //

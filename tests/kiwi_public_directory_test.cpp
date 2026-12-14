@@ -9,11 +9,15 @@
 //       per https://github.com/ten9876/AetherSDR (GPLv3)
 
 #include "core/KiwiPublicDirectory.h"
+#include "core/KiwiOwnSignal.h"
 
 #include <cstdio>
 
 using Longpath::KiwiPublicDirectory;
 using Longpath::KiwiPublicReceiver;
+using Longpath::KiwiCandidate;
+using Longpath::kiwiPreselect;
+using Longpath::kiwiReceiverDistanceKm;
 using ApiPolicy = Longpath::KiwiPublicReceiver::ApiPolicy;
 
 namespace {
@@ -110,6 +114,21 @@ int main()
     for (const auto& r : rxs)
         if (r.mayConnectViaApi()) ++shown;
     if (shown != 2) return fail("exactly 2 of 3 should pass the API-only filter");
+
+    // 2026-12-06: Kiwi Feuerkogel kommt dazu, obwohl er nicht im
+    // Verzeichnis steht, genau einmal, und ist mit dem Programm erreichbar.
+    const QVector<KiwiPublicReceiver> merged = KiwiPublicDirectory::withKnownReceivers(rxs);
+    if (merged.size() != rxs.size() + 1) return fail("Feuerkogel must be appended");
+    const KiwiPublicReceiver& fk = merged.last();
+    if (fk.url != QStringLiteral("http://relais-fk.flupo.org:8073")) return fail("Feuerkogel url");
+    if (!fk.mayConnectViaApi()) return fail("Feuerkogel must allow API connect");
+    const double km = kiwiReceiverDistanceKm(fk, QStringLiteral("JN67VV"));
+    if (km < 0 || km > 60) return fail("Feuerkogel must be near JN67VV");
+    if (KiwiPublicDirectory::withKnownReceivers(merged).size() != merged.size())
+        return fail("Feuerkogel must not be appended twice");
+    const QVector<KiwiCandidate> near = kiwiPreselect(merged, QStringLiteral("JN67VV"), 7100000.0);
+    if (near.isEmpty() || near.first().receiver.url != fk.url)
+        return fail("Feuerkogel must be first in the preselection");
 
     std::printf("kiwi_public_directory_test: OK (3 parsed, 1 web-only filtered out)\n");
     return 0;

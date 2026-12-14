@@ -1,0 +1,19 @@
+/* Runde 3, Entwurf 15 — Combined wie am Mac (RxApplet im Combined-Panel):
+   Abschnitte mit Versalkopf (LAUTSTÄRKE, FILTER, REGELUNG), Knoepfe schwarz
+   mit hellem Rand und weisser fetter Schrift, Werte in schwarzen Mulden,
+   die AF-Zeile als erster Abschnitt mit Griff als blaue Kapsel. */
+@media (min-width: 900px){
+  body.nb .dtAbschnitt{margin:14px 0 6px;font:600 9px/1 -apple-system,system-ui,sans-serif;
+    letter-spacing:.22em;text-transform:uppercase;color:#8a8a90}
+  body.nb .dtPnl > .dtKopf + * + .dtAbschnitt,body.nb .dtPnl > .dtKopf + .dtAbschnitt{margin-top:6px}
+  body.nb .dtPnl .sl{margin:0;padding:0;gap:10px}
+  body.nb .dtPnl .dtZeile{margin:4px 0 0}
+  body.nb .dtPnl .dtZeile .caps{font:500 11px/1 -apple-system,system-ui,sans-serif;letter-spacing:0;
+    text-transform:none;color:#a6a6ac}
+  body.nb .dtPnl .dtW{font:600 13px/1 ui-monospace,Menlo,monospace;color:#5f8fcf}
+  body.nb .dtPnl .chip:not(.on),body.nb .dtPnl .stationLs:not(.stumm),body.nb #dtVersatz .chip:not(.on){
+    background:#050507!important;border:1px solid #4a4a52!important;color:#f0f0f4!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important;border-radius:7px}
+  body.nb #dtVersatz .vWert,body.nb #dtVersatz .wert,body.nb #dtVersatz output{
+    background:#000!important;border:1px solid #232329!important;border-radius:7px}
+}

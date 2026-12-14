@@ -58,6 +58,10 @@ struct SpotData {
     /// Wie stark er bei MIR ankommt, in dB. `kSpotKeinSnr`, wenn ihn
     /// niemand gemessen hat.
     int snrDb{kSpotKeinSnr};
+    /// Zeitversatz in s (FT8 "DT"); nur gueltig mit `dtGemessen`.
+    /// Ein Cluster-Spot hat keinen -- 0.0 waere erfunden.
+    double dtSek{0.0};
+    bool dtGemessen{false};
     double rxFreqMhz{0.0};
     double txFreqMhz{0.0};
     QString mode;

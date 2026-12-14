@@ -324,6 +324,20 @@ struct TciClientSession {
     // From Thetis handleRxSensorsEnable (TCIServer.cs:4449-4459 [v2.10.3.13]).
     bool rxSensorsEnabled{false};
 
+    // FT8-Funde fuer die App (2026-12-08): `ft8_fund:1;` meldet an, dann
+    // kommt jede Dekodierung als eigene Zeile -- wie die Fundliste am Mac.
+    bool ft8FundAbo{false};
+    // WSPR-Funde fuer die App (2026-12-13): `wspr_fund:1;`.
+    bool wsprFundAbo{false};
+    // Kiwi-Streifen fuer die App (2026-12-12): `kiwi_wf:1;` -> Liste und Zeilen.
+    bool kiwiWfAbo{false};
+    // Kiwi-Ton fuer die App (2026-12-12): `kiwi_ton:1;` -> Empfaenger 8, mono 12 kHz.
+    bool kiwiTonAbo{false};
+    // CW-/RTTY-Dekoder fuer die App (2026-12-12): `dekoder:1;`.
+    bool dekoderAbo{false};
+    // FT8 Slots fuer die App (2026-12-13): `ft8_plaetze:1;`.
+    bool ft8PlaetzeAbo{false};
+
     // From Thetis handleTxSensorsEnable (TCIServer.cs:4460-4469 [v2.10.3.13]).
     bool txSensorsEnabled{false};
     // Longpath-eigen (2026-11-26): zusaetzlich `tx_alc:` im Takt von tx_sensors.

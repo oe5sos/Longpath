@@ -18,6 +18,11 @@
 //   2026-09-27 — CwSetupPage: CW Pitch (Hz) field (Thetis udDSPCWPitch)
 //                 wired to RadioModel::setCwPitch. Martin Fischer (OE5SOS),
 //                 AI-assisted via Anthropic Claude.
+//   2026-12-04 — AgcAlcSetupPage: RX Leveler section (receive leveler),
+//                 from upstream NereusSDR @ 9f67ed048 (PR #786; Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok; J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Martin Fischer
+//                 (OE5SOS), KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 //=================================================================
@@ -95,6 +100,7 @@
 
 #include <QCheckBox>
 #include <QList>
+#include <QPointer>
 
 class QSpinBox;
 class QTableWidget;
@@ -102,6 +108,7 @@ class QTableWidget;
 namespace Longpath {
 
 class RadioModel;
+class SliceModel;
 enum class AGCMode : int;
 
 // ── AGC / ALC ─────────────────────────────────────────────────────────────────
@@ -113,6 +120,10 @@ public:
 
 private:
     void updateCustomGating(AGCMode mode);
+    // RX Leveler section (NereusSDR @9f67ed048): Custom opens the knobs;
+    // "Gain now" follows the slice's RXL mode, receive mode and gain.
+    void updateRxLevelerGating(Longpath::RxLevelerMode mode);
+    void refreshRxLevelerBoost();
 
     QComboBox*  m_agcModeCombo{nullptr};
     QSpinBox*   m_agcAttack{nullptr};
@@ -133,6 +144,16 @@ private:
     QSpinBox*   m_txLevelerDecaySpin{nullptr};
     QSpinBox*   m_txAlcMaxGainSpin{nullptr};
     QSpinBox*   m_txAlcDecaySpin{nullptr};
+
+    // ── RX Leveler (receive leveler, RXL) ──
+    QPointer<SliceModel> m_rxLevelerSlice;
+    QComboBox*  m_rxLevelerMode{nullptr};
+    QSpinBox*   m_rxLevelerTarget{nullptr};
+    QSpinBox*   m_rxLevelerMaxBoost{nullptr};
+    QSpinBox*   m_rxLevelerAttack{nullptr};
+    QSpinBox*   m_rxLevelerRelease{nullptr};
+    QSpinBox*   m_rxLevelerMaxCut{nullptr};
+    QLabel*     m_rxLevelerBoostLbl{nullptr};
 };
 
 // ── NR / ANF ──────────────────────────────────────────────────────────────────

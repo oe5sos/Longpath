@@ -27,6 +27,7 @@
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QThread>
+#include <QDateTime>
 #include <QTimer>
 #include <QUuid>
 
@@ -468,6 +469,11 @@ QString KiwiSdrManager::stateDetail(const QString& id) const
     return m_stateDetails.value(id);
 }
 
+QString KiwiSdrManager::stateReason(const QString& id) const
+{
+    return m_stateReasons.value(id);
+}
+
 KiwiSdrReceiverTelemetry KiwiSdrManager::telemetry(const QString& id) const
 {
     return m_telemetry.value(id);
@@ -572,6 +578,17 @@ QString KiwiSdrManager::addProfile(const QString& name, const QString& endpoint)
     const QString displayName = name.trimmed().left(kKiwiSdrProfileNameMaxChars);
     if (displayName.isEmpty() || normalizedEndpoint.isEmpty()) {
         return QString();
+    }
+
+    // Ein Endpunkt, ein Profil (Longpath 2026-11-25): drei Profile fuer
+    // denselben Kiwi wollten drei Kanaele bei einem Betreiber belegen, der nur
+    // drei hat -- und der eine "voll" meldete. Das gibt es schon, also das.
+    for (const KiwiSdrAntennaProfile& existing : std::as_const(m_profiles)) {
+        if (existing.endpoint == normalizedEndpoint) {
+            qCInfo(lcKiwiSdr).noquote()
+                << "Profile exists for" << normalizedEndpoint << "- reusing" << existing.id;
+            return existing.id;
+        }
     }
 
     KiwiSdrAntennaProfile profile;
@@ -843,6 +860,7 @@ void KiwiSdrManager::removeProfile(const QString& id)
     }
 
     qCInfo(lcKiwiSdr).noquote() << "Profile removed" << displayName(id) << "id=" << id;
+    m_listeners.remove(id);
     cancelReconnect(id);
     disconnectProfile(id);
     destroyClient(id);
@@ -858,6 +876,7 @@ void KiwiSdrManager::removeProfile(const QString& id)
     }
 
     m_stateDetails.remove(id);
+    m_stateReasons.remove(id);
     m_states.remove(id);
     m_clientHasTrackedSlice.remove(id);
     m_telemetry.remove(id);
@@ -870,8 +889,26 @@ void KiwiSdrManager::removeProfile(const QString& id)
     // The client deletion is already scheduled above, so no further audio will
     // be fed for this id; free its audio-engine source state (disable alone
     // leaves the per-source entry allocated — #3668 review).
+    m_poweredOff.remove(id);
+    saveSettings();
     emit audioSourceRemoved(id);
     emit profilesChanged();
+}
+
+void KiwiSdrManager::setProfilePowered(const QString& id, bool on)
+{
+    if (profileIndex(id) < 0) {
+        return;
+    }
+    if (on) {
+        m_poweredOff.remove(id);
+        saveSettings();
+        connectProfile(id);
+    } else {
+        m_poweredOff.insert(id);
+        saveSettings();
+        disconnectProfile(id);
+    }
 }
 
 void KiwiSdrManager::connectProfile(const QString& id)
@@ -879,6 +916,9 @@ void KiwiSdrManager::connectProfile(const QString& id)
     const int idx = profileIndex(id);
     if (idx < 0) {
         return;
+    }
+    if (m_poweredOff.contains(id)) {
+        return;   // Aus: nichts verbinden, auch nicht auf Umwegen
     }
 
     if (!isProfilePasswordLoaded(id)) {
@@ -910,7 +950,8 @@ void KiwiSdrManager::connectProfile(const QString& id)
         client->setWaterfallRateOverride(rate);
     });
     if (assignedSliceForProfile(id) < 0) {
-        if (m_profiles[idx].waterfallPreviewEnabled) {
+        if (m_profiles[idx].waterfallPreviewEnabled
+            || m_listeners.contains(id)) {
             // Eine reine Vorschau-Verbindung (kein Scheiben-Bezug) braucht
             // keine Frequenz-/Modus-Verfolgung — sie zeigt, worauf der
             // Kiwi ohnehin schon steht. Ohne diesen Zweig blieb
@@ -943,6 +984,9 @@ void KiwiSdrManager::connectProfile(const QString& id)
 void KiwiSdrManager::disconnectProfile(const QString& id)
 {
     cancelReconnect(id);
+    m_reconnectAttempts.remove(id);
+    m_shortSessions.remove(id);
+    m_sessionStartMs.remove(id);
     if (KiwiSdrClient* c = client(id)) {
         Q_UNUSED(c);
         qCInfo(lcKiwiSdr).noquote() << "Disconnecting" << displayName(id);
@@ -977,6 +1021,14 @@ bool KiwiSdrManager::waterfallPreviewEnabled(const QString& id) const
 void KiwiSdrManager::setWaterfallPreviewEnabled(const QString& id, bool enabled)
 {
     const int idx = profileIndex(id);
+    if (idx >= 0 && enabled && m_profiles[idx].waterfallPreviewEnabled
+        && (state(id) == KiwiSdrClient::State::Disconnected
+            || state(id) == KiwiSdrClient::State::Error)) {
+        // Der Haken war vom letzten Mal gesetzt, verbunden ist nichts: der
+        // Klick soll verbinden, nicht verpuffen (2026-11-27).
+        connectProfile(id);
+        return;
+    }
     if (idx < 0 || m_profiles[idx].waterfallPreviewEnabled == enabled) {
         return;
     }
@@ -988,6 +1040,38 @@ void KiwiSdrManager::setWaterfallPreviewEnabled(const QString& id, bool enabled)
     } else if (!shouldMaintainProfileConnection(id)) {
         disconnectProfile(id);
     }
+}
+
+void KiwiSdrManager::setProfileListener(const QString& id, bool enabled)
+{
+    if (profileIndex(id) < 0 || m_listeners.contains(id) == enabled) {
+        return;
+    }
+    if (enabled) {
+        m_listeners.insert(id);
+        connectProfile(id);
+    } else {
+        m_listeners.remove(id);
+        setListenerRecording(id, false);
+        if (!shouldMaintainProfileConnection(id)) {
+            disconnectProfile(id);
+        }
+    }
+}
+
+void KiwiSdrManager::setListenerRecording(const QString& id, bool enabled)
+{
+    if (!client(id)) {
+        return;
+    }
+    // Nur fuer Mithoerer: bei einem Kiwi mit Scheibe regelt die Zuordnung den
+    // Ton, und dessen Dekodierung darf hier nicht angetastet werden.
+    if (enabled && !m_listeners.contains(id)) {
+        return;
+    }
+    invokeClient(id, [enabled](KiwiSdrClient* c) {
+        c->setDecodeAudioWhenInactive(enabled);
+    });
 }
 
 void KiwiSdrManager::disconnectAll()
@@ -1038,6 +1122,7 @@ void KiwiSdrManager::primeProfileTracking(const QString& id, int sliceId,
     if (!hasProfile(id) || sliceId < 0 || frequencyMhz <= 0.0) {
         return;
     }
+    m_primedMhz.insert(id, frequencyMhz);
 
     if (KiwiSdrClient* c = ensureClient(id)) {
         Q_UNUSED(c);
@@ -1271,23 +1356,34 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
     m_states.insert(id, KiwiSdrClient::State::Disconnected);
     m_clientHasTrackedSlice.insert(id, false);
     connect(c, &KiwiSdrClient::stateChanged,
-            this, [this, id, c](KiwiSdrClient::State state, const QString& detail) {
+            this, [this, id, c](KiwiSdrClient::State state, const QString& detail,
+                                const QString& reason) {
         if (client(id) != c) {
             return;
         }
         m_states.insert(id, state);
         m_stateDetails.insert(id, detail);
+        m_stateReasons.insert(id, reason);
         qCInfo(lcKiwiSdr).noquote()
             << "State" << displayName(id) << "->" << static_cast<int>(state)
             << (detail.isEmpty() ? QString() : QStringLiteral("(") + detail + QStringLiteral(")"));
         if (state == KiwiSdrClient::State::Connecting) {
+            m_sessionStartMs.remove(id);
             m_telemetry.insert(id, {});
             m_waterfallAvailable.insert(id, true);
             m_waterfallDetails.remove(id);
             emit profileTelemetryChanged(id, m_telemetry.value(id));
             emit profileWaterfallAvailabilityChanged(id, true, QString());
         }
+        if (KiwiSdrClient::stateHasReceiveAudio(state)
+            || state == KiwiSdrClient::State::Busy) {
+            // Verbunden, oder der Server will uns nicht: Reihe beendet.
+            m_reconnectAttempts.remove(id);
+        }
         if (KiwiSdrClient::stateHasReceiveAudio(state)) {
+            if (!m_sessionStartMs.contains(id)) {
+                m_sessionStartMs.insert(id, QDateTime::currentMSecsSinceEpoch());
+            }
             const int idx = profileIndex(id);
             const bool hasAssignedSlice = assignedSliceForProfile(id) >= 0;
             if (idx >= 0 || hasAssignedSlice) {
@@ -1333,7 +1429,39 @@ KiwiSdrClient* KiwiSdrManager::ensureClient(const QString& id)
         if (client(id) != c) {
             return;
         }
-        scheduleReconnect(id);
+        const qint64 start = m_sessionStartMs.take(id);
+        const qint64 lasted =
+            start > 0 ? QDateTime::currentMSecsSinceEpoch() - start : 0;
+        const int shortCount =
+            shortSessionCount(m_shortSessions.value(id), lasted);
+        const int delay = delayAfterDropMs(shortCount);
+        if (delay < 0) {
+            qCWarning(lcKiwiSdr).noquote()
+                << "Giving up on" << displayName(id)
+                << "- the connection drops right after it is made";
+            m_shortSessions.remove(id);
+            m_reconnectAttempts.remove(id);
+            return;
+        }
+        m_shortSessions.insert(id, shortCount);
+        m_reconnectAttempts.insert(id, 0);
+        scheduleReconnect(id, delay);
+    }, Qt::QueuedConnection);
+    // Scheitert der Versuch danach am Netz, folgen weitere mit wachsendem
+    // Abstand (2026-11-27: vorher blieb es bei einem einzigen).
+    connect(c, &KiwiSdrClient::setupTransportFailed,
+            this, [this, id, c]() {
+        if (client(id) != c || !m_reconnectAttempts.contains(id)) {
+            return;
+        }
+        const int failed = m_reconnectAttempts.value(id) + 1;
+        const int delay = reconnectDelayMs(failed);
+        if (delay < 0) {
+            m_reconnectAttempts.remove(id);
+            return;
+        }
+        m_reconnectAttempts.insert(id, failed);
+        scheduleReconnect(id, delay);
     }, Qt::QueuedConnection);
     connect(c, &KiwiSdrClient::telemetryChanged, this,
             [this, id, c](const KiwiSdrReceiverTelemetry& telemetry) {
@@ -1437,6 +1565,7 @@ void KiwiSdrManager::destroyClient(const QString& id, bool blocking)
     c->disconnect(this);
     m_states.remove(id);
     m_stateDetails.remove(id);
+    m_stateReasons.remove(id);
     m_clientHasTrackedSlice.remove(id);
     m_telemetry.remove(id);
     m_waterfallAvailable.remove(id);
@@ -1513,7 +1642,33 @@ void KiwiSdrManager::loadSettings()
             obj.value(QStringLiteral("waterfallRate")).toInt(0),
             0,
             kKiwiSdrWaterfallRateMax);
-        m_profiles.append(p);
+        // Ein Endpunkt, ein Profil: aeltere Staende konnten denselben Kiwi
+        // mehrfach enthalten (drei "bern.proxy.kiwis" wollten drei Kanaele
+        // bei einem Betreiber, der drei hat). Das erste bleibt, Wunsch-
+        // Schalter der Doppelten gehen auf dieses ueber.
+        bool merged = false;
+        for (KiwiSdrAntennaProfile& existing : m_profiles) {
+            if (!p.endpoint.isEmpty() && existing.endpoint == p.endpoint) {
+                existing.autoConnect = existing.autoConnect || p.autoConnect;
+                existing.waterfallPreviewEnabled =
+                    existing.waterfallPreviewEnabled || p.waterfallPreviewEnabled;
+                existing.keepAudioDuringTx =
+                    existing.keepAudioDuringTx || p.keepAudioDuringTx;
+                qCInfo(lcKiwiSdr).noquote()
+                    << "Doppeltes Profil" << p.name << "fuer" << p.endpoint
+                    << "mit" << existing.name << "zusammengefuehrt";
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            m_profiles.append(p);
+            // Aus-Stand ueber den Neustart (Betreiber 2026-12-08): ein
+            // ausgeschalteter Kiwi bleibt aus, bis man ihn wieder einschaltet.
+            if (obj.value(QStringLiteral("poweredOff")).toBool(false)) {
+                m_poweredOff.insert(p.id);
+            }
+        }
     }
 }
 
@@ -1531,6 +1686,7 @@ void KiwiSdrManager::saveSettings() const
                    p.resumeAudioAfterTxDelay);
         obj.insert(QStringLiteral("waterfallPreviewEnabled"),
                    p.waterfallPreviewEnabled);
+        obj.insert(QStringLiteral("poweredOff"), m_poweredOff.contains(p.id));
         obj.insert(QStringLiteral("waterfallAutoScale"), p.waterfallAutoScale);
         const int waterfallMinDbm = std::clamp(
             p.waterfallMinDbm,
@@ -1705,12 +1861,24 @@ bool KiwiSdrManager::shouldMaintainProfileConnection(const QString& id) const
     if (idx < 0 || m_profiles[idx].endpoint.trimmed().isEmpty()) {
         return false;
     }
+    if (m_poweredOff.contains(id)) {
+        return false;
+    }
 
     return m_profiles[idx].autoConnect || assignedSliceForProfile(id) >= 0
-        || m_profiles[idx].waterfallPreviewEnabled;
+        || m_profiles[idx].waterfallPreviewEnabled
+        || m_listeners.contains(id);
 }
 
-void KiwiSdrManager::scheduleReconnect(const QString& id)
+int KiwiSdrManager::reconnectDelayMs(int failedAttempts)
+{
+    static constexpr int kDelays[] = {kRecoverableReconnectDelayMs,
+                                      10000, 30000, 60000};
+    return failedAttempts >= 0 && failedAttempts < 4 ? kDelays[failedAttempts]
+                                                     : -1;
+}
+
+void KiwiSdrManager::scheduleReconnect(const QString& id, int delayMs)
 {
     if (!shouldMaintainProfileConnection(id) && !reconnectRecommended(id)) {
         return;
@@ -1731,10 +1899,11 @@ void KiwiSdrManager::scheduleReconnect(const QString& id)
     }
 
     if (!timer->isActive()) {
+        const int delay = delayMs > 0 ? delayMs : kRecoverableReconnectDelayMs;
         qCInfo(lcKiwiSdr).noquote()
             << "Reconnect scheduled for" << displayName(id)
-            << "in" << kRecoverableReconnectDelayMs << "ms";
-        timer->start();
+            << "in" << delay << "ms";
+        timer->start(delay);
     }
 }
 

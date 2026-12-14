@@ -1,0 +1,29 @@
+/* Runde 2, Entwurf 9 — Kopfleisten wie die Container in Longpath
+   (ContainerWidget.cpp): JEDES Panel bekommt eine durchgehende Leiste oben,
+   Verlauf kTitleGrad*, der Messingstrich sitzt ganz links am Rand ueber die
+   volle Leistenhoehe (m_grip 3 px kAmberText), Titel versal grau. */
+@media (min-width: 900px){
+  /* den Strich aus Runde 1 vor dem Text ersetzen */
+  body.nb .dtKopf::before,body.nb #instrumente .kopf > .caps::before,body.nb #ft8Kopf::before,
+  body.nb .dtLogKopf > .caps::before,body.nb #rotorKopf::before{content:none!important}
+  body.nb .dtKopf,
+  body.nb #instrumente .kopf,body.nb #ft8Kopf,body.nb .dtLogKopf,body.nb #rotorKopf{
+    height:24px;display:flex;align-items:center;gap:8px;padding:0 10px 0 13px!important;
+    background:linear-gradient(180deg,#26262b 0%,#1c1c20 50%,#141417 100%);
+    border:0;border-bottom:1px solid #0d0d0f!important;border-radius:4px 4px 0 0;
+    box-shadow:inset 3px 0 0 #d8a55f,inset 0 1px 0 rgba(255,255,255,.07)}
+  body.nb .dtKopf .caps,body.nb .dtKopf,body.nb #instrumente .kopf .caps,body.nb #ft8Kopf,
+  body.nb .dtLogKopf .caps,body.nb #rotorKopf{font:600 10px/1 -apple-system,system-ui,sans-serif;
+    letter-spacing:.2em;text-transform:uppercase;color:#a6a6ac}
+  /* Leiste randlos: Panel oben ohne Innenabstand, Kopf zieht nach aussen */
+  body.nb #instrumente .meter,body.nb #instrumente .instr{padding-top:0!important;padding-left:12px!important;padding-right:12px!important}
+  body.nb #instrumente .kopf{margin:0 -12px 8px!important}
+  body.nb #ft8Feld{padding-top:0!important}
+  body.nb #ft8Kopf{margin:0 -12px 6px!important}
+  body.nb .dtSpots{padding-top:0!important}
+  body.nb .dtSpots .dtLogKopf{margin:0 -12px 6px!important}
+  body.nb .dtPnl > .dtKopf{margin:0 -12px 8px!important}
+  body.nb .dtPnl:has(> .dtKopf){padding-top:0!important}
+  body.nb #dtPanKopf{border:1px solid #2c2c31;border-bottom-color:#0d0d0f!important}
+  body.nb .schicht{border-radius:4px;box-shadow:none;background:#0c0c0e}
+}

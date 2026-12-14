@@ -11,6 +11,10 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (Longpath):
+//   2026-12-04  Martin Fischer / OE5SOS  setQrzLookup / requestQrzLookup
+//                                    (QRZ panel, from NereusSDR
+//                                    v2026.12.0). AI tooling: Anthropic
+//                                    Claude Code.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task F1. Initial shell
 //                                    port. Constructor wires the same
 //                                    six client pointers AetherSDR
@@ -195,6 +199,8 @@
 #pragma once
 
 #include <QDialog>
+
+#include <functional>
 #include <QMap>
 #include <QString>
 
@@ -290,6 +296,12 @@ public:
     // Spot-Liste). Unveraenderte Haken loesen nichts aus.
     void reloadSourceVisibility();
 
+    // Lookup on QRZ in the Spot List menu (2026-12-04, from NereusSDR
+    // v2026.12.0): the window's QRZ panel. Without one the menu opens the
+    // call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
+    void requestQrzLookup(const QString& call);
+
 public:
 
 signals:
@@ -369,6 +381,8 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    // Lookup on QRZ (2026-12-04); empty: the menu opens the QRZ page.
+    std::function<void(const QString&)> m_qrzLookup;
     void saveGeometryState();
     void restoreGeometryState();
 

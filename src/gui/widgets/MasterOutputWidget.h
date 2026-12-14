@@ -68,6 +68,12 @@ class AudioEngine;
 class MasterOutputWidget : public QWidget {
     Q_OBJECT
 public:
+#ifdef LONGPATH_BUILD_TESTS
+    // Im Testmodus bleibt der Mac, wie er ist. Nur der Pruefstand mit
+    // nachgebautem Systemausgang darf das Loesen beim Start fahren.
+    static inline bool s_loesenImPruefstand = false;
+#endif
+
     explicit MasterOutputWidget(AudioEngine* audio, QWidget* parent = nullptr);
 
     // Called by Setup → Audio → Devices when the user picks a

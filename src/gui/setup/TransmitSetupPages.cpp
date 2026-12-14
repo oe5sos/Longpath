@@ -171,6 +171,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include "models/Band.h"
 #include <QLabel>
 #include <QSlider>
 #include <QComboBox>
@@ -205,6 +206,7 @@ void PowerPage::buildUI()
     buildTuneGroup();           // Issue #175 Task 8 — grpPATune
     buildSwrProtectionGroup();
     buildExternalTxInhibitGroup();
+    buildAnt1LockGroup();
     buildHfPaGroup();
 
     // Issue #175 Task 8 — reapply SKU-specific spinbox bounds whenever the
@@ -723,6 +725,42 @@ void PowerPage::buildSwrProtectionGroup()
         AppSettings::instance().setValue(QStringLiteral("WindBackPowerSwr"), on ? QStringLiteral("True") : QStringLiteral("False"));
     });
     layout->addRow(QString(), m_chkWindBackPowerSWR);
+
+    contentLayout()->addWidget(group);
+}
+
+// Persoenliche Sendesperre fuer ANT1 an der Flex (2026-12-07).
+void PowerPage::buildAnt1LockGroup()
+{
+    auto* group = new QGroupBox(tr("ANT1 TX Lock (FlexRadio)"), this);
+    group->setObjectName(QStringLiteral("grpAnt1TxLock"));
+    auto* layout = new QGridLayout(group);
+    layout->setSpacing(6);
+
+    auto* hint = new QLabel(tr("No transmit on ANT1 on the checked bands."), group);
+    hint->setWordWrap(true);
+    layout->addWidget(hint, 0, 0, 1, 4);
+
+    const QStringList gesperrt = RadioModel::flexAnt1SperrBaender();
+    const Band baender[] = {Band::Band160m, Band::Band80m, Band::Band60m,
+                            Band::Band40m,  Band::Band30m, Band::Band20m,
+                            Band::Band17m,  Band::Band15m, Band::Band12m,
+                            Band::Band10m,  Band::Band6m};
+    int i = 0;
+    for (const Band b : baender) {
+        const QString name = bandKeyName(b);
+        auto* box = new QCheckBox(name, group);
+        box->setObjectName(QStringLiteral("chkAnt1Lock") + name);
+        box->setChecked(gesperrt.contains(name));
+        connect(box, &QCheckBox::toggled, this, [name](bool on) {
+            QStringList liste = RadioModel::flexAnt1SperrBaender();
+            liste.removeAll(name);
+            if (on) { liste << name; }
+            RadioModel::setFlexAnt1SperrBaender(liste);
+        });
+        layout->addWidget(box, 1 + i / 4, i % 4);
+        ++i;
+    }
 
     contentLayout()->addWidget(group);
 }

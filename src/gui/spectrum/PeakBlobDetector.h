@@ -148,6 +148,8 @@ public:
 
     /// Current live blob list (sorted descending by max_dBm).
     const QVector<PeakBlob>& blobs() const { return m_blobs; }
+    /// Vergisst alle Marken (ihre Bildpunkte gelten nicht mehr).
+    void clear() { m_blobs.clear(); }
 
 private:
     bool   m_enabled       = false;

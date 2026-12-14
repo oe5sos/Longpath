@@ -568,7 +568,8 @@ function zeichneBedienung() {
     sicht.forEach(b => {
       const el = document.createElement('div');
       el.className = 'chip' + (hz >= b.von && hz <= b.bis ? ' on' : '');
-      el.textContent = b.n;
+      // Breit wie Longpath mit Einheit („160m"); am Telefon fehlt der Platz.
+      el.textContent = breit ? b.n + 'm' : b.n;
       el.onclick = () => { if (!bandDruecken(b)) { return; }
         if (state.alleBaender) { state.alleBaender = false; $('bands').dataset.schl = ''; zeichneBedienung(); } };
       $('bands').appendChild(el);
@@ -978,6 +979,16 @@ const istNb = () => document.body.classList.contains('nb');
 const PAN_BG = getComputedStyle(document.documentElement)
                  .getPropertyValue('--pan-bg').trim() || '#08080a';
 const WF_BG  = 'rgb(' + STOPS[0][1].join(',') + ')';
+// Spanne des Wasserfalls wie Longpaths Wasserfall-AGC (SpectrumWidget.cpp,
+// m_wfAgcRunMin/Max): unten unter dem Rauschboden, oben am geglaetteten
+// Staerksten -- der lauteste Traeger erreicht das Rot der Rampe, das Rauschen
+// liegt im Blau. Vorher: Boden + 42 dB fest, dort kam fast nichts ins Rot.
+// Mindestens 30 dB, damit ein leeres Band nicht bunt wird.
+function wfSpanne() {
+  const lo = state.wfBoden - 10;
+  const ueber = state.hfAbstand === null ? 32 : state.hfAbstand - 2;
+  return [lo, state.wfBoden + Math.max(20, ueber)];
+}
 function rampe(t) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const S = rampeStops;
@@ -1151,7 +1162,9 @@ function zeichneBild() {
   // Notebook: unten im Panadapter die Frequenzskala wie in Longpath; die
   // Kurve endet darueber.
   const nb = istNb();
-  rampeStops = nb ? STOPS_NB : STOPS;
+  // Ueberall Longpaths Default-Rampe mit Rot oben (2026-12-02, Betreiber:
+  // „das rot im wasserfall usw. geht auch ab"). Vorher nur am Notebook.
+  rampeStops = STOPS_NB;
   const SKALA = nb ? 18 : 0;
   const H = panHoehe - SKALA;
   panCtx.setTransform(anzDpr, 0, 0, anzDpr, 0, 0);
@@ -1269,14 +1282,9 @@ function zeichneBild() {
     }
   }
 
-  // Notebook ohne Fuellung: Martins Longpath hat DisplayPanFill=False.
-  if (!nb) {
-    const g = panCtx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(0,150,255,.62)'); g.addColorStop(1, 'rgba(0,70,190,.28)');
-    panCtx.beginPath(); panCtx.moveTo(0, H);
-    for (let x = 0; x < W; x++) panCtx.lineTo(x, y(spitze[x]));
-    panCtx.lineTo(W, H); panCtx.closePath(); panCtx.fillStyle = g; panCtx.fill();
-  }
+  // Ohne Fuellung, ueberall: Martins Longpath hat DisplayPanFill=False.
+  // Bis 2026-12-02 hatten Handy und Tablet eine blaue Fuellung und eine
+  // hellblaue Kurve (Betreiber: „fast 1:1 das gleiche wie bei longpath").
 
   panCtx.beginPath();
   for (let x = 0; x < W; x++) {
@@ -1285,7 +1293,7 @@ function zeichneBild() {
   }
   // 1.5 -> 1 (Betreiber 2026-11-22: „Linie noch duenner").
   // Notebook: StyleConstants kSpectrumTrace (#c2924f), wie Longpath.
-  panCtx.strokeStyle = nb ? '#c2924f' : '#8fd8ff'; panCtx.lineWidth = 1; panCtx.stroke();
+  panCtx.strokeStyle = '#c2924f'; panCtx.lineWidth = 1; panCtx.stroke();
 
   panCtx.fillStyle = '#9aa0a8'; panCtx.font = '9px ui-monospace,Menlo,monospace';
   if (nb) {
@@ -1425,7 +1433,7 @@ function zeichneBild() {
   // Raumbild: dieselben Zeilen, nur anders gezeigt. Die Spanne ist die
   // des Wasserfalls, damit beide Ansichten dasselbe Band zeigen.
   if (raumZeigen && raumbild) {
-    const rLo = state.wfBoden - 3, rHi = rLo + 42;
+    const [rLo, rHi] = wfSpanne();
     while (neueZeilen > 0) {
       neueZeilen--;
       raumbild.zeileAufnehmen(spitze.subarray ? spitze.subarray(0, W) : spitze);
@@ -1456,7 +1464,7 @@ function zeichneBild() {
     // und wäre kaum zu sehen. Am Pult haben Panadapter und Wasserfall aus
     // demselben Grund getrennte Regler; hier nehmen wir den Rauschboden plus
     // 55 dB, was in der Praxis vom Grundrauschen bis zum lauten Träger reicht.
-    const wfLo = state.wfBoden - 3, wfHi = wfLo + 42;
+    const [wfLo, wfHi] = wfSpanne();
     const d = zeile.data;
     for (let x = 0; x < wf.width; x++) {
       const db = spitze[Math.min(W - 1, Math.floor((x + 0.5) * W / wf.width))];
@@ -1809,6 +1817,19 @@ async function tonStarten() {
 // irgendwo auf der Seite bleibt zusaetzlich — sie schadet nicht und hilft
 // dem, der ohnehin tippt.
 $('tonAn').addEventListener('click', async () => {
+  // Steht ein alter Kontext still (iOS: 'interrupted' nach Anruf oder
+  // fremder Ton-App, oder 'suspended' nach langem Schlaf), weckt ihn ein
+  // resume() oft nicht mehr -- und tonStarten() stieg wegen state.node
+  // sofort aus: der Knopf blieb "TON EIN", egal wie oft man tippte
+  // (Martin 2026-12-01: "ton liess sich am handy nicht einschalten").
+  // Darum: alten Kontext weg und im SELBEN Tippen neu aufbauen. Das muss
+  // vor jedem await geschehen, sonst ist die Berechtigung des Tippens weg.
+  if (state.audio && state.audio.state !== 'running') {
+    const alt = state.audio;
+    try { alt.close(); } catch (e) { /* ohnehin tot */ }
+    state.audio = null; state.node = null; state.gain = null;
+    state.tonStartLaeuft = false;
+  }
   await tonStarten();
   zeichneTonKnopf();
   // Nach dem Tippen melden: das ist der Augenblick, in dem sich
@@ -3310,7 +3331,16 @@ function antZeigen() {
 }
 
 function antBlattFuellen() {
+  // Nur neu bauen, wenn sich Liste oder Auswahl geaendert hat (02.12.2026).
+  // Vorher wurden die Knoepfe bei JEDER Statuszeile (S-Meter, mehrmals je
+  // Sekunde) ersetzt; ein Tipp, der in so einen Neubau fiel, ging verloren --
+  // Betreiber: "man muss oefters klicken".
+  const st0 = ant.stand || {};
+  const schluessel = JSON.stringify([ant.liste, st0.rx, st0.tx]);
+  const neu = schluessel !== ant.gebaut;
+  ant.gebaut = schluessel;
   const reihe = (ziel, liste, an, senden) => {
+    if (!neu) { return; }
     const el = $(ziel);
     el.innerHTML = '';
     for (const n of liste) {
@@ -3360,6 +3390,7 @@ function antAuf() {
 
 function antZu() {
   ant.offen = false;
+  ant.gebaut = null;
   $('antBlatt').hidden = true;
   $('antSchleier').hidden = true;
   $('antPille').classList.remove('on');
@@ -3829,6 +3860,11 @@ zeichneBedienung();
 //
 // Nutzen schon heute: der Pegelbalken. Ohne ihn weiss am Telefon niemand, ob
 // das Mikrofon ueberhaupt etwas hoert, und das ist die erste Frage.
+// Die SENDEN-Taste braucht das Mikrofon (2026-12-01): an der Flex-Bruecke
+// kommt der Sendeton vom Telefon, nicht vom Mac. Ohne Ton loest die Bruecke
+// nach kurzer Zeit wieder ("kein ton vom telefon"). Die Halteleiste unten
+// fuellt diese beiden Griffe.
+const mikFuerSenden = { an: () => {}, aus: () => {} };
 {
   const reihe   = $('mikrow');
   const taste   = $('mikhalt');
@@ -3900,7 +3936,7 @@ zeichneBedienung();
     spitzeE.style.left = '0%';
     spitzeHalten = 0;
     meldung.textContent = mik.strecke
-      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT · VERWORFEN, WEIL NICHT GETASTET`
+      ? `${mik.strecke.rahmen} RAHMEN GESCHICKT`
       : '';
   };
 
@@ -3913,6 +3949,9 @@ zeichneBedienung();
     meldung.className = 'mikmeldung warn';
     meldung.textContent = ('SENDEN ABGELEHNT — ' + grund).toUpperCase();
   });
+
+  mikFuerSenden.an = () => { anfangen(null); };
+  mikFuerSenden.aus = aufhoeren;
 
   taste.addEventListener('pointerdown', anfangen);
   taste.addEventListener('pointerup', aufhoeren);
@@ -3931,11 +3970,16 @@ zeichneBedienung();
     if (!haelt || !mik.strecke) { return; }
     const sp = mik.strecke.spitzeAblesen();
     const eff = mik.strecke.effektiv;
-    balken.style.width = Math.min(100, eff * 140).toFixed(0) + '%';
+    // dB-Skala wie ein Aussteuerungsmesser (02.12.2026): -60..0 dBFS ueber
+    // die ganze Breite. Linear sah normale Sprache (-30 dBFS) fast leer aus.
+    const db = (x) => (x > 0 ? 20 * Math.log10(x) : -120);
+    const lage = (x) => Math.max(0, Math.min(1, (db(x) + 60) / 60));
+    balken.style.width = (lage(eff) * 100).toFixed(0) + '%';
     spitzeHalten = Math.max(spitzeHalten * 0.93, sp);
-    spitzeE.style.left = Math.min(99, spitzeHalten * 100).toFixed(0) + '%';
+    spitzeE.style.left = Math.min(99, lage(spitzeHalten) * 100).toFixed(0) + '%';
+    const spDb = Math.round(db(spitzeHalten));
     meldung.textContent = sp >= 0.99 ? 'ÜBERSTEUERT — LEISER SPRECHEN'
-                                     : 'NIMMT AUF …';
+      : `NIMMT AUF … SPITZE ${spDb > -100 ? spDb : '–'} dBFS`;
     meldung.className = sp >= 0.99 ? 'mikmeldung warn' : 'mikmeldung';
   }, 100);
 }
@@ -3946,7 +3990,8 @@ zeichneBedienung();
 // Entwurf 1 (Haltetaste), gewaehlt 2026-10-04: Druecken tastet, Loslassen
 // loest. Es gibt keinen Sendezustand ohne Finger. Die Logik steht in
 // sendetaste.js und ist dort geprueft (pruefe-sendetaste.mjs); hier nur
-// die Verdrahtung. Der Ton kommt vom Mac, das Telefon tastet nur.
+// die Verdrahtung. Seit 2026-12-01 startet SENDEN auch das Mikrofon des
+// Telefons (Flex-Bruecke: der Sendeton kommt von hier).
 //
 // Ohne SENDEN_FREIGABE passiert hier NICHTS: die Entsicherung bleibt
 // verborgen, beide Tasten behalten `.locked` (pointer-events:none).
@@ -3969,7 +4014,7 @@ zeichneBedienung();
     tune.classList.toggle('haelt', !!h && h.art === TUNE);
   };
 
-  const loesen = () => { taste.loslassen(jetzt()); zeigen(); };
+  const loesen = () => { taste.loslassen(jetzt()); mikFuerSenden.aus(); zeigen(); };
 
   if (taste.moeglich) {
     sicher.hidden = false;
@@ -3984,6 +4029,9 @@ zeichneBedienung();
       el.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         try { el.setPointerCapture(ev.pointerId); } catch (_) { /* egal */ }
+        // Mikrofon ZUERST und noch im Fingertipp: getUserMedia braucht auf
+        // iOS die Berechtigung des Tippens.
+        if (art === SENDEN && taste.entsichert(jetzt())) { mikFuerSenden.an(); }
         taste.druecken(art, state.trx, jetzt());
         zeigen();
       });
@@ -4005,12 +4053,18 @@ zeichneBedienung();
     });
     // Lehnt der Server ab, wird geloest und der Grund gesagt.
     link.addEventListener('txfehler', (e) => {
-      taste.loslassen(0); taste.verriegeln(); zeigen();
+      taste.loslassen(0); taste.verriegeln(); mikFuerSenden.aus(); zeigen();
       const m = $('mikmeldung');
       if (m) { m.className = 'mikmeldung warn';
                m.textContent = 'SENDEN ABGELEHNT \u2014 ' + ablehnText(e.detail && e.detail.text); }
     });
-    setInterval(() => { if (taste.takt(jetzt())) { zeigen(); } }, 250);
+    // TUNE ist ein Traeger: die Flex-Bruecke laesst los, wenn sich das
+    // Telefon 2,5 s nicht meldet. Solange der Finger drauf ist, jede Sekunde
+    // erneut `tune:…,true` (02.12.2026).
+    setInterval(() => {
+      if (taste.takt(jetzt())) { zeigen(); }
+      taste.herzschlag(jetzt());
+    }, 250);
   }
 }
 
@@ -4210,7 +4264,11 @@ desktopStarten({ link, $, schrittHz: () => kFeinHz, logHolen: logListeHolen,
     const sendet = link.ready && (link.st.mox || link.st.tune);
     const frisch = performance.now() - (link.st.txSensorZeit || 0) < 1500;
     if (sendet && frisch && v !== null && v >= 1) {
-      $('swrWert').textContent = v.toFixed(1);
+      // Unter 3 W misst der Koppler der Flex vor allem sein Rauschen
+      // (02.12.2026: 1 W TUNE -> 1,0..4,7, auch in Longpath ~4,3).
+      const klein = link.st.txPower !== null && link.st.txPower < 3;
+      $('swrWert').textContent = v.toFixed(1) + (klein ? ' ~' : '');
+      $('swrWert').title = klein ? 'bei kleiner Leistung ungenau' : '';
       zeigerW(Math.min(v, 3));
     } else {
       $('swrWert').textContent = '—';

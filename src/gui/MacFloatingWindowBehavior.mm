@@ -156,4 +156,16 @@ bool anyMouseButtonDown()
     return [NSEvent pressedMouseButtons] != 0;
 }
 
+int fensterEbene(QWidget* widget)
+{
+    if (!widget) { return -1; }
+    if (QGuiApplication::platformName() != QLatin1String("cocoa")) { return -1; }
+    // Kein winId(): fuers Protokoll wird kein Fenster erzwungen.
+    QWindow* qw = widget->windowHandle();
+    if (!qw) { return -1; }
+    NSView* view = (__bridge NSView*)reinterpret_cast<void*>(qw->winId());
+    if (!view || !view.window) { return -1; }
+    return static_cast<int>(view.window.level);
+}
+
 } // namespace Longpath

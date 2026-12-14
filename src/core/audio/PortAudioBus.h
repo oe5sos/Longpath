@@ -138,6 +138,11 @@ public:
     }
     QString     errorString() const override { return m_err; }
 
+    // Der gewuenschte Geraetename, wenn ein AUSGABE-Bus auf das Standardgeraet
+    // ausgewichen ist, weil das gewaehlte nicht angesteckt war. Leer sonst.
+    // AudioEngine meldet das dem Betreiber sichtbar (2026-12-06).
+    QString     fallbackFrom() const { return m_fallbackFrom; }
+
     // Diagnostics: drop-oldest overrun accounting.  Output-mode push()
     // counts the event + samples lost every time the writer outruns the
     // reader by more than the ring's size.  paCallback then performs the
@@ -219,6 +224,7 @@ private:
     AudioFormat     m_negFormat;
     QString         m_backendName;
     QString         m_err;
+    QString         m_fallbackFrom;
 
     // macOS mic-input quality fix (2026-05-26):
     // When the device's native sample rate differs from the requested

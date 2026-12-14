@@ -33,6 +33,8 @@
 // Modification history (Longpath):
 //   2026-11-10 - Uebernommen und auf Longpath zugeschnitten von Martin
 //                Fischer (OE5SOS), KI-gestuetzt ueber Anthropic Claude.
+//   2026-12-13 - tune.zerobeat ohne Vorgabetaste, aus NereusSDR @3343f8bcb
+//                (Simo IU3QEZ, 2026-12-07). KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 // no-port-check: NereusSDR-original, in Longpath uebernommen.
 
@@ -76,6 +78,12 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("step.larger"), QStringLiteral("Tune step larger"), tuning, G::Press, false, S::Slice, {QStringLiteral("]")});
     add(QStringLiteral("step.smaller"), QStringLiteral("Tune step smaller"), tuning, G::Press, false, S::Slice, {QStringLiteral("[")});
     add(QStringLiteral("slice.lock"), QStringLiteral("Lock"), tuning, G::Press, false, S::Slice, {QStringLiteral("L")});
+    // Zero beat: the container's 0 Beat button on the target slice. Thetis's
+    // key is Alt+Z (console.cs:26578 `else if (e.Alt && !e.Control)`, :26702
+    // `case Keys.Z` [v2.10.3.15]), but the Keyboard page's map has no Alt
+    // layer, so it has no default key (IU3QEZ, 2026-12-07; for maintainer review),
+    // as VOX.
+    add(QStringLiteral("tune.zerobeat"), QStringLiteral("Zero beat"), tuning, G::Press, false, S::Slice, {});
     add(QStringLiteral("slice.next"), QStringLiteral("Next slice"), tuning, G::Press, false, S::Window, {QStringLiteral("`")});
 
     add(QStringLiteral("filter.next"), QStringLiteral("Filter next"), filter, G::Press, false, S::Slice, {QStringLiteral("B")});

@@ -1,0 +1,7 @@
+/* Entwurf 5 — Panadapter wie Longpath: Abstimmmarke als Dreieck oben statt
+   Punkt, Strich in Cyan wie kRxFilterOverlay (#00b4d8), Frequenzachse auf
+   einer eigenen, etwas helleren Leiste. Nur Gestaltung, kein Bedienweg. */
+.cursor{background:rgba(0,180,216,.85)!important}
+.cursor::before{left:-6px!important;top:0!important;width:0!important;height:0!important;border-radius:0!important;
+  background:none!important;box-shadow:none!important;
+  border-left:6.5px solid transparent;border-right:6.5px solid transparent;border-top:9px solid #00b4d8}
