@@ -2948,6 +2948,13 @@ void TciServer::meldeDekoderStatus(const QString& art, const QString& status)
         .arg(art, QString::fromLatin1(QUrl::toPercentEncoding(status))));
 }
 
+void TciServer::meldeAsrSchalter(bool an)
+{
+    if (m_asrSchalter == (an ? 1 : 0)) { return; }
+    m_asrSchalter = an ? 1 : 0;
+    dekoderAnAbonnenten(QStringLiteral("asr_ist:%1;").arg(m_asrSchalter));
+}
+
 void TciServer::meldeAprsRahmen(const QString& zeit, const QString& quelle,
                                 const QString& ziel, const QString& pfad,
                                 const QString& inhalt)
@@ -5004,6 +5011,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                                     QString::fromLatin1(QUrl::toPercentEncoding(m_dekoderStatus.value(art)))));
                         }
                     }
+                    if (m_asrSchalter >= 0) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("asr_ist:%1;").arg(m_asrSchalter));
+                    }
                     for (const QString& z : std::as_const(m_aprsRahmen)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
@@ -5189,6 +5200,22 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     wer->sendQueue.push(TciSendQueue::Priority::Control, QStringLiteral("spot_quellen_ok:;"));
                 };
                 if (schalten) { QTimer::singleShot(1500, this, melden); } else { melden(); }
+                return;
+            }
+        }
+
+        // ── Mitschreiben aus der App (2026-12-14) ────────────────────────────
+        //
+        //     asr:1; / asr:0;  -> drueckt den Mitschreiben-Knopf des
+        //                         Transcript-Panels; die Antwort ist
+        //                         asr_ist:<0|1>; an die Dekoder-Abonnenten.
+        //
+        // Nur Empfang (Spracherkennung auf dem Hoerton), nie Senden.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("asr:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                emit asrSchaltenGewuenscht(t.mid(4).trimmed() == QStringLiteral("1"));
                 return;
             }
         }

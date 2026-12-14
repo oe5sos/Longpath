@@ -66,6 +66,13 @@ public:
     /// Fuer Pruefungen: was gerade im Feld steht.
     QString text() const;
 
+    /// Fuer die App (2026-12-14): der Mitschreiben-Knopf von aussen
+    /// gedrueckt -- setChecked, also derselbe Weg wie ein Klick am Mac
+    /// (toggled -> enableRequested -> MainWindow::setAsrEnabled).
+    void setSchalterVonAussen(bool an);
+    bool schalterAn() const;
+    QString statusText() const;
+
     // ── Sprache hinter dem ⚙ (2026-11-11) ───────────────────────────
     //
     // Betreiber: die Mitschrift soll im Contest "die calls gleich als
@@ -119,6 +126,8 @@ signals:
     /// schreibt (mit Zeilenende), und die Statuszeile darueber.
     void textGezeigt(const QString& zeile);
     void statusGezeigt(const QString& status);
+    /// Der Mitschreiben-Knopf hat seinen Zustand gewechselt.
+    void schalterGezeigt(bool an);
     /// Der Betreiber will die Erkennung an- oder abschalten. Das
     /// Applet schaltet NICHT selbst — MainWindow kennt den Abgriff und
     /// die Scheibe, dieses Feld kennt nur Buchstaben.

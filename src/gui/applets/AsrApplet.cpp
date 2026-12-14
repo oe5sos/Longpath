@@ -54,6 +54,7 @@ AsrApplet::AsrApplet(RadioModel* model, QWidget* parent)
     m_enable = styledButton(tr("Transcribe"), 110, 26);
     m_enable->setStyleSheet(m_enable->styleSheet() + Style::quietCheckedStyle());
     connect(m_enable, &QPushButton::toggled, this, &AsrApplet::enableRequested);
+    connect(m_enable, &QPushButton::toggled, this, &AsrApplet::schalterGezeigt);
     head->addWidget(m_enable);
 
     m_status = new QLabel(this);
@@ -385,6 +386,21 @@ void AsrApplet::appendLine(const QString& text, float confidence)
         m_text->verticalScrollBar()->maximum());
 
     verarbeite(text, confidence, hoerFrequenzKhz(), m_uhr.elapsed() / 1000.0);
+}
+
+void AsrApplet::setSchalterVonAussen(bool an)
+{
+    if (m_enable && m_enable->isChecked() != an) { m_enable->setChecked(an); }
+}
+
+bool AsrApplet::schalterAn() const
+{
+    return m_enable && m_enable->isChecked();
+}
+
+QString AsrApplet::statusText() const
+{
+    return m_status ? m_status->text() : QString();
 }
 
 void AsrApplet::setStatus(const QString& s, const QString& colour)

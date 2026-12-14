@@ -9555,6 +9555,13 @@ void MainWindow::populateDefaultMeter()
                 [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("asr"), t); });
         connect(m_asrApplet, &AsrApplet::statusGezeigt, m_tciServer,
                 [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("asr"), t); });
+        connect(m_asrApplet, &AsrApplet::schalterGezeigt,
+                m_tciServer, &TciServer::meldeAsrSchalter);
+        connect(m_tciServer, &TciServer::asrSchaltenGewuenscht,
+                m_asrApplet, &AsrApplet::setSchalterVonAussen);
+        // Was vor dem Verbinden schon stand („off").
+        m_tciServer->meldeDekoderStatus(QStringLiteral("asr"), m_asrApplet->statusText());
+        m_tciServer->meldeAsrSchalter(m_asrApplet->schalterAn());
     }
 #endif
     m_catRigApplet = new CatRigApplet(m_radioModel, nullptr);

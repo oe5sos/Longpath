@@ -134,6 +134,9 @@ public:
     // Zeichen je Art gehen bei der Anmeldung als dekoder_vorrat: hinaus.
     void meldeDekoderText(const QString& art, const QString& text);
     void meldeDekoderStatus(const QString& art, const QString& status);
+    // Der Mitschreiben-Knopf des Transcript-Panels (2026-12-14): asr_ist:<0|1>;
+    // an die Dekoder-Abonnenten und beim Abo.
+    void meldeAsrSchalter(bool an);
     // PSK31 (art psk), APRS und SSTV fuer die App (2026-12-13). PSK-Text und
     // alle Statuszeilen laufen ueber dekoder_text:/dekoder_status:, dazu:
     //     aprs_rahmen:<zeit>,<quelle%>,<ziel%>,<pfad%>,<inhalt%>;
@@ -395,6 +398,8 @@ public:
     void setTreatAllClientsAsRemoteForTest(bool on) { m_alleAlsNetzFuerTest = on; }
 
 signals:
+    // asr:<0|1>; aus der App (2026-12-14): den Mitschreiben-Knopf druecken.
+    void asrSchaltenGewuenscht(bool an);
     // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
     // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
     // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten
@@ -756,6 +761,7 @@ private:
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
     QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
+    int m_asrSchalter{-1};                     // -1 = nie gemeldet
     QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
     QStringList m_sstvBilder;
     QStringList m_ft8Plaetze;

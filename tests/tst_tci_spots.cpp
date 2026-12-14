@@ -78,7 +78,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -1385,6 +1385,29 @@ private slots:
         m_antworten.clear();
         server.meldeDekoderText(QStringLiteral("asr"), QStringLiteral("73"));
         QVERIFY(warteAuf(QStringLiteral("dekoder_text:asr,73;")));
+    }
+
+    // asr: (2026-12-14): der Mitschreiben-Knopf aus der App und sein Zustand.
+    void mitschreibenSchaltenUndMelden()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        QSignalSpy gewuenscht(&server, &TciServer::asrSchaltenGewuenscht);
+        client.sendTextMessage(QStringLiteral("asr:1;"));
+        QTRY_COMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toBool(), true);
+        server.meldeAsrSchalter(true);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("asr_ist:1;")));
+        m_antworten.clear();
+        server.meldeAsrSchalter(false);
+        QVERIFY(warteAuf(QStringLiteral("asr_ist:0;")));
+        client.sendTextMessage(QStringLiteral("asr:0;"));
+        QTRY_COMPARE(gewuenscht.size(), 2);
+        QCOMPARE(gewuenscht.at(1).at(0).toBool(), false);
     }
 
     void stationOhneAnmeldungSchweigt()
