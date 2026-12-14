@@ -2410,9 +2410,11 @@ QString TciProtocol::handleRxNrEnableExCommand(const QStringList& args)
         const bool ein = en && nrIndex > 0;
         QMetaObject::invokeMethod(m_radio, "setRxNr", Qt::DirectConnection,
                                   Q_ARG(int, rx), Q_ARG(bool, ein), Q_ARG(int, qMax(1, nrIndex)));
+        // Gemeldet wird, was tatsaechlich gilt: Platz 0 ist „aus", auch wenn
+        // der Client „true" schickte (2026-12-14, Gegenlesen).
         m_pendingNotifications << QStringLiteral("rx_nr_enable_ex:%1,%2,%3;")
-            .arg(rx).arg(en ? QStringLiteral("true") : QStringLiteral("false"))
-            .arg(nrIndex);
+            .arg(rx).arg(ein ? QStringLiteral("true") : QStringLiteral("false"))
+            .arg(qMax(1, nrIndex));
         return {};
     }
 

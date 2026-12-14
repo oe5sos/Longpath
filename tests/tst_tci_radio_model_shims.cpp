@@ -330,6 +330,12 @@ private slots:
         QCOMPARE(slice->activeNr(), NrSlot::NR3);
         p.handleCommand(QStringLiteral("rx_nr_enable_ex:0,true,0;"));
         QCOMPARE(slice->activeNr(), NrSlot::Off);
+        {
+            QStringList gemeldet;
+            while (p.hasPendingNotification()) { gemeldet << p.takePendingNotification(); }
+            QVERIFY2(gemeldet.contains(QStringLiteral("rx_nr_enable_ex:0,false,1;")), qPrintable(gemeldet.join(' ')));
+            QVERIFY(!gemeldet.contains(QStringLiteral("rx_nr_enable_ex:0,true,0;")));
+        }
         p.handleCommand(QStringLiteral("rx_nr_enable:0,true;"));
         QCOMPARE(slice->activeNr(), NrSlot::NR1);
     }
