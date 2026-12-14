@@ -64,7 +64,7 @@ private slots:
     void mitgelieferteProfileLaden()
     {
         const QStringList namen = StripSettings::shippedProfileNames();
-        QCOMPARE(namen.size(), 11);
+        QCOMPARE(namen.size(), 12);
         for (const QString& n : namen) {
             StripChain kette;
             kette.prepare(48000.0);
