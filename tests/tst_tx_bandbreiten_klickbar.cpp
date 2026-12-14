@@ -64,12 +64,13 @@ private slots:
     void mitgelieferteProfileLaden()
     {
         const QStringList namen = StripSettings::shippedProfileNames();
-        QCOMPARE(namen.size(), 10);
+        QCOMPARE(namen.size(), 11);
         for (const QString& n : namen) {
             StripChain kette;
             kette.prepare(48000.0);
             QVERIFY2(StripSettings::installShippedProfile(n), qPrintable(n));
             QVERIFY(StripSettings::userPresetNames().contains(n));
+            static_assert(StripChain::kInsertCount == 3);
             QVERIFY2(StripSettings::applyUserPreset(n, kette), qPrintable(n));
             const QStringList fehlen = StripSettings::missingPlugins(n, kette);
             if (fehlen.isEmpty()) { continue; }

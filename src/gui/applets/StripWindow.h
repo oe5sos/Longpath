@@ -352,7 +352,7 @@ private:
         QFormLayout* paramForm{nullptr};
         std::vector<ParamRow> rows;
     };
-    std::array<InsertUi, 2> m_insertUi{};
+    std::array<InsertUi, StripChain::kInsertCount> m_insertUi{};
     QVector<PluginDescriptor> m_plugins;
     bool m_pluginsScanned{false};
     QWidget*     m_catalogue{nullptr};

@@ -4430,7 +4430,7 @@ void StripWindow::chooseInsertPlugin(int slot)
 
 // Ein Plugin ist auf der Kette gelandet.
 //
-// Welcher der zwei Plaetze es aufnimmt, entscheidet nicht der
+// Welcher Platz es aufnimmt, entscheidet nicht der
 // Betreiber -- er hat auf eine STELLE gezielt, nicht auf einen Platz.
 // Also: ein freier Platz, sonst der, der schon an dieser Stelle
 // haengt (dann ist es ein Austausch, und das ist offensichtlich das
@@ -4452,7 +4452,7 @@ void StripWindow::dropPluginAt(const QString& identifier, int position)
     if (slot < 0) {
         if (m_insertsNote) {
             m_insertsNote->setText(QStringLiteral(
-                "Both slots are full. Take one out with the × on its "
+                "All slots are full. Take one out with the × on its "
                 "tile, then drop this one in."));
         }
         if (m_tabs) { m_tabs->setCurrentIndex(m_tabs->count() - 1); }
@@ -4501,7 +4501,7 @@ void StripWindow::refreshInsertCards()
     }
     if (!m_pluginsScanned) {
         m_insertsNote->setText(QStringLiteral(
-            "Two slots for a plugin of your own, anywhere in the chain "
+            "Three slots for plugins of your own, anywhere in the chain "
             "you like. Nothing is loaded and nothing is searched for "
             "until you ask — the eight stages above are what Longpath "
             "does on its own, and they stay that way."));
