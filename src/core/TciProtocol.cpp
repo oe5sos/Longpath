@@ -2403,9 +2403,13 @@ QString TciProtocol::handleRxNrEnableExCommand(const QStringList& args)
         int nrIndex = args.at(2).trimmed().toInt(&ok2);
         if (!ok2) { return {}; }
         // nr range check: 1..4 per TCIServer.cs:4509 [v2.10.3.13].
-        if (nrIndex < 1 || nrIndex > 4) { return {}; }
+        // From Thetis TCIServer.cs handleNREnable [v2.10.3.15]: nr 0..4,
+        // 0 = aus. Longpath zaehlt (2026-12-14) ueber NR4 hinaus weiter:
+        // 5 DFNR, 6 BNR, 7 MNR, 8 NNR -- RadioModel::setRxNr.
+        if (nrIndex < 0 || nrIndex > 8) { return {}; }
+        const bool ein = en && nrIndex > 0;
         QMetaObject::invokeMethod(m_radio, "setRxNr", Qt::DirectConnection,
-                                  Q_ARG(int, rx), Q_ARG(bool, en), Q_ARG(int, nrIndex));
+                                  Q_ARG(int, rx), Q_ARG(bool, ein), Q_ARG(int, qMax(1, nrIndex)));
         m_pendingNotifications << QStringLiteral("rx_nr_enable_ex:%1,%2,%3;")
             .arg(rx).arg(en ? QStringLiteral("true") : QStringLiteral("false"))
             .arg(nrIndex);

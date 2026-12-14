@@ -19526,16 +19526,22 @@ void RadioModel::setRxNr(int rx, bool on, int nrIndex)
         s->setActiveNr(NrSlot::Off);
         return;
     }
+    // 2026-12-14: 1-basiert wie Thetis (TCIServer.cs handleNREnable:
+    // GetSelectedNR/SelectNR, 0 = aus, 1..4 = NR1..NR4) und wie der
+    // Pruefstand-Ersatz TestMockRadioModel. Bis heute zaehlte dieses Modell
+    // ab 0: `rx_nr_enable:0,true` (Thetis-Vorgabe nr=1) schaltete NR2 statt
+    // NR1, und lief NR1 (an der Flex: NRL), meldete der Init-Burst "aus".
+    // Ueber NR4 hinaus fortgezaehlt (Longpath-eigen): 5 DFNR .. 8 NNR.
     NrSlot slot = NrSlot::NR1;
     switch (nrIndex) {
-        case 0: slot = NrSlot::NR1;  break;
-        case 1: slot = NrSlot::NR2;  break;
-        case 2: slot = NrSlot::NR3;  break;
-        case 3: slot = NrSlot::NR4;  break;
-        case 4: slot = NrSlot::DFNR; break;
-        case 5: slot = NrSlot::BNR;  break;
-        case 6: slot = NrSlot::MNR;  break;
-        case 7: slot = NrSlot::NNR;  break;
+        case 1: slot = NrSlot::NR1;  break;
+        case 2: slot = NrSlot::NR2;  break;
+        case 3: slot = NrSlot::NR3;  break;
+        case 4: slot = NrSlot::NR4;  break;
+        case 5: slot = NrSlot::DFNR; break;
+        case 6: slot = NrSlot::BNR;  break;
+        case 7: slot = NrSlot::MNR;  break;
+        case 8: slot = NrSlot::NNR;  break;
         default: slot = NrSlot::NR1; break;
     }
     s->setActiveNr(slot);
@@ -19549,18 +19555,20 @@ int RadioModel::rxNrIndex(int rx) const
 {
     if (const auto* s = sliceById(rx)) {
         switch (s->activeNr()) {
-            case NrSlot::Off:  return 0;
-            case NrSlot::NR1:  return 0;
-            case NrSlot::NR2:  return 1;
-            case NrSlot::NR3:  return 2;
-            case NrSlot::NR4:  return 3;
-            case NrSlot::DFNR: return 4;
-            case NrSlot::BNR:  return 5;
-            case NrSlot::MNR:  return 6;
-            case NrSlot::NNR:  return 7;
+            // Bevorzugter Platz, auch wenn NR aus ist (TciProtocol liest
+            // dazu rxNr() als Tor) -- 1-basiert wie setRxNr.
+            case NrSlot::Off:  return 1;
+            case NrSlot::NR1:  return 1;
+            case NrSlot::NR2:  return 2;
+            case NrSlot::NR3:  return 3;
+            case NrSlot::NR4:  return 4;
+            case NrSlot::DFNR: return 5;
+            case NrSlot::BNR:  return 6;
+            case NrSlot::MNR:  return 7;
+            case NrSlot::NNR:  return 8;
         }
     }
-    return 0;
+    return 1;
 }
 // ANF: Thetis's auto-notch is a WDSP RXA stage independent of the NR slot
 // system.  Phase 3F Sub-Epic J Task 1 gave it its own SliceModel Q_PROPERTY

@@ -3940,6 +3940,18 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── NR-Zaehlung (2026-12-14) ────────────────────────────────────────
+        //   nr_zaehlung:;  -> nr_zaehlung:1;
+        // Seit heute zaehlt rx_nr_enable_ex wie Thetis ab 1 (1 = NR1); vorher
+        // ab 0. Die App fragt, um alte und neue Fassung auseinanderzuhalten;
+        // ein aelteres Longpath schweigt.
+        if (trimmed.compare(QStringLiteral("nr_zaehlung:"), Qt::CaseInsensitive) == 0
+            || trimmed.compare(QStringLiteral("nr_zaehlung"), Qt::CaseInsensitive) == 0) {
+            if (!session->authenticated) { return; }
+            session->sendQueue.push(TciSendQueue::Priority::Control, QStringLiteral("nr_zaehlung:1;"));
+            return;
+        }
+
         // ── Upload-Warteschlange lesen (2026-12-14) ────────────────────────
         //   log_upload:;  -> log_upload_ist:<gesamt>,<dienst%>:<n>|...;
         // Nur eingerichtete Dienste; nur lesen -- Nachholen bleibt Longpaths
