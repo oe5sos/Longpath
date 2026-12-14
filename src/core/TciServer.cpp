@@ -24,6 +24,7 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include "TciServer.h"
+#include "SettingsBackup.h"
 #include "QsoConfirmation.h"
 #include "core/ZeroBeatService.h"
 #include "core/AudioChain.h"
@@ -5449,6 +5450,64 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 session->sendQueue.push(TciSendQueue::Priority::Control,
                     QStringLiteral("wspr_schalter_ist:%1,%2;")
                         .arg(an("Wspr/Deep"), an("Wspr/ReportToWsprnet")));
+                return;
+            }
+        }
+
+        // ── Settings Backups aus der App (2026-12-14) ─────────────────────
+        //
+        //     einst_sicherungen;          -> einst_sicherungen_ist:<anzahl>,<liste>;
+        //                                    liste: <epoch>:<auto 0|1>:<bytes>:<text>
+        //                                    mit „|" getrennt, neueste zuerst,
+        //                                    hoechstens 40
+        //     einst_sichern:<text>;       „Take Backup Now" (vorher gespeichert,
+        //                                    wie der Dialog), danach die Liste;
+        //                                    misslingt es: einst_sicherung_err:<text>;
+        //
+        // Texte prozentkodiert. Das Zurueckspielen gibt es hier bewusst nicht:
+        // es beendet Longpath, und das soll am Mac geschehen, nicht vom Telefon.
+        {
+            const QString t = trimmed;
+            const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+            const auto liste = [&]() {
+                SettingsBackup b(AppSettings::instance().filePath());
+                const QList<SettingsBackupInfo> alle = b.orderedBackups();
+                QStringList z;
+                for (const SettingsBackupInfo& i : alle) {
+                    if (z.size() >= 40) { break; }
+                    z << QStringLiteral("%1:%2:%3:%4").arg(i.secondsSinceEpoch)
+                             .arg(i.automatic ? 1 : 0).arg(i.sizeBytes).arg(pk(i.description));
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("einst_sicherungen_ist:%1,%2;").arg(alle.size()).arg(z.join(QLatin1Char('|'))));
+            };
+            if (t.compare(QStringLiteral("einst_sicherungen"), Qt::CaseInsensitive) == 0
+                || t.compare(QStringLiteral("einst_sicherungen:"), Qt::CaseInsensitive) == 0) {
+                if (!session->authenticated) { return; }
+                liste();
+                return;
+            }
+            if (t.startsWith(QStringLiteral("einst_sichern:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString text = QUrl::fromPercentEncoding(t.mid(14).toLatin1()).trimmed();
+                if (text.isEmpty()) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("einst_sicherung_err:%1;").arg(pk(QStringLiteral("description missing"))));
+                    return;
+                }
+                SettingsBackup b(AppSettings::instance().filePath());
+                b.setFlushHook([]() { AppSettings::instance().save(); });
+                // Wie der Dialog (SettingsBackupDialog.cpp, kKeyPrune): danach
+                // ausduennen nur, wenn der Betreiber es dort eingeschaltet hat.
+                b.setPruneEnabled(AppSettings::instance().value(QStringLiteral("PruneBackups"),
+                                                                QStringLiteral("False")).toString()
+                                  == QStringLiteral("True"));
+                QString err;
+                if (b.takeBackup(text, false, &err).isEmpty()) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("einst_sicherung_err:%1;").arg(pk(err.isEmpty() ? QStringLiteral("backup failed") : err)));
+                }
+                liste();
                 return;
             }
         }

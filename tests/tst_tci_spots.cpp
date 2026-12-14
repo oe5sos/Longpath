@@ -47,6 +47,7 @@
 #include "core/DxSpot.h"
 #include "models/SpotTableModel.h"
 #include "core/TciServer.h"
+#include "core/SettingsBackup.h"
 #include <QUrl>
 #include <QFileInfo>
 #include "gui/applets/Ft8PlatzStand.h"
@@ -78,7 +79,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -1447,6 +1448,42 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(model.transmitModel().filterLow(), 40);
         QCOMPARE(model.transmitModel().filterHigh(), 4000);
+    }
+
+    void einstellungsSicherungAusDerApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        SettingsBackup b(AppSettings::instance().filePath());
+        const int vorher = b.orderedBackups().size();
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sicherungen:;"));
+        QVERIFY(warteAuf(QStringLiteral("einst_sicherungen_ist:%1,").arg(vorher)));
+        // Ohne Text keine Sicherung -- wie der Dialog, der ohne Text abbricht.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sichern:;"));
+        QVERIFY(warteAuf(QStringLiteral("einst_sicherung_err:")));
+        QCOMPARE(b.orderedBackups().size(), vorher);
+        // Mit Text: eine Kopie mehr, der Text kommt prozentkodiert zurueck.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sichern:vor%20Contest%2C%20Test;"));
+        const QString kopf = QStringLiteral("einst_sicherungen_ist:%1,").arg(vorher + 1);
+        QVERIFY(warteAuf(kopf));
+        QString zeile;
+        for (const QString& z : m_antworten) { if (z.startsWith(kopf)) { zeile = z; } }
+        // Neueste zuerst: <epoch>:0 (von Hand):<bytes>:<text>
+        const QString erste = zeile.mid(kopf.size()).section(QLatin1Char('|'), 0, 0);
+        QCOMPARE(erste.section(QLatin1Char(':'), 1, 1), QStringLiteral("0"));
+        QVERIFY(erste.section(QLatin1Char(':'), 2, 2).toLongLong() > 0);
+        QCOMPARE(erste.section(QLatin1Char(':'), 3).chopped(erste.endsWith(QLatin1Char(';')) ? 1 : 0),
+                 QStringLiteral("vor%20Contest%2C%20Test"));
+        const QList<SettingsBackupInfo> jetzt = b.orderedBackups();
+        QCOMPARE(jetzt.size(), vorher + 1);
+        QCOMPARE(jetzt.first().description, QStringLiteral("vor Contest, Test"));
+        QVERIFY(!jetzt.first().automatic);
+        b.removeBackups({ jetzt.first().fullFilePath });
     }
 
     void wsprSchalterAusDerApp()
