@@ -116,6 +116,11 @@ protected:
     void changeEvent(QEvent* ev) override;
     // Die jetzige TX-Bandbreite zum Profil schreiben.
     void merkeBandbreite(const QString& name);
+public:
+    // Der Hauptschalter, von aussen bedient (TX-Feld).
+    void setStripOn(bool on);
+signals:
+    void stripSwitched(bool on);
 
 public:
 
@@ -347,7 +352,7 @@ private:
         QFormLayout* paramForm{nullptr};
         std::vector<ParamRow> rows;
     };
-    std::array<InsertUi, 2> m_insertUi{};
+    std::array<InsertUi, StripChain::kInsertCount> m_insertUi{};
     QVector<PluginDescriptor> m_plugins;
     bool m_pluginsScanned{false};
     QWidget*     m_catalogue{nullptr};

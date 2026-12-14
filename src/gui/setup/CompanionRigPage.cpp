@@ -8,6 +8,9 @@
 // Modification history (Longpath):
 //   2026-10-27 — Angelegt fuer Longpath von Martin Fischer,
 //                KI-gestuetzt ueber Anthropic Claude Code.
+//   2026-12-07 — Schalter „Also for the main radio (IFo2)“;
+//   2026-11-30 — Schalter „F1…F4 aus der VGS-1 des 590";
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include "CompanionRigPage.h"
@@ -211,6 +214,24 @@ void CompanionRigPage::baueCatGruppe()
         "latest. Off: the TS-590 only transmits from its own PTT."));
     grid->addWidget(m_sprache590, row++, 0, 1, 2);
 
+    // VGS-1 im 590 (2026-11-30): F1…F4 spielt das Geraet selbst ab.
+    // Nur sinnvoll, wenn der Sprachspeicher ueber den 590 an ist.
+    m_vgs590 = new QCheckBox(
+        QStringLiteral("F1…F4 play the TS-590's own VGS-1 memories"), group);
+    m_vgs590->setObjectName(QStringLiteral("companionRigVoiceKeyerVgs1"));
+    m_vgs590->setStyleSheet(QString::fromLatin1(Style::kCheckBoxStyle));
+    m_vgs590->setChecked(
+        s2bool(s.value(QStringLiteral("CompanionRigVoiceKeyerVgs1"),
+                       QStringLiteral("False"))));
+    m_vgs590->setEnabled(m_sprache590->isChecked());
+    m_vgs590->setToolTip(QStringLiteral(
+        "Needs the VGS-1 option in the TS-590. F1…F4 start VGS-1 channels "
+        "1…4 over CAT (PB1…PB4); the rig plays and keys by itself, no USB "
+        "audio. Record the channels at the rig. Same conditions as above: "
+        "transverter set, DRV on, 5 W or less, voice mode. Stopped with Esc, "
+        "when a condition fails, or after 30 s."));
+    grid->addWidget(m_vgs590, row++, 0, 1, 2);
+
     auto* hostLabel = new QLabel(QStringLiteral("rigctld host:"), group);
     hostLabel->setStyleSheet(
         QString::fromLatin1(Style::kSecondaryLabelStyle));
@@ -267,6 +288,9 @@ void CompanionRigPage::baueCatGruppe()
     connect(m_selbstStarten, &QCheckBox::toggled,
             this, &CompanionRigPage::speichereCat);
     connect(m_sprache590, &QCheckBox::toggled,
+            this, &CompanionRigPage::speichereCat);
+    connect(m_sprache590, &QCheckBox::toggled, m_vgs590, &QWidget::setEnabled);
+    connect(m_vgs590, &QCheckBox::toggled,
             this, &CompanionRigPage::speichereCat);
     connect(m_host, &QLineEdit::editingFinished,
             this, &CompanionRigPage::speichereCat);
@@ -363,6 +387,8 @@ void CompanionRigPage::speichereCat()
                bool2s(m_selbstStarten->isChecked()));
     s.setValue(QStringLiteral("CompanionRigVoiceKeyer"),
                bool2s(m_sprache590->isChecked()));
+    s.setValue(QStringLiteral("CompanionRigVoiceKeyerVgs1"),
+               bool2s(m_vgs590->isChecked()));
     s.setValue(QStringLiteral("CompanionRigHost"), m_host->text().trimmed());
     s.setValue(QStringLiteral("CompanionRigPort"), m_port->value());
 }
@@ -385,6 +411,24 @@ void CompanionRigPage::baueTransverterGruppe()
         "frequencies inside the IF range below are converted — tune to 20 m "
         "with this on and you still see 14 MHz."));
     grid->addWidget(m_tvEin, row++, 0, 1, 2);
+
+    // Auch fuers Hauptgeraet (2026-12-07): siehe TransverterSetup::hauptgeraet.
+    // Ab Werk aus -- sonst gilt der Transverter (und „nur Empfang") auch fuer
+    // eine Flex, die gar nicht daran haengt.
+    m_tvHaupt = new QCheckBox(
+        QStringLiteral("Also for the main radio — an SDR on the transverter's "
+                       "second IF output (IFo2)"), group);
+    m_tvHaupt->setObjectName(QStringLiteral("transverterMainRadio"));
+    m_tvHaupt->setStyleSheet(QString::fromLatin1(Style::kCheckBoxStyle));
+    m_tvHaupt->setChecked(m_tv.hauptgeraet);
+    m_tvHaupt->setToolTip(QStringLiteral(
+        "Off: the transverter belongs to the companion rig (TS-590) only. "
+        "The main radio (Flex, ANAN …) shows, logs and transmits on its own "
+        "frequency as always. When the TS-590 itself is the connected radio "
+        "(CAT rig), the transverter applies anyway. On: the main radio sits "
+        "on IFo2 as a panadapter — its 28 MHz are shown as 144 MHz, and "
+        "\"receive only\" below keeps it from transmitting."));
+    grid->addWidget(m_tvHaupt, row++, 0, 1, 2);
 
     // Nur Empfang (2026-11-08): siehe TransverterSetup::nurEmpfang.
     m_tvNurEmpfang = new QCheckBox(
@@ -521,6 +565,11 @@ void CompanionRigPage::baueTransverterGruppe()
         m_tv.enabled = on;
         speichereTransverter();
     });
+    connect(m_tvHaupt, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_fuellt) { return; }
+        m_tv.hauptgeraet = on;
+        speichereTransverter();
+    });
     connect(m_tvNurEmpfang, &QCheckBox::toggled, this, [this](bool on) {
         if (m_fuellt) { return; }
         m_tv.nurEmpfang = on;
@@ -573,6 +622,7 @@ void CompanionRigPage::zeigeTransverter()
 {
     m_fuellt = true;
     m_tvEin->setChecked(m_tv.enabled);
+    m_tvHaupt->setChecked(m_tv.hauptgeraet);
     m_tvNurEmpfang->setChecked(m_tv.nurEmpfang);
     m_tvVon->setValue(static_cast<double>(m_tv.ifLowHz) / 1e6);
     m_tvBis->setValue(static_cast<double>(m_tv.ifHighHz) / 1e6);

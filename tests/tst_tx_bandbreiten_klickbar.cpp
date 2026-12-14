@@ -24,7 +24,9 @@
 
 #include "core/strip/StripChain.h"
 #include "core/strip/StripSettings.h"
+#include "gui/applets/StripWindow.h"
 #include "gui/applets/TxApplet.h"
+#include <QComboBox>
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -64,12 +66,13 @@ private slots:
     void mitgelieferteProfileLaden()
     {
         const QStringList namen = StripSettings::shippedProfileNames();
-        QCOMPARE(namen.size(), 10);
+        QCOMPARE(namen.size(), 12);
         for (const QString& n : namen) {
             StripChain kette;
             kette.prepare(48000.0);
             QVERIFY2(StripSettings::installShippedProfile(n), qPrintable(n));
             QVERIFY(StripSettings::userPresetNames().contains(n));
+            static_assert(StripChain::kInsertCount == 3);
             QVERIFY2(StripSettings::applyUserPreset(n, kette), qPrintable(n));
             const QStringList fehlen = StripSettings::missingPlugins(n, kette);
             if (fehlen.isEmpty()) { continue; }
@@ -101,6 +104,44 @@ private slots:
         QCOMPARE(high, 3100);
         QVERIFY(StripSettings::saveUserPreset(n, kette));
         QVERIFY(!StripSettings::presetBandwidth(n, low, high));
+    }
+
+    // „Strip" im TX-Feld schaltet die Kette und zeigt ihren Stand.
+    void stripSchalterSchaltetDieKette()
+    {
+        RadioModel model;
+        TxApplet applet(&model);
+        auto* b = applet.findChild<QPushButton*>(
+            QStringLiteral("TxAppletStripSwitchBtn"));
+        QVERIFY(b);
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        QVERIFY(!b->isChecked());
+        b->click();
+        QVERIFY(c->isEnabled());
+        QVERIFY(b->isChecked());
+        b->click();
+        QVERIFY(!c->isEnabled());
+        c->setEnabled(true);
+        applet.zeigeKanalzug();
+        QVERIFY(b->isChecked());
+    }
+
+    // Auch das Kanalzug-Fenster bietet die mitgelieferten an.
+    void kanalzugFensterZeigtDieMitgelieferten()
+    {
+        const QString n = QStringLiteral("K1GMM_KB2UKA");
+        StripSettings::removeUserPreset(n);
+        RadioModel model;
+        StripWindow fenster(&model);
+        auto* box = fenster.findChild<QComboBox*>(
+            QStringLiteral("stripPresetBox"));
+        QVERIFY(box);
+        const int i = box->findData(n);
+        QVERIFY(i >= 0);
+        box->setCurrentIndex(i);
+        QVERIFY(StripSettings::userPresetNames().contains(n));
+        QCOMPARE(box->currentData().toString(), n);
     }
 
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.

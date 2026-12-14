@@ -63,6 +63,10 @@ mw0lge@grange-lane.co.uk - Richard Samphire (c) 2026
 //                review via Anthropic Claude Code. GPLv2+ upstream upgraded
 //                to GPLv3 combined work under NereusSDR's GPLv3 umbrella
 //                (per-file dual-license clause by MW0LGE unaffected).
+//   2026-12-07 — Input ring sized correctly for block sizes between the
+//                frame advance and the frame length (calc_cfcomp), after
+//                deskHPSDR @2f69d0c. Martin Fischer (OE5SOS), with
+//                AI-assisted work via Anthropic Claude Code.
 // =============================================================================
 
 #include "comm.h"
@@ -384,7 +388,10 @@ void calc_cfcomp(CFCOMP a)
 {
 	int i;
 	a->incr = a->fsize / a->ovrlp;
-	if (a->fsize > a->bsize)
+	// From deskHPSDR (dl1bz) @2f69d0c wdsp-2.11/cfcomp.c, thanks to a note by
+	// Warren Pratt NR0V: with incr < bsize < fsize the ring needs room for one
+	// block on top of what is still unread, not just for one frame.
+	if (a->fsize > a->bsize && a->bsize <= a->incr)
 		a->iasize = a->fsize;
 	else
 		a->iasize = a->bsize + a->fsize - a->incr;
