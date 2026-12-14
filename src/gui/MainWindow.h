@@ -1164,6 +1164,7 @@ private:
     // wire. Reads a file, touches nothing else.
     void openAntennaWindow();
     void openChannelStrip();
+    void ensureChannelStrip();   // bauen, ohne zu zeigen
     class RotorLogbookPanel* ensureRotorPanel();
 
     /// Rotor/Log anzeigen, gleich in welcher der drei Formen (Dock,

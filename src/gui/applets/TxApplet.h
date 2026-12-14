@@ -406,12 +406,18 @@ private:
     void fuelleProfilMenue(QMenu& menue);
     void waehleStripProfil(const QString& name);
     void meldeFehlendePlugins(const QStringList& kennungen);
+    void schalteKanalzug(bool an);
+signals:
+    void kanalzugGewuenscht(bool an);
 public:
+    // Den Schalter „Strip" nach der Kette stellen.
+    void zeigeKanalzug();
     // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
     static QString pluginHinweis(const QStringList& kennungen);
     static QStringList pluginSeiten(const QStringList& kennungen);
 private:
     QPushButton* m_stripProfileBtn{nullptr};
+    QPushButton* m_stripSwitchBtn = nullptr;
     QPushButton* m_bandwidthBtns[7]{};
 
     // Canonical TX band derived from the active slice's frequency.  This

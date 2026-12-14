@@ -373,6 +373,11 @@ void StripWindow::setMonitorHasRecording(bool has)
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
 }
 
+void StripWindow::setStripOn(bool on)
+{
+    if (m_master) { m_master->setChecked(on); }
+}
+
 void StripWindow::merkeBandbreite(const QString& name)
 {
     if (!m_radio) { return; }
@@ -1463,6 +1468,7 @@ void StripWindow::buildUi()
         // The master itself is not saved — it loads off every time, on
         // purpose — but toggling it is a good moment to flush the rest.
         if (StripChain* c = chain()) { c->setEnabled(on); }
+        emit stripSwitched(on);
         // Und das Mithoeren mit. Das fehlte, und es war der Fehler, den
         // der Betreiber als „komische modulation im lautsprecher [...]
         // wie ueberschlagen" gehoert hat: der Hauptschalter stand AUS,

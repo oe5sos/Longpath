@@ -658,7 +658,25 @@ void TxApplet::buildUI()
             menue.exec(m_stripProfileBtn->mapToGlobal(
                 QPoint(0, m_stripProfileBtn->height())));
         });
-        vbox->addWidget(m_stripProfileBtn);
+        // „JA einbauen" (2026-12-14): den Kanalzug auch hier schalten.
+        m_stripSwitchBtn = new QPushButton(QStringLiteral("Strip"), this);
+        m_stripSwitchBtn->setObjectName(QStringLiteral("TxAppletStripSwitchBtn"));
+        m_stripSwitchBtn->setCheckable(true);
+        m_stripSwitchBtn->setFixedHeight(22);
+        m_stripSwitchBtn->setMinimumWidth(52);
+        m_stripSwitchBtn->setStyleSheet(Style::buttonBaseStyle()
+                                        + Style::amberCheckedStyle());
+        m_stripSwitchBtn->setAccessibleName(QStringLiteral("Channel strip on/off"));
+        m_stripSwitchBtn->setToolTip(tr("Channel strip on or off. Without it "
+                                        "a profile changes only the bandwidth."));
+        connect(m_stripSwitchBtn, &QPushButton::clicked,
+                this, &TxApplet::schalteKanalzug);
+
+        auto* kette = new QHBoxLayout;
+        kette->setSpacing(2);
+        kette->addWidget(m_stripSwitchBtn);
+        kette->addWidget(m_stripProfileBtn, 1);
+        vbox->addLayout(kette);
 
         auto* breiten = new QHBoxLayout;
         breiten->setSpacing(2);
@@ -1761,6 +1779,27 @@ void TxApplet::zeigeAktivesProfil()
     const QString name = StripSettings::activePresetName();
     m_stripProfileBtn->setText(tr("Profile: %1  \u25be")
         .arg(name.isEmpty() ? tr("choose") : name));
+    zeigeKanalzug();
+}
+
+void TxApplet::zeigeKanalzug()
+{
+    if (!m_stripSwitchBtn) { return; }
+    const StripChain* c = m_model ? m_model->stripChain() : nullptr;
+    const QSignalBlocker block(m_stripSwitchBtn);
+    m_stripSwitchBtn->setChecked(c && c->isEnabled());
+}
+
+void TxApplet::schalteKanalzug(bool an)
+{
+    StripChain* c = m_model ? m_model->stripChain() : nullptr;
+    if (!c) { zeigeKanalzug(); return; }
+    // Das Hauptfenster schaltet ueber das Kanalzug-Fenster, damit
+    // Mithoerer und der gemerkte Stand je Mikrofon mitgehen. Ohne
+    // Hauptfenster (Pruefstand) genuegt die Kette selbst.
+    emit kanalzugGewuenscht(an);
+    if (c->isEnabled() != an) { c->setEnabled(an); }
+    zeigeKanalzug();
 }
 
 void TxApplet::fuelleProfilMenue(QMenu& menue)
@@ -1769,7 +1808,7 @@ void TxApplet::fuelleProfilMenue(QMenu& menue)
     if (!c) { return; }
     if (!c->isEnabled()) {
         QAction* hinweis = menue.addAction(
-            tr("Channel strip is off - switch it on in its window"));
+            tr("Channel strip is off - switch it on with Strip"));
         hinweis->setEnabled(false);
         menue.addSeparator();
     }
