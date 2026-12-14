@@ -73,6 +73,11 @@ void copyParameters(const StripChain& from, StripChain& to);
 
 QStringList userPresetNames();
 
+// Der Name des zuletzt gewaehlten oder gespeicherten Profils, fuer die
+// Anzeige im TX-Feld. Leer, solange noch keines gewaehlt wurde.
+QString activePresetName();
+void setActivePresetName(const QString& name);
+
 // Saves under `name`, overwriting an existing one of that name. Refuses
 // an empty name or one containing a slash. Returns false on refusal.
 bool saveUserPreset(const QString& name, const StripChain& chain);

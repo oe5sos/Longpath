@@ -104,6 +104,9 @@ protected:
     // Ein geschlossenes Fenster hat kein Haekchen mehr, mit dem man den
     // Mithoerer ausschalten koennte -- er geht deshalb mit aus.
     void hideEvent(QHideEvent* ev) override;
+    // Das Profil kann im TX-Feld gewechselt worden sein, waehrend dieses
+    // Fenster offen war: dann die Regler neu aus der Kette lesen.
+    void changeEvent(QEvent* ev) override;
 
 public:
 
@@ -551,6 +554,7 @@ private:
                           const StripChain& c);
 
     QLabel* m_presetNote{nullptr};
+    QString m_shownPreset;   // Profil, zu dem die Regler gehoeren
     QLabel* m_nrMeter{nullptr};
     QLabel* m_clipMeter{nullptr};
     QLabel* m_gateMeter{nullptr};

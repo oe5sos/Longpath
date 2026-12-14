@@ -373,6 +373,19 @@ void StripWindow::setMonitorHasRecording(bool has)
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
 }
 
+void StripWindow::changeEvent(QEvent* ev)
+{
+    QDialog::changeEvent(ev);
+    if (ev->type() != QEvent::ActivationChange || !isActiveWindow()) { return; }
+    const QString name = StripSettings::activePresetName();
+    if (name == m_shownPreset) { return; }
+    m_shownPreset = name;
+    rebuildPresetBox(name);
+    reloadControls();
+    refreshChainRow();
+    if (m_live) { m_live->resync(); }
+}
+
 void StripWindow::persist()
 {
     StripChain* c = chain();
@@ -2634,6 +2647,8 @@ void StripWindow::saveUserPreset()
                            "character and no slashes.")));
         return;
     }
+    StripSettings::setActivePresetName(name.trimmed());
+    m_shownPreset = name.trimmed();
     rebuildPresetBox(name.trimmed());
     m_presetNote->setText(QStringLiteral("Saved as \u201c%1\u201d.")
                               .arg(name.trimmed()));
@@ -2732,6 +2747,8 @@ void StripWindow::applyPreset(const QString& name)
     if (!applied) { applied = StripSettings::applyBuiltIn(name, *c); }
     if (!applied) { return; }
 
+    StripSettings::setActivePresetName(name);
+    m_shownPreset = name;
     m_presetNote->setText(Sprache::T(QStringLiteral("Your own setting: %1")).arg(name));
     for (const auto& p : StripSettings::builtInPresets()) {
         if (p.name == name) { m_presetNote->setText(p.description); break; }

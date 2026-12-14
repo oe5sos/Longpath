@@ -33,6 +33,45 @@ class TstTxBandbreitenKlickbar : public QObject
     Q_OBJECT
 
 private slots:
+    // Die Knoepfe unter den Schaltern: ein Tipp setzt beide Grenzen und
+    // genau dieser Knopf ist gedrueckt.
+    void einKnopfJeBreite()
+    {
+        RadioModel radio;
+        TxApplet applet(&radio);
+        TransmitModel& tx = radio.transmitModel();
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
+            auto* b = applet.findChild<QPushButton*>(
+                QStringLiteral("TxAppletBandwidthBtn%1").arg(i));
+            QVERIFY(b);
+            b->click();
+            QCOMPARE(tx.filterLow(), TxApplet::kTxBandbreiten[i].lowHz);
+            QCOMPARE(tx.filterHigh(), TxApplet::kTxBandbreiten[i].highHz);
+            for (int k = 0; k < TxApplet::kTxStufen; ++k) {
+                QCOMPARE(applet.findChild<QPushButton*>(
+                    QStringLiteral("TxAppletBandwidthBtn%1").arg(k))->isChecked(),
+                    k == i);
+            }
+        }
+        QVERIFY(applet.findChild<QPushButton*>(
+            QStringLiteral("TxAppletStripProfileBtn")));
+    }
+
+    // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
+    void bild()
+    {
+        const QString ziel = qEnvironmentVariable("LONGPATH_BILD");
+        if (ziel.isEmpty()) { QSKIP("kein Bild verlangt"); }
+        RadioModel radio;
+        TxApplet applet(&radio);
+        radio.transmitModel().setFilterLow(40);
+        radio.transmitModel().setFilterHigh(4000);
+        for (int w : {269, 420}) {
+            applet.resize(w, applet.sizeHint().height());
+            QVERIFY(applet.grab().save(QStringLiteral("%1-%2.png").arg(ziel).arg(w)));
+        }
+    }
+
     // Jede Stufe wird erkannt, wenn sie genau eingestellt ist.
     void jedeStufeWirdErkannt()
     {
@@ -40,17 +79,18 @@ private slots:
         QCOMPARE(TxApplet::stufeFuer(100, 3100), 1);
         QCOMPARE(TxApplet::stufeFuer(100, 3400), 2);
         QCOMPARE(TxApplet::stufeFuer( 50, 3650), 3);   // Martins ESSB
-        QCOMPARE(TxApplet::stufeFuer( 40, 5000), 4);   // wie Zeus
-        QCOMPARE(TxApplet::stufeFuer( 40, 8000), 5);
+        QCOMPARE(TxApplet::stufeFuer( 40, 4000), 4);
+        QCOMPARE(TxApplet::stufeFuer( 40, 5000), 5);   // wie Zeus
+        QCOMPARE(TxApplet::stufeFuer( 40, 8000), 6);
     }
 
-    // Durchklicken erreicht alle sechs und laeuft dann um — sonst
+    // Durchklicken erreicht alle sieben und laeuft dann um — sonst
     // bliebe eine Stufe unerreichbar.
     void durchklickenErreichtAlleUndLaeuftUm()
     {
         int low = 100, high = 2900;      // Stufe 0
         QVector<int> gesehen;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
             const int n = TxApplet::naechsteStufe(low, high);
             gesehen.append(n);
             // Die naechste Stufe als neuen Stand annehmen.
@@ -59,12 +99,13 @@ private slots:
                 case 1: low = 100; high = 3100; break;
                 case 2: low = 100; high = 3400; break;
                 case 3: low =  50; high = 3650; break;
-                case 4: low =  40; high = 5000; break;
-                case 5: low =  40; high = 8000; break;
+                case 4: low =  40; high = 4000; break;
+                case 5: low =  40; high = 5000; break;
+                case 6: low =  40; high = 8000; break;
                 default: QFAIL("Stufe ausserhalb");
             }
         }
-        QCOMPARE(gesehen, QVector<int>({1, 2, 3, 4, 5, 0}));
+        QCOMPARE(gesehen, QVector<int>({1, 2, 3, 4, 5, 6, 0}));
     }
 
     // Eine Breite, die auf keiner Stufe liegt (im Feinblatt von Hand
@@ -77,8 +118,8 @@ private slots:
         QCOMPARE(TxApplet::stufeFuer(100, 3050), -1);
         QCOMPARE(TxApplet::naechsteStufe(100, 3050), 1);   // 3.0k
 
-        // 4000 Hz breit: zwischen 3.6k (3600) und 5.0k (4960).
-        QCOMPARE(TxApplet::naechsteStufe(100, 4100), 4);   // 5.0k
+        // 4000 Hz breit: zwischen 4.0k (3960) und 5.0k (4960).
+        QCOMPARE(TxApplet::naechsteStufe(100, 4100), 5);   // 5.0k
 
         // Gleich BREIT, aber andere Grenzen (150-3150 ist wie 3.0k
         // genau 3000 Hz): es geht auf die naechste ECHT groessere.
@@ -97,7 +138,7 @@ private slots:
     void dieStufenSindAufsteigend()
     {
         int vorher = 0;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
             const int breite = TxApplet::kTxBandbreiten[i].highHz
                                - TxApplet::kTxBandbreiten[i].lowHz;
             QVERIFY2(breite > vorher,
@@ -136,7 +177,11 @@ private slots:
         QCOMPARE(tx.filterLow(), 50);
         QCOMPARE(tx.filterHigh(), 3650);
 
-        knopf->click();                       // 5.0k: low 40
+        knopf->click();                       // 4.0k: low 40
+        QCOMPARE(tx.filterLow(), 40);
+        QCOMPARE(tx.filterHigh(), 4000);
+
+        knopf->click();                       // 5.0k
         QCOMPARE(tx.filterLow(), 40);
         QCOMPARE(tx.filterHigh(), 5000);
 
