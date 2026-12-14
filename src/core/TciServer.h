@@ -192,6 +192,9 @@ public:
     // Komma/Semikolon, hoechstens 300 Zeichen -- sonst leer, nie gekuerzt
     // (eine gekuerzte Adresse waere eine andere).
     void setQrzFotoQuelle(std::function<QString(const QString&)> quelle) { m_qrzFotoQuelle = std::move(quelle); }
+    /// log_upload (2026-12-14): wie viele Kontakte noch auf den Upload
+    /// warten, je eingerichtetem Dienst ("QRZ" -> 2). Nur lesen.
+    void setUploadStandQuelle(std::function<QVector<QPair<QString, int>>()> quelle) { m_uploadStandQuelle = std::move(quelle); }
     // Bakenmonitor fuer die App (2026-12-12): MainWindow fuehrt die Befehle
     // aus ("start", "stop", "band" mit 0..4 oder -1 = Auto) und meldet den
     // Stand als fertige Zeile, siehe bakenIstZeile().
@@ -808,6 +811,7 @@ private:
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;
     std::function<QString(const QString&)> m_qrzFotoQuelle;
+    std::function<QVector<QPair<QString, int>>()> m_uploadStandQuelle;
     std::function<void(const QString&, int)> m_bakenBefehl;
     QString m_bakenStand;
     std::function<void(const QString&)> m_eigenerLocatorZiel;

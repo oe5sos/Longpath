@@ -3871,6 +3871,35 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── Upload-Warteschlange lesen (2026-12-14) ────────────────────────
+        //   log_upload:;  -> log_upload_ist:<gesamt>,<dienst%>:<n>|...;
+        // Nur eingerichtete Dienste; nur lesen -- Nachholen bleibt Longpaths
+        // eigene Sache (nach dem Start und nach jedem durchgegangenen QSO).
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("log_upload") || kopf == QStringLiteral("log_upload;")) {
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control, QStringLiteral("log_upload_err:not%20allowed;"));
+                    return;
+                }
+                int gesamt = 0;
+                QStringList teile;
+                if (m_uploadStandQuelle) {
+                    for (const QPair<QString, int>& d : m_uploadStandQuelle()) {
+                        gesamt += qMax(0, d.second);
+                        teile << QString::fromLatin1(QUrl::toPercentEncoding(d.first)) + QLatin1Char(':')
+                                     + QString::number(qMax(0, d.second));
+                    }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_upload_ist:") + QString::number(gesamt) + QLatin1Char(',')
+                        + teile.join(QLatin1Char('|')) + QLatin1Char(';'));
+                return;
+            }
+        }
+
         // ── SOTA-Gipfel nachtragen aus der App (2026-12-14) ───────────────
         //
         // Wie Logbook > SOTA... (LogbookWindow::sotaNachtragen): die

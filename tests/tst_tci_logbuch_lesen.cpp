@@ -864,6 +864,25 @@ private slots:
         QFile::remove(sich);
     }
 
+    /// Upload-Warteschlange lesen: je Dienst die wartenden Kontakte.
+    void uploadWarteschlangeLesen()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        client.sendTextMessage(QStringLiteral("log_upload:;"));
+        QVERIFY(warteAuf(QStringLiteral("log_upload_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_upload_ist:")).first(), QStringLiteral("log_upload_ist:0,;"));
+        server.setUploadStandQuelle([]() {
+            return QVector<QPair<QString, int>>{{QStringLiteral("QRZ"), 2}, {QStringLiteral("Wave log"), 1}};
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_upload:;"));
+        QVERIFY(warteAuf(QStringLiteral("log_upload_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_upload_ist:")).first(),
+                 QStringLiteral("log_upload_ist:3,QRZ:2|Wave%20log:1;"));
+    }
+
     void einSemikolonImLogbuchBleibtEinFeld()
     {
         // Der Datensatz geht an `log_qso:` vorbei direkt in die Datei --

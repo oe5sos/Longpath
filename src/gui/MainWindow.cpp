@@ -727,6 +727,22 @@ MainWindow::MainWindow(QWidget* parent)
         connect(m_tciServer, &TciServer::logbuchGeaendert, this, [this]() {
             if (RotorLogbookPanel* panel = ensureRotorPanel()) { panel->logbuchVonAussenGeaendert(); }
         });
+        m_tciServer->setUploadStandQuelle([this]() {
+            // Nur lesen, was schon da ist: die Dienste anzulegen liest den
+            // Schluesselbund (siehe Start-Nachholen) -- das soll eine Frage
+            // aus der App nicht ausloesen. Ohne Warteschlange nur die Summe
+            // aus der Datei, ohne Dienstnamen.
+            QVector<QPair<QString, int>> l;
+            if (!m_uploadQueue) {
+                const int n = QsoUploadQueue::storedCount(QsoUploadQueue::defaultStorePath());
+                if (n > 0) { l.append({QString(), n}); }
+                return l;
+            }
+            for (QsoUploader* u : QVector<QsoUploader*>{m_qrzUploader, m_cloudlogUploader, m_localLogUploader}) {
+                if (u && u->isConfigured()) { l.append({u->shortName(), m_uploadQueue->waitingCount(u->serviceId())}); }
+            }
+            return l;
+        });
         m_tciServer->setQrzFotoQuelle([this](const QString& ruf) {
             RotorLogbookPanel* panel = ensureRotorPanel();
             return panel ? panel->qrzFoto(ruf) : QString();
