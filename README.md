@@ -185,6 +185,8 @@ sha256sum -c SHA256SUMS.txt
 
 ## Key Features
 
+**Voice profiles in the TX panel:** switch channel strip profiles and transmit bandwidth with one click. The included K1GMM profiles need free plugins (Mac only): see [how to get them](docs/kanalzug-profiles.md#getting-the-plugins-free-mac-only).
+
 **Working now:**
 - OpenHPSDR Protocol 1 and Protocol 2 radio discovery, connection, and per-MAC persistence across the full ANAN / Hermes / Metis / Red Pitaya family
 - Per-MAC hardware sample-rate selection (P1 up to 192 / 384 kHz; P2 up to 1536 kHz)

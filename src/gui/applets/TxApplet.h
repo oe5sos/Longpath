@@ -403,6 +403,25 @@ private:
     // fresh each call -- shared by TransmitModel::filterChanged and the
     // active slice's dspModeChanged (symmetric vs. asymmetric format).
     void refreshTxFilterStatusLabel();
+    void markiereBandbreite();
+    void zeigeAktivesProfil();
+    void fuelleProfilMenue(QMenu& menue);
+    void waehleStripProfil(const QString& name);
+    void schalteKanalzug(bool an);
+signals:
+    void kanalzugGewuenscht(bool an);
+public:
+    // Den Schalter „Strip" nach der Kette stellen.
+    void zeigeKanalzug();
+    // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
+    static QString pluginHinweis(const QStringList& kennungen);
+    static void meldeFehlendePlugins(const QStringList& kennungen,
+                                     QWidget* eltern);
+    static QStringList pluginSeiten(const QStringList& kennungen);
+private:
+    QPushButton* m_stripProfileBtn{nullptr};
+    QPushButton* m_stripSwitchBtn = nullptr;
+    QPushButton* m_bandwidthBtns[7]{};
 
     // Canonical TX band derived from the active slice's frequency.  This
     // is the band the radio actually transmits on (RadioModel.cpp:903-905
@@ -574,7 +593,8 @@ public:
     /// highCutHz 5000), 8.0k die gewuenschte breiteste — darueber
     /// hinaus laesst der Feinblatt-Spinner ohnehin nichts zu
     /// (setRange(200, 10000)).
-    static const TxBandbreite kTxBandbreiten[6];
+    static constexpr int kTxStufen = 7;
+    static const TxBandbreite kTxBandbreiten[kTxStufen];
 
     /// Welche Stufe passt zu low/high? -1, wenn keine — dann ist eine
     /// Breite von Hand gesetzt, und der naechste Klick geht auf die

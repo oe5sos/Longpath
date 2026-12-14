@@ -14,6 +14,8 @@
 #include "core/strip/StripSettings.h"
 
 #include <iterator>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "core/strip/EqBandLayout.h"
 
 #include "core/AppSettings.h"
@@ -579,6 +581,96 @@ QStringList userPresetNames()
         .value(QString::fromLatin1(kUserIndexKey)).toStringList();
 }
 
+namespace {
+struct Mitgeliefert { const char* name; const char* json; };
+const Mitgeliefert kMitgeliefert[] = {
+#include "core/strip/StripShippedProfiles.inc"
+};
+} // namespace
+
+QStringList shippedProfileNames()
+{
+    QStringList namen;
+    for (const Mitgeliefert& m : kMitgeliefert) {
+        namen << QLatin1String(m.name);
+    }
+    return namen;
+}
+
+bool installShippedProfile(const QString& name)
+{
+    if (userPresetNames().contains(name)) { return true; }
+    QJsonObject werte;
+    for (const Mitgeliefert& m : kMitgeliefert) {
+        if (name == QLatin1String(m.name)) {
+            werte = QJsonDocument::fromJson(m.json).object();
+        }
+    }
+    if (werte.isEmpty()) { return false; }
+    const QString prefix = userPrefix(name);
+    for (auto it = werte.begin(); it != werte.end(); ++it) {
+        putV(key(prefix, it.key().toLatin1().constData()), it.value().toString());
+    }
+    QStringList namen = userPresetNames();
+    namen << name;
+    AppSettings::instance().setValue(
+        QString::fromLatin1(kUserIndexKey), namen);
+    return true;
+}
+
+QStringList missingPlugins(const QString& name, const StripChain& chain)
+{
+    auto& c = const_cast<StripChain&>(chain);
+    const QString prefix = userPrefix(name);
+    QStringList fehlen;
+    for (int i = 0; i < StripChain::kInsertCount; ++i) {
+        const QString id = getV(key(prefix, "InsertId") + QString::number(i),
+                                QString()).toString();
+        if (id.isEmpty()) { continue; }
+        const AudioPlugin* p = c.insertPlugin(i);
+        if (p == nullptr || p->descriptor().identifier != id) { fehlen << id; }
+    }
+    return fehlen;
+}
+
+void setPresetBandwidth(const QString& name, int lowHz, int highHz)
+{
+    const QString prefix = userPrefix(name.trimmed());
+    putV(key(prefix, "TxFilterLow"), lowHz);
+    putV(key(prefix, "TxFilterHigh"), highHz);
+}
+
+bool presetBandwidth(const QString& name, int& lowHz, int& highHz)
+{
+    const QString prefix = userPrefix(name);
+    QVariant low = getV(key(prefix, "TxFilterLow"));
+    QVariant high = getV(key(prefix, "TxFilterHigh"));
+    if (!low.isValid() || !high.isValid()) {
+        for (const Mitgeliefert& m : kMitgeliefert) {
+            if (name != QLatin1String(m.name)) { continue; }
+            const QJsonObject o = QJsonDocument::fromJson(m.json).object();
+            low = o.value(QStringLiteral("TxFilterLow")).toVariant();
+            high = o.value(QStringLiteral("TxFilterHigh")).toVariant();
+        }
+    }
+    if (high.toInt() <= low.toInt()) { return false; }
+    lowHz = low.toInt();
+    highHz = high.toInt();
+    return true;
+}
+
+QString activePresetName()
+{
+    return AppSettings::instance()
+        .value(QStringLiteral("ChannelStrip/ActivePreset")).toString();
+}
+
+void setActivePresetName(const QString& name)
+{
+    AppSettings::instance().setValue(
+        QStringLiteral("ChannelStrip/ActivePreset"), name);
+}
+
 bool saveUserPreset(const QString& rawName, const StripChain& chain)
 {
     const QString name = rawName.trimmed();
@@ -600,6 +692,7 @@ bool saveUserPreset(const QString& rawName, const StripChain& chain)
     // what "save" means to someone who has just adjusted the preset they
     // are already using, and a dialog asking them to confirm it every
     // time is a dialog they will stop reading.
+    setPresetBandwidth(name, 0, 0);
     return true;
 }
 

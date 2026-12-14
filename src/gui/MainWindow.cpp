@@ -8882,6 +8882,10 @@ void MainWindow::populateDefaultMeter()
     auto* txApplet = new TxApplet(m_radioModel, nullptr);
     m_txApplet = txApplet;
     panel->addApplet(txApplet);
+    connect(txApplet, &TxApplet::kanalzugGewuenscht, this, [this](bool on) {
+        ensureChannelStrip();
+        if (m_stripWindow) { m_stripWindow->setStripOn(on); }
+    });
 
     // 2026-09-13 code review fix: TxApplet's MOX-tooltip and TX-filter-
     // status-label bindings are only ever made against whichever slice is
@@ -21697,18 +21701,28 @@ void MainWindow::openVoiceCheck()
     if (m_stripWindow) { m_stripWindow->showVoiceCheckTab(); }
 }
 
+void MainWindow::ensureChannelStrip()
+{
+    if (!m_radioModel || m_stripWindow) { return; }
+    m_stripWindow = new StripWindow(m_radioModel, this);
+    wirePuduMonitor();
+    connect(m_stripWindow.data(), &QDialog::finished, this, [this]() {
+        noteWindowClosedByOperator(QStringLiteral("WinChannelStrip"));
+    });
+    if (m_txApplet) {
+        connect(m_stripWindow.data(), &StripWindow::stripSwitched,
+                m_txApplet, &TxApplet::zeigeKanalzug);
+        // Beim Bauen kann der gemerkte Stand schon geschaltet haben.
+        m_txApplet->zeigeKanalzug();
+    }
+}
+
 void MainWindow::openChannelStrip()
 {
     if (!m_radioModel) { return; }
     // Modeless, like the voice check and for the same reason: the loop
     // is turn a knob, listen, turn it back.
-    if (!m_stripWindow) {
-        m_stripWindow = new StripWindow(m_radioModel, this);
-        wirePuduMonitor();
-        connect(m_stripWindow.data(), &QDialog::finished, this, [this]() {
-            noteWindowClosedByOperator(QStringLiteral("WinChannelStrip"));
-        });
-    }
+    ensureChannelStrip();
     m_stripWindow->show();
     // Ganz auf die freie Flaeche (2026-09-27: 980 x 1000 auf 849 px
     // Hoehe, unten hinter dem Dock). Erst nach show(), dann kennt macOS

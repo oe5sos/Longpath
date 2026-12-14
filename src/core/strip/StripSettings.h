@@ -73,6 +73,32 @@ void copyParameters(const StripChain& from, StripChain& to);
 
 QStringList userPresetNames();
 
+// ── Mitgelieferte Profile ────────────────────────────────────────────
+//
+// Sie liegen als Werte in StripShippedProfiles.inc. Gewaehlt
+// wird eines, indem es als EIGENES Profil uebernommen wird: danach ist
+// es wie jedes andere aenderbar und loeschbar.
+QStringList shippedProfileNames();
+
+// Legt das Profil unter seinem Namen an, falls es noch keines dieses
+// Namens gibt. Ein vorhandenes bleibt unberuehrt.
+bool installShippedProfile(const QString& name);
+
+// Kennungen der Plugins, die das Profil verlangt und die nach dem Laden
+// nicht in der Kette sitzen (also auf diesem Rechner fehlen).
+QStringList missingPlugins(const QString& name, const StripChain& chain);
+
+// Der Name des zuletzt gewaehlten oder gespeicherten Profils, fuer die
+// Anzeige im TX-Feld. Leer, solange noch keines gewaehlt wurde.
+// Die TX-Bandbreite, die zu einem Profil gehoert. saveUserPreset() loescht
+// sie; wer das Funkgeraet kennt, setzt sie danach. Ein mitgeliefertes
+// Profil hat eine Vorgabe, auch wenn es schon vor dieser Regel angelegt war.
+void setPresetBandwidth(const QString& name, int lowHz, int highHz);
+bool presetBandwidth(const QString& name, int& lowHz, int& highHz);
+
+QString activePresetName();
+void setActivePresetName(const QString& name);
+
 // Saves under `name`, overwriting an existing one of that name. Refuses
 // an empty name or one containing a slash. Returns false on refusal.
 bool saveUserPreset(const QString& name, const StripChain& chain);
