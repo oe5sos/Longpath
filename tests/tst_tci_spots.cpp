@@ -1436,6 +1436,41 @@ private slots:
         QCOMPARE(model.transmitModel().filterHigh(), 4000);
     }
 
+    void wsprSchalterAusDerApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        AppSettings::instance().setValue(QStringLiteral("Wspr/Deep"), QStringLiteral("False"));
+        AppSettings::instance().setValue(QStringLiteral("Wspr/ReportToWsprnet"), QStringLiteral("False"));
+        // Wie das Applet: der Klick schreibt den Zustand selbst nach AppSettings.
+        QSignalSpy gewuenscht(&server, &TciServer::wsprSchalterGewuenscht);
+        connect(&server, &TciServer::wsprSchalterGewuenscht, this, [](const QString& n, bool an) {
+            AppSettings::instance().setValue(n == QStringLiteral("deep") ? QStringLiteral("Wspr/Deep")
+                                                                        : QStringLiteral("Wspr/ReportToWsprnet"),
+                                             an ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:0,0")));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:deep,1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:1,0")));
+        QCOMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toString(), QStringLiteral("deep"));
+        QCOMPARE(gewuenscht.at(0).at(1).toBool(), true);
+        // Unsinn loest nichts aus, beantwortet aber den Stand.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:report,2;"));
+        client.sendTextMessage(QStringLiteral("wspr_schalter:laut,1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:1,0")));
+        QTest::qWait(200);
+        QCOMPARE(gewuenscht.size(), 1);
+        AppSettings::instance().setValue(QStringLiteral("Wspr/Deep"), QVariant());
+        AppSettings::instance().setValue(QStringLiteral("Wspr/ReportToWsprnet"), QVariant());
+    }
+
     void stationOhneAnmeldungSchweigt()
     {
         RadioModel model;

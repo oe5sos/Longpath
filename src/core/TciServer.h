@@ -403,6 +403,8 @@ signals:
     /// Kanalzug-Profil aus der App waehlen (2026-12-14, `strip_profil_waehle:`).
     /// MainWindow fuehrt es aus wie das Profilmenue im TxApplet.
     void stripProfilGewuenscht(const QString& name);
+    // WSPR-Knoepfe DEEP/REPORT aus der App (2026-12-14): name ist "deep" oder "report".
+    void wsprSchalterGewuenscht(const QString& name, bool an);
     // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
     // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
     // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten

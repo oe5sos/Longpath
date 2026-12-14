@@ -353,6 +353,13 @@ void WsprDecoderApplet::onDecoded(const QDateTime& start,
     melde(funde);
 }
 
+void WsprDecoderApplet::setzeSchalter(const QString& name, bool an)
+{
+    QPushButton* k = name == QStringLiteral("deep") ? m_tiefKnopf
+                   : name == QStringLiteral("report") ? m_meldeKnopf : nullptr;
+    if (k) { k->setChecked(an); }
+}
+
 void WsprDecoderApplet::melde(const QVector<WsprSpot>& funde)
 {
     if (!m_meldeKnopf->isChecked() || funde.isEmpty()) { return; }

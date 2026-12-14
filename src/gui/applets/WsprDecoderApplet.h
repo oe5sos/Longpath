@@ -52,6 +52,8 @@ public:
 
     /// Bei der Bindung von MainWindow und bei jedem Scheibenwechsel.
     void setSlice(SliceModel* slice);
+    // Wie ein Klick auf DEEP bzw. REPORT (TCI wspr_schalter, 2026-12-14).
+    void setzeSchalter(const QString& name, bool an);
 
     /// Stellt die Scheibe auf die WSPR-Stelle ihres Bandes (DIGU). Nur
     /// Empfang -- es wird nichts getastet. false, wenn es dort keine gibt.

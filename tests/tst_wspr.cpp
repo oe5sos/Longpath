@@ -376,7 +376,11 @@ private slots:
         QTest::qWait(300);
         QVERIFY(gelesen.isEmpty());
 
-        a.meldeKnopfForTest()->setChecked(true);
+        // Wie TCI wspr_schalter:report,1 (2026-12-14): derselbe Knopf.
+        a.setzeSchalter(QStringLiteral("report"), true);
+        QVERIFY(a.meldeKnopfForTest()->isChecked());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Wspr/ReportToWsprnet")).toString(),
+                 QStringLiteral("True"));
         a.zeigeFundeForTest(f.slotStart, { f, hash });
         QTRY_VERIFY(gelesen.contains("\r\n\r\n"));
         QTest::qWait(300);
@@ -389,7 +393,8 @@ private slots:
                                   "mode=2" }) {
             QVERIFY2(zeile.contains(teil), teil);
         }
-        a.meldeKnopfForTest()->setChecked(false);
+        a.setzeSchalter(QStringLiteral("report"), false);
+        QVERIFY(!a.meldeKnopfForTest()->isChecked());
     }
 };
 

@@ -5322,6 +5322,42 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── WSPR-Schalter DEEP und REPORT aus der App (2026-12-14) ─────────
+        //
+        //     wspr_schalter:;               -> wspr_schalter_ist:<deep 0|1>,<report 0|1>;
+        //     wspr_schalter:<deep|report>,<0|1>;  wie die Knoepfe im
+        //                                   WsprDecoderApplet, danach _ist
+        //
+        // REPORT meldet die Funde oeffentlich an wsprnet.org; ab Werk aus.
+        // Der Zustand steht in AppSettings (Wspr/Deep, Wspr/ReportToWsprnet),
+        // das Applet schreibt ihn beim Umschalten selbst dorthin.
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("wspr_schalter"), Qt::CaseInsensitive)
+                && !t.startsWith(QStringLiteral("wspr_schalter_ist"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const int doppel = t.indexOf(QLatin1Char(':'));
+                const QStringList f = doppel < 0 ? QStringList()
+                    : t.mid(doppel + 1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                if (f.size() == 2) {
+                    const QString name = f.at(0).trimmed().toLower();
+                    const QString wert = f.at(1).trimmed();
+                    if ((name == QStringLiteral("deep") || name == QStringLiteral("report"))
+                        && (wert == QStringLiteral("0") || wert == QStringLiteral("1"))) {
+                        emit wsprSchalterGewuenscht(name, wert == QStringLiteral("1"));
+                    }
+                }
+                const auto an = [](const char* key) {
+                    return AppSettings::instance().value(QString::fromLatin1(key), QStringLiteral("False"))
+                        .toString() == QStringLiteral("True") ? QStringLiteral("1") : QStringLiteral("0");
+                };
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("wspr_schalter_ist:%1,%2;")
+                        .arg(an("Wspr/Deep"), an("Wspr/ReportToWsprnet")));
+                return;
+            }
+        }
+
         // ── Kanalzug-Profil und TX-Bandbreite aus der App (2026-12-14) ──────
         //
         //     strip_profil:;               -> strip_profil_ist:<an 0|1>,<aktiv>,
