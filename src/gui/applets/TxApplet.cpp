@@ -1800,7 +1800,12 @@ void TxApplet::fuelleProfilMenue(QMenu& menue)
     const QString aktiv = StripSettings::activePresetName();
     const QStringList namen = StripSettings::userPresetNames();
     for (const QString& n : namen) {
-        QAction* a = menue.addAction(n);
+        int low = 0;
+        int high = 0;
+        QAction* a = menue.addAction(
+            StripSettings::presetBandwidth(n, low, high)
+                ? QStringLiteral("%1   %2\u2013%3 Hz").arg(n).arg(low).arg(high)
+                : n);
         a->setCheckable(true);
         a->setChecked(n == aktiv);
         connect(a, &QAction::triggered, this,
@@ -1808,6 +1813,16 @@ void TxApplet::fuelleProfilMenue(QMenu& menue)
     }
     if (namen.isEmpty()) {
         menue.addAction(tr("No saved profiles yet"))->setEnabled(false);
+    }
+    if (namen.contains(aktiv)) {
+        const TransmitModel& tx = m_model->transmitModel();
+        const int low = tx.filterLow();
+        const int high = tx.filterHigh();
+        QAction* merken = menue.addAction(
+            tr("Save %1\u2013%2 Hz in \"%3\"").arg(low).arg(high).arg(aktiv));
+        connect(merken, &QAction::triggered, this, [aktiv, low, high]() {
+            StripSettings::setPresetBandwidth(aktiv, low, high);
+        });
     }
     QStringList neu;
     for (const QString& n : StripSettings::shippedProfileNames()) {
@@ -1902,8 +1917,19 @@ void TxApplet::waehleStripProfil(const QString& name)
     // Wie im Kanalzug-Fenster: der bisherige Stand wandert vorher unter
     // einen festen Namen, damit kein Klick etwas unwiederbringlich nimmt.
     const QString sicherung = StripWindow::kLetzterStand();
-    if (name != sicherung) { StripSettings::saveUserPreset(sicherung, *c); }
+    if (name != sicherung) {
+        StripSettings::saveUserPreset(sicherung, *c);
+        const TransmitModel& tx = m_model->transmitModel();
+        StripSettings::setPresetBandwidth(sicherung, tx.filterLow(),
+                                          tx.filterHigh());
+    }
     if (!StripSettings::applyUserPreset(name, *c)) { return; }
+    int low = 0;
+    int high = 0;
+    if (StripSettings::presetBandwidth(name, low, high)) {
+        m_model->transmitModel().setFilterLow(low);
+        m_model->transmitModel().setFilterHigh(high);
+    }
     StripSettings::save(*c);
     StripSettings::setActivePresetName(name);
     zeigeAktivesProfil();

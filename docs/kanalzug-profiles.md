@@ -1,8 +1,9 @@
 # Voice profiles for the channel strip
 
 In the **TX** panel, **Profile** switches the channel strip profile; the buttons below it set the
-transmit bandwidth (2.8 to 8.0 kHz). The two are independent: a profile does not change the
-bandwidth. The channel strip has to be switched on in its own window.
+transmit bandwidth (2.8 to 8.0 kHz). Each profile remembers a bandwidth and sets it when you
+choose it. To change it, pick the width you want and then *Save ... Hz in "profile"* in the profile
+menu; saving a profile in the channel strip window stores the current width too. The channel strip has to be switched on in its own window.
 
 **Included profiles** (same menu) are copied into your own profiles when you choose one, so you
 can change or delete them. They were tuned to one voice and one microphone. Use them as a
