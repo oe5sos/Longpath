@@ -411,6 +411,8 @@ signals:
     void stripSchaltenGewuenscht(bool an);
     // WSPR-Knoepfe DEEP/REPORT aus der App (2026-12-14): name ist "deep" oder "report".
     void wsprSchalterGewuenscht(const QString& name, bool an);
+    // tx_schalter:<VOX|MON|LEV|EQ|CFC|APD>,<0|1>; aus der App (2026-12-14).
+    void txSchalterGewuenscht(const QString& name, bool an);
     // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
     // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
     // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten

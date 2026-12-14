@@ -5779,9 +5779,46 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         // der Name des aktiven Profils und TransmitModel::filterDisplayText
         // fuer die Betriebsart der aktiven Scheibe ("100-2900 Hz · 2.8k BW").
         // Nur lesen -- an der Sendekette aendert die Abfrage nichts.
+        //
+        // TX-Schalter aus der App (2026-12-14), derselbe Befehl, den die
+        // Flex-Bruecke fuer MON/APD kennt:
+        //     tx_schalter:;                 -> tx_schalter_kann:VOX|MON|LEV|EQ|CFC[|APD];
+        //     tx_schalter:<Name>,<0|1>;     wie ein Klick auf den Knopf im
+        //                                   TxApplet (TxApplet::schalteVonAussen),
+        //                                   danach tx_fuss_ist wie unten.
+        // 2-Tone bewusst nicht: es tastet den Sender.
         {
             const QString t = trimmed;
-            if (t.compare(QStringLiteral("tx_fuss"), Qt::CaseInsensitive) == 0
+            const bool istSchalter = t.startsWith(QStringLiteral("tx_schalter"), Qt::CaseInsensitive)
+                && !t.startsWith(QStringLiteral("tx_schalter_"), Qt::CaseInsensitive);
+            if (istSchalter) {
+                if (!session->authenticated) { return; }
+                const int dp = t.indexOf(QLatin1Char(':'));
+                QString rest = dp < 0 ? QString() : t.mid(dp + 1);
+                if (rest.endsWith(QLatin1Char(';'))) { rest.chop(1); }
+                const QStringList f = rest.split(QLatin1Char(','), Qt::SkipEmptyParts);
+                if (f.size() < 2) {
+                    QStringList kann{QStringLiteral("VOX"), QStringLiteral("MON"), QStringLiteral("LEV"),
+                                     QStringLiteral("EQ"), QStringLiteral("CFC")};
+                    if (m_model && m_model->istFlexVerbunden()) { kann << QStringLiteral("APD"); }
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("tx_schalter_kann:%1;").arg(kann.join(QLatin1Char('|'))));
+                    return;
+                }
+                const QString name = f.at(0).trimmed().toUpper();
+                const QString wert = f.at(1).trimmed();
+                static const QStringList erlaubt{QStringLiteral("VOX"), QStringLiteral("MON"),
+                    QStringLiteral("LEV"), QStringLiteral("EQ"), QStringLiteral("CFC"), QStringLiteral("APD")};
+                if (!erlaubt.contains(name) || (wert != QStringLiteral("0") && wert != QStringLiteral("1"))) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("tx_schalter_err:%1;").arg(TciFeld::sicher(name)));
+                    return;
+                }
+                emit txSchalterGewuenscht(name, wert == QStringLiteral("1"));
+                // weiter: tx_fuss_ist mit dem neuen Stand
+            }
+            if (istSchalter
+                || t.compare(QStringLiteral("tx_fuss"), Qt::CaseInsensitive) == 0
                 || t.startsWith(QStringLiteral("tx_fuss:"), Qt::CaseInsensitive)) {
                 if (!session->authenticated) { return; }
                 QString mikro = QStringLiteral("PC mic");

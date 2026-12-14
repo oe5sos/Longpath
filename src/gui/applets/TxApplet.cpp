@@ -1958,6 +1958,20 @@ void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
     }
 }
 
+bool TxApplet::schalteVonAussen(const QString& name, bool an)
+{
+    QPushButton* k = nullptr;
+    if (name == QLatin1String("VOX"))      { k = m_voxBtn; }
+    else if (name == QLatin1String("MON")) { k = m_monBtn; }
+    else if (name == QLatin1String("LEV")) { k = m_levBtn; }
+    else if (name == QLatin1String("EQ"))  { k = m_eqBtn; }
+    else if (name == QLatin1String("CFC")) { k = m_cfcBtn; }
+    else if (name == QLatin1String("APD")) { k = m_apdBtn; }
+    if (!k || !k->isEnabled() || !k->isCheckable() || k->isChecked() == an) { return false; }
+    k->click();
+    return true;
+}
+
 void TxApplet::waehleStripProfilVonAussen(const QString& name)
 {
     if (!StripSettings::userPresetNames().contains(name)) {

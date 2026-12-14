@@ -29,6 +29,7 @@
 #include <QUrl>
 #include <QSignalSpy>
 #include <QWebSocket>
+#include <algorithm>
 
 #include "core/TciServer.h"
 #include "core/TciProtocol.h"
@@ -99,6 +100,38 @@ private slots:
         server.stop();
     }
 
+
+    // 2026-12-14: TX-Schalter aus der App. Abfrage nennt, was schaltbar ist,
+    // ein Schaltbefehl geht als Signal hinaus (MainWindow klickt dann im
+    // TxApplet) und wird mit tx_fuss_ist beantwortet; 2-Tone wird abgelehnt.
+    void txSchalterAusDerApp()
+    {
+        RadioModel model;
+        TciServer  server(&model);
+        QVERIFY(server.start(0));
+        QStringList zeilen;
+        QWebSocket client;
+        connect(&client, &QWebSocket::textMessageReceived, this,
+                [&zeilen](const QString& m) { if (m.startsWith(QStringLiteral("tx_"))) { zeilen << m; } });
+        QSignalSpy verbunden(&client, &QWebSocket::connected);
+        QSignalSpy wunsch(&server, &TciServer::txSchalterGewuenscht);
+        client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())));
+        QVERIFY(verbunden.wait(2000));
+        client.sendTextMessage(QStringLiteral("tx_schalter:;"));
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_kann:VOX|MON|LEV|EQ|CFC;")), 3000);
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:LEV,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(zeilen.cbegin(), zeilen.cend(),
+            [](const QString& z) { return z.startsWith(QStringLiteral("tx_fuss_ist:")); }), 3000);
+        QCOMPARE(wunsch.count(), 1);
+        QCOMPARE(wunsch.at(0).at(0).toString(), QStringLiteral("LEV"));
+        QCOMPARE(wunsch.at(0).at(1).toBool(), true);
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:2-Tone,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_err:2-TONE;")), 3000);
+        QCOMPARE(wunsch.count(), 1);
+        server.stop();
+    }
 
     // The core defect.  Two receivers, each with its own AF gain.  Changing
     // receiver B's gain must put B's value on the wire against B's index and

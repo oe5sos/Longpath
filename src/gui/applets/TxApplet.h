@@ -411,6 +411,11 @@ public:
     /// Kanalzug-Profil von aussen (App, 2026-12-14): wie ein Klick im
     /// Profilmenue; ein mitgeliefertes Profil wird vorher angelegt.
     void waehleStripProfilVonAussen(const QString& name);
+    // Ein Schalter der TX-Reihe von aussen (TCI tx_schalter, 2026-12-14):
+    // klickt den Knopf, wenn er bedienbar ist und anders steht -- derselbe
+    // Weg wie ein Klick des Betreibers. Namen VOX/MON/LEV/EQ/CFC/APD; 2-Tone
+    // nicht (tastet den Sender). true, wenn geklickt wurde.
+    bool schalteVonAussen(const QString& name, bool an);
 private:
     void schalteKanalzug(bool an);
 signals:
