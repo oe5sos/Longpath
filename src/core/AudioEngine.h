@@ -104,16 +104,29 @@
 //                 returns to its pre-D.1 form: drain m_txInputBus and
 //                 convert to float32 mono, no accumulator side effects.
 //                 Plan: docs/architecture/phase3m-1c-tx-pump-architecture-plan.md
+//   2026-12-04 — Receive leveler (RXL) per slice (setSliceRxLeveler,
+//                 sliceRxLevelerGainDb, sliceRxLeveler, m_rxLevelers),
+//                 uebernommen aus dem Upstream NereusSDR @ 9f67ed048 (PR #786;
+//                 dort 2026-11-14 bis 2026-11-22, RX Leveler feature by Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok; engine, placement,
+//                 measuring band and reset count by J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code). Longpath-Abweichung:
+//                 der AF-Regler liegt hier schon im Block (WDSP PanelGain1),
+//                 darum misst der Leveler auf dem durch AF geteilten Block und
+//                 AF kommt danach wieder drauf. Martin Fischer (OE5SOS),
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "AudioDeviceConfig.h"
 #include "IAudioBus.h"
+#include "audio/AudioTapRing.h"
 #include "audio/MasterMixer.h"
 #include "audio/MikrofonWaechter.h"
 #include "audio/RxRatenAngleich.h"
 #include "strip/MicSpectrum.h"
 // NrSlot und der Rauschzweig fuer fremden Ton (2026-10-28).
 #include "WdspTypes.h"
+#include "dsp/RxLeveler.h"
 
 #if defined(Q_OS_LINUX)
 #  include "core/audio/LinuxAudioBackend.h"
@@ -132,14 +145,17 @@ class PipeWireThreadLoop;
 
 #include <QDateTime>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
 #include <mutex>
 
 class QTimer;
@@ -232,6 +248,24 @@ public:
     // Sechster Abgriff, fuer den nativen FT8/FT4-Dekoder (2026-10-15).
     std::atomic<AudioTapRing*> m_ft8Tap{nullptr};
     std::atomic<int>           m_ft8TapSlice{-1};
+    // Der Abgriff fuer den Bakenmonitor auf der eigenen Scheibe (2026-12-08).
+    std::atomic<AudioTapRing*> m_bakenTap{nullptr};
+    std::atomic<int>           m_bakenTapSlice{-1};
+    // Der Abgriff fuer den WSPR-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_wsprTap{nullptr};
+    std::atomic<int>           m_wsprTapSlice{-1};
+    // Der Abgriff fuer den PSK-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_pskTap{nullptr};
+    std::atomic<int>           m_pskTapSlice{-1};
+    // Der Abgriff fuer den APRS-Empfaenger (2026-12-13).
+    // Der Abgriff fuer Zero beat (ZeroBeatService, 2026-12-13).
+    std::atomic<AudioTapRing*> m_zeroBeatTap{nullptr};
+    std::atomic<int>           m_zeroBeatTapSlice{-1};
+    std::atomic<AudioTapRing*> m_aprsTap{nullptr};
+    std::atomic<int>           m_aprsTapSlice{-1};
+    // Der Abgriff fuer den SSTV-Empfaenger (2026-12-13).
+    std::atomic<AudioTapRing*> m_sstvTap{nullptr};
+    std::atomic<int>           m_sstvTapSlice{-1};
 
     // Non-owning back-pointer so rxBlockReady can look up the active
     // SliceModel to read mute / VAX-channel state. Null is safe (unit
@@ -434,6 +468,8 @@ public:
     // that txMonitorBlockReady accumulated audio into the correct slot.
     // Plan: 3M-1b E.3.
     MasterMixer& masterMixForTest() { return m_masterMix; }
+    // Pruefstand: den Mithoerton uebernehmen, wie es der Misch-Thread tut.
+    void takeMonitorBlocksForTest() { takeMonitorBlocks(); }
 
     // Test seam: expose m_antiVoxMix so tests can assert what the anti-VOX
     // reference sums, what it refuses to sum, and how often it releases a
@@ -463,6 +499,19 @@ public:
     /// unit tests can drive the gate logic without a full radio fixture.
     /// Plan: 3M-1b E.4.
     void setMoxStateForTest(bool active) { setMoxState(active); }
+
+    /// Test seam (2026-12-04, receive leveler) — the AF level the leveler
+    /// assumes is already in a slice's block. In the program it is read
+    /// from the slice's WDSP RxChannel (PanelGain1); a test has no WDSP
+    /// channel, so it says which level the block it feeds carries.
+    /// <= 0 = no override.
+    void setRxLevelerAfGainForTest(int sliceId, double af)
+    {
+        if (sliceId >= 0 && sliceId < kMaxRxLevelerSlices) {
+            m_rxLevelerAfForTest[static_cast<size_t>(sliceId)].store(
+                static_cast<float>(af), std::memory_order_release);
+        }
+    }
 
 #endif
 
@@ -539,6 +588,22 @@ public:
     /// Fenstern (15 s), CW und RTTY in kurzen Haeppchen — ein
     /// geteilter Ring haette einen Leser zu wenig.
     void setFt8Tap(AudioTapRing* ring, int sliceId);
+    /// Der Bakenmonitor, wenn er die eigene Scheibe benutzt (2026-12-08).
+    /// Eigener Ring, damit er neben CW- und FT8-Dekoder laufen kann.
+    void setBakenTap(AudioTapRing* ring, int sliceId);
+    /// Der WSPR-Empfaenger (WsprDecoderApplet, 2026-12-13). Eigener Ring:
+    /// WSPR liest in Fenstern von zwei Minuten und soll neben FT8, CW
+    /// und RTTY laufen koennen.
+    void setWsprTap(AudioTapRing* ring, int sliceId);
+    /// Der PSK31/PSK63-Empfaenger (PskDecoderApplet, 2026-12-13), eigener Ring.
+    void setPskTap(AudioTapRing* ring, int sliceId);
+    /// Der APRS-/Packet-Empfaenger (AprsDecoderApplet, 2026-12-13), eigener Ring.
+    void setAprsTap(AudioTapRing* ring, int sliceId);
+    /// Zero beat (ZeroBeatService, 2026-12-13): eine knappe Sekunde Ton
+    /// der Scheibe, eigener Ring, laeuft neben allen Dekodern.
+    void setZeroBeatTap(AudioTapRing* ring, int sliceId);
+    /// Der SSTV-Empfaenger (SstvDecoderApplet, 2026-12-13), eigener Ring.
+    void setSstvTap(AudioTapRing* ring, int sliceId);
 
     /// ── FT8 auf einem zweiten Band (2026-11-19) ──────────────────────
     ///
@@ -573,6 +638,47 @@ public:
 
     void rxBlockReady(int sliceId, const float* samples, int frames);
 
+    // ── Nur EIN Thread treibt den Mischer (2026-11-28) ──────────────
+    //
+    // MasterMixer fuehrt seine Ringe und Lesezeiger ohne Schloss; das
+    // traegt nur, solange accumulate() und tryDrain() von einem Thread
+    // kommen. Mit Funkgeraet ist das der DSP-Thread. Kiwi-, Flex-,
+    // SunSDR- und RADE-Ton entstehen im Oberflaechen-Thread und liefen
+    // bis dahin daneben hinein (Knacken, moeglicher Absturz).
+    //
+    // `context` lebt im Misch-Thread (der RxDspWorker). Solange sein
+    // Thread laeuft, reicht submitRxBlock() die Bloecke dorthin weiter;
+    // sonst mischt es sofort. Beides nur im Oberflaechen-Thread rufen,
+    // und vor dem Beenden des Threads wieder nullptr setzen.
+    void setMixThreadContext(QObject* context);
+    // `opportunisticOnly`: Quelle "nebenher" (Kiwi, Flex, SunSDR), siehe
+    // MasterMixer::accumulate.
+    void submitRxBlock(int sliceId, const QByteArray& interleavedStereo,
+                       bool opportunisticOnly);
+    // ── Receive leveler (RXL, dsp/RxLeveler.h) ──────────────────────
+    //
+    // From NereusSDR AudioEngine.h [@9f67ed048]. RadioModel publishes the
+    // whole set per slice id, the station check's verdict included, on each
+    // leveler tick and on every RXL change; rxBlockReady reads it in one
+    // load. With params.on false the block reaches the mix untouched. The
+    // leveler runs on a copy for the speakers mix and anti-VOX; VAX and the
+    // receiver taps (QSO, ASR, WAV, RTTY, CW, FT8) always get the plain
+    // block.
+    //
+    // Longpath: the AF level is already in the block (WDSP PanelGain1 on
+    // the slice's channel), not applied in the mix as upstream. The copy is
+    // divided by it before the leveler reads it and multiplied by it after,
+    // so the leveler sees the audio before the AF slider as upstream does,
+    // and the slider stays the volume.
+    static constexpr int kMaxRxLevelerSlices = 16;
+    static constexpr double kRxLevelerSampleRateHz = 48000.0;
+    // Main thread only. Ids outside the range are ignored.
+    void setSliceRxLeveler(int sliceId, const RxLevelerParams& params) noexcept;
+    // Any thread: the gain the slice's leveler applies now, dB (0 when off).
+    double sliceRxLevelerGainDb(int sliceId) const noexcept;
+    // Any thread: what was last published for the slice (both words).
+    RxLevelerParams sliceRxLeveler(int sliceId) const noexcept;
+
     // ── KiwiSDR-Ton (Stufe 5, 2026-08-23) ───────────────────────────
     //
     // Ein KiwiSDR liefert fertig entschluesselten Ton mit 24 kHz,
@@ -584,8 +690,9 @@ public:
     // Zuschnitt: Lautstaerke, Stummschaltung, Schwenk, Anti-VOX, der
     // VAX-Abgriff, die QSO-Aufnahme und die MOX-Sperre gelten fuer
     // Kiwi-Ton, ohne dass davon irgendetwas noch einmal geschrieben
-    // werden muesste. feedKiwiSdrAudioData tastet um und ruft dann
-    // rxBlockReady — mehr ist es nicht.
+    // werden muesste. feedKiwiSdrAudioData tastet um und reicht den
+    // Block dann an denselben Weg wie rxBlockReady (submitRxBlock) —
+    // mehr ist es nicht.
     //
     // AetherSDR fuehrt dafuer einen eigenen Pfad mit eigener
     // Rauschminderung je Quelle (m_kiwiSdrNr2, m_kiwiSdrRxBuffer und
@@ -602,10 +709,15 @@ public:
     // "opportunistisch": sie ist dann kein Mitglied der Bereitschafts-
     // schranke mehr und kann bei einem Netzaussetzer nicht den ganzen
     // Mix anhalten.
-    void feedKiwiSdrAudioData(int sliceId, const QByteArray& pcm24kStereoFloat);
+    // gain: Lautstaerke dieses Empfaengers (linear). Ueber 1 hinaus wird
+    // weich begrenzt, statt hart abzuschneiden.
+    void feedKiwiSdrAudioData(int sliceId, const QByteArray& pcm24kStereoFloat,
+                              float gain = 1.0f);
     void setKiwiSdrAudioSourceEnabled(int sliceId, bool enabled);
     void removeKiwiSdrAudioSource(int sliceId);
     bool kiwiSdrAudioEnabled(int sliceId) const;
+    // Nach einer gewollten Pause (Nachhoeren): Netzpolster neu beginnen.
+    void resumeKiwiSdrAudio(int sliceId);
 
     // ── SunSDR-Ton (TCI-Client, 2026-08-24) ──────────────────────────
     //
@@ -684,6 +796,8 @@ public:
                                   int nr4Scaling);
     /// Den Zweig einer Scheibe vergessen (Scheibe weg, Quelle weg).
     void removeExternalAudioNr(int sliceId);
+    /// Fuer Pruefstaende: Anteil des Zweigs dieser Scheibe, -1 ohne Zweig.
+    float externalAudioNrAmountForTest(int sliceId) const;
 
     /// Den Rauschzweig auf einen fertigen 48-kHz-Block anwenden.
     /// Gemeinsam fuer Flex und Kiwi; ohne gewaehltes Verfahren ein
@@ -717,6 +831,11 @@ public:
     /// measurement is about the transmitter, not about listening.
     const MicSpectrum& txSiphonSpectrum() const noexcept
     { return m_txSiphonRing; }
+
+    // Der Flex-Weg hat keinen Modulator in Longpath; er speist den
+    // Abgriff mit dem Ton, den er der Maschine uebergibt (48 kHz mono).
+    void speiseSendeAbgriff(const float* samples, int frames) noexcept
+    { m_txSiphonRing.feed(samples, frames); }
 
     // Pull TX-mic audio samples from the bound TX-input bus.
     //
@@ -851,6 +970,24 @@ public:
     /// is a state that eventually gets left behind in the wrong
     /// position.
     void setRxMutedForMonitor(bool muted);
+
+    /// "Nur Kiwi hoeren" (Longpath 2026-11-25). Ist eine Scheibenkennung
+    /// gesetzt (>= 0), kommt von den Scheiben NUR DIESE aus den
+    /// Lautsprechern; alle anderen sind im Lautsprecher-Mix stumm. Das ist
+    /// reine Wiedergabe: es beruehrt weder eine Scheibe noch das
+    /// Funkgeraet (SliceModel::muted() bleibt, wie es ist), nicht VAX und
+    /// nicht den Anti-VOX-Abgriff. -1 = aus.
+    void setSoloSlice(int sliceId) { m_soloSliceId.store(sliceId, std::memory_order_release); }
+    int soloSlice() const { return m_soloSliceId.load(std::memory_order_acquire); }
+
+    /// "Radio stumm" (Longpath 2026-11-25): im Lautsprecher-Mix sind alle Scheiben
+    /// stumm, die KEIN Kiwi speist -- die Kiwis mit Ton bleiben hoerbar. Wie
+    /// setSoloSlice nur Wiedergabe: keine Scheibe, nicht das Funkgeraet, nicht
+    /// VAX/Anti-VOX.
+    void setMuteNonKiwi(bool on) { m_muteNonKiwi.store(on, std::memory_order_release); }
+    bool muteNonKiwi() const { return m_muteNonKiwi.load(std::memory_order_acquire); }
+    /// Wie viele Kiwi-Scheiben gerade Ton liefern duerfen.
+    int kiwiAudioSliceCount() const { return int(m_kiwiEnabledSlices.size()); }
     bool rxMutedForMonitor() const
     { return m_rxMutedForMonitor.load(std::memory_order_acquire); }
     bool masterMuted() const { return m_masterMuted.load(std::memory_order_acquire); }
@@ -989,6 +1126,11 @@ signals:
     // Production wiring of QAudioSink::stateChanged → setFlowState
     // lands with the segment integration in sub-PR-4 / D.2.
     void flowStateChanged(Longpath::AudioEngine::FlowState state);
+
+    /// Das gewaehlte Ausgabegeraet ist nicht angesteckt; der Bus laeuft auf
+    /// dem Standardgeraet (sonst sieht man nur im Protokoll, dass kein Ton
+    /// von dort kommt). `wanted` ist der gesuchte Name.
+    void outputDeviceFellBack(const QString& wanted);
 
     /// One mixed anti-VOX reference block, interleaved stereo float32,
     /// length = frames * 2. Emitted from rxBlockReady on the DSP thread,
@@ -1255,6 +1397,12 @@ private:
     std::atomic<unsigned> m_rttyTapBusy{0};
     std::atomic<unsigned> m_cwTapBusy{0};
     std::atomic<unsigned> m_ft8TapBusy{0};
+    std::atomic<unsigned> m_bakenTapBusy{0};
+    std::atomic<unsigned> m_wsprTapBusy{0};
+    std::atomic<unsigned> m_pskTapBusy{0};
+    std::atomic<unsigned> m_aprsTapBusy{0};
+    std::atomic<unsigned> m_zeroBeatTapBusy{0};
+    std::atomic<unsigned> m_sstvTapBusy{0};
 
     // Die Lauschplaetze (2026-11-19), siehe setFt8LauschTap. Die
     // Platznummer steht im Kennungsfeld, damit derselbe Schreiber
@@ -1314,6 +1462,19 @@ private:
     // -1 when nothing is withdrawn.
     std::atomic<int> m_moxWithdrawnSlice{-1};
 
+    // Receive leveler: the packed RxLevelerParams per slice id (main thread
+    // writes, audio thread reads), the measuring band in a second word
+    // written before the first, and the leveler itself, audio thread only
+    // (its gain reading is atomic). The reset count each leveler last ran
+    // with is audio thread only: a new count starts that leveler over.
+    std::array<std::atomic<std::uint64_t>, kMaxRxLevelerSlices> m_sliceRxLeveler{};
+    std::array<std::atomic<std::uint64_t>, kMaxRxLevelerSlices> m_sliceRxLevelerBand{};
+    std::array<RxLeveler, kMaxRxLevelerSlices> m_rxLevelers;
+    std::array<int, kMaxRxLevelerSlices> m_rxLevelerResetSeen{};
+    // setRxLevelerAfGainForTest: outside the test block so the layout does
+    // not differ between builds; stays 0 (no override) in the program.
+    std::array<std::atomic<float>, kMaxRxLevelerSlices> m_rxLevelerAfForTest{};
+
     // Phase 3M-1c TX pump v3 — PC mic override gate.
     // Written by onMicSourceChanged() on the main thread (slot wired
     // by RadioModel to TransmitModel::micSourceChanged).  Read by the
@@ -1336,6 +1497,11 @@ private:
     // audio thread in E.3's txMonitorBlockReady slot. Same acq_rel /
     // acquire pairing as m_masterMuted above.
     std::atomic<bool>  m_rxMutedForMonitor{false};
+    std::atomic<int>   m_soloSliceId{-1};
+    std::atomic<bool>  m_muteNonKiwi{false};
+    // Bit n = Scheibe n wird von einem Kiwi gespeist (Scheiben 0..63); vom
+    // Audiofaden gelesen, vom Hauptfaden geschrieben.
+    std::atomic<quint64> m_kiwiSliceMask{0};
     std::atomic<bool>  m_txMonitorEnabled{false};  // default off per plan §0 row 9
 
     // ── The last sixteen seconds of what is actually going out ───────
@@ -1383,6 +1549,35 @@ private:
     // terminate.
     bool m_paInitialized{false};
     bool m_running{false};
+    void mixRxBlock(int sliceId, const float* samples, int frames,
+                    bool opportunisticOnly);
+    QPointer<QObject> m_mixThreadContext;   // nur Oberflaechen-Thread
+
+    // So viele Mischerplaetze stehen mindestens von Anfang an: eine
+    // Kiwi-Scheibe kann eine Kennung jenseits dessen bekommen, was das
+    // Funkgeraet selbst traegt, und darf die Tabelle dann nicht umbauen,
+    // waehrend der DSP-Thread darin liest.
+    static constexpr int kMinMixSlots = 32;
+
+    // ── Was der Misch-Thread von aussen braucht (2026-11-30) ─────────
+    // Die Scheibenliste und die Scheiben gehoeren dem Hauptfaden: er
+    // haengt an und loescht, waehrend Ton laeuft. Der Misch-Thread liest
+    // darum nur diese Zahlen, je Scheibe eine.
+    static constexpr std::uint32_t kSlicePresent = 1u;
+    static constexpr std::uint32_t kSliceMutedBit = 2u;
+    static constexpr int kSliceVaxShift = 8;
+    std::array<std::atomic<std::uint32_t>, kMinMixSlots> m_sliceState{};
+    void watchSlice(int sliceId);   // nur Hauptfaden
+
+    // Der Mithoerton entsteht im Sende-Faden. Er legt ihn hier ab, und der
+    // Misch-Thread traegt ihn in den Mischer -- der vertraegt nur einen.
+    static constexpr int kMonitorRingFloats = 1 << 16;
+    AudioTapRing m_monitorRing{kMonitorRingFloats};
+    std::atomic<int> m_monitorBlockFrames{0};
+    long long m_monitorDroppedSeen{0};      // nur Misch-Thread
+    std::vector<float> m_monitorTake;       // nur Misch-Thread
+    void takeMonitorBlocks();
+
     // High-water mark of slice ids registered with MasterMixer: ids
     // [0, m_preregisteredSlices) have an entry. Startup-only invariant per
     // design-decision D6 (plan); prevents a main-thread insert/rehash race

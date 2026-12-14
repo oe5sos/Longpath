@@ -58,6 +58,15 @@ class TstFlexLeistungJeBand : public QObject
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
 
+    // 2026-12-12: Die Sendebandbreite der Maschine landet im Feld TX BW.
+    void sendebandbreiteDerMaschine()
+    {
+        RadioModel rm;
+        speise(rm, QStringLiteral("transmit freq=28.441053 lo=100 hi=4000 rfpower=5"));
+        QCOMPARE(rm.transmitModel().filterLow(), 100);
+        QCOMPARE(rm.transmitModel().filterHigh(), 4000);
+    }
+
     // Ohne Meldung der Maschine: nichts erfunden.
     void ohneMeldungKeinWert()
     {

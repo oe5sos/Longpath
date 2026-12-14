@@ -18,6 +18,15 @@
 //                 filter is a preset (Thetis console.cs:7721 [@852bf0e]),
 //                 width otherwise; Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude.
+//   2026-12-04 -- Gruppe RX LEVELER: RXL an/aus und die Anzeige, wie weit er
+//                 gerade hebt oder senkt. Bedienung und Texte aus dem
+//                 Upstream NereusSDR @ 9f67ed048 (PR #786; RXL toggle by
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok; the RXL
+//                 tag by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code), in Longpath ins RX-Applet statt auf die Flagge, die
+//                 es hier nicht gibt; Rechtsklick fuehrt zur Einrichtung.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -124,6 +133,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/widgets/RxProfilePopup.h"
 #include "core/RxProfileManager.h"
+#include "core/dsp/RxLeveler.h"
 #include "gui/styles/ThemeQss.h"
 
 #include <QGuiApplication>
@@ -152,6 +162,7 @@
 #include "gui/widgets/FilterPresetEditDialog.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QAction>
 #include <QButtonGroup>
@@ -515,6 +526,15 @@ void RxApplet::buildUi()
 
         leftCol->addLayout(row);
 
+        // 2026-11-24: die Schrittweite steht jetzt in der Kopfleiste (Step,
+        // zweizeilig). Die Zeile hier war doppelt und zog bei hoher Spalte
+        // die Luft zwischen sich und die Filterfläche. Die Bauteile bleiben
+        // (Modell-Abgleich, Prüfstände), sind aber verborgen.
+        lbl->setVisible(false);
+        m_stepDown->setVisible(false);
+        m_stepLabel->setVisible(false);
+        m_stepUp->setVisible(false);
+
         // Step arrows cycle through kStageOneStepLadder
         // {1, 10, 100, 500, 1k, 10k}. Down = previous, Up = next.
         // Wraps at both ends. Issue #69.
@@ -592,9 +612,15 @@ void RxApplet::buildUi()
             if (m_slice) { m_slice->setFilterCenter(centre); }
         });
         leftCol->addWidget(m_filterPassband);
+        // Kein Platzhalter mehr unten: die Regler stehen direkt unter USB (Betreiber 2026-11-26).
+        // 2026-11-24: „die Grafik vom Bandfilter benötigen wir dort nicht" —
+        // die große Kachel BANDWIDTH FILTER zeigt dasselbe. Das Bauteil
+        // bleibt (Modell-Abgleich, Prüfstände), ist aber verborgen und malt
+        // nichts; die linke Spalte ist damit leer und bekommt keine Breite.
+        m_filterPassband->setVisible(false);
     }
 
-    columns->addLayout(leftCol, 2);
+    columns->addLayout(leftCol, 0);   // leer (Filterbild verborgen): keine Breite
 
     // ── Right column ──────────────────────────────────────────────────────
     auto* rightCol = new QVBoxLayout;
@@ -919,7 +945,9 @@ void RxApplet::buildUi()
         rightCol->addWidget(m_agcTContainer);
     }
 
-    rightCol->addStretch(1);
+    // 2026-11-24: die Dehnung stand HIER, vor RIT/XIT, und schob die beiden
+    // im Combined ans untere Ende der Spalte, weit weg von den Reglern.
+    // Sie steht jetzt hinter den Modus-Behältern (siehe unten).
 
     // Control 15: RIT toggle + offset + zero
     // Live-wired in S2.8 — SliceModel::setRitEnabled/setRitHz feed the
@@ -1078,6 +1106,8 @@ void RxApplet::buildUi()
         applyModeVisibility(m_slice->dspMode());
     }
 
+    // Kein Platzhalter mehr unten: die Regler stehen direkt unter USB (Betreiber 2026-11-26).
+
     columns->addLayout(rightCol, 3);
     root->addLayout(columns);
     applyColumnDirection();
@@ -1148,6 +1178,14 @@ void RxApplet::buildUi()
 
         root->addLayout(m_ovlRow);
     }
+
+    // Der freie Platz gehoert ganz nach unten. Ohne diesen Platzhalter
+    // verteilt Qt die Resthoehe auf die Zeilen: die Regler standen ueber
+    // das ganze Feld verstreut (Betreiber 2026-11-30, „hatten wir bereits
+    // anders gebaut"). Er sitzt hier und nicht in den Spalten -- in der
+    // linken schob er untereinander die Regler von der Betriebsart weg
+    // (der Anlass vom 2026-11-26).
+    root->addStretch(1);
 
     // ── Tooltips ──────────────────────────────────────────────────────────
     // Longpath native — no Thetis per-slice badge equivalent
@@ -1546,6 +1584,13 @@ void RxApplet::connectSlice(SliceModel* s)
     connect(s, &SliceModel::afGainChanged,          this, refresh);
     connect(s, &SliceModel::mutedChanged,           this, refresh);
     connect(s, &SliceModel::binauralEnabledChanged, this, refresh);
+    connect(s, &SliceModel::rxLevelerModeChanged,   this, refresh);
+    // Die laufende Verstaerkung kommt zehnmal je Sekunde: nur die Anzeige,
+    // nicht das ganze Erbe.
+    connect(s, &SliceModel::rxLevelerGainDbChanged, this,
+            [this](double) { refreshRxlReadout(); });
+    connect(s, &SliceModel::dspModeChanged, this,
+            [this](Longpath::DSPMode) { refreshRxlReadout(); });
 
     // Mode change → update combo + filter grid + passband widget
     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
@@ -2081,6 +2126,35 @@ void RxApplet::buildInheritedRows(QVBoxLayout* col)
         col->addLayout(r2);
     }
 
+    // ── Receive leveler (RXL) ────────────────────────────────────────
+    //
+    // Aus NereusSDR @9f67ed048, dort auf der Flagge (Knopf im DSP-Reiter,
+    // Anzeige „RXL +6 dB" in der Kopfzeile). Longpath hat keine Flagge;
+    // er steht hier bei der Rauschminderung, in einer eigenen Gruppe, weil
+    // er keine ist. Die Zahl ist ein Messwert (Bernstein, Monospace) und
+    // ein Strich, solange nichts gemessen wird -- aus, oder eine Betriebsart,
+    // die RXL in Ruhe laesst.
+    {
+        auto* cap = new QLabel(tr("RX LEVELER"), this);
+        cap->setFont(Style::capsFont(cap->font(), Style::kFontCaption));
+        cap->setStyleSheet(Style::themed(QStringLiteral(
+            "QLabel { color: %1; }").arg(Style::kTextScale)));
+        col->addWidget(cap);
+
+        auto* row = new QHBoxLayout; row->setSpacing(4);
+        m_rxlBtn = greenToggle(QStringLiteral("RXL"), 46, 20);
+        m_rxlBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+        row->addWidget(m_rxlBtn);
+
+        m_rxlGain = new QLabel(QStringLiteral("\u2014\u2014"), this);
+        m_rxlGain->setObjectName(QStringLiteral("RxlGain"));
+        m_rxlGain->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_rxlGain->setMinimumWidth(52);
+        row->addWidget(m_rxlGain);
+        row->addStretch(1);
+        col->addLayout(row);
+    }
+
     // ── NB · SNB · APF ───────────────────────────────────────────────
     {
         auto* cap = new QLabel(QStringLiteral("NB / SNB / APF"), this);
@@ -2190,6 +2264,18 @@ void RxApplet::wireInheritedRows()
         if (m_updatingFromModel || !m_slice) { return; }
         m_slice->setApfEnabled(on);
     });
+
+    // RXL. Links: aus, oder die zuletzt gewaehlte Art -- Auto, bis die
+    // Einrichtung auf Custom gestellt wurde (NereusSDR VfoWidget
+    // [@9f67ed048]). Rechts: die Einrichtung mit allen Reglern.
+    connect(m_rxlBtn, &QPushButton::toggled, this, [this](bool on) {
+        if (m_updatingFromModel || !m_slice) { return; }
+        const RxLevelerMode restored = m_rxlLatched == RxLevelerMode::Off
+            ? RxLevelerMode::Auto : m_rxlLatched;
+        m_slice->setRxLevelerMode(on ? restored : RxLevelerMode::Off);
+    });
+    connect(m_rxlBtn, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint&) { emit openRxLevelerSetupRequested(); });
     connect(m_apfSlider, &QSlider::valueChanged, this, [this](int hz) {
         if (m_apfLabel) {
             m_apfLabel->setText(QStringLiteral("%1 Hz").arg(hz));
@@ -2226,6 +2312,67 @@ void RxApplet::syncInheritedFromSlice()
     if (m_snbBtn)    { m_snbBtn->setChecked(m_slice->snbEnabled()); }
     if (m_apfBtn)    { m_apfBtn->setChecked(m_slice->apfEnabled()); }
     if (m_apfSlider) { m_apfSlider->setValue(m_slice->apfTuneHz()); }
+
+    if (m_slice->rxLevelerMode() != RxLevelerMode::Off) {
+        m_rxlLatched = m_slice->rxLevelerMode();
+    }
+    if (m_rxlBtn) {
+        m_rxlBtn->setChecked(m_slice->rxLevelerMode() != RxLevelerMode::Off);
+    }
+    refreshRxlReadout();
+}
+
+// Was RXL gerade tut, in ganzen dB wie upstream der Anhaenger auf der
+// Flagge (VfoWidget::rxlTagText [@9f67ed048]): + hebt, − (ein echtes
+// Minus) senkt. Ein Strich, solange nichts gemessen wird.
+void RxApplet::refreshRxlReadout()
+{
+    if (!m_rxlGain || !m_rxlBtn) { return; }
+    const bool on = m_slice && m_slice->rxLevelerMode() != RxLevelerMode::Off;
+    const bool levels = on && RxLeveler::modeAllows(m_slice->dspMode());
+
+    QString tip = QStringLiteral(
+        "RX Leveler: evens out how loud each voice is on a net. Left-click turns it on or off. "
+        "Right-click opens mode, listening target and maximum boost. "
+        "Separate from the TX Leveler.");
+    if (m_slice && !RxLeveler::modeAllows(m_slice->dspMode())) {
+        tip += QStringLiteral(
+            " Bypassed in this mode, so CW, FM, and digital audio stay unaltered.");
+    }
+    m_rxlBtn->setToolTip(tip);
+
+    QString text = QStringLiteral("\u2014\u2014");
+    QString ink = QString::fromLatin1(Style::kTextInactive);
+    QString readTip = on
+        ? QStringLiteral("RXL levels voice modes (LSB, USB, DSB, AM, SAM). In this mode the audio "
+                         "is left as it is.")
+        : QStringLiteral("RXL is off.");
+    if (levels) {
+        const double dB = m_slice->rxLevelerGainDb();
+        const long whole = std::isfinite(dB) ? std::lround(dB) : 0;
+        QString number = QString::number(std::labs(whole));
+        if (whole > 0) {
+            number.prepend(QLatin1Char('+'));
+        } else if (whole < 0) {
+            number.prepend(QChar(0x2212));  // a real minus sign
+        }
+        text = QStringLiteral("%1 dB").arg(number);
+        ink = QString::fromLatin1(whole == 0 ? Style::kTextSecondary : Style::kAmberText);
+        readTip = whole > 0
+            ? tr("RXL is turning this signal up %1 dB.").arg(whole)
+            : whole < 0 ? tr("RXL is turning this signal down %1 dB.").arg(-whole)
+                        : tr("RXL is leaving this signal's level as it is.");
+    }
+    const QString sheet = Style::themed(QStringLiteral(
+        "QLabel { color: %1; font-family: " LP_MONO_QSS "; font-size: 11px; }").arg(ink));
+    if (m_rxlGain->styleSheet() != sheet) {
+        m_rxlGain->setStyleSheet(sheet);
+    }
+    if (m_rxlGain->text() != text) {
+        m_rxlGain->setText(text);
+    }
+    m_rxlGain->setToolTip(readTip);
+    m_rxlGain->setAccessibleName(readTip);
 }
 
 
@@ -2251,7 +2398,7 @@ void RxApplet::applyColumnDirection()
     // Untereinander bekommt keine Spalte "Stretch" — sonst zoege die
     // rechte (3) die Reihen der linken auseinander.
     for (int i = 0; i < m_columns->count(); ++i) {
-        m_columns->setStretch(i, stacked ? 0 : (i == 0 ? 2 : 3));
+        m_columns->setStretch(i, stacked ? 0 : (i == 0 ? 0 : 3));
     }
 }
 

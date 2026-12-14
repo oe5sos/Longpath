@@ -3287,10 +3287,48 @@ float TxChannel::getAlcMeter() const
 //   getCfcMeter()  → GetTXAMeter(ch, TXA_CFC_PK)   TXA.h:58 [v2.10.3.13]
 //   getCompMeter() → GetTXAMeter(ch, TXA_COMP_PK)  TXA.h:61 [v2.10.3.13]
 // ---------------------------------------------------------------------------
-float TxChannel::getEqMeter()   const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getLvlrMeter() const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getCfcMeter()  const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getCompMeter() const { return 0.0f; }  // deferred 3M-3a
+//
+// 2026-12-13 (Longpath, Audio Chain): verdrahtet wie oben angekuendigt,
+// mit derselben rsmpin.p-Schutzabfrage wie getTxMicMeter(). Eine Stufe,
+// die aus ist, liefert -400 (wdsp/meter.c xmeter, else-Zweig: result =
+// -400.0); Thetis liest sie ebenso ueber GetTXAMeter
+// (console.cs:24557-24575 [v2.10.3.15], MeterTXMode EQ/LEVELER/CFC_PK/COMP).
+float TxChannel::getEqMeter() const
+{
+#ifdef HAVE_WDSP
+    if (txa[m_channelId].rsmpin.p == nullptr) return kMeterUninitialisedSentinel;
+    return static_cast<float>(GetTXAMeter(m_channelId, TXA_EQ_PK));    // TXA.h:53
+#else
+    return kMeterUninitialisedSentinel;
+#endif
+}
+float TxChannel::getLvlrMeter() const
+{
+#ifdef HAVE_WDSP
+    if (txa[m_channelId].rsmpin.p == nullptr) return kMeterUninitialisedSentinel;
+    return static_cast<float>(GetTXAMeter(m_channelId, TXA_LVLR_PK));  // TXA.h:55
+#else
+    return kMeterUninitialisedSentinel;
+#endif
+}
+float TxChannel::getCfcMeter() const
+{
+#ifdef HAVE_WDSP
+    if (txa[m_channelId].rsmpin.p == nullptr) return kMeterUninitialisedSentinel;
+    return static_cast<float>(GetTXAMeter(m_channelId, TXA_CFC_PK));   // TXA.h:58
+#else
+    return kMeterUninitialisedSentinel;
+#endif
+}
+float TxChannel::getCompMeter() const
+{
+#ifdef HAVE_WDSP
+    if (txa[m_channelId].rsmpin.p == nullptr) return kMeterUninitialisedSentinel;
+    return static_cast<float>(GetTXAMeter(m_channelId, TXA_COMP_PK));  // TXA.h:61
+#else
+    return kMeterUninitialisedSentinel;
+#endif
+}
 
 // ---------------------------------------------------------------------------
 // getDexpPeakSignal()  — Phase 3M-3a-iii Task 6

@@ -139,6 +139,7 @@ private:
     // Options group
     // From Thetis setup.designer.cs:9050-9059 [v2.10.3.13] (grpGeneralOptions)
     QCheckBox* m_chkPreventTXonDifferentBandToRX{nullptr};
+    QCheckBox* m_chkZeroBeatRIT{nullptr};
     QSpinBox*  m_cpuMeterRateHz{nullptr};
 
     // Phase 3M-4 Task 11: PureSignal Info Bar checkboxes.

@@ -31,3 +31,4 @@ is compatible with Thetis's GPLv2-or-later terms.
 - [GGMORSE-PROVENANCE.md](GGMORSE-PROVENANCE.md) — ggmorse (MIT, Georgi Gerganov) vendored byte-identical at `third_party/ggmorse/`, the CW decoder behind `src/core/CwDecoder`
 - [MBEDTLS-PROVENANCE.md](MBEDTLS-PROVENANCE.md) — Mbed TLS 3.6.7 (Apache-2.0), nur ECDSA P-256 + SHA-256, byte-identical at `third_party/mbedtls/`, the Roundtable sign-in behind `src/core/roundtable/RoundtableKey`
 - [NEREUS-ROUNDTABLE-PROVENANCE.md](NEREUS-ROUNDTABLE-PROVENANCE.md) — Roundtable aus dem Upstream NereusSDR: `roundtable/` (Server, Tests, Konformitaetssuite) unveraendert, `RoundtableWire` uebernommen
+- [NEREUS-RXL-PROVENANCE.md](NEREUS-RXL-PROVENANCE.md) — Receive Leveler (RXL) aus dem Upstream NereusSDR @9f67ed048 (PR #786): `RxLeveler`, `RxStationGate`, `RxPassbandVoice` uebernommen, AF-Pegel und Takt an Longpath angepasst

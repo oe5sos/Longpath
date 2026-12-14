@@ -196,6 +196,31 @@ inline double fensterMitteBeimFolgen(double maschinenMitteHz,
 /// gezeichnet und bleibt in Ruhe. Und nur solange die Skala im Fenster
 /// liegt — sonst zoege der Panadapter von seiner Scheibe weg, und
 /// `RadioModel` zoege ihn zurueck (die Schleife vom 2026-10-30).
+///
+/// ── Und nur, solange die Skala in den DATEN liegt (2026-12-01) ─────
+///
+/// Am Geraet, Bandwechsel 20 m -> 80 m ueber die Band-Pille
+/// (longpath-20261201-124335.log):
+///
+///     02.249  Scheibe laeuft aus dem Bild (3.6781, Ausschnitt
+///             14.0512–14.091) — Panadapter nachgezogen
+///     02.295  Fenster 3.69405 ragt ueber die Daten 14.0512–14.091
+///     02.612  Ausschnitt selbst nachgefuehrt 3.65817–3.69803  (richtig)
+///     02.644  Ausschnitt selbst nachgefuehrt 3.67411–3.71398  (gewinnt)
+///
+/// Das Fenster war dem VFO an den Rand nachgescrollt (3.6781 bei zehn
+/// Prozent von links, Mitte 3.69405), die Maschine stand noch auf
+/// 20 m, und `RadioModel` zog sie gerade auf die Scheibe. Die
+/// Ausrichtung schickte 46 ms spaeter die Randstellung hinterher, und
+/// deren Quittung kam als zweite: die VFO-Marke klebte am linken Rand.
+/// Dieselbe Schleife wie beim Nachzug vom 2026-10-30
+/// (`nachzugWirdAngeworfen`), nur von der Ausrichtung gefahren.
+///
+/// Liegt die Skala nicht in den Daten, zeigt die Maschine die Scheibe
+/// gar nicht -- dann ist ihr Ausschnitt veraltet, und die Zentrierung
+/// in `RadioModel::tuneFlexSlice` ist unterwegs. Ausrichten erst, wenn
+/// sie angekommen ist (AetherSDR zentriert bei einem Sprung aus dem
+/// Bild ebenso auf die Scheibe: `tuneAndRecenter`).
 inline bool fensterRagtHinaus(double fensterMitteHz, double fensterBreiteHz,
                               double datenTiefHz, double datenHochHz,
                               double skalaHz,
@@ -206,6 +231,7 @@ inline bool fensterRagtHinaus(double fensterMitteHz, double fensterBreiteHz,
     const double tief = fensterMitteHz - fensterBreiteHz * 0.5;
     const double hoch = fensterMitteHz + fensterBreiteHz * 0.5;
     if (skalaHz < tief || skalaHz > hoch) { return false; }
+    if (skalaHz < datenTiefHz || skalaHz > datenHochHz) { return false; }
     const double spiel = daten * totbandAnteil;
     return tief < datenTiefHz - spiel || hoch > datenHochHz + spiel;
 }

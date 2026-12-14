@@ -109,6 +109,10 @@ public:
     // ihn. Platz: vor Schloss/Zoom/Andocken/Schliessen, damit das
     // Kreuz ganz rechts bleibt, wo es hingehoert.
     void setOptionsVisible(bool on);
+    /// Den Andock-Pfeil ausblenden und den Doppelklick stillegen
+    /// (2026-12-13): fuer Dialoge im Longpath-Rahmen, die keine Spalte
+    /// haben, in die sie zurueck koennten (siehe LongpathRahmen.h).
+    void setDockVisible(bool on);
 
 public:
     // ── Volle Groesse ────────────────────────────────────────────────
@@ -135,6 +139,8 @@ private:
     void applyLockVisuals();
 
     QPushButton* m_optionsBtn{nullptr};
+    QPushButton* m_dockBtn{nullptr};
+    bool         m_dockErlaubt{true};
 
     QLabel*      m_label{nullptr};
     QPushButton* m_lockBtn{nullptr};

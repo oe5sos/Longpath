@@ -29,6 +29,54 @@ using namespace Longpath;
 // keep asserting steady-state values. The ramp itself is covered
 // separately at the bottom; it is 240 frames (5 ms) in production, which
 // is what stops a slice joining or leaving from clicking.
+namespace {
+// Zwei Kiwis ohne Funkgeraet, mit gestellter Uhr: je 43 ms ein Block. Der
+// erste (Nummer 0) liefert Stille, damit am Ausgang nur der zweite zu hoeren
+// ist.
+struct TwoKiwis {
+    static constexpr int kBlock = 2048;
+    static constexpr std::int64_t kStepNs = 42666667;
+    MasterMixer mix;
+    std::int64_t now{1000000000};
+    std::vector<float> first = std::vector<float>(2 * kBlock, 0.0f);
+    std::vector<float> second = std::vector<float>(2 * kBlock, 0.25f);
+    std::vector<float> out = std::vector<float>(2 * kBlock, 0.0f);
+    std::int64_t lastHeard{1000000000};
+    int longestGapMs{0};
+    int produced{0};
+
+    TwoKiwis() {
+        mix.setRampFrames(1);
+        mix.setClockForTest([this] { return now; });
+        for (int id = 0; id < 2; ++id) {
+            mix.setSliceGain(id, 1.0f, 0.0f);
+            mix.setSliceOpportunistic(id, true);
+            mix.setSliceCushion(id, 8192, 57600);
+        }
+    }
+    void feed(int id, const std::vector<float>& block) {
+        mix.accumulate(id, block.data(), kBlock);
+        const int n = mix.tryDrain(out.data(), kBlock);
+        produced += n;
+        if (n > 0 && out[2 * (n - 1)] > 0.1f) { lastHeard = now; }
+    }
+    void run(int ms, bool firstDelivers) {
+        const std::int64_t end = now + std::int64_t(ms) * 1000000;
+        while (now < end) {
+            now += kStepNs;
+            if (firstDelivers) { feed(0, first); }
+            feed(1, second);
+            longestGapMs = std::max(longestGapMs,
+                                    int((now - lastHeard) / 1000000));
+        }
+    }
+    void burstFromFirst(int blocks) {
+        for (int i = 0; i < blocks; ++i) { feed(0, first); }
+    }
+    void resetGap() { longestGapMs = 0; lastHeard = now; }
+};
+} // namespace
+
 class TstMasterMixer : public QObject {
     Q_OBJECT
 private slots:
@@ -347,6 +395,157 @@ private slots:
         out = {};
         QCOMPARE(mix.tryDrain(out.data(), 1), 1);
         QCOMPARE(out[0], 0.5f);
+    }
+
+    // Internet-Ton (KiwiSDR) kommt in Schueben: mit grossem Startpolster bleibt die
+    // Scheibe still, bis genug gepuffert ist, und ueberbrueckt dann eine Luecke.
+    void aLargeCushionBridgesABurstGap() {
+        MasterMixer mix;
+        mix.setRampFrames(1);
+        mix.setSliceGain(1, 1.0f, 0.0f);
+        mix.setSliceGain(-2, 1.0f, 0.0f);
+        mix.setSliceOpportunistic(-2, true);
+        mix.setSliceCushion(-2, 4000, 8000);
+        std::array<float, 2> blk = {0.5f, 0.5f};
+        std::array<float, 2> out{};
+        mix.accumulate(1, blk.data(), 1);
+        mix.accumulate(-2, blk.data(), 1);
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 0.5f);                  // noch still: erst das Polster fuellen
+
+        std::vector<float> burst(2 * 4100, 0.5f);   // ein Schub von 4100 Frames
+        mix.accumulate(-2, burst.data(), 4100);
+        mix.accumulate(1, blk.data(), 1);
+        out = {};
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 1.0f);                  // jetzt hoerbar
+
+        // Luecke: 100 weitere Zuege ohne neuen Schub -- der Vorrat traegt.
+        for (int i = 0; i < 100; ++i) {
+            mix.accumulate(1, blk.data(), 1);
+            out = {};
+            QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+            QCOMPARE(out[0], 1.0f);
+        }
+    }
+
+    // 2026-11-28: eine gewollte Pause (Sendesperre) darf den Verzug nicht
+    // verdoppeln. Ohne restartSliceCushion() braeuchte die Scheibe nach dem
+    // Leerlaufen 1025 Frames, bevor wieder etwas zu hoeren ist.
+    void aDeliberatePauseDoesNotGrowTheCushion() {
+        MasterMixer mix;
+        mix.setRampFrames(1);
+        mix.setSliceGain(1, 1.0f, 0.0f);
+        mix.setSliceGain(-2, 1.0f, 0.0f);
+        mix.setSliceOpportunistic(-2, true);
+        mix.setSliceCushion(-2, 512, 8192);
+        std::array<float, 2> blk = {0.5f, 0.5f};
+        std::array<float, 2> out{};
+
+        std::vector<float> first(2 * 520, 0.5f);
+        mix.accumulate(1, blk.data(), 1);
+        mix.accumulate(-2, first.data(), 520);
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 1.0f);
+
+        // Pause: nichts mehr geliefert, bis die Scheibe leer ist.
+        for (int i = 0; i < 530; ++i) {
+            mix.accumulate(1, blk.data(), 1);
+            QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        }
+        QCOMPARE(out[0], 0.5f);
+
+        mix.restartSliceCushion(-2);
+        std::vector<float> again(2 * 520, 0.5f);
+        mix.accumulate(-2, again.data(), 520);
+        mix.accumulate(1, blk.data(), 1);
+        out = {};
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], 1.0f);
+    }
+
+    // Flex + Kiwi (2026-11-25, Betreiber: "sobald ich Kiwi hoere, schlecht").
+    // Beide Quellen laufen "nebenher" (keine Taktquelle). Frueher gab jeder
+    // Zug so viele Frames aus wie die VOLLSTE Quelle: die kontinuierliche
+    // (Flex, ohne Polster) wurde dann mit Stille aufgefuellt und zerhackt.
+    void kiwiNebenDemFlexZerhacktIhnNicht() {
+        MasterMixer mix;
+        mix.setRampFrames(1);
+        mix.setSliceGain(0, 1.0f, 0.0f);
+        mix.setSliceGain(1, 1.0f, 0.0f);
+        mix.setSliceOpportunistic(0, true);        // Flex
+        mix.setSliceOpportunistic(1, true);        // Kiwi
+        mix.setSliceCushion(1, 4096, 32768);
+        std::vector<float> flex(2 * 480, 0.25f);   // 10 ms je Paket
+        std::vector<float> kiwi(2 * 2048, 0.25f);  // 43 ms je Paket
+        std::vector<float> out(2 * 8192, 0.0f);
+        int flexOut = 0, produced = 0, holes = 0;
+        for (int i = 0; i < 400; ++i) {
+            // Anlauf nicht zaehlen: da ist erst eine Quelle da.
+            if (i == 40) { produced = 0; flexOut = 0; }
+            if (i % 4 == 0) {                       // der Kiwi in Schueben
+                mix.accumulate(1, kiwi.data(), 2048);
+                const int n = mix.tryDrain(out.data(), 8192);
+                for (int f = 0; f < n; ++f) { if (i > 40 && out[2 * f] < 0.2f) { ++holes; } }
+                produced += n;
+            }
+            mix.accumulate(0, flex.data(), 480);
+            const int n = mix.tryDrain(out.data(), 8192);
+            for (int f = 0; f < n; ++f) { if (i > 40 && out[2 * f] < 0.2f) { ++holes; } }
+            produced += n;
+            flexOut += 480;
+        }
+        // Takt = Flex: es kommt genauso viel heraus wie der Flex liefert ...
+        QVERIFY2(std::abs(produced - flexOut) <= 960,
+                 qPrintable(QStringLiteral("aus %1, Flex %2").arg(produced).arg(flexOut)));
+        // ... und der Flex hat keine Loecher.
+        QCOMPARE(holes, 0);
+    }
+
+    // 2026-11-28: ohne Funkgeraet gibt ein Kiwi den Takt vor. Stockt er,
+    // standen alle still, bis er 24 Zuege lang nichts geliefert hatte --
+    // mit zwei Kiwis rund eine Sekunde.
+    void aStallingPacerHandsOverQuickly() {
+        TwoKiwis k;
+        k.run(2000, true);                       // beide laufen sich ein
+        k.resetGap();
+        k.run(2000, false);                      // der erste liefert nichts mehr
+        QVERIFY2(k.longestGapMs <= 300,
+                 qPrintable(QStringLiteral("Stille %1 ms").arg(k.longestGapMs)));
+        // Der andere laeuft in Echtzeit weiter, nicht doppelt und nicht halb.
+        k.resetGap();
+        const int before = k.produced;
+        k.run(2000, false);
+        QVERIFY(std::abs((k.produced - before) - 2000 * 48) <= 2 * TwoKiwis::kBlock);
+    }
+
+    // Ein Kiwi, der nur noch in Schueben kommt, darf den Takt nicht
+    // zurueckholen: sonst reisst bei jeder Pause auch der andere ab.
+    void aPacerThatOnlyBurstsDoesNotTakeTheMixBack() {
+        TwoKiwis k;
+        k.run(2000, true);
+        k.run(1000, false);
+        k.resetGap();
+        for (int i = 0; i < 20; ++i) {
+            k.run(300, false);
+            k.burstFromFirst(7);                 // das Versaeumte auf einmal
+        }
+        QVERIFY2(k.longestGapMs <= 100,
+                 qPrintable(QStringLiteral("Stille %1 ms").arg(k.longestGapMs)));
+    }
+
+    // Kommt er wieder ordentlich, bleibt der Takt, wo er ist -- der Wechsel
+    // zurueck haette den zweiten erneut puffern lassen.
+    void aRecoveredSourceDoesNotInterruptTheNewPacer() {
+        TwoKiwis k;
+        k.run(2000, true);
+        k.run(2000, false);
+        k.resetGap();
+        const int before = k.produced;
+        k.run(5000, true);
+        QVERIFY2(k.longestGapMs <= 100,
+                 qPrintable(QStringLiteral("Stille %1 ms").arg(k.longestGapMs)));
+        QVERIFY(std::abs((k.produced - before) - 5000 * 48) <= 2 * TwoKiwis::kBlock);
     }
 
     // ── Master slew across a membership change ────────────────────────

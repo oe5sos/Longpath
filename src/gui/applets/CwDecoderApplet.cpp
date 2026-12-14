@@ -282,6 +282,7 @@ void CwDecoderApplet::onTextDecoded(const QString& text, float cost)
     cursor.insertText(clean, fmt);
     m_textOutput->setTextCursor(cursor);
     m_textOutput->ensureCursorVisible();
+    emit textGezeigt(clean);
 
     m_charCount += clean.size();
     if (m_charCount > kMaxCharCount) {
@@ -308,6 +309,7 @@ void CwDecoderApplet::onStatsUpdated(float pitchHz, float speedWpm)
     else if (pl)  { capsule = QStringLiteral("LOCK Hz"); }
     else if (sl)  { capsule = QStringLiteral("LOCK WPM"); }
     m_lockCapsule->setText(capsule);
+    emit statusGezeigt(QStringLiteral("%1 Hz · %2 WPM · %3").arg(hz, wpm, capsule));
     m_lockCapsule->setStyleSheet(QStringLiteral(
         "QLabel { background: %1; color: %2; border: 1px solid %3;"
         " border-radius: 10px; padding: 0 10px; font-size: 9px; }")

@@ -526,6 +526,7 @@ set(CORE_SOURCES
     src/core/antenna/RadioSweep.cpp
     src/core/AppSettings.cpp
     src/gui/FensterKnoepfe.cpp
+    src/gui/LongpathRahmen.cpp
     src/core/Sprache.cpp
     src/core/SpracheTabelle.cpp
     src/core/CrashReportDigest.cpp
@@ -536,6 +537,7 @@ set(CORE_SOURCES
     src/core/audio/RxRatenAngleich.cpp
     src/core/LogbookDatei.cpp
     src/core/LogbuchRueckschau.cpp
+    src/core/LogbuchAendern.cpp
     src/core/SpotAuswahl.cpp
     src/core/RufPeilung.cpp
     src/core/SettingsBackup.cpp
@@ -560,6 +562,22 @@ set(CORE_SOURCES
     src/core/Ft8Ablauf.cpp
     src/core/Ft8Mehrfach.cpp
     src/core/Ft8Stream.cpp
+    src/core/WsprDecoder.cpp
+    src/core/WsprStream.cpp
+    src/core/Mono12k.cpp
+    src/core/PskVaricode.cpp
+    src/core/PskDecoder.cpp
+    src/core/PskSucher.cpp
+    src/core/ZeroBeat.cpp
+    src/core/ZeroBeatService.cpp
+    # 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle, NereusSDR PR #846)
+    src/core/PstRotatorListener.cpp
+    # 2026-12-13: Audio Chain (Spitzenpegel je Sendestufe, nur lesen)
+    src/core/AudioChain.cpp
+    src/core/TxAudioCheck.cpp
+    src/core/Ax25Aprs.cpp
+    src/core/AprsDecoder.cpp
+    src/core/SstvDecoder.cpp
     src/core/Ft8Uhrversatz.cpp
     src/core/Ft8Tx.cpp
     # Eine freie Sendestelle suchen -- Longpath-eigen, weder WSJT-X
@@ -570,6 +588,15 @@ set(CORE_SOURCES
     # Locator-Jagd: Mosaik je Band + gehoerte Stationen (2026-11-11)
     src/core/LocatorJagd.cpp
     src/core/BeamHeading.cpp
+    # NCDXF/IARU-Bakenmonitor (2026-12-08)
+    src/core/Bakenplan.cpp
+    src/core/Bakenmessung.cpp
+    src/core/Bakenmonitor.cpp
+    src/core/BakenEmpfangZweit.cpp
+    src/core/BakenStatus.cpp
+    src/core/BakenAnsicht.cpp
+    src/models/BakenZugang.cpp
+    src/models/BakenEmpfangAktiv.cpp
     src/core/BoardCapabilities.cpp
     src/core/CatProtocol.cpp
     src/core/RigctldServer.cpp
@@ -638,7 +665,10 @@ set(CORE_SOURCES
     src/core/KiwiSdrCredentialStore.cpp
     src/core/KiwiSdrManager.cpp
     src/core/KiwiOwnSignal.cpp
+    src/core/KiwiGroup.cpp
+    src/core/KiwiHeardLog.cpp
     src/core/KiwiRecording.cpp
+    src/core/KiwiReplayBuffer.cpp
     src/core/ReceivePresentationSync.cpp
     src/core/WdspEngine.cpp
     src/core/RxChannel.cpp
@@ -648,6 +678,14 @@ set(CORE_SOURCES
     # MNR (Apple) schon.
     src/core/ExternalAudioNr.cpp
     src/core/dsp/FftwPlannerLock.cpp
+    # Receive leveler (RXL), uebernommen aus NereusSDR @ 9f67ed048 (PR #786):
+    # der Leveler selbst, seine Senderpruefung und das Lesen der Bins.
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxLeveler.h
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxPassbandVoice.h
+    src/core/dsp/RxStationGate.cpp
+    src/core/dsp/RxStationGate.h
     src/core/TxChannel.cpp
     src/core/RadeChannel.cpp
     src/core/RadeText.cpp
@@ -909,6 +947,7 @@ set(GUI_SOURCES
     src/gui/PsaIndicatorWidget.h
     src/gui/PsForm.cpp
     src/gui/TitleBar.cpp
+    src/gui/DeviceTemperatureFeed.cpp
     src/gui/RelayBar.cpp
     src/gui/WaterfallHistoryBuffer.cpp
     src/gui/WaterfallHistoryBuffer.h
@@ -934,6 +973,7 @@ set(GUI_SOURCES
     src/core/SolarFluxArchiv.cpp
     src/core/Hoehenprofil.cpp
     src/core/HoehenDaten.cpp
+    src/core/HoehenprofilAbfrage.cpp
     src/core/HttpAbruf.cpp
     src/core/SotaGipfel.cpp
     src/core/SotaNachtrag.cpp
@@ -987,6 +1027,12 @@ set(GUI_SOURCES
     src/gui/widgets/ResetSlider.h
     src/gui/AntennaWindow.h
     src/gui/AntennaWindow.cpp
+    src/gui/BakenFenster.h
+    src/gui/BakenFenster.cpp
+    src/gui/AudioChainFenster.h
+    src/gui/AudioChainFenster.cpp
+    src/gui/widgets/BakenAnzeige.h
+    src/gui/widgets/BakenAnzeige.cpp
     src/gui/widgets/TxSpectrumWidget.h
     src/gui/widgets/TxSpectrumWidget.cpp
     src/gui/widgets/SwrCurveWidget.h
@@ -1011,6 +1057,7 @@ set(GUI_SOURCES
     src/gui/widgets/MetricLabel.cpp
     src/gui/widgets/MetricLabel.h
     src/gui/widgets/SystemTile.cpp
+    src/gui/widgets/DeviceTemperatureStrip.cpp
     src/gui/chrome/ChromeFoldPlan.cpp
     src/gui/chrome/ChromeBarController.cpp
     src/gui/chrome/ChromeBarItems.cpp
@@ -1062,9 +1109,11 @@ set(GUI_SOURCES
     src/asr/AsrSegmenter.cpp
     src/asr/AsrService.cpp
     src/asr/RemoteAsrBackend.cpp
+    src/asr/RufzeichenLeser.cpp
     src/asr/WhisperServerLauncher.cpp
     src/gui/MainWindow_KiwiSdr.cpp
     src/gui/MainWindow_KiwiOwnSignal.cpp
+    src/gui/MainWindow_KiwiGroup.cpp
     # Flex-Treiber Stufe 2: Ton und Bild einer FlexRadio-Maschine
     src/gui/MainWindow_Flex.cpp
     src/gui/MainWindow_Asr.cpp
@@ -1076,6 +1125,11 @@ set(GUI_SOURCES
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
     src/gui/KiwiPublicReceiverPicker.cpp
+    src/gui/widgets/KiwiWorldMap.cpp
+    src/gui/widgets/KiwiLostOverlay.cpp
+    src/gui/KiwiHearingDialog.cpp
+    src/gui/widgets/KiwiWorldCoast.cpp
+    src/gui/widgets/KiwiWorldBorders.cpp
     src/gui/LanScanDialog.cpp
     src/gui/LanScanDialog.h
     src/gui/PgxlSaveRebootDialog.cpp
@@ -1265,6 +1319,7 @@ set(GUI_SOURCES
     src/core/CredentialStore.cpp
     src/core/GoogleMapTiles.cpp
     src/core/QrzClient.cpp
+    src/core/QrzBeam.cpp
     src/core/QrzLogbookUploader.cpp
     src/core/QrzLogbookFetcher.cpp
     src/core/sat/SatelliteTracker.cpp
@@ -1366,10 +1421,15 @@ set(GUI_SOURCES
     src/gui/applets/PureSignalApplet.cpp
     src/gui/applets/DiversityApplet.cpp
     src/gui/applets/CatRigApplet.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/CwxApplet.cpp
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
     src/gui/applets/CwDecoderApplet.cpp
+    src/gui/applets/WsprDecoderApplet.cpp
+    src/gui/applets/PskDecoderApplet.cpp
+    src/gui/applets/AprsDecoderApplet.cpp
+    src/gui/applets/SstvDecoderApplet.cpp
     src/gui/applets/Ft8Applet.cpp
     src/gui/applets/BandStackApplet.cpp
     src/gui/applets/Ft8PlaetzeApplet.cpp
@@ -1529,6 +1589,7 @@ add_custom_command(TARGET Longpath POST_BUILD
             "${CMAKE_SOURCE_DIR}/resources/themes/flach.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/tief.json"
             "${CMAKE_SOURCE_DIR}/resources/themes/moos.json"
+            "${CMAKE_SOURCE_DIR}/resources/themes/blau-gold.json"
             "${_longpath_theme_dest}/"
     COMMENT "Paletten mitliefern")
 if(LONGPATH_LTO_AVAILABLE)
@@ -1776,6 +1837,9 @@ if(WIN32)
     # used by src/core/audio/RealtimeAudioPriority.cpp to join the
     # "Pro Audio" MMCSS task class.
     target_link_libraries(LongpathObjs PUBLIC avrt)
+    # iphlpapi (GetExtendedUdpTable): src/core/PstRotatorListener.cpp liest die
+    # UDP-Tabelle, damit ein auf 0.0.0.0 belegter Port als belegt gilt.
+    target_link_libraries(LongpathObjs PUBLIC iphlpapi)
 endif()
 
 if(Qt6SerialPort_FOUND)
@@ -2056,6 +2120,43 @@ endif()
 target_link_libraries(LongpathObjs PUBLIC ft8_static)
 
 # --------------------------------------------------------------------------
+# ── WSPR-Dekoder (wsprd, GPL-3), Empfang (2026-12-13) ───────────────
+#
+# Herkunft und Umfang: third_party/wspr/WSPR-PROVENANCE.md. wsprd nutzt
+# POSIX-getopt und unistd.h; MSVC hat beides nicht -- dort wird nichts
+# gebaut, LONGPATH_HAS_WSPR fehlt, und die Oberflaeche sagt es.
+if(NOT MSVC)
+    set(WSPR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wspr)
+    add_library(wspr_static STATIC
+        ${WSPR_DIR}/zeus_wspr_decode.c
+        ${WSPR_DIR}/osdwspr_stub.c
+        ${WSPR_DIR}/vendor/wsprd.c
+        ${WSPR_DIR}/vendor/wsprd_utils.c
+        ${WSPR_DIR}/vendor/wsprsim_utils.c
+        ${WSPR_DIR}/vendor/fano.c
+        ${WSPR_DIR}/vendor/jelinek.c
+        ${WSPR_DIR}/vendor/nhash.c
+        ${WSPR_DIR}/vendor/tab.c
+        ${WSPR_DIR}/vendor/pffft.c)
+    # metric_tables.c wird von wsprd.c eingebunden, nie einzeln uebersetzt.
+    # main() wird zur aufrufbaren Funktion; die Datei selbst bleibt unberuehrt.
+    set_source_files_properties(${WSPR_DIR}/vendor/wsprd.c
+        PROPERTIES COMPILE_DEFINITIONS "main=wsprd_cli_main")
+    target_include_directories(wspr_static PUBLIC ${WSPR_DIR})
+    target_include_directories(wspr_static PRIVATE ${WSPR_DIR}/vendor)
+    set_target_properties(wspr_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Fremder Quelltext: keine Warnungen.
+    target_compile_options(wspr_static PRIVATE -w)
+    if(WIN32)
+        target_compile_definitions(wspr_static PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(wspr_static PUBLIC m Threads::Threads)
+    endif()
+    target_link_libraries(LongpathObjs PUBLIC wspr_static)
+    target_compile_definitions(LongpathObjs PUBLIC LONGPATH_HAS_WSPR=1)
+endif()
+
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)
 # Sub-epic C-1. Library is built by ./setup-deepfilter.sh (external to CMake
 # because the Rust build is slow + needs rustc). If the lib is absent at
@@ -2448,6 +2549,10 @@ endif()
 # EXCLUDE_FROM_ALL: sie wird nicht mitgebaut und nicht ausgeliefert.
 #   cmake --build build --target tci_probe
 #   ./build/tci_probe ws://127.0.0.1:40001 12
+# Live-Messung der Mithoerer-Verbindung (2026-11-25), siehe tools/kiwi_live_probe.cpp.
+add_executable(kiwi_live_probe EXCLUDE_FROM_ALL tools/kiwi_live_probe.cpp)
+target_link_libraries(kiwi_live_probe PRIVATE LongpathObjs Qt6::Core)
+target_include_directories(kiwi_live_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(tci_probe EXCLUDE_FROM_ALL tools/tci_probe.cpp)
 target_link_libraries(tci_probe PRIVATE Qt6::Core Qt6::WebSockets)
 

@@ -1,4 +1,5 @@
 #include "gui/FensterKnoepfe.h"
+#include "gui/LongpathRahmen.h"
 #include "core/StartWatch.h"
 #include "core/SingleInstanceGuard.h"
 #include "gui/MacFloatingWindowBehavior.h"
@@ -438,6 +439,12 @@ int main(int argc, char* argv[])
     // ein Fenster, das man nicht ins Dock legen kann, muss man
     // schliessen. Begruendung und Ausnahmen in gui/FensterKnoepfe.h.
     app.installEventFilter(new Longpath::FensterKnoepfe(&app));
+
+    // Jeder Longpath-Dialog im Longpath-Rahmen (2026-12-13, Betreiber:
+    // „alle fenster sollten das gleiche design haben"). NACH FensterKnoepfe
+    // eingehaengt, damit er ZUERST laeuft: ein Fenster, das er rahmenlos
+    // macht, laesst FensterKnoepfe dann in Ruhe. Siehe gui/LongpathRahmen.h.
+    app.installEventFilter(new Longpath::LongpathRahmen(&app));
 
     // Register custom metatypes for cross-thread signal/slot connections.
     qRegisterMetaType<Longpath::RadioConnectionError>();

@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (Longpath):
+//   2026-11-30 — NR3 am Rechner: eigener Staerkeanteil. Martin Fischer,
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -37,6 +39,16 @@
 //                 both alone; older per-band values are read only as the
 //                 fallback. Martin Fischer (OE5SOS), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-04 -- Receive leveler settings (RXL), uebernommen aus dem
+//                 Upstream NereusSDR @ 9f67ed048 (PR #786; dort 2026-11-14,
+//                 RX Leveler by Brian Sutton (W4KZO), AI-assisted via xAI
+//                 Grok; maximum cut in place of pause hold and the live gain
+//                 reading, NereusSDR-original, J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code): Setter, Speichern und Laden je
+//                 Empfaenger. Ohne holdsListenerWrite, applyMirroredValue und
+//                 copyReceiverSettingsFrom (gibt es in Longpath nicht).
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -199,6 +211,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Longpath {
 
@@ -1168,6 +1181,108 @@ void SliceModel::setAgcMode(AGCMode mode)
 }
 
 // ---------------------------------------------------------------------------
+// Receive leveler (RXL)
+// From NereusSDR src/models/SliceModel.cpp [@9f67ed048] (NereusSDR-original).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+int clampLevelerInt(int value, double lo, double hi)
+{
+    if (value < static_cast<int>(lo)) { return static_cast<int>(lo); }
+    if (value > static_cast<int>(hi)) { return static_cast<int>(hi); }
+    return value;
+}
+
+}  // namespace
+
+void SliceModel::setRxLevelerMode(RxLevelerMode mode)
+{
+    const int raw = static_cast<int>(mode);
+    if (raw < static_cast<int>(RxLevelerMode::Off)
+        || raw > static_cast<int>(RxLevelerMode::Custom)) {
+        return;
+    }
+    if (m_rxLevelerMode != mode) {
+        m_rxLevelerMode = mode;
+        emit rxLevelerModeChanged(mode);
+    }
+}
+
+void SliceModel::setRxLevelerTargetDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kTargetDbMin, RxLeveler::kTargetDbMax);
+    if (m_rxLevelerTargetDb != dB) {
+        m_rxLevelerTargetDb = dB;
+        emit rxLevelerTargetDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxLevelerMaxBoostDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kMaxBoostDbMin, RxLeveler::kMaxBoostDbMax);
+    if (m_rxLevelerMaxBoostDb != dB) {
+        m_rxLevelerMaxBoostDb = dB;
+        emit rxLevelerMaxBoostDbChanged(dB);
+    }
+}
+
+void SliceModel::setRxLevelerAttackMs(int ms)
+{
+    ms = clampLevelerInt(ms, RxLeveler::kAttackMsMin, RxLeveler::kAttackMsMax);
+    if (m_rxLevelerAttackMs != ms) {
+        m_rxLevelerAttackMs = ms;
+        emit rxLevelerAttackMsChanged(ms);
+    }
+}
+
+void SliceModel::setRxLevelerReleaseMs(int ms)
+{
+    ms = clampLevelerInt(ms, RxLeveler::kReleaseMsMin, RxLeveler::kReleaseMsMax);
+    if (m_rxLevelerReleaseMs != ms) {
+        m_rxLevelerReleaseMs = ms;
+        emit rxLevelerReleaseMsChanged(ms);
+    }
+}
+
+void SliceModel::setRxLevelerMaxCutDb(int dB)
+{
+    dB = clampLevelerInt(dB, RxLeveler::kMaxCutDbMin, RxLeveler::kMaxCutDbMax);
+    if (m_rxLevelerMaxCutDb != dB) {
+        m_rxLevelerMaxCutDb = dB;
+        emit rxLevelerMaxCutDbChanged(dB);
+    }
+}
+
+void SliceModel::saveRxLevelerSettings() const
+{
+    // Per receiver, not per band. Absent keys keep the off default.
+    // From NereusSDR SliceModel::saveToSettings [@9f67ed048]; a method of
+    // its own in Longpath, because RadioModel's coalesced save writes the
+    // active slice only, and RXL is saved for the slice it was changed on.
+    auto& s = AppSettings::instance();
+    const QString sp = QStringLiteral("Slice%1/").arg(m_sliceIndex);   // slicePrefix()
+    s.setValue(sp + QStringLiteral("RxLevelerMode"), static_cast<int>(m_rxLevelerMode));
+    s.setValue(sp + QStringLiteral("RxLevelerTargetDb"), m_rxLevelerTargetDb);
+    s.setValue(sp + QStringLiteral("RxLevelerMaxBoostDb"), m_rxLevelerMaxBoostDb);
+    s.setValue(sp + QStringLiteral("RxLevelerAttackMs"), m_rxLevelerAttackMs);
+    s.setValue(sp + QStringLiteral("RxLevelerReleaseMs"), m_rxLevelerReleaseMs);
+    s.setValue(sp + QStringLiteral("RxLevelerMaxCutDb"), m_rxLevelerMaxCutDb);
+}
+
+void SliceModel::setRxLevelerGainDb(double dB)
+{
+    // A tenth of a dB is as fine as the readout shows; finer changes would
+    // only cost signals.
+    const double rounded = std::isfinite(dB) ? std::round(dB * 10.0) / 10.0 : 0.0;
+    if (qFuzzyCompare(1.0 + m_rxLevelerGainDb, 1.0 + rounded)) {
+        return;
+    }
+    m_rxLevelerGainDb = rounded;
+    emit rxLevelerGainDbChanged(rounded);
+}
+
+// ---------------------------------------------------------------------------
 // Tuning step
 // ---------------------------------------------------------------------------
 
@@ -1508,6 +1623,14 @@ void SliceModel::setFlexNrLevel(int stufe)
     if (m_flexNrLevel == s) { return; }
     m_flexNrLevel = s;
     emit flexNrLevelChanged(s);
+}
+
+void SliceModel::setNr3Strength(int prozent)
+{
+    const int s = qBound(0, prozent, 100);
+    if (m_nr3Strength == s) { return; }
+    m_nr3Strength = s;
+    emit nr3StrengthChanged(s);
 }
 
 // Und dasselbe fuer die automatische Kerbe: am Flex heisst sie
@@ -2371,6 +2494,37 @@ void SliceModel::setRttyShiftHz(int hz)
     }
 }
 
+// Siehe den Kopf in SliceModel.h. Longpath-eigen, kein Port: Thetis
+// fuehrt die beiden Toene nur fuer sein Spitzenfilter (radio.cs
+// rx_dolly_freq0/freq1) und dekodiert selbst nicht.
+SliceModel::RttyToene SliceModel::rttyToene(DSPMode mode,
+                                            int markEinstellungHz,
+                                            int shiftHz)
+{
+    const int oben  = markEinstellungHz;
+    const int unten = markEinstellungHz - shiftHz;
+    if (mode == DSPMode::DIGL) {
+        // Unteres Seitenband: der tiefere Ton ist die hoehere Frequenz.
+        return {unten, oben};
+    }
+    return {oben, unten};
+}
+
+std::pair<int, int> SliceModel::rttyDurchlass(DSPMode mode,
+                                              int markEinstellungHz,
+                                              int shiftHz)
+{
+    // 100 Hz Rand um BEIDE Toene. Die alte Formel in RadioModel
+    // (mark ± shift/2 ± 100) lag um Mark statt um die Mitte der beiden
+    // und liess Space mit 15 Hz Rand am Filterrand stehen.
+    constexpr int kRandHz = 100;
+    const int tief = markEinstellungHz - shiftHz - kRandHz;
+    const int hoch = markEinstellungHz + kRandHz;
+    if (mode == DSPMode::DIGL) { return {-hoch, -tief}; }
+    if (mode == DSPMode::DIGU) { return {tief, hoch}; }
+    return {0, 0};
+}
+
 // ---------------------------------------------------------------------------
 // Per-mode default filter presets
 // ---------------------------------------------------------------------------
@@ -2969,6 +3123,7 @@ void SliceModel::saveToSettings(Band band)
     // NR3
     s.setValue(sp + QStringLiteral("Nr3Position"),     static_cast<int>(m_nr3Position));
     s.setValue(sp + QStringLiteral("Nr3UseDefaultGain"), boolStr(m_nr3UseDefaultGain));
+    s.setValue(sp + QStringLiteral("Nr3Strength"),     m_nr3Strength);
     // NR4
     s.setValue(sp + QStringLiteral("Nr4Reduction"),    m_nr4Reduction);
     s.setValue(sp + QStringLiteral("Nr4Smoothing"),    m_nr4Smoothing);
@@ -3000,6 +3155,8 @@ void SliceModel::saveToSettings(Band band)
 
     s.setValue(sp + QStringLiteral("SnbEnabled"), boolStr(m_snbEnabled));
     s.setValue(sp + QStringLiteral("AnfEnabled"), boolStr(m_anfEnabled));
+    // Receive leveler, per receiver.
+    saveRxLevelerSettings();
     // NB1 / NB2 / SNB detailed tuning. Per slice per band like everything
     // else here, even though NB1 and NB2 behave as stream-shared while two
     // slices are co-hosted: the mirror lives in RadioModel and only applies
@@ -3325,6 +3482,9 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     if (s.contains(sp + QStringLiteral("Nr3Position"))) {
         setNr3Position(static_cast<Longpath::NrPosition>(s.value(sp + QStringLiteral("Nr3Position")).toInt()));
     }
+    if (s.contains(sp + QStringLiteral("Nr3Strength"))) {
+        setNr3Strength(s.value(sp + QStringLiteral("Nr3Strength")).toInt());
+    }
     if (s.contains(sp + QStringLiteral("Nr3UseDefaultGain"))) {
         setNr3UseDefaultGain(s.value(sp + QStringLiteral("Nr3UseDefaultGain")).toString() == QLatin1String("True"));
     }
@@ -3410,6 +3570,31 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     }
     if (s.contains(sp + QStringLiteral("AnfEnabled"))) {
         setAnfEnabled(s.value(sp + QStringLiteral("AnfEnabled")).toString() == QLatin1String("True"));
+    }
+    // Receive leveler. The knobs are restored before the mode so a saved
+    // Custom mode rides with the saved knobs, not the preset.
+    // From NereusSDR SliceModel::restoreFromSettings [@9f67ed048].
+    if (s.contains(sp + QStringLiteral("RxLevelerTargetDb"))) {
+        setRxLevelerTargetDb(s.value(sp + QStringLiteral("RxLevelerTargetDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMaxBoostDb"))) {
+        setRxLevelerMaxBoostDb(s.value(sp + QStringLiteral("RxLevelerMaxBoostDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerAttackMs"))) {
+        setRxLevelerAttackMs(s.value(sp + QStringLiteral("RxLevelerAttackMs")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerReleaseMs"))) {
+        setRxLevelerReleaseMs(s.value(sp + QStringLiteral("RxLevelerReleaseMs")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMaxCutDb"))) {
+        setRxLevelerMaxCutDb(s.value(sp + QStringLiteral("RxLevelerMaxCutDb")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("RxLevelerMode"))) {
+        const int raw = s.value(sp + QStringLiteral("RxLevelerMode")).toInt();
+        if (raw >= static_cast<int>(RxLevelerMode::Off)
+            && raw <= static_cast<int>(RxLevelerMode::Custom)) {
+            setRxLevelerMode(static_cast<RxLevelerMode>(raw));
+        }
     }
 
     // NB1 / NB2 / SNB detailed tuning, with a one-way migration off the old

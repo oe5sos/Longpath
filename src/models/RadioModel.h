@@ -22,6 +22,19 @@
 //                 dazu folgt der MOX-Riegel des TransmitModel jetzt dem
 //                 MoxController. Martin Fischer (OE5SOS), KI-gestuetzt mit
 //                 Anthropic Claude Code.
+//   2026-12-04 -- Receive leveler (RXL): eine Senderpruefung je Slice
+//                 (RxStationGate, RxPassbandVoice) auf einem 100-ms-Takt,
+//                 die Einstellungen an AudioEngine (publishRxLevelers), die
+//                 Panadapter-Bins im Durchlass (feedRxLevelerSpectrum), ein
+//                 Ruecksetzzaehler je Slice. Uebernommen aus dem Upstream
+//                 NereusSDR @ 9f67ed048 (PR #786; dort 2026-11-14 bis
+//                 2026-11-22, NereusSDR-original, J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code; the settings pushed
+//                 to the leveler and saved on change by Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok). Longpath: eigener Takt statt
+//                 SliceMeterPump, keine Rollen, keine Rueckspul-Aufnahmen.
+//                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
+//                 Claude.
 // =================================================================
 
 //=================================================================
@@ -126,7 +139,11 @@
 #include "core/safety/TxInhibitMonitor.h"
 #include "core/safety/BandPlanGuard.h"
 
+#include "core/dsp/RxPassbandVoice.h"
+#include "core/dsp/RxStationGate.h"
+
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QPointer>
 
 // Vollstaendig noetig: QPointer<T> kann T nicht vorwaerts deklariert
@@ -135,6 +152,7 @@
 #include "core/CatRigBruecke.h"
 #include "core/CompanionRigController.h"
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QMap>
 #include <QSet>     // Phase 3F: panBypassState takes PanadapterApplet::associatedSlices
@@ -156,6 +174,9 @@
 #include <memory>  // std::unique_ptr
 #include <atomic>
 #include <optional>
+
+// Receive leveler tests, friends below (global scope, as QtTest declares them).
+class TstAudioEngineRxLeveler;
 
 namespace Longpath {
 
@@ -187,6 +208,9 @@ class RadioMicSource;
 class VaxTxMicSource;  // VAX TX consumer (added 2026-05-06).
 class CompositeTxMicRouter;
 class HotKeyBindings;
+class ZeroBeatService;
+class TxAudioCheck;
+class PstRotatorListener;
 // 3M-1c L.1 / L.2: forward declarations for the MicProfileManager bank
 // (chunk F) + the TwoToneController activation orchestrator (chunk I).
 class MicProfileManager;
@@ -301,6 +325,11 @@ public:
     // bewusst KEINE RadioConnection-Unterklasse, deshalb steht er
     // neben m_connection und nicht darin.
     FlexRadioConnection* flexConnection() { return m_flexConnection; }
+    // 2026-12-12: TX-Profile der Maschine (leer ohne Flex).
+    QStringList flexTxProfile() const { return m_flexTxProfile; }
+    QString flexTxProfilAktiv() const { return m_flexTxProfilAktiv; }
+    // `profile tx load "<name>"` wie AetherSDR TransmitModel.cpp:440 [@d58e2b8a].
+    void ladeFlexTxProfil(const QString& name);
     // Der VITA-49-Strom. Nur belegt, solange ein Flex verbunden ist.
     FlexVitaStream* flexStream() { return m_flexStream; }
 
@@ -339,6 +368,18 @@ public:
     /// Die Frequenz, die das Geraet fuer das Lauschband meldet, sonst
     /// die gewuenschte; 0 = aus.
     double lauschfrequenzHz(int platz = 0) const;
+    /// Worauf das Lauschband stehen SOLL (Wahlfrequenz), 0 = frei -- anders
+    /// als lauschfrequenzHz() nie die (oft spaete) Meldung des Geraets.
+    double lauschWunschHz(int platz = 0) const;
+
+    // ── Ausgeliehene Scheibe (Bakenmonitor, 2026-12-08) ───────────────
+    /// Solange eine Scheibe ausgeliehen ist, wird ihr Stand nicht je Band
+    /// gespeichert, und wer senden, das Band wechseln, einen Speicher
+    /// abrufen oder trennen will, holt sie zuerst zurueck.
+    /// `sliceIndex` < 0 gibt die Leihe auf.
+    void leiheScheibe(int sliceIndex, std::function<void()> zurueck);
+    /// Ruft die Scheibe zurueck. true, wenn eine ausgeliehen war.
+    bool holeScheibeZurueck();
     WdspEngine*       wdspEngine()       { return m_wdspEngine; }
 
     /// Phase 3F Sub-Epic F Task 5: per-ADC wideband FFT engine accessor.
@@ -546,6 +587,22 @@ public:
     // im Hauptfenster. Gelesen wird sie vom Hauptfenster, sobald dessen
     // Menues stehen (die Menue-Kuerzel sind fuer Tasten gesperrt).
     HotKeyBindings* hotKeyBindings() const { return m_hotKeyBindings.get(); }
+
+    // Zero beat (2026-12-13, aus NereusSDR @3343f8bcb): einer fuer alle
+    // Ausloeser -- Taste, Menue, TCI (die App). Siehe ZeroBeatService.h.
+    ZeroBeatService* zeroBeat() const { return m_zeroBeat.get(); }
+
+    // TX Audio Check (2026-12-13, aus NereusSDR 2026.12.1): Sendekette ohne
+    // Senden, fuer Tools > Audio Chain. Siehe TxAudioCheck.h.
+    TxAudioCheck* txAudioCheck() const { return m_txAudioCheck.get(); }
+
+    // Audio Chain an der Flex (2026-12-13): MICPEAK, COMPPEAK oder ALC in
+    // dB, wenn die Maschine ihn in den letzten 1,5 s gemeldet hat.
+    std::optional<double> flexTxPegel(const QString& name) const;
+
+    // Andere Programme drehen den Rotor (2026-12-13, aus NereusSDR PR #846):
+    // PstRotator-Befehle auf 127.0.0.1:12000, ab Werk aus. Geht an rotor().
+    PstRotatorListener* pstRotator() const { return m_pstRotator.get(); }
 
     // Die QSO-Aufnahme. Sie haengt an AudioEngine und TxWorkerThread,
     // sobald beide stehen — angeschlossen wird in wireConnectionSignals,
@@ -1033,6 +1090,9 @@ public:
     // Panadapter management (client-side)
     QList<PanadapterModel*> panadapters() const { return m_panadapters; }
     int addPanadapter();
+    /// Sendeantennen, die das Gerät führt (aus dem APD-Zustand). Leer, solange
+    /// noch keine Antwort da ist.
+    QStringList flexSendeantennen() const { return m_flexApd.sendeantennen(); }
     void removePanadapter(int index);
 
     // View hooks: non-owning pointers to the primary spectrum widget and
@@ -1137,6 +1197,16 @@ public:
     /// to measure the band it is on. With one shared tracker (stream 0's), a
     /// 20m slice would take its threshold from 40m's noise floor.
     void setStreamNoiseFloorTracker(int streamIndex, NoiseFloorTracker* t);
+
+    /// One spectrum frame of a DDC stream (FFTEngine's dBm bins, in
+    /// frequency order across the stream's rate), for the receive
+    /// leveler: each receiver on that stream with RXL on reads the bins
+    /// in its filter passband (RxPassbandVoice), so its station check
+    /// sees a weak voice the S-meter average hardly shows. Fed with the
+    /// Auto AGC-T frames (FFTEngine::autoAgcFrameReady, never one with
+    /// transmit in it) by MainWindow. Main thread.
+    /// From NereusSDR RadioModel.h [@9f67ed048].
+    void feedRxLevelerSpectrum(int streamIndex, const QVector<float>& binsDbm);
 
     /// The tracker for this slice's stream, falling back to the global one
     /// when the slice is unbound or its stream has no tracker yet.
@@ -1379,6 +1449,12 @@ public:
     // `vorbereiten()` + `starten()` ruft, und getastet wird sie hier
     // ueberhaupt nicht.
     void stelleFt8SenderBereit();
+
+    /// Dasselbe fuer RTTY (2026-11-30). Bis heute entstand die Quelle
+    /// nur im WDSP-Aufbau; an der Flex blieb sie null, und
+    /// `RttyDecoderApplet::sendeText()` meldete „no transmit path".
+    /// Still, bis jemand sendet; getastet wird hier nichts.
+    void stelleRttySenderBereit();
 
     /// Der eigene RTTY-Sender, oder null vor dem Verbinden
     /// (2026-10-16). Siehe core/RttyTx.h.
@@ -1778,6 +1854,8 @@ public:
     void pruefeRxMeterOffset();
 
 signals:
+    // 2026-12-12: Liste oder aktives TX-Profil der Maschine geaendert.
+    void flexTxProfileGeaendert(const QStringList& namen, const QString& aktiv);
     // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
     // step-att enable/disable, attenuator dB change, or AppSettings
     // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
@@ -2498,6 +2576,14 @@ public slots:
     /// From Thetis TCIServer.cs:3555-3558 [v2.10.3.13] — sendMOX.
     Q_INVOKABLE bool mox() const;
 
+    /// Longpath-original (2026-12-11): the voice keyer over rigctld
+    /// (`send_voice_mem` / `stop_voice_mem`, see RigctldServer.h) -- the
+    /// contest program's F1–F6 in SSB. `channel` is 1-based as in Hamlib.
+    /// Empty when the message went out, else the reason, which is also
+    /// shown to the operator (VoiceKeyerPlayer::notice).
+    Q_INVOKABLE QString sendVoiceMemory(int channel);
+    Q_INVOKABLE void stopVoiceMemory();
+
     /// Set VFO frequency for receiver `rx`, channel `chan` (0=A, 1=B).
     /// Longpath has one frequency per slice; `chan==1` (VFO B) is silently
     /// ignored because the second VFO concept maps to a separate slice, not
@@ -2943,11 +3029,16 @@ signals:
     /// Der Zweiton der Maschine laeuft (oder nicht mehr). Oeffnet und
     /// schliesst das Tor der IMD-Messung am Flex.
     void flexZweitonGeaendert(bool aktiv);
+    /// Etwas an Knopf, Modus oder Traeger des Zweitons hat sich
+    /// geaendert — Anzeigen lesen den Stand neu.
+    void flexZweitonStandGeaendert();
     /// Der Stehwellenriegel hat zugemacht: entweder wurde gar nicht
     /// erst getastet, oder eine laufende Sendung wurde gebrochen.
     /// Betreiber am 2026-10-30: „Sollte SWR ueber 2,5 sein, bitte
     /// nicht senden!" Siehe `safety::SwrRiegel`.
     void flexSwrGesperrt(float swr, float grenze);
+    /// Die persoenliche ANT1-Sperre hat Senden verhindert oder gebrochen.
+    void flexAnt1Gesperrt();
     /// Es wurde NICHT getastet, oder eine laufende Sendung wurde
     /// gebrochen — mit dem Grund in Worten, fuer die Bedienung.
     ///
@@ -4003,6 +4094,15 @@ public:
     /// EIGENER Zug gemeldet (`flexAusschnittGeaendert(…, true)`).
     void zieheFlexPanadapterAuf(double mitteHz, double breiteHz);
 
+    /// Ist ein Zug am Panadapter der Maschine unterwegs -- gesendet,
+    /// aber noch nicht quittiert? Solange darf niemand anders ziehen:
+    /// die spaetere Quittung gewinnt (2026-12-01, Bandwechsel 20 m ->
+    /// 80 m, siehe core/FlexFensterZug.h `fensterRagtHinaus`).
+    /// Hoechstens `kFlexPanZugGeduldMs` lang, damit eine nie
+    /// beantwortete Anfrage nichts auf Dauer sperrt.
+    bool flexPanZugUnterwegs() const;
+    static constexpr qint64 kFlexPanZugGeduldMs = 2000;
+
     /// Wie schmal / wie breit die Maschine ihren Panadapter stellt.
     /// Meldet sie `min_bw` / `max_bw` im Zustand, gilt das; sonst die
     /// Grenzen von AetherSDR (core/FlexZoomZug.h).
@@ -4057,6 +4157,12 @@ public:
     /// Beim LOESEN (false) wird NICHTS geprueft — ein Befehl, der
     /// aufhoert zu senden, geht immer hinaus.
     bool flexTasten(bool tasten);
+    /// Steht die Sendescheibe auf ANT1 und auf einem gesperrten Band?
+    bool flexAntenneSperrtSenden() const;
+    /// Persoenliche Sperre: Baender (bandKeyName), auf denen ANT1 an
+    /// der Flex nicht senden darf. Ab Werk leer.
+    static QStringList flexAnt1SperrBaender();
+    static void setFlexAnt1SperrBaender(const QStringList& baender);
 
     /// Zu welchem Antennenweg eine Stehwellenmessung gehoert
     /// (`bandKeyName`, also "20m"). Eine Messung auf einem Band sagt
@@ -4196,6 +4302,24 @@ public:
     /// der Abstimmtraeger ist an UND der Modus ist `two_tone`. Das ist
     /// das Tor fuer die IMD-Messung am Flex.
     bool flexZweitonAktiv() const { return m_flexTuneAn && m_flexTuneZweiton; }
+    /// Der Modus, den die Maschine meldet — auch ohne Traeger. Das
+    /// zeigt der Haken im Setup.
+    bool flexZweitonGestellt() const { return m_flexTuneZweiton; }
+
+    // ── Der Knopf „2-Tone“ an der Flex (2026-11-29) ─────────────────
+    //
+    // An: Modus `two_tone` stellen und ueber `setTune(true)` senden,
+    // also durch dieselben Tore wie der TUNE-Knopf. Nur aus dem
+    // Empfang heraus. Aus: Traeger weg, danach `single_tone`. Endet der
+    // Traeger auf anderem Weg (TUNE-Knopf, SWR-Riegel, Maschine,
+    // Trennen), geht der vom Knopf gestellte Modus ebenfalls zurueck.
+    bool flexZweitonSenden(bool an);
+    /// Soll der Knopf gedrueckt stehen? Von ihm angefordert ODER die
+    /// Maschine meldet einen laufenden Zweiton.
+    bool flexZweitonKnopfAn() const
+    {
+        return m_flexZweitonVomKnopf || flexZweitonAktiv();
+    }
 
     /// Was die Flex je Band als Sendeleistung fuehrt (`transmit band N
     /// ... rfpower=`), nach Bandname ("15", "20", ...). -1, solange die
@@ -4356,6 +4480,19 @@ private:
     /// sie meldet. Zusammen ergeben sie `flexZweitonAktiv()`.
     bool m_flexTuneAn{false};
     bool m_flexTuneZweiton{false};
+    /// Der laufende Zweiton wurde vom Knopf „2-Tone“ begonnen; dann
+    /// nimmt das Ende des Traegers auch den Modus zurueck.
+    bool m_flexZweitonVomKnopf{false};
+    // Riss die Verbindung beim Senden, wird beim Wiedersehen nachgeholt,
+    // was nicht mehr hinausging (2026-11-30).
+    bool m_flexNachAbrissLoesen{false};
+    bool m_flexNachAbrissEinTon{false};
+    QString m_flexNachAbrissMac;
+    QElapsedTimer m_flexNachAbrissUhr;
+    static constexpr qint64 kFlexNachholenMs = 5 * 60 * 1000;
+    /// Beim Trennen: alles, was noch „sendet“ heisst, beenden. Steht der
+    /// Kanal, gehen `transmit tune 0` und `xmit 0` zuerst hinaus.
+    void flexSendezustandBeenden(bool kanalSteht);
     // Je Band, was die Maschine als rfpower fuehrt (Bandname -> Wert),
     // und die zuletzt gemeldeten Werte der Sendeebene -- nur, um
     // Aenderungen einmal ins Protokoll zu schreiben.
@@ -4389,6 +4526,14 @@ private:
     QString              m_flexVerriegelungsGrund;
     QString              m_flexVerriegelungsQuelle;
     QString              m_flexSendescheibenId;
+    bool                 m_flexGetastet{false};   // xmit 1 ist draussen
+    std::optional<double> m_flexSwrGerechnet;
+    QStringList m_flexTxProfile;
+    bool m_flexTxFilterBekannt{false};   // lo/hi der Maschine gelesen
+    bool m_flexTxFilterVonMaschine{false};
+    QString m_flexTxProfilAktiv;      // aus Vor-/Ruecklauf, je Sendung
+    qint64               m_flexAnt1AbbruchMs{0};
+    double               m_flexSweepStartHz{0.0};
     quint32              m_flexSendetonstromId{0};
     quint8               m_flexSendetonZaehler{0};
     QVector<float>       m_flexSendetonRest;
@@ -4397,6 +4542,10 @@ private:
     /// dem Bild laeuft.
     double               m_flexAusschnittTiefHz{0.0};
     double               m_flexAusschnittHochHz{0.0};
+    /// Zuege am Panadapter, die gesendet und noch nicht quittiert sind
+    /// (`flexPanZugUnterwegs`), und seit wann der letzte laeuft.
+    int                  m_flexPanZuegeOffen{0};
+    QElapsedTimer        m_flexPanZugUhr;
     /// Nachzutragen, solange die Scheibennummer der Maschine fehlt.
     DSPMode              m_flexArtNachzutragen{DSPMode::USB};
     bool                 m_flexHatArtNachzutragen{false};
@@ -4432,6 +4581,8 @@ private:
     /// ist der Empfangspegel einer Scheibe.
     QHash<int, QString>  m_flexMesswertQuellen;
     qint64               m_flexMesswertZuletztGemeldet{0};
+    // Audio Chain (2026-12-13): letzter Wert und Zeitpunkt (ms) je Sendemesser.
+    QHash<QString, QPair<double, qint64>> m_flexTxPegel;
     /// Letzter Empfangspegel der Flex-Scheibe (dBm) und sein Zeitpunkt.
     /// Der S-Meter-Umlauf liest WDSP, und beim Flex rechnet das Radio —
     /// dort steht nichts. Darum kommt die Zahl von der Maschine.
@@ -4540,6 +4691,9 @@ private:
     // der Router haelt einen nackten Zeiger auf die Quelle des Spielers.
     std::unique_ptr<VoiceKeyerPlayer> m_voiceKeyerPlayer;
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
+    std::unique_ptr<ZeroBeatService> m_zeroBeat;
+    std::unique_ptr<TxAudioCheck> m_txAudioCheck;
+    std::unique_ptr<PstRotatorListener> m_pstRotator;
     int m_dvkQuelleVorher{0};   // MicSource vor der Ansage
     QsoRecorderController m_qsoRecorder;
     RecordingModel        m_recording;
@@ -4725,6 +4879,8 @@ private:
 
     // Settings save coalescing
     bool m_settingsSaveScheduled{false};
+    int m_geliehenScheibe{-1};
+    std::function<void()> m_geliehenZurueck;
     // Phase 3P-I-a — dirty flag for AlexController persistence.
     // AlexController::antennaChanged can fire 14× during load(); the
     // flag + scheduleSettingsSave() timer coalesces them into a single
@@ -4780,6 +4936,45 @@ private:
     QMap<int, NoiseFloorTracker*> m_streamNoiseFloors;
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
+
+    // ── Receive leveler (core/dsp/RxLeveler.h, RxStationGate.h) ──────
+    // From NereusSDR RadioModel.h [@9f67ed048]. publishRxLevelers hands
+    // AudioEngine every slice's leveler settings, Auto resolved to its
+    // preset, with the slice's station check verdict, and turns the
+    // leveler off for every other id. Called on each RXL setting, mode or
+    // filter change and when the slice set changes. updateRxLevelers runs
+    // on m_rxLevelerTick (Longpath: its own 100 ms timer, upstream rides
+    // SliceMeterPump): it feeds every slice's station check from its
+    // S-meter, panadapter noise floor and ADC readings, publishes, and
+    // writes the leveler's gain back to the slice (rxLevelerGainDb).
+    void publishRxLevelers();
+    void updateRxLevelers();
+    // Runs the tick while any slice has RXL on, stops it otherwise.
+    void refreshRxLevelerTick();
+    // A retune (more than kRxLevelerRetuneHz), a mode or a filter change,
+    // or a receiver made on the id: the station check starts learning the
+    // quiet level again, and the leveler starts over (its reset count).
+    void resetRxStationGate(int sliceId);
+    // RXL wiring for one slice (settings, mode, filter), from addSlice:
+    // wireSliceSignals needs a connection, RXL does not.
+    void wireRxLeveler(SliceModel* slice);
+    static constexpr double kRxLevelerRetuneHz = 1000.0;
+    static constexpr int kRxLevelerTickMs = 100;
+    struct RxLevelerTrack {
+        RxStationGate gate;
+        RxPassbandVoice voice;
+        QElapsedTimer frameClock;
+        double frequencyHz{0.0};
+    };
+    friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
+    QHash<int, RxLevelerTrack> m_rxLevelerTracks;
+    // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
+    // and published, so the audio thread starts that leveler over. Kept
+    // apart from the tracks, which go with their slice: a reused id still
+    // moves on.
+    QHash<int, int> m_rxLevelerResetCounts;
+    QElapsedTimer m_rxLevelerClock;
+    class QTimer* m_rxLevelerTick{nullptr};
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 

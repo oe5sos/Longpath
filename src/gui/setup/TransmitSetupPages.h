@@ -119,6 +119,7 @@ private:
     void buildTuneGroup();          // Issue #175 Task 8: grpPATune (Tune source + meter + fixed-mode pwr)
     void buildSwrProtectionGroup();
     void buildExternalTxInhibitGroup();
+    void buildAnt1LockGroup();
     void buildHfPaGroup();
 
     // Issue #175 Task 8 helper — flip enabled state on the Fixed-mode

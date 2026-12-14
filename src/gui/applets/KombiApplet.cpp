@@ -16,6 +16,15 @@
 //   2026-11-29 — TX steht immer als erste Seite; zeigeSendeseite() fuer
 //                 den Start. Martin Fischer, AI-assisted via Anthropic
 //                 Claude.
+//   2026-12-01 — Herausziehen geht an den Pillen (auch auf die Kopfzeile
+//                 eines anderen Feldes); kein Absturz mehr, wenn die
+//                 Kopfleiste mit der Pillenreihe stirbt. Martin Fischer,
+//                 AI-assisted via Anthropic Claude.
+//   2026-12-01 — Die Pillen kuerzen sich nach der vorhandenen Breite.
+//                 Martin Fischer, AI-assisted via Anthropic Claude.
+//   2026-12-01 — Rechtsklick auf die Pille oeffnet ein Fenster,
+//                 Doppelklick klappt auf und zu. Martin Fischer,
+//                 AI-assisted via Anthropic Claude.
 // =================================================================
 
 #include "gui/applets/KombiApplet.h"
@@ -32,6 +41,8 @@
 #include <QSizePolicy>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QVBoxLayout>
 
 namespace Longpath {
@@ -40,12 +51,73 @@ namespace {
 QList<KombiApplet*> g_alle;
 QString standSchluessel(const QString& kennung) { return kennung + QStringLiteral("/Inhalt"); }
 QString seitenSchluessel(const QString& kennung) { return kennung + QStringLiteral("/Seite"); }
+QString gemeinsamSchluessel(const QString& kennung) { return kennung + QStringLiteral("/RxTxGemeinsam"); }
+
+bool istRxOderTx(const QWidget* w)
+{
+    const auto* a = qobject_cast<const AppletWidget*>(w);
+    return a && (a->appletId() == QLatin1String("Rx")
+                 || a->appletId() == QLatin1String("Tx"));
+}
 
 bool istSendeseite(const QWidget* w)
 {
     const auto* a = qobject_cast<const AppletWidget*>(w);
     return a && a->appletId() == QLatin1String("Tx");
 }
+
+// ── Eine Pille, die sich der Breite anpasst (2026-12-01) ───────────
+//
+// Betreiber, mit Bild vom schmalen „Combined 2" („D Recor", „ANSCRI"):
+// „alles müssen sich immer an die breite grundsätzlich anpassen". Ein
+// gewoehnlicher Knopf wird unter seiner Textbreite beidseits
+// abgeschnitten. text() bleibt der volle Name; gemalt wird, was
+// hineinpasst: der Name, sonst mit Auslassungszeichen, zuletzt wenigstens
+// der Anfangsbuchstabe.
+class KombiPille : public QPushButton {
+public:
+    KombiPille(const QString& name, QWidget* parent) : QPushButton(name, parent)
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+    // Das Stilblatt laeszt innen 3 statt 7 Punkte (Platz fuer den Text,
+    // wenn es eng wird); hier kommen die je 4 wieder dazu -- breit sieht
+    // die Pille aus wie vorher.
+    QSize sizeHint() const override
+    {
+        return QPushButton::sizeHint() + QSize(8, 0);
+    }
+    QSize minimumSizeHint() const override
+    {
+        return QSize(18, QPushButton::minimumSizeHint().height());
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* ev) override
+    {
+        QPushButton::resizeEvent(ev);
+        setProperty("gezeigt", gezeigt());
+    }
+    void paintEvent(QPaintEvent*) override
+    {
+        QStylePainter maler(this);
+        QStyleOptionButton wahl;
+        initStyleOption(&wahl);
+        wahl.text = gezeigt();
+        maler.drawControl(QStyle::CE_PushButton, wahl);
+    }
+
+private:
+    QString gezeigt() const
+    {
+        const int platz = width() - 8;   // Rahmen und Innenabstand
+        const QFontMetrics mass = fontMetrics();
+        if (mass.horizontalAdvance(text()) <= platz) { return text(); }
+        const QString kurz = mass.elidedText(text(), Qt::ElideRight, platz);
+        // Nur Punkte erkennt niemand.
+        return kurz.size() < 2 ? text().left(1) : kurz;
+    }
+};
 }  // namespace
 
 KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kennung)
@@ -167,6 +239,9 @@ KombiApplet::KombiApplet(RadioModel* model, QWidget* parent, const QString& kenn
 
 KombiApplet::~KombiApplet()
 {
+    // Die Pillenreihe stirbt unter Umstaenden erst mit den Kindern dieses
+    // Feldes -- dann ist hier nichts mehr nachzuziehen.
+    if (m_chip) { m_chip->disconnect(this); }
     g_alle.removeAll(this);
 }
 
@@ -333,10 +408,13 @@ void KombiApplet::reiterNeu()
         // Breite: dieser hier wird oft und im Vorbeigehen getroffen.
         b->setFixedHeight(24);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setToolTip(tr("Show this panel. Drag it out, or onto another "
-                         "Combined. Right-click for more."));
+        b->setToolTip(istRxOderTx(w) && hatRxUndTx()
+            ? tr("Show this panel. Double-click: TX above RX, and it stays. "
+                 "Drag it out, or onto another Combined. Right-click for more.")
+            : tr("Show this panel. Drag it out, or onto another "
+                 "Combined. Right-click for more."));
         connect(b, &QPushButton::clicked, this,
-                [this, i]() { zeigeSeite(i); });
+                [this, i]() { klickAufSeite(i); });
         // Herausziehen: der Reiter selbst ist der Griff.
         b->installEventFilter(this);
         b->setProperty("kombiSeite", i);
@@ -429,11 +507,18 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         }
     }
 
-    // Der Filter haengt an der Anwendung: nur die EIGENEN Reiter zaehlen.
+    // Der Filter haengt an der Anwendung: nur die EIGENEN Griffe zaehlen.
     // Ohne diese Frage griff ein Druck auf irgendeinen Knopf die erste
     // Seite, und schon ein kleiner Mausweg riss sie aus dem Feld.
+    //
+    // Die PILLEN gehoeren dazu (2026-12-01, „wenn mein ein windows in
+    // combined hineinzieht sollte man es auch wieder herauszeihen
+    // können"). Seit sie in der Kopfzeile stehen, ist die Reiterreihe
+    // verborgen; die Frage nur nach `m_reiter` (#411) liesz damit keinen
+    // sichtbaren Griff uebrig.
     auto* knopf = qobject_cast<QPushButton*>(watched);
-    if (!knopf || !m_reiter.contains(knopf)) {
+    if (!knopf || (!m_reiter.contains(knopf)
+                   && !m_pillen.contains(QPointer<QPushButton>(knopf)))) {
         return AppletWidget::eventFilter(watched, ev);
     }
 
@@ -466,11 +551,24 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
     case QEvent::MouseButtonDblClick:
         // Die Reiter fuellen die ganze Leiste -- eine freie Stelle
         // zum Doppelklicken gibt es nicht, also zaehlt der Reiter
-        // selbst. Einfach klicken schaltet um, doppelt klappt auf.
+        // selbst, und die Pille genauso. Einfach klicken schaltet um,
+        // doppelt klappt auf.
+        if (static_cast<QMouseEvent*>(ev)->button() != Qt::LeftButton) { break; }
         m_zugPanel = nullptr;
         m_zugStart = QPoint();
         m_zugLaeuft = false;
-        setAufgeklappt(!m_aufgeklappt);
+        // Das Loslassen danach ist kein Klick mehr: er klappte das eben
+        // geoeffnete Feld sofort wieder zu.
+        knopf->setDown(false);
+        // Gegen den Stand VOR dem ersten Klick -- der hat ein offenes
+        // Feld schon zugeklappt (zeigeSeite).
+        // Auf RX oder TX ist er deren gemeinsamer Schalter und bleibt
+        // gemerkt; auf anderen Seiten klappt er wie bisher nur auf.
+        if (hatRxUndTx() && i >= 0 && i < alle.size() && istRxOderTx(alle.at(i))) {
+            setRxTxGemeinsam(!m_offenVorKlick);
+        } else {
+            setAufgeklappt(!m_offenVorKlick);
+        }
         return true;
     case QEvent::MouseButtonRelease: {
         // ── Entschieden wird beim Loslassen (2026-11-06) ─────────────
@@ -493,10 +591,14 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         QWidget* oben = QApplication::widgetAt(jetzt);
         KombiApplet* ziel = nullptr;
         for (QWidget* w = oben; w && !ziel; w = w->parentWidget()) {
-            ziel = qobject_cast<KombiApplet*>(w);
+            ziel = feldZu(w);
         }
-        if (!oben && QRect(mapToGlobal(QPoint(0, 0)), size()).contains(jetzt)) {
-            ziel = this;
+        if (!oben) {
+            const auto liegtAuf = [&jetzt](const QWidget* w) {
+                return w && QRect(w->mapToGlobal(QPoint(0, 0)), w->size())
+                                .contains(jetzt);
+            };
+            if (liegtAuf(this) || liegtAuf(kopfzeile())) { ziel = this; }
         }
         // Im eigenen Feld losgelassen: es bleibt, wo es ist.
         if (raus && ziel != this) {
@@ -515,6 +617,22 @@ bool KombiApplet::eventFilter(QObject* watched, QEvent* ev)
         break;
     }
     return AppletWidget::eventFilter(watched, ev);
+}
+
+// Die Kopfzeile des Gehaeuses, in der die Pillen stehen. Sie gehoert zum
+// Feld: wer eine Pille dort loslaeszt, hat sie nicht herausgezogen.
+QWidget* KombiApplet::kopfzeile() const
+{
+    return m_chip ? m_chip->parentWidget() : nullptr;
+}
+
+// Welches Feld ist dieses Stueck -- Koerper oder Kopfzeile?
+KombiApplet* KombiApplet::feldZu(const QWidget* w)
+{
+    for (KombiApplet* k : g_alle) {
+        if (k && (w == k || w == k->kopfzeile())) { return k; }
+    }
+    return nullptr;
 }
 
 // ── Auf- und zuklappen ─────────────────────────────────────────────
@@ -540,10 +658,25 @@ void KombiApplet::ordneSeitenEin()
     if (!senkrecht) { return; }
 
     if (m_aufgeklappt) {
+        // Betreiber 2026-11-24: „ein Fenster RX und TX übereinander" — beim
+        // Aufklappen stehen NUR RX und TX untereinander; Rotor/Log und
+        // Phone/CW bleiben Reiter (ein Klick auf sie klappt zu und zeigt
+        // sie). Enthält das Feld weder RX noch TX, klappen wie bisher alle
+        // Seiten auf, sonst bliebe es leer.
+        const bool beide = hatRxUndTx();
+        bool hatRxOderTx = false;
+        for (const QPointer<QWidget>& w : m_inhalte) {
+            if (w && istRxOderTx(w)) { hatRxOderTx = true; break; }
+        }
         for (const QPointer<QWidget>& w : m_inhalte) {
             if (!w) { continue; }
+            if (hatRxOderTx && !istRxOderTx(w)) { continue; }
             if (m_stapel->indexOf(w) >= 0) { m_stapel->removeWidget(w); }
-            senkrecht->addWidget(w.data());
+            // TX nimmt nur seine eigene Hoehe, RX schliesst darunter an
+            // und bekommt den Rest. Sonst zog sich TX auseinander und
+            // liess in der Mitte eine leere Flaeche stehen.
+            senkrecht->removeWidget(w.data());
+            senkrecht->addWidget(w.data(), beide && istRxOderTx(w) && !istSendeseite(w) ? 1 : 0);
             w->show();
         }
         m_stapel->setVisible(false);
@@ -560,7 +693,12 @@ void KombiApplet::ordneSeitenEin()
         m_aufklapp->setVisible(false);
         m_stapel->setVisible(!m_inhalte.isEmpty());
         if (m_rollbereich) { m_rollbereich->setVisible(!m_inhalte.isEmpty()); }
+        // m_ordnet: dieser Aufruf zieht nur Reiter und Pillen nach und
+        // darf nicht gleich wieder aufklappen.
+        const bool vorher = m_ordnet;
+        m_ordnet = true;
         zeigeSeite(seite());
+        m_ordnet = vorher;
         // ── KEINE feste Hoehe mehr (2026-11-01) ──────────────────────
         //
         // Betreiber: „beim drüber scrollen verschwindet einiges".
@@ -628,6 +766,16 @@ QWidget* KombiApplet::kopfleistenWidget()
         });
         m_chip->installEventFilter(this);
         m_chip->setProperty("kombiChip", true);
+        // ── Ohne Kopfleiste wieder die Reiter (2026-12-01) ──────────
+        //
+        // Im Seitenbereich nimmt niemand die Pillen auf; sie starben mit
+        // der alten Kopfleiste. Das Feld hatte dann keinen Umschalter
+        // und keinen Griff mehr, und der naechste Zugriff auf die tote
+        // Reihe beendete das Programm.
+        connect(m_chip, &QObject::destroyed, this, [this]() {
+            m_pillen.clear();
+            if (m_reiterleiste) { m_reiterleiste->setVisible(!m_inhalte.isEmpty()); }
+        });
     }
     chipNachziehen();
     return m_chip;
@@ -638,11 +786,12 @@ QWidget* KombiApplet::kopfleistenWidget()
 void KombiApplet::chipNachziehen()
 {
     if (!m_chip || !m_pillenReihe) { return; }
-    for (QPushButton* b : m_pillen) { b->deleteLater(); }
+    for (const QPointer<QPushButton>& b : m_pillen) {
+        if (b) { b->deleteLater(); }
+    }
     m_pillen.clear();
 
     const QList<QWidget*> s = seiten();
-    const int aktiv = seite();
 
     // Dunkel statt Akzent: "muss schwarz sein" (2026-11-01). Die
     // aktive Pille liegt tiefer und hat helle Schrift -- dieselbe
@@ -653,7 +802,7 @@ void KombiApplet::chipNachziehen()
             "  background: %1; color: %2;"
             "  border: 1px solid %3; border-radius: 7px;"
             "  font-size: 9px; font-weight: bold;"
-            "  padding: 0px 7px;"
+            "  padding: 0px 3px;"
             "}"
             "QPushButton:hover { color: %4; }")
             .arg(QLatin1String(Style::kButtonBg),
@@ -664,22 +813,31 @@ void KombiApplet::chipNachziehen()
 
     for (int i = 0; i < s.size(); ++i) {
         QWidget* seite = s.at(i);
-        // Lange Namen kuerzen: "Rotor / Log" neben zwei anderen
-        // Pillen sprengt sonst eine schmale Spalte.
-        QString text = nameVon(seite);
-        if (text.size() > 11) { text = text.left(10) + QStringLiteral("…"); }
-        auto* b = new QPushButton(text, m_chip);
+        // Gekuerzt wird nach der Breite, die da ist (KombiPille).
+        auto* b = new KombiPille(nameVon(seite), m_chip);
         b->setCheckable(true);
-        b->setChecked(i == aktiv);
+        b->setChecked(istMarkiert(i));
         b->setCursor(Qt::PointingHandCursor);
         b->setStyleSheet(css);
         b->setFixedHeight(16);
-        b->setToolTip(tr("%1 — right-click takes it out, "
-                         "double-click unfolds them all.").arg(nameVon(seite)));
+        b->setToolTip((istRxOderTx(seite) && hatRxUndTx()
+            ? tr("%1 — right-click takes it out, double-click: TX above RX, "
+                 "and it stays.")
+            : tr("%1 — right-click takes it out, double-click unfolds them all."))
+                          .arg(nameVon(seite)));
         b->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(b, &QPushButton::clicked, this, [this, i]() { zeigeSeite(i); });
+        connect(b, &QPushButton::clicked, this, [this, i]() { klickAufSeite(i); });
+        // Heraus heiszt eigenes Fenster, wie beim Ziehen (2026-12-01).
+        // Nur freigeben liesz ein Rotor/Log ohne jeden Platz zurueck und
+        // schob ein Applet in eine Spalte, die verborgen sein kann.
         connect(b, &QWidget::customContextMenuRequested, this,
-                [this, seite](const QPoint&) { gibFrei(seite); });
+                [this, b, w = QPointer<QWidget>(seite)](const QPoint& wo) {
+            QWidget* raus = w.data();
+            if (!raus) { return; }
+            const QPoint stelle = b->mapToGlobal(wo);
+            gibFrei(raus);
+            emit herausgezogen(raus, stelle);
+        });
         b->installEventFilter(this);
         b->setProperty("kombiSeite", i);
         m_pillenReihe->addWidget(b);
@@ -720,6 +878,11 @@ int KombiApplet::seite() const
     // Die Nummer der Seite in seiten(), nicht der Stapelindex -- siehe
     // zeigeSeite(): die beiden Reihenfolgen muessen nicht gleich sein.
     if (!m_stapel) { return 0; }
+    // Aufgeklappt zeigt der Stapel nichts; dann zaehlt die gewaehlte Seite.
+    if (m_aufgeklappt && m_gewaehlt) {
+        const int g = static_cast<int>(seiten().indexOf(m_gewaehlt.data()));
+        if (g >= 0) { return g; }
+    }
     const int i = seiten().indexOf(m_stapel->currentWidget());
     return qMax(0, i);
 }
@@ -746,31 +909,92 @@ void KombiApplet::zeigeSeite(int welche)
     // aendert nur etwas Unsichtbares.
     //
     // Wer eine Pille waehlt, meint diese EINE Seite. Also zuklappen
-    // und sie zeigen.
-    if (m_aufgeklappt) { setAufgeklappt(false); }
-    // Betreiber 2026-11-04: "RX/TX -- entweder RX oder TX (Pille
-    // schaltet nicht um)". Pille RX hell, Inhalt TX: die Pille zaehlt
-    // ueber seiten() (die Reihenfolge von m_inhalte), der Stapel hatte
-    // eine ANDERE Reihenfolge -- ein Panel, das im aufgeklappten
-    // Zustand hereinkam, steht im Stapel vorn (nimmAuf: addWidget) und
-    // in m_inhalte hinten; setAufgeklappt(false) haengt den Rest
-    // dahinter. Index gegen Index ging dann daneben. Darum ueber das
-    // Widget: die Seite, die die Pille meint, wird gezeigt -- und wer
-    // nicht im Stapel ist, kommt hinein.
+    // und sie zeigen -- ausser RX und TX sind als eine Seite gemerkt
+    // (2026-12-11), dann stehen beim Klick auf eine der beiden beide da.
     const QList<QWidget*> s = seiten();
     if (s.isEmpty()) { return; }
-    const int w = qBound(0, welche, s.size() - 1);
-    if (m_stapel) {
-        QWidget* ziel = s.at(w);
-        if (m_stapel->indexOf(ziel) < 0) { m_stapel->addWidget(ziel); }
-        m_stapel->setCurrentWidget(ziel);
+    const int w = qBound(0, welche, static_cast<int>(s.size()) - 1);
+    QWidget* ziel = s.at(w);
+    const bool gemeinsam = !m_ordnet && istRxOderTx(ziel)
+                           && hatRxUndTx() && rxTxGemeinsam();
+    if (gemeinsam) {
+        m_gewaehlt = ziel;
+        if (m_aufgeklappt) { ordneSeitenEin(); }
+        else               { setAufgeklappt(true); }
+    } else {
+        if (m_aufgeklappt) { setAufgeklappt(false); }
+        m_gewaehlt = ziel;
+        // Betreiber 2026-11-04: "RX/TX -- entweder RX oder TX (Pille
+        // schaltet nicht um)". Pille RX hell, Inhalt TX: die Pille zaehlt
+        // ueber seiten() (die Reihenfolge von m_inhalte), der Stapel hatte
+        // eine ANDERE Reihenfolge -- ein Panel, das im aufgeklappten
+        // Zustand hereinkam, steht im Stapel vorn (nimmAuf: addWidget) und
+        // in m_inhalte hinten; setAufgeklappt(false) haengt den Rest
+        // dahinter. Index gegen Index ging dann daneben. Darum ueber das
+        // Widget: die Seite, die die Pille meint, wird gezeigt -- und wer
+        // nicht im Stapel ist, kommt hinein.
+        if (m_stapel) {
+            if (m_stapel->indexOf(ziel) < 0) { m_stapel->addWidget(ziel); }
+            m_stapel->setCurrentWidget(ziel);
+        }
     }
     for (int i = 0; i < m_reiter.size(); ++i) {
-        m_reiter.at(i)->setChecked(i == w);
+        m_reiter.at(i)->setChecked(istMarkiert(i));
     }
     AppSettings::instance().setValue(seitenSchluessel(m_kennung), QString::number(w));
     chipNachziehen();
     emit seiteGewechselt(w);
+}
+
+bool KombiApplet::hatRxUndTx() const
+{
+    bool rx = false;
+    bool tx = false;
+    for (const QWidget* w : seiten()) {
+        if (!istRxOderTx(w)) { continue; }
+        if (istSendeseite(w)) { tx = true; }
+        else                  { rx = true; }
+    }
+    return rx && tx;
+}
+
+bool KombiApplet::istMarkiert(int welche) const
+{
+    const QList<QWidget*> s = seiten();
+    if (welche < 0 || welche >= s.size()) { return false; }
+    // Stehen RX und TX uebereinander, leuchten beide.
+    if (m_aufgeklappt && istRxOderTx(s.at(seite()))) { return istRxOderTx(s.at(welche)); }
+    return welche == seite();
+}
+
+bool KombiApplet::rxTxGemeinsam() const
+{
+    return AppSettings::instance()
+               .value(gemeinsamSchluessel(m_kennung), QStringLiteral("False"))
+               .toString() == QStringLiteral("True");
+}
+
+void KombiApplet::setRxTxGemeinsam(bool an)
+{
+    AppSettings::instance().setValue(gemeinsamSchluessel(m_kennung),
+                                     an ? QStringLiteral("True") : QStringLiteral("False"));
+    const QList<QWidget*> s = seiten();
+    if (s.isEmpty()) { return; }
+    int welche = seite();
+    if (an && !istRxOderTx(s.at(welche))) {
+        for (int i = 0; i < s.size(); ++i) {
+            if (istRxOderTx(s.at(i))) { welche = i; break; }
+        }
+    }
+    zeigeSeite(welche);
+}
+
+// Ein Klick auf Reiter oder Pille. Der Stand davor wird gemerkt: kommt
+// gleich der Doppelklick hinterher, richtet er sich nach ihm.
+void KombiApplet::klickAufSeite(int welche)
+{
+    m_offenVorKlick = m_aufgeklappt;
+    zeigeSeite(welche);
 }
 
 void KombiApplet::zeigeSendeseite()

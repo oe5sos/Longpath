@@ -27,6 +27,7 @@
 #include "MenueFaenger.h"
 
 #include "gui/widgets/CommandBar.h"
+#include "gui/StyleConstants.h"
 #include "core/AppSettings.h"
 #include "models/FilterPresetStore.h"
 #include "models/SliceModel.h"
@@ -80,7 +81,9 @@ private slots:
         QVector<QRect> kaesten;
         for (int i = 0; i < row->count(); ++i) {
             QLayoutItem* it = row->itemAt(i);
-            if (it && it->layout() && it->layout()->geometry().isValid()) {
+            // Ausgeblendete leere Gruppen zählen nicht (2026-11-26).
+            if (it && it->layout() && it->layout()->geometry().isValid()
+                && it->layout()->geometry().width() > 0) {
                 kaesten.append(it->layout()->geometry());
             }
         }
@@ -104,8 +107,9 @@ private slots:
         int luecken = 0;
         for (int i = 0; i + 1 < kaesten.size(); ++i) {
             // Nur die Luecke absuchen, nicht die Gruppen selbst.
-            const int von  = zuBild(kaesten.at(i).right() + 2);
-            const int bis  = zuBild(kaesten.at(i + 1).left() - 2);
+            // Gleiche Abstände (Betreiber 2026-11-26): die Luecke ist 5 px breit.
+            const int von  = zuBild(kaesten.at(i).right() + 1);
+            const int bis  = zuBild(kaesten.at(i + 1).left() - 1);
             if (von > bis) { continue; }        // kein Platz, kein Strich
             ++luecken;
             const int mitteY = zuBild(kaesten.at(i).center().y());
@@ -174,8 +178,11 @@ private slots:
     /// dahinter haengt. Nur so verteilt Qt den Platz gleichmaessig,
     /// statt alles links zusammenzuschieben und rechts 168 Pixel tot
     /// stehen zu lassen.
-    void dieGruppenVerteilenSichUeberDieBreite()
+    void dieGruppenStehenOhneDehnung()
     {
+        // Betreiber 2026-11-26: alle Abstände gleich. Zwischen den Gruppen steht
+        // keine Dehnung, die den Restplatz auf die Lücken verteilt; nur vor dem
+        // angehängten Plus darf eine stehen, damit es an den rechten Rand kommt.
         CommandBar bar;
         auto* plus = new QPushButton(QStringLiteral("+"), &bar);
         bar.addTrailing(plus);
@@ -183,25 +190,14 @@ private slots:
         QVERIFY(row);
 
         int kaesten = 0, dehnungen = 0;
-        bool letzterKastenHatDehnung = false;
         for (int i = 0; i < row->count(); ++i) {
             QLayoutItem* it = row->itemAt(i);
             if (!it) { continue; }
-            if (it->layout()) {
-                ++kaesten;
-                QLayoutItem* next = (i + 1 < row->count()) ? row->itemAt(i + 1) : nullptr;
-                letzterKastenHatDehnung = next && next->spacerItem();
-                QVERIFY2(letzterKastenHatDehnung,
-                         "hinter jeder Gruppe muss eine Dehnung stehen");
-            } else if (it->spacerItem()) { ++dehnungen; }
+            if (it->layout()) { ++kaesten; }
+            else if (it->spacerItem()) { ++dehnungen; }
         }
         QVERIFY2(kaesten >= 6, "zu wenige Gruppen gefunden");
-        // Eine je Gruppe -- auch hinter der letzten, denn dahinter
-        // haengt das Plus und soll an den rechten Rand.
-        QCOMPARE(dehnungen, kaesten);
-        QVERIFY2(letzterKastenHatDehnung,
-                 "auch hinter der letzten Gruppe muss eine stehen, sonst "
-                 "klebt das Plus an der Rate statt am rechten Rand");
+        QVERIFY2(dehnungen <= 1, "zwischen den Gruppen darf keine Dehnung stehen");
     }
 
     /// D — ohne Funkgeraet traegt eine leere Gruppe den leisen Stil,
@@ -288,14 +284,17 @@ private slots:
         // je Gruppe genau drei Pillen, und FT8/FT4 sind ohnehin keine
         // Betriebsarten des Geraets, sondern eine Anrufstelle samt
         // Dekoder ueber DIGU.
-        QCOMPARE(g.size(), 7);
+        // 2026-11-24: Digi steht als zweite Zeile UNTER Mode (keine eigene
+        // Spalte mehr); an der freien Stelle sitzt die Antennengruppe.
+        QCOMPARE(g.size(), 8);
         QCOMPARE(g.at(0), QStringLiteral("Band"));
         QCOMPARE(g.at(1), QStringLiteral("Mode"));
         QCOMPARE(g.at(2), QStringLiteral("Digi"));
-        QCOMPARE(g.at(3), QStringLiteral("Filter"));
-        QCOMPARE(g.at(4), QStringLiteral("Step"));
-        QCOMPARE(g.at(5), QStringLiteral("NR"));
-        QCOMPARE(g.at(6), QStringLiteral("Rate"));
+        QCOMPARE(g.at(3), QStringLiteral("Ant"));
+        QCOMPARE(g.at(4), QStringLiteral("Filter"));
+        QCOMPARE(g.at(5), QStringLiteral("Step"));
+        QCOMPARE(g.at(6), QStringLiteral("NR"));
+        QCOMPARE(g.at(7), QStringLiteral("Rate"));
     }
 
     // ── DIGI leuchtet nur, wenn es wirklich laeuft ───────────────────
@@ -1011,6 +1010,119 @@ private slots:
         }
         QCOMPARE(opened, 5);   // Modus, Band, Filter, Schritt, NR
     }
+
+    // ════════════════════════════════════════════════════════════════
+    // Pillen niedriger, Gelb des Plus, zwei Zeilen bei schmaler Breite
+    // (2026-11-21, Betreiber: Höhe 21, Schrift 9-10, Innenabstand 6-7;
+    // aktive Pille in der Farbe des Plus; schmal umbrechen vor „Filter").
+    // ════════════════════════════════════════════════════════════════
+
+    /// Jede Pille ist kPillHeight hoch -- am Bild gemessen, nicht an der
+    /// Stilblatt-Zeile. Ein Knopf, der um zwei Pixel abweicht, sitzt in der
+    /// Leiste wie ein Fremdkörper.
+    void pillenSindKPillHeightHoch()
+    {
+        CommandBar bar;
+        bar.resize(1400, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        int gezaehlt = 0;
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->text().isEmpty()) { continue; }
+            ++gezaehlt;
+            // kPillHeight ist die INHALTSHOEHE; der 1 px starke Rand kommt
+            // oben und unten dazu (wie bei der Profilschiene, kLeistenSeite).
+            QCOMPARE(b->height(), CommandBar::kPillHeight + 2);
+        }
+        QVERIFY2(gezaehlt >= 10, "zu wenige Pillen gefunden");
+    }
+
+    /// Die aktive Pille trägt die Farben des Plus oben rechts (kPlusTop,
+    /// kPlusBottom, kPlusBorder) -- und nicht mehr die Mulde der Auswahl.
+    void aktivePilleIstGelbWieDasPlus()
+    {
+        const QString stil = CommandBar::pillStyle();
+        const int a = stil.indexOf(QStringLiteral("QPushButton:checked"));
+        QVERIFY2(a >= 0, "kein Stil für die aktive Pille");
+        const QString aktiv = stil.mid(a);
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusTop)));
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusBottom)));
+        QVERIFY(aktiv.contains(QLatin1String(Style::kPlusBorder)));
+        QVERIFY2(!aktiv.contains(QLatin1String(Style::kGlassSelTop)),
+                 "die aktive Pille hat noch die alte Auswahl-Mulde");
+    }
+
+    /// Auch schmal stehen alle sieben Gruppen in EINER Reihe, je mit zwei
+    /// Pillenzeilen (Betreiber 2026-11-27: „genau wie das Bild von 13:49").
+    /// Der frühere Umbruch vor „Filter" ließ die zweite Pillenzeile eine
+    /// Zeile zu tief beginnen.
+    void schmalBleibtEineZeile()
+    {
+        CommandBar bar;
+        bar.resize(1600, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int breite : {1600, 1040, 900, 800}) {
+            bar.resize(breite, 120);
+            for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+            QVERIFY(!bar.zweiZeilenAktiv());
+            const QVector<QStringList> z = bar.zeilenGruppen();
+            QCOMPARE(z.at(0).size(), 7);
+            QVERIFY(z.at(1).isEmpty());
+        }
+    }
+
+    /// Breit bleibt es bei einer Zeile, wie bisher: die untere ist leer.
+    void breitBleibtEineZeile()
+    {
+        CommandBar bar;
+        bar.resize(1760, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        QVERIFY2(!bar.zweiZeilenAktiv(), "bei 1760 Punkten darf es nur eine Zeile geben");
+        const QVector<QStringList> z = bar.zeilenGruppen();
+        QCOMPARE(z.at(0).size(), 7);
+        QVERIFY(z.at(1).isEmpty());
+    }
+
+    /// Ab 1700 Punkten wachsen die Pillen, und die Gruppen bekommen ihre
+    /// Beschriftung zurueck; darunter bleibt es kompakt ohne Beschriftung
+    /// (Betreiber 2026-11-21). Am Ende wieder kompakt, damit andere Pruefungen
+    /// nicht in der grossen Stufe laufen.
+    void grosseStufeMitBeschriftung()
+    {
+        CommandBar bar;
+        bar.resize(1800, 70);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar, kFensterFrist));
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+
+        QVERIFY2(CommandBar::grossAktiv(), "bei 1800 Punkten muss die grosse Stufe gelten");
+        int beschriftungen = 0;
+        for (QLabel* l : bar.findChildren<QLabel*>(QStringLiteral("groupCaption"))) {
+            if (l->isVisible()) { ++beschriftungen; }
+        }
+        // Betreiber 2026-11-26: keine Gruppenüberschriften in der Leiste, alle
+        // Pillen beginnen auf derselben Linie.
+        QVERIFY2(beschriftungen == 0, "in der Leiste darf es keine Gruppenüberschriften geben");
+        for (QPushButton* b : bar.findChildren<QPushButton*>()) {
+            if (b->text().isEmpty()) { continue; }
+            QCOMPARE(b->height(), CommandBar::kPillHeightGross + 2);
+        }
+
+        bar.resize(1400, 70);
+        for (int i = 0; i < 4; ++i) { QCoreApplication::processEvents(); }
+        QVERIFY2(!CommandBar::grossAktiv(), "bei 1400 Punkten bleibt es kompakt");
+        for (QLabel* l : bar.findChildren<QLabel*>(QStringLiteral("groupCaption"))) {
+            QVERIFY2(!l->isVisible(), "kompakt ohne Beschriftung");
+        }
+    }
+
+
 };
 
 QTEST_MAIN(TestCommandBar)

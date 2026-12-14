@@ -273,6 +273,13 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent*) override;
+public:
+    // Eingebettet (Logbuch) ist die Karte kein Fenster: weder reject()
+    // (Esc, Cmd+.) noch accept() noch ein Schliessen darf sie ausblenden
+    // -- sonst bleibt die Mitte leer und nichts zeigt sie wieder
+    // (OE5SOS 2026-12-11: „zuerst hat es funktioniert").
+    void done(int r) override;
+protected:
     void keyPressEvent(QKeyEvent*) override;
 
 private:

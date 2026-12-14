@@ -23,6 +23,9 @@
 //   2026-11-26 — Breit gezogen stehen Rufzeichen, Karte, Peilung und Log
 //                 in einer Spalte rechts vom Kompass (Entwurf A). AI-assisted
 //                 via Anthropic Claude Code, operator Martin Fischer.
+//   2026-12-04 — dreheAufPeilung() und rotorVerbunden() fuer „Turn beam"
+//                 im QRZ-Panel. AI-assisted via Anthropic Claude Code,
+//                 operator Martin Fischer.
 // =================================================================
 
 #include "core/CallsignInfo.h"
@@ -36,9 +39,12 @@
 #include <QVector>
 #include <QWidget>
 
+#include <utility>
+
 #include <limits>
 
 class QAction;
+class QDialog;
 class QTimer;
 
 class QLabel;
@@ -81,6 +87,9 @@ public:
     RotorLogbookPanel(RadioModel* radio, QrzClient* qrz,
                       QrzLogbookUploader* uploader,
                       QWidget* parent = nullptr);
+    // Die Datei wurde von aussen geaendert (App ueber TCI, 2026-12-12):
+    // Liste und ein offenes Logbuch-Fenster neu lesen.
+    void logbuchVonAussenGeaendert();
     // Eigener Destruktor, weil der Abbau sonst in schon abgeraeumte
     // Kinder greift: ~QWidget loescht den Rotctld-Client, dessen
     // Socket meldet beim Abbau noch disconnected(), und der Rueckruf
@@ -176,6 +185,14 @@ public:
     // so this is one line of behaviour, not a second code path.
     void workSpot(const QString& call);
 
+    /// Den Mast auf eine Peilung drehen, die woanders gerechnet wurde --
+    /// „Turn beam" im QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0).
+    /// Derselbe Weg wie der Drehknopf im Logbuchfenster: Ziel setzen,
+    /// beginTurn(). Ohne Rotor sagt das Panel es selbst (Nadel simuliert).
+    void dreheAufPeilung(double bearingDeg);
+    /// Ob ein Rotor verbunden ist -- fuer das ausgegraute „Turn beam".
+    bool rotorVerbunden() const;
+
     /// Ein gespottetes Rufzeichen uebernehmen, OHNE den Mast zu drehen.
     ///
     /// Auf Ansage des Betreibers (2026-08-19): Doppelklick auf das
@@ -219,6 +236,22 @@ public:
     // however the contact arrived.
     void logExternalQso(const LogEntry& entry);
 
+    // Was die „worked"-Zeile unter dem Rufzeichen sagt, fuer die App
+    // (TCI `log_worked:`, 2026-12-08): dieselbe Rechnung wie
+    // updateWorkedLine, auf Band und Betriebsart der aktiven Scheibe.
+    WorkedSummary workedSummary(const QString& call) const;
+    // Die Flagge vor der Stationszeile (updateFlagFor), fuer dieselbe Abfrage.
+    QString flagFor(const QString& call) const;
+    // Stationszeile und Locator aus dem QRZ-Cache (TCI `log_qrz:`), leer,
+    // wenn das Rufzeichen in dieser Sitzung noch nicht abgefragt wurde.
+    std::pair<QString, QString> qrzZeile(const QString& call) const;
+    // Die Foto-Adresse aus demselben Cache (TCI `log_qrz:`, viertes Feld,
+    // 2026-12-09) -- nur https, wie StationPhoto sie annimmt; sonst leer.
+    QString qrzFoto(const QString& call) const;
+    // Eigener Locator von aussen (TCI `station_grid:<loc>;`, 2026-12-11): wie
+    // „Your locator…" im ⚙-Menue -- ins Feld, applyLocators() merkt ihn.
+    void setzeEigenenLocator(const QString& grid);
+
 signals:
     void qsoLogged(const LogEntry& entry);
     /// Was die Karte ueber ein Rufzeichen weiss und wie weit die QRZ-
@@ -256,6 +289,12 @@ private:
     // operator has typed one themselves.
     void adoptGridFromQrz(const CallsignInfo& info);
     void onLogQso();
+    // ── Spot ins DX-Cluster (2026-12-10) ────────────────────────────
+    // Das Blatt zeigt Frequenz, Rufzeichen und Kommentar; gesendet wird
+    // erst mit „Send spot" -- ein Spot ist oeffentlich und nicht
+    // zurueckzuholen.
+    void openSpotDialog();
+    void sendSpot(const QString& line, const QString& call);
     // Rotator: set up the link, and start or stop a turn. With nothing
     // connected these fall back to the simulated needle, so the dial
     // stays demonstrable — but the status line says which it is.
@@ -388,6 +427,7 @@ private:
     // up should not open a network stack.
     QNetworkAccessManager* m_net{nullptr};
     QLineEdit* m_callEdit{nullptr};
+    QPointer<QDialog> m_spotDialog;
     QLineEdit* m_myGrid{nullptr};
     QLineEdit* m_dxGrid{nullptr};
     QLineEdit* m_rstSent{nullptr};
