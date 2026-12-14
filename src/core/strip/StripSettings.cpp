@@ -633,6 +633,32 @@ QStringList missingPlugins(const QString& name, const StripChain& chain)
     return fehlen;
 }
 
+void setPresetBandwidth(const QString& name, int lowHz, int highHz)
+{
+    const QString prefix = userPrefix(name.trimmed());
+    putV(key(prefix, "TxFilterLow"), lowHz);
+    putV(key(prefix, "TxFilterHigh"), highHz);
+}
+
+bool presetBandwidth(const QString& name, int& lowHz, int& highHz)
+{
+    const QString prefix = userPrefix(name);
+    QVariant low = getV(key(prefix, "TxFilterLow"));
+    QVariant high = getV(key(prefix, "TxFilterHigh"));
+    if (!low.isValid() || !high.isValid()) {
+        for (const Mitgeliefert& m : kMitgeliefert) {
+            if (name != QLatin1String(m.name)) { continue; }
+            const QJsonObject o = QJsonDocument::fromJson(m.json).object();
+            low = o.value(QStringLiteral("TxFilterLow")).toVariant();
+            high = o.value(QStringLiteral("TxFilterHigh")).toVariant();
+        }
+    }
+    if (high.toInt() <= low.toInt()) { return false; }
+    lowHz = low.toInt();
+    highHz = high.toInt();
+    return true;
+}
+
 QString activePresetName()
 {
     return AppSettings::instance()
@@ -666,6 +692,7 @@ bool saveUserPreset(const QString& rawName, const StripChain& chain)
     // what "save" means to someone who has just adjusted the preset they
     // are already using, and a dialog asking them to confirm it every
     // time is a dialog they will stop reading.
+    setPresetBandwidth(name, 0, 0);
     return true;
 }
 

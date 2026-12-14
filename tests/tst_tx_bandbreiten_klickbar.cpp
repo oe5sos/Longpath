@@ -80,6 +80,29 @@ private slots:
         QVERIFY(!StripSettings::installShippedProfile(QStringLiteral("gibtsnicht")));
     }
 
+    // Ein Profil bringt seine Bandbreite mit; Speichern loescht eine alte.
+    void profilMerktDieBandbreite()
+    {
+        int low = 0;
+        int high = 0;
+        QVERIFY(StripSettings::presetBandwidth(
+            QStringLiteral("K1GMM_ATM25"), low, high));
+        QCOMPARE(low, 40);
+        QCOMPARE(high, 4000);
+
+        StripChain kette;
+        kette.prepare(48000.0);
+        const QString n = QStringLiteral("Pruefprofil");
+        QVERIFY(StripSettings::saveUserPreset(n, kette));
+        QVERIFY(!StripSettings::presetBandwidth(n, low, high));
+        StripSettings::setPresetBandwidth(n, 100, 3100);
+        QVERIFY(StripSettings::presetBandwidth(n, low, high));
+        QCOMPARE(low, 100);
+        QCOMPARE(high, 3100);
+        QVERIFY(StripSettings::saveUserPreset(n, kette));
+        QVERIFY(!StripSettings::presetBandwidth(n, low, high));
+    }
+
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
     void bild()
     {
