@@ -1425,6 +1425,19 @@ private slots:
         client.sendTextMessage(QStringLiteral("strip_profil_waehle:Mein%2C%20Profil;"));
         QTRY_COMPARE(gewuenscht.size(), 1);
         QCOMPARE(gewuenscht.at(0).at(0).toString(), QStringLiteral("Mein, Profil"));
+        // Strip ein/aus: nur 0 und 1 gelten, Antwort kommt immer.
+        QSignalSpy schalten(&server, &TciServer::stripSchaltenGewuenscht);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_an:1;"));
+        QTRY_COMPARE(schalten.size(), 1);
+        QCOMPARE(schalten.at(0).at(0).toBool(), true);
+        QVERIFY(warteAuf(QStringLiteral("strip_profil_ist:")));
+        client.sendTextMessage(QStringLiteral("strip_an:0;"));
+        QTRY_COMPARE(schalten.size(), 2);
+        QCOMPARE(schalten.at(1).at(0).toBool(), false);
+        client.sendTextMessage(QStringLiteral("strip_an:ja;"));
+        QTest::qWait(300);
+        QCOMPARE(schalten.size(), 2);
         client.sendTextMessage(QStringLiteral("tx_bw:40,4000;"));
         QTRY_COMPARE(model.transmitModel().filterHigh(), 4000);
         QCOMPARE(model.transmitModel().filterLow(), 40);

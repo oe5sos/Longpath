@@ -9573,6 +9573,13 @@ void MainWindow::populateDefaultMeter()
     if (m_tciServer) {
         connect(m_tciServer, &TciServer::stripProfilGewuenscht, this,
                 [this](const QString& name) { if (m_txApplet) { m_txApplet->waehleStripProfilVonAussen(name); } });
+        // Kanalzug ein/aus aus der App (2026-12-14): derselbe Weg wie der
+        // Schalter „Strip" im TX-Feld, damit Mithoerer und der je Mikrofon
+        // gemerkte Stand mitgehen.
+        connect(m_tciServer, &TciServer::stripSchaltenGewuenscht, this, [this](bool on) {
+            ensureChannelStrip();
+            if (m_stripWindow) { m_stripWindow->setStripOn(on); }
+        });
         // WSPR DEEP/REPORT aus der App (2026-12-14) wie ein Klick im Applet.
         connect(m_tciServer, &TciServer::wsprSchalterGewuenscht, this,
                 [this](const QString& name, bool an) { if (m_wsprDecoderApplet) { m_wsprDecoderApplet->setzeSchalter(name, an); } });

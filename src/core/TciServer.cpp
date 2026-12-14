@@ -5463,6 +5463,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
         //                                  vorher), danach strip_profil_ist
         //     tx_bw:<low>,<high>;          Sendebandbreite wie die Knoepfe im
         //                                  TxApplet (BEIDE Grenzen)
+        //     strip_an:<0|1>;              der Schalter „Strip" im TX-Feld
+        //                                  (ueber das Kanalzug-Fenster),
+        //                                  danach strip_profil_ist
         //
         // Namen prozentkodiert: ein Profilname darf Komma und Semikolon
         // enthalten. Betreiber 2026-12-14: Profile und Bandbreite „unter TX
@@ -5494,6 +5497,15 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 if (!session->authenticated) { return; }
                 const QString name = QUrl::fromPercentEncoding(t.mid(20).toLatin1());
                 if (!name.isEmpty()) { emit stripProfilGewuenscht(name); }
+                stripStand();
+                return;
+            }
+            if (t.startsWith(QStringLiteral("strip_an:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString w = t.mid(9).trimmed();
+                if (w == QLatin1String("0") || w == QLatin1String("1")) {
+                    emit stripSchaltenGewuenscht(w == QLatin1String("1"));
+                }
                 stripStand();
                 return;
             }
