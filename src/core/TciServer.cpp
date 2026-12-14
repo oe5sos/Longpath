@@ -2350,6 +2350,12 @@ void TciServer::onClientDisconnected()
     qCInfo(lcTci) << "TciServer: client disconnected from" << it.value()->peer;
     emit clientDisconnected(ws);
 
+    // Ein halber ADIF-Import oder SOTA-Abgleich dieser Sitzung verfaellt mit
+    // ihr (2026-12-14) -- sonst blockiert er nach einem WLAN-Abriss zehn
+    // Minuten lang, und der rohe Zeiger koennte auf eine neue Sitzung passen.
+    if (m_logImport.von == it.value().get()) { m_logImport = LogImport{}; }
+    if (m_logSota.von == it.value().get()) { m_logSota = LogSota{}; }
+
     // Who keyed the radio (2026-09-17): a client that keyed the radio and
     // then vanished — WSJT-X crashed mid-over, a remote client lost its
     // link — must not leave the transmitter keyed until the operator
@@ -3753,7 +3759,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 || kopf == QStringLiteral("log_import_ab")) {
                 const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
                 const QStringList a = t.mid(kopf.size() + 1).split(QLatin1Char(','));
-                const QString id = a.value(0).trimmed().left(40);
+                QString id = a.value(0).trimmed().left(40);
+                // Nur Buchstaben, Ziffern, _ und -: die Kennung geht mit .arg()
+                // zurueck, und ein %2 darin waere ein Platzhalter.
+                id.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")));
                 const auto fehler = [&](const QString& g) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
                         QStringLiteral("log_import_err:%1,%2;").arg(pk(id), pk(g)));
@@ -3765,7 +3774,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 if (!m_logImport.id.isEmpty() && jetzt - m_logImport.seit > 10 * 60 * 1000) { m_logImport = LogImport{}; }
 
                 if (kopf == QStringLiteral("log_import_ab")) {
-                    if (m_logImport.id == id) { m_logImport = LogImport{}; }
+                    if (m_logImport.id == id && m_logImport.von == session.get()) { m_logImport = LogImport{}; }
                     return;
                 }
                 const QString pfad = LogbookDatei::pfad();
@@ -3787,6 +3796,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         return;
                     }
                     m_logImport.b64 += a.value(3).trimmed().toLatin1();
+                    m_logImport.seit = jetzt;
                     m_logImport.naechster = teil + 1;
                     if (m_logImport.b64.size() > 32 * 1024 * 1024) {
                         m_logImport = LogImport{};
@@ -3833,6 +3843,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     kopie = pfad + QStringLiteral(".")
                           + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-hhmmss"))
                           + QStringLiteral(".bak");
+                    for (int n = 2; QFile::exists(kopie) && n < 100; ++n) {
+                        kopie = pfad + QStringLiteral(".")
+                              + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-hhmmss"))
+                              + QStringLiteral("-%1.bak").arg(n);
+                    }
                     if (!QFile::copy(pfad, kopie)) {
                         // Ohne Kopie wird nicht geschrieben -- am Mac fragt das
                         // Fenster an dieser Stelle; vom Telefon aus gibt es kein
@@ -3876,7 +3891,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             if (kopf == QStringLiteral("log_sota") || kopf == QStringLiteral("log_sota_ok")) {
                 const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
                 const QStringList a = t.mid(kopf.size() + 1).split(QLatin1Char(','));
-                const QString id = a.value(0).trimmed().left(40);
+                QString id = a.value(0).trimmed().left(40);
+                // Nur Buchstaben, Ziffern, _ und -: die Kennung geht mit .arg()
+                // zurueck, und ein %2 darin waere ein Platzhalter.
+                id.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")));
                 const auto fehler = [&](const QString& g) {
                     session->sendQueue.push(TciSendQueue::Priority::Control,
                         QStringLiteral("log_sota_err:%1,%2;").arg(pk(id), pk(g)));
@@ -3893,6 +3911,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     const int teil = a.value(1).toInt(), teile = a.value(2).toInt();
                     if (teile <= 0 || teil < 0 || teil >= teile) { fehler(QStringLiteral("bad part")); return; }
                     if (teil == 0) {
+                        if (!m_logSota.id.isEmpty() && m_logSota.von != session.get()) {
+                            fehler(QStringLiteral("another SOTA check is running"));
+                            return;
+                        }
                         m_logSota = LogSota{};
                         m_logSota.id = id; m_logSota.von = session.get(); m_logSota.teile = teile; m_logSota.seit = jetzt;
                     }
@@ -3903,6 +3925,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         return;
                     }
                     m_logSota.b64 += a.value(3).trimmed().toLatin1();
+                    m_logSota.seit = jetzt;
                     m_logSota.naechster = teil + 1;
                     if (m_logSota.b64.size() > 8 * 1024 * 1024) { m_logSota = LogSota{}; fehler(QStringLiteral("file too large")); return; }
                     if (m_logSota.naechster < teile) { return; }
@@ -3980,6 +4003,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 if (QFile::exists(pfad)) {
                     ziel = pfad + QStringLiteral(".before-sota-")
                          + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+                    for (int n = 2; QFile::exists(ziel) && n < 100; ++n) {
+                        ziel = pfad + QStringLiteral(".before-sota-")
+                             + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss"))
+                             + QStringLiteral("-%1").arg(n);
+                    }
                     if (!QFile::copy(pfad, ziel)) {
                         fehler(QStringLiteral("couldn't back up the log, nothing changed"));
                         return;

@@ -16,6 +16,7 @@
 // lesen koennen, was wir selbst schreiben.
 
 #include <QtTest>
+#include <QTimeZone>
 #include <QAction>
 #include <QAbstractItemModel>
 #include <QDir>
@@ -134,6 +135,41 @@ private slots:
     ///
     /// Eine Einlesefunktion, die drei leere Verbindungen anlegt, besteht
     /// jeden Zaehltest und ist trotzdem wertlos.
+    /// Waehrend die Rueckfrage offen steht, kommt von aussen ein Kontakt ins
+    /// Log (Telefon, WSJT-X) und das Fenster liest neu. Das „Ja" darf ihn
+    /// nicht mit dem Stand von vor der Frage ueberschreiben (2026-12-14).
+    void aContactArrivingDuringTheQuestionSurvives()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QDir dir(tmp.path());
+        const QString logPath = dir.filePath(QStringLiteral("mein-log.adi"));
+        const QString adif = writeTemp(dir, QStringLiteral("fremd.adi"), foreignExport());
+
+        LogbookWindow w(logPath);
+        w.reload();
+        w.setOperatorHooks([&](const QString&) {
+                               LogEntry e;
+                               e.call = QStringLiteral("OE1MITTE");
+                               e.band = QStringLiteral("20m");
+                               e.mode = QStringLiteral("SSB");
+                               e.timeOn = QDateTime(QDate(2026, 12, 14), QTime(20, 0), QTimeZone::UTC);
+                               QVector<LogEntry> l = AdifLog::read(logPath);
+                               l << e;
+                               if (!AdifLog::write(logPath, l)) { return false; }
+                               w.reload();   // wie logbuchVonAussenGeaendert
+                               return true;
+                           },
+                           [](const QString&) {});
+        w.importAdifFile(adif);
+
+        const QVector<LogEntry> onDisk = AdifLog::read(logPath);
+        QCOMPARE(onDisk.size(), 4);
+        bool mitte = false;
+        for (const LogEntry& e : onDisk) { if (e.call == QStringLiteral("OE1MITTE")) { mitte = true; } }
+        QVERIFY2(mitte, "Der Kontakt von aussen wurde vom Import ueberschrieben");
+    }
+
     void theFieldsSurviveTheTrip()
     {
         QTemporaryDir tmp;
