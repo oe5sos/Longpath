@@ -114,6 +114,11 @@ public:
     static QString scpPfad();
 
 signals:
+    /// Was das Feld gerade zeigt, fuer die App (2026-12-14): eine Zeile
+    /// der Mitschrift samt Uhrzeit und Sicherheit, wie appendLine sie
+    /// schreibt (mit Zeilenende), und die Statuszeile darueber.
+    void textGezeigt(const QString& zeile);
+    void statusGezeigt(const QString& status);
     /// Der Betreiber will die Erkennung an- oder abschalten. Das
     /// Applet schaltet NICHT selbst — MainWindow kennt den Abgriff und
     /// die Scheibe, dieses Feld kennt nur Buchstaben.

@@ -4987,10 +4987,11 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 session->dekoderAbo = an;
                 if (neu) {
                     // psk/aprs/sstv seit 2026-12-13 (aprs und sstv haben nur
-                    // eine Statuszeile, ihr Inhalt folgt als aprs_rahmen:/sstv_bild:).
+                    // eine Statuszeile, ihr Inhalt folgt als aprs_rahmen:/sstv_bild:),
+                    // asr (die Mitschrift des Transcript-Panels) seit 2026-12-14.
                     for (const QString& art : {QStringLiteral("cw"), QStringLiteral("rtty"),
                                                QStringLiteral("psk"), QStringLiteral("aprs"),
-                                               QStringLiteral("sstv")}) {
+                                               QStringLiteral("sstv"), QStringLiteral("asr")}) {
                         if (art == QStringLiteral("cw") || art == QStringLiteral("rtty")
                             || m_dekoderVorrat.contains(art)) {
                             session->sendQueue.push(TciSendQueue::Priority::Control,

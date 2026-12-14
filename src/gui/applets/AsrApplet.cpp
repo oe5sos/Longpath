@@ -376,9 +376,11 @@ void AsrApplet::appendLine(const QString& text, float confidence)
     // Uhrzeit davor: eine Mitschrift ohne Zeitbezug laesst sich nicht
     // mit dem Logbuch zusammenbringen.
     const QString stamp = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
-    m_text->appendPlainText(QStringLiteral("%1  %2   (%3)")
-                                .arg(stamp, text.trimmed())
-                                .arg(confidence, 0, 'f', 2));
+    const QString zeile = QStringLiteral("%1  %2   (%3)")
+                              .arg(stamp, text.trimmed())
+                              .arg(confidence, 0, 'f', 2);
+    m_text->appendPlainText(zeile);
+    emit textGezeigt(zeile + QLatin1Char('\n'));
     m_text->verticalScrollBar()->setValue(
         m_text->verticalScrollBar()->maximum());
 
@@ -389,6 +391,7 @@ void AsrApplet::setStatus(const QString& s, const QString& colour)
 {
     if (!m_status) { return; }
     m_status->setText(s);
+    emit statusGezeigt(s);
     m_status->setStyleSheet(
         // background: transparent — gedockt bekam das Label sonst einen
         // Grund in der alten Fensterfarbe (Sandbox-Bild 2026-09-18).

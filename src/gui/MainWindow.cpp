@@ -9547,6 +9547,16 @@ void MainWindow::populateDefaultMeter()
     // Genau darum ist die Rueckmeldung im Applet so ausfuehrlich.
     m_asrApplet = new AsrApplet(m_radioModel, nullptr);
     panel->addApplet(m_asrApplet);
+#ifdef HAVE_WEBSOCKETS
+    // Die Mitschrift auch in der App (2026-12-14), ueber denselben Weg wie
+    // CW/RTTY/PSK: dekoder_text:asr,... und dekoder_status:asr,... Nur lesen.
+    if (m_tciServer) {
+        connect(m_asrApplet, &AsrApplet::textGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderText(QStringLiteral("asr"), t); });
+        connect(m_asrApplet, &AsrApplet::statusGezeigt, m_tciServer,
+                [this](const QString& t) { m_tciServer->meldeDekoderStatus(QStringLiteral("asr"), t); });
+    }
+#endif
     m_catRigApplet = new CatRigApplet(m_radioModel, nullptr);
     panel->addApplet(m_catRigApplet);
     // ── QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0) ────────────

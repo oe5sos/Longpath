@@ -1365,6 +1365,28 @@ private slots:
         QVERIFY(!z.at(0).contains(QStringLiteral("SunSDR"), Qt::CaseInsensitive));
     }
 
+    // asr (2026-12-14): die Mitschrift des Transcript-Panels als Dekoderart --
+    // Vorrat und Status beim Abo, danach laufend.
+    void mitschriftWieDasTranscriptPanel()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        server.meldeDekoderText(QStringLiteral("asr"), QStringLiteral("06:10:00  CQ de OE5SOS   (0.91)\n"));
+        server.meldeDekoderStatus(QStringLiteral("asr"), QStringLiteral("Listening"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_status:asr,")));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_vorrat:asr,")).value(0),
+                 QStringLiteral("dekoder_vorrat:asr,06%3A10%3A00%20%20CQ%20de%20OE5SOS%20%20%20%280.91%29%0A;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:asr,")).value(0),
+                 QStringLiteral("dekoder_status:asr,Listening;"));
+        m_antworten.clear();
+        server.meldeDekoderText(QStringLiteral("asr"), QStringLiteral("73"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_text:asr,73;")));
+    }
+
     void stationOhneAnmeldungSchweigt()
     {
         RadioModel model;
