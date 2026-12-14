@@ -400,6 +400,9 @@ public:
 signals:
     // asr:<0|1>; aus der App (2026-12-14): den Mitschreiben-Knopf druecken.
     void asrSchaltenGewuenscht(bool an);
+    /// Kanalzug-Profil aus der App waehlen (2026-12-14, `strip_profil_waehle:`).
+    /// MainWindow fuehrt es aus wie das Profilmenue im TxApplet.
+    void stripProfilGewuenscht(const QString& name);
     // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
     // MainWindow laesst das Rotor/Log-Panel und ein offenes Logbuch neu
     // lesen, sonst ueberschriebe das Fenster die Aenderung beim naechsten

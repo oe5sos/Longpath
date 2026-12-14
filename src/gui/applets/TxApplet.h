@@ -407,6 +407,11 @@ private:
     void zeigeAktivesProfil();
     void fuelleProfilMenue(QMenu& menue);
     void waehleStripProfil(const QString& name);
+public:
+    /// Kanalzug-Profil von aussen (App, 2026-12-14): wie ein Klick im
+    /// Profilmenue; ein mitgeliefertes Profil wird vorher angelegt.
+    void waehleStripProfilVonAussen(const QString& name);
+private:
     void meldeFehlendePlugins(const QStringList& kennungen);
 public:
     // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.

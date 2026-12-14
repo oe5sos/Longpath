@@ -9564,6 +9564,13 @@ void MainWindow::populateDefaultMeter()
         m_tciServer->meldeAsrSchalter(m_asrApplet->schalterAn());
     }
 #endif
+#ifdef HAVE_WEBSOCKETS
+    // Kanalzug-Profil aus der App (2026-12-14) wie das Profilmenue im TX-Panel.
+    if (m_tciServer) {
+        connect(m_tciServer, &TciServer::stripProfilGewuenscht, this,
+                [this](const QString& name) { if (m_txApplet) { m_txApplet->waehleStripProfilVonAussen(name); } });
+    }
+#endif
     m_catRigApplet = new CatRigApplet(m_radioModel, nullptr);
     panel->addApplet(m_catRigApplet);
     // ── QRZ-Panel (2026-12-04, aus NereusSDR v2026.12.0) ────────────

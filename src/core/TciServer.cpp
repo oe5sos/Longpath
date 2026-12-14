@@ -83,6 +83,8 @@
 #include "core/safety/SwrProtectionController.h"
 #include "core/StepAttenuatorController.h"
 #include "core/BoardCapabilities.h"
+#include "core/strip/StripChain.h"
+#include "core/strip/StripSettings.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
 #include "MoxController.h"         // Phase 3J-1 closeout (review P2): MOX broadcast wireup.
 #include "TxSliceArbiter.h"        // Codex review round 6: tx_frequency follows the TX-bound slice.
@@ -5316,6 +5318,64 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
                              TciFeld::sicher(breite), schalter));
+                return;
+            }
+        }
+
+        // ── Kanalzug-Profil und TX-Bandbreite aus der App (2026-12-14) ──────
+        //
+        //     strip_profil:;               -> strip_profil_ist:<an 0|1>,<aktiv>,
+        //                                     <eigene a|b|c>,<mitgelieferte, noch
+        //                                     nicht angelegt a|b>;
+        //     strip_profil_waehle:<name>;  wie das Profilmenue im TxApplet
+        //                                  (Sicherung „Zuletzt bearbeitet"
+        //                                  vorher), danach strip_profil_ist
+        //     tx_bw:<low>,<high>;          Sendebandbreite wie die Knoepfe im
+        //                                  TxApplet (BEIDE Grenzen)
+        //
+        // Namen prozentkodiert: ein Profilname darf Komma und Semikolon
+        // enthalten. Betreiber 2026-12-14: Profile und Bandbreite „unter TX
+        // zum Auswaehlen" -- die App bekommt dieselben Knoepfe.
+        {
+            const QString t = trimmed;
+            const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+            const auto stripStand = [&]() {
+                StripChain* c = m_model ? m_model->stripChain() : nullptr;
+                const QStringList eigene = StripSettings::userPresetNames();
+                QStringList e, m;
+                for (const QString& n : eigene) { e << pk(n); }
+                for (const QString& n : StripSettings::shippedProfileNames()) {
+                    if (!eigene.contains(n)) { m << pk(n); }
+                }
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("strip_profil_ist:%1,%2,%3,%4;")
+                        .arg(c && c->isEnabled() ? QStringLiteral("1") : QStringLiteral("0"),
+                             pk(StripSettings::activePresetName()),
+                             e.join(QLatin1Char('|')), m.join(QLatin1Char('|'))));
+            };
+            if (t.compare(QStringLiteral("strip_profil"), Qt::CaseInsensitive) == 0
+                || t.compare(QStringLiteral("strip_profil:"), Qt::CaseInsensitive) == 0) {
+                if (!session->authenticated) { return; }
+                stripStand();
+                return;
+            }
+            if (t.startsWith(QStringLiteral("strip_profil_waehle:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QString name = QUrl::fromPercentEncoding(t.mid(20).toLatin1());
+                if (!name.isEmpty()) { emit stripProfilGewuenscht(name); }
+                stripStand();
+                return;
+            }
+            if (t.startsWith(QStringLiteral("tx_bw:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated || !m_model) { return; }
+                const QStringList f = t.mid(6).split(QLatin1Char(','));
+                bool ok1 = false, ok2 = false;
+                const int lo = f.value(0).toInt(&ok1), hi = f.value(1).toInt(&ok2);
+                if (ok1 && ok2 && lo >= 0 && hi > lo && hi <= 10000) {
+                    TransmitModel& tx = m_model->transmitModel();
+                    tx.setFilterLow(lo);
+                    tx.setFilterHigh(hi);
+                }
                 return;
             }
         }

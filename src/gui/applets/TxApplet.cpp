@@ -1895,6 +1895,17 @@ void TxApplet::meldeFehlendePlugins(const QStringList& kennungen)
     }
 }
 
+void TxApplet::waehleStripProfilVonAussen(const QString& name)
+{
+    if (!StripSettings::userPresetNames().contains(name)) {
+        if (!StripSettings::shippedProfileNames().contains(name)
+            || !StripSettings::installShippedProfile(name)) {
+            return;
+        }
+    }
+    waehleStripProfil(name);
+}
+
 void TxApplet::waehleStripProfil(const QString& name)
 {
     StripChain* c = m_model ? m_model->stripChain() : nullptr;

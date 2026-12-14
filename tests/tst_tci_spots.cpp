@@ -78,7 +78,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -1408,6 +1408,32 @@ private slots:
         client.sendTextMessage(QStringLiteral("asr:0;"));
         QTRY_COMPARE(gewuenscht.size(), 2);
         QCOMPARE(gewuenscht.at(1).at(0).toBool(), false);
+    }
+
+    // Kanalzug-Profil und TX-Bandbreite aus der App (2026-12-14).
+    void stripProfilUndTxBandbreite()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_profil:;"));
+        QVERIFY(warteAuf(QStringLiteral("strip_profil_ist:")));
+        // Name mit Komma und Leerzeichen kommt prozentkodiert an.
+        QSignalSpy gewuenscht(&server, &TciServer::stripProfilGewuenscht);
+        client.sendTextMessage(QStringLiteral("strip_profil_waehle:Mein%2C%20Profil;"));
+        QTRY_COMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toString(), QStringLiteral("Mein, Profil"));
+        client.sendTextMessage(QStringLiteral("tx_bw:40,4000;"));
+        QTRY_COMPARE(model.transmitModel().filterHigh(), 4000);
+        QCOMPARE(model.transmitModel().filterLow(), 40);
+        // Unsinn wird verworfen.
+        client.sendTextMessage(QStringLiteral("tx_bw:3000,100;"));
+        client.sendTextMessage(QStringLiteral("tx_bw:100,99999;"));
+        QTest::qWait(300);
+        QCOMPARE(model.transmitModel().filterLow(), 40);
+        QCOMPARE(model.transmitModel().filterHigh(), 4000);
     }
 
     void stationOhneAnmeldungSchweigt()
