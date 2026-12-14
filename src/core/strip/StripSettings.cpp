@@ -579,6 +579,18 @@ QStringList userPresetNames()
         .value(QString::fromLatin1(kUserIndexKey)).toStringList();
 }
 
+QString activePresetName()
+{
+    return AppSettings::instance()
+        .value(QStringLiteral("ChannelStrip/ActivePreset")).toString();
+}
+
+void setActivePresetName(const QString& name)
+{
+    AppSettings::instance().setValue(
+        QStringLiteral("ChannelStrip/ActivePreset"), name);
+}
+
 bool saveUserPreset(const QString& rawName, const StripChain& chain)
 {
     const QString name = rawName.trimmed();

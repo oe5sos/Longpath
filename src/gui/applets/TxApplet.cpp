@@ -175,6 +175,9 @@
 #include "core/MoxController.h"
 #include "core/PureSignal.h"
 #include "core/RadioStatus.h"
+#include "core/strip/StripChain.h"
+#include "core/strip/StripSettings.h"
+#include "gui/applets/StripWindow.h"
 #include "core/TwoToneController.h"
 #include "core/TxChannel.h"
 #include "models/RadioModel.h"
@@ -228,18 +231,19 @@ TxApplet::TxApplet(RadioModel* model, QWidget* parent)
 // das ist dort die breiteste Stufe ueberhaupt. 8k gibt es nirgends
 // zum Abschreiben; der Feinblatt-Spinner laesst bis 10000 zu, und
 // 40..8000 ist die naheliegende Fortsetzung der Reihe.
-const TxApplet::TxBandbreite TxApplet::kTxBandbreiten[6] = {
+const TxApplet::TxBandbreite TxApplet::kTxBandbreiten[TxApplet::kTxStufen] = {
     { "2.8k", 100, 2900 },
     { "3.0k", 100, 3100 },
     { "3.3k", 100, 3400 },
     { "3.6k",  50, 3650 },
+    { "4.0k",  40, 4000 },
     { "5.0k",  40, 5000 },
     { "8.0k",  40, 8000 },
 };
 
 int TxApplet::stufeFuer(int lowHz, int highHz)
 {
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < kTxStufen; ++i) {
         if (kTxBandbreiten[i].lowHz == lowHz
             && kTxBandbreiten[i].highHz == highHz) {
             return i;
@@ -255,10 +259,10 @@ int TxApplet::stufeFuer(int lowHz, int highHz)
 int TxApplet::naechsteStufe(int lowHz, int highHz)
 {
     const int genau = stufeFuer(lowHz, highHz);
-    if (genau >= 0) { return (genau + 1) % 6; }
+    if (genau >= 0) { return (genau + 1) % kTxStufen; }
 
     const int breite = highHz - lowHz;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < kTxStufen; ++i) {
         if (kTxBandbreiten[i].highHz - kTxBandbreiten[i].lowHz > breite) {
             return i;
         }
@@ -268,7 +272,7 @@ int TxApplet::naechsteStufe(int lowHz, int highHz)
 
 void TxApplet::setzeBandbreite(int index)
 {
-    if (!m_model || index < 0 || index >= 6) { return; }
+    if (!m_model || index < 0 || index >= kTxStufen) { return; }
     TransmitModel& tx = m_model->transmitModel();
     // BEIDE Grenzen setzen: nur die obere zu aendern liesse den
     // Hochpass der vorigen Stufe stehen, und 40 Hz unten klingen
@@ -284,7 +288,7 @@ void TxApplet::zeigeBandbreitenMenue(const QPoint& pos)
     const int jetzt = stufeFuer(tx.filterLow(), tx.filterHigh());
 
     QMenu menue(this);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < kTxStufen; ++i) {
         QAction* a = menue.addAction(QStringLiteral("%1   %2–%3 Hz")
             .arg(QLatin1String(kTxBandbreiten[i].name))
             .arg(kTxBandbreiten[i].lowHz)
@@ -630,6 +634,53 @@ void TxApplet::buildUI()
         reihe->addWidget(m_moreBtn);
 
         vbox->addLayout(reihe);
+    }
+
+    // ── Kanalzug-Profil und Bandbreite zum Antippen ─────────────────────
+    //
+    // Betreiber, 2026-12-14: die Profile unter TX zum Auswaehlen, und
+    // die Bandbreite schnell aendern - "das geht dort ein bisschen unter".
+    {
+        m_stripProfileBtn = new QPushButton(this);
+        m_stripProfileBtn->setObjectName(QStringLiteral("TxAppletStripProfileBtn"));
+        m_stripProfileBtn->setFixedHeight(22);
+        m_stripProfileBtn->setStyleSheet(Style::buttonBaseStyle());
+        m_stripProfileBtn->setAccessibleName(QStringLiteral("Channel strip profile"));
+        m_stripProfileBtn->setToolTip(tr("Channel strip profile (your voice "
+                                         "setting). Click to choose."));
+        m_stripProfileBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        connect(m_stripProfileBtn, &QPushButton::clicked, this, [this]() {
+            QMenu menue(this);
+            fuelleProfilMenue(menue);
+            menue.exec(m_stripProfileBtn->mapToGlobal(
+                QPoint(0, m_stripProfileBtn->height())));
+        });
+        vbox->addWidget(m_stripProfileBtn);
+
+        auto* breiten = new QHBoxLayout;
+        breiten->setSpacing(2);
+        for (int i = 0; i < kTxStufen; ++i) {
+            QString kurz = QLatin1String(kTxBandbreiten[i].name);
+            kurz.chop(1);   // "4.0k" -> "4.0", sonst passt die Reihe nicht
+            QPushButton* b = schalter(kurz);
+            b->setObjectName(QStringLiteral("TxAppletBandwidthBtn%1").arg(i));
+            b->setMinimumWidth(0);
+            b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            b->setStyleSheet(b->styleSheet()
+                + QStringLiteral("QPushButton { padding: 1px 0px; }"));
+            b->setAccessibleName(QStringLiteral("TX bandwidth %1 kHz").arg(kurz));
+            b->setToolTip(tr("Transmit bandwidth %1 to %2 Hz.")
+                              .arg(kTxBandbreiten[i].lowHz)
+                              .arg(kTxBandbreiten[i].highHz));
+            connect(b, &QPushButton::clicked, this, [this, i]() {
+                setzeBandbreite(i);
+                markiereBandbreite();   // auch wenn sich nichts aenderte
+            });
+            m_bandwidthBtns[i] = b;
+            breiten->addWidget(b, 1);
+        }
+        vbox->addLayout(breiten);
+        zeigeAktivesProfil();
     }
 
     // ── Band 3: die Fusszeile ───────────────────────────────────────────────
@@ -1715,8 +1766,65 @@ void TxApplet::rebindActiveSlice()
 
 // Status label refresh helper (shared by TransmitModel::filterChanged and
 // the active slice's dspModeChanged via rebindActiveSlice()).
+void TxApplet::markiereBandbreite()
+{
+    if (!m_model) { return; }
+    const TransmitModel& tx = m_model->transmitModel();
+    const int jetzt = stufeFuer(tx.filterLow(), tx.filterHigh());
+    for (int i = 0; i < kTxStufen; ++i) {
+        if (m_bandwidthBtns[i]) { m_bandwidthBtns[i]->setChecked(i == jetzt); }
+    }
+}
+
+void TxApplet::zeigeAktivesProfil()
+{
+    if (!m_stripProfileBtn) { return; }
+    const QString name = StripSettings::activePresetName();
+    m_stripProfileBtn->setText(tr("Profile: %1  \u25be")
+        .arg(name.isEmpty() ? tr("choose") : name));
+}
+
+void TxApplet::fuelleProfilMenue(QMenu& menue)
+{
+    StripChain* c = m_model ? m_model->stripChain() : nullptr;
+    if (!c) { return; }
+    if (!c->isEnabled()) {
+        QAction* hinweis = menue.addAction(
+            tr("Channel strip is off - switch it on in its window"));
+        hinweis->setEnabled(false);
+        menue.addSeparator();
+    }
+    const QString aktiv = StripSettings::activePresetName();
+    const QStringList namen = StripSettings::userPresetNames();
+    for (const QString& n : namen) {
+        QAction* a = menue.addAction(n);
+        a->setCheckable(true);
+        a->setChecked(n == aktiv);
+        connect(a, &QAction::triggered, this,
+                [this, n]() { waehleStripProfil(n); });
+    }
+    if (namen.isEmpty()) {
+        menue.addAction(tr("No saved profiles yet"))->setEnabled(false);
+    }
+}
+
+void TxApplet::waehleStripProfil(const QString& name)
+{
+    StripChain* c = m_model ? m_model->stripChain() : nullptr;
+    if (!c) { return; }
+    // Wie im Kanalzug-Fenster: der bisherige Stand wandert vorher unter
+    // einen festen Namen, damit kein Klick etwas unwiederbringlich nimmt.
+    const QString sicherung = StripWindow::kLetzterStand();
+    if (name != sicherung) { StripSettings::saveUserPreset(sicherung, *c); }
+    if (!StripSettings::applyUserPreset(name, *c)) { return; }
+    StripSettings::save(*c);
+    StripSettings::setActivePresetName(name);
+    zeigeAktivesProfil();
+}
+
 void TxApplet::refreshTxFilterStatusLabel()
 {
+    markiereBandbreite();
     if (!m_txFilterStatusBtn || !m_model) { return; }
     SliceModel* slice = m_model->activeSlice();
     const DSPMode mode = slice ? slice->dspMode() : DSPMode::USB;
