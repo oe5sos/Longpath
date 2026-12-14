@@ -1310,6 +1310,7 @@ private:
     class BakenFenster* bakenFensterHolen();
     void bakenAnDieApp();
     void openChannelStrip();
+    void ensureChannelStrip();   // bauen, ohne zu zeigen
     class RotorLogbookPanel* ensureRotorPanel();
 
     /// Rotor/Log anzeigen, gleich in welcher der drei Formen (Dock,

@@ -103,6 +103,27 @@ private slots:
         QVERIFY(!StripSettings::presetBandwidth(n, low, high));
     }
 
+    // „Strip" im TX-Feld schaltet die Kette und zeigt ihren Stand.
+    void stripSchalterSchaltetDieKette()
+    {
+        RadioModel model;
+        TxApplet applet(&model);
+        auto* b = applet.findChild<QPushButton*>(
+            QStringLiteral("TxAppletStripSwitchBtn"));
+        QVERIFY(b);
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        QVERIFY(!b->isChecked());
+        b->click();
+        QVERIFY(c->isEnabled());
+        QVERIFY(b->isChecked());
+        b->click();
+        QVERIFY(!c->isEnabled());
+        c->setEnabled(true);
+        applet.zeigeKanalzug();
+        QVERIFY(b->isChecked());
+    }
+
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
     void bild()
     {

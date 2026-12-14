@@ -116,6 +116,11 @@ protected:
     void changeEvent(QEvent* ev) override;
     // Die jetzige TX-Bandbreite zum Profil schreiben.
     void merkeBandbreite(const QString& name);
+public:
+    // Der Hauptschalter, von aussen bedient (TX-Feld).
+    void setStripOn(bool on);
+signals:
+    void stripSwitched(bool on);
 
 public:
 
