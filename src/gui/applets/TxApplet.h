@@ -412,7 +412,6 @@ public:
     /// Profilmenue; ein mitgeliefertes Profil wird vorher angelegt.
     void waehleStripProfilVonAussen(const QString& name);
 private:
-    void meldeFehlendePlugins(const QStringList& kennungen);
     void schalteKanalzug(bool an);
 signals:
     void kanalzugGewuenscht(bool an);
@@ -421,6 +420,8 @@ public:
     void zeigeKanalzug();
     // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
     static QString pluginHinweis(const QStringList& kennungen);
+    static void meldeFehlendePlugins(const QStringList& kennungen,
+                                     QWidget* eltern);
     static QStringList pluginSeiten(const QStringList& kennungen);
 private:
     QPushButton* m_stripProfileBtn{nullptr};

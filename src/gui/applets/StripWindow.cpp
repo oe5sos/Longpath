@@ -33,6 +33,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include "core/strip/StripSettings.h"
+#include "gui/applets/TxApplet.h"
 #include "core/strip/BandLimit.h"
 #include "core/strip/StripLiveMonitor.h"
 #include "core/strip/AudioPlugin.h"
@@ -2738,6 +2739,20 @@ void StripWindow::rebuildPresetBox(const QString& select)
                                      Qt::UserRole + 1);
         }
     }
+    // Die mitgelieferten, die noch keine eigenen sind. Ohne sie fehlten
+    // sie hier und standen nur im Menue des TX-Feldes (2026-12-14).
+    bool getrennt = false;
+    for (const QString& n : StripSettings::shippedProfileNames()) {
+        if (mine.contains(n)) { continue; }
+        if (!getrennt) {
+            m_presetBox->insertSeparator(m_presetBox->count());
+            getrennt = true;
+        }
+        m_presetBox->addItem(
+            Sprache::T(QStringLiteral("%1 (included)")).arg(n), n);
+        m_presetBox->setItemData(m_presetBox->count() - 1, false,
+                                 Qt::UserRole + 1);
+    }
     if (!select.isEmpty()) {
         const int i = m_presetBox->findData(select);
         if (i >= 0) { m_presetBox->setCurrentIndex(i); }
@@ -2882,6 +2897,11 @@ void StripWindow::applyPreset(const QString& name)
         merkeBandbreite(kLetzterStand());
     }
 
+    const bool mitgeliefert =
+        !StripSettings::userPresetNames().contains(name)
+        && StripSettings::shippedProfileNames().contains(name)
+        && StripSettings::installShippedProfile(name);
+
     // A user preset of the same name wins: it is the one the operator
     // made, and shadowing a built-in with your own version of it is a
     // reasonable thing to want.
@@ -2933,6 +2953,11 @@ void StripWindow::applyPreset(const QString& name)
                                             "stored as \"%1\"."))
                       .arg(kLetzterStand()));
         }
+    }
+    if (mitgeliefert) { rebuildPresetBox(name); }
+    const QStringList fehlen = StripSettings::missingPlugins(name, *c);
+    if (!fehlen.isEmpty() && isVisible()) {
+        TxApplet::meldeFehlendePlugins(fehlen, this);
     }
 }
 
