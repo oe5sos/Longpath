@@ -160,6 +160,7 @@
 // 15.  SWR protection LED — QLabel indicator (NYI — 3M-3)
 
 #include "TxApplet.h"
+#include "gui/ScopedChildWidget.h"
 #include "gui/styles/ThemeQss.h"
 #include "TxEqDialog.h"
 #include "TxCfcDialog.h"
@@ -1934,8 +1935,12 @@ QStringList TxApplet::pluginSeiten(const QStringList& kennungen)
 void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
                                     QWidget* eltern)
 {
-    QMessageBox box(QMessageBox::Information, tr("Plugins needed"),
-                    pluginHinweis(kennungen), QMessageBox::Close, eltern);
+    // Durch den Halter: stirbt das Elternteil waehrend exec(), raeumt Qt
+    // den Dialog ab, und ein Stapelobjekt wuerde ein zweites Mal frei.
+    ScopedChildWidget<QMessageBox> halter(
+        QMessageBox::Information, tr("Plugins needed"),
+        pluginHinweis(kennungen), QMessageBox::Close, eltern);
+    QMessageBox& box = *halter.get();
     QList<QPair<QAbstractButton*, QString>> knoepfe;
     for (const QString& s : pluginSeiten(kennungen)) {
         const QString wer = s.contains(QLatin1String("patreon"))
@@ -1945,6 +1950,7 @@ void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
                                       QMessageBox::ActionRole), s});
     }
     box.exec();
+    if (!halter) { return; }
     for (const auto& k : knoepfe) {
         if (box.clickedButton() == k.first) {
             QDesktopServices::openUrl(QUrl(k.second));
