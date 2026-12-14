@@ -774,6 +774,17 @@ private:
     QStringList m_sstvBilder;
     QStringList m_ft8Plaetze;
     int         m_zeroBeatTrx{0};      // zero_beat: der zuletzt gefragte Empfaenger
+    // log_import (2026-12-14): eine ADIF-Datei aus der App, in Stuecken.
+    // Immer nur ein Import zugleich; was laenger als 10 min liegt, verfaellt.
+    struct LogImport {
+        QString     id;
+        const void* von{nullptr};
+        int         teile{0};
+        int         naechster{0};
+        QByteArray  b64;
+        QByteArray  adif;      // fertig zusammengesetzt, wartet auf log_import_ok
+        qint64      seit{0};
+    } m_logImport;
     qint64      m_letztesBuendel{0};   // support_bundle: hoechstens je 30 s   // die Zeilen des letzten Standes   // juengste sstv_bild:-Zeilen, aelteste vorne
     void dekoderAnAbonnenten(const QString& zeile);
     QStringList m_ft8Funde;   // juengste FT8-Funde, aelteste vorne

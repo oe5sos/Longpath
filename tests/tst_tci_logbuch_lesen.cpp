@@ -47,6 +47,9 @@
 
 #include "core/AppSettings.h"
 #include "core/LogbookDatei.h"
+#include <QUrl>
+#include <QDir>
+#include <QFileInfo>
 #include "core/LogbuchBilder.h"
 #include <QTimeZone>
 #include "core/AdifLog.h"
@@ -723,6 +726,78 @@ private slots:
     /// folgenden Felder (aus dem Rufzeichen wird das Band), ein Semikolon
     /// beendet die Zeile. Gefunden am 2026-10-07 beim Nachlesen der eigenen
     /// Antworten; gesichert in TciFeld::sicher.
+    /// ADIF-Import aus der App: erst Vorschau (nichts geschrieben), dann
+    /// nach log_import_ok zusammenfuehren -- mit datierter Kopie vorher.
+    void adifImportErstVorschauDannSchreiben()
+    {
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        QVERIFY(eintragen(client, {QStringLiteral("OE1AAA"), QStringLiteral("OE2BBB")}));
+        const QString pfad = LogbookDatei::pfad();
+        QVector<Longpath::LogEntry> datei = Longpath::AdifLog::read(pfad);
+        QCOMPARE(datei.size(), 2);
+        // Die Importdatei: beide vorhandenen plus ein neuer Kontakt.
+        Longpath::LogEntry neu = datei.first();
+        neu.call = QStringLiteral("W1XYZ");
+        neu.timeOn = neu.timeOn.addDays(-30);
+        QVector<Longpath::LogEntry> rein = datei;
+        rein << neu;
+        const QString tmp = pfad + QStringLiteral(".probe.adi");
+        QVERIFY(Longpath::AdifLog::write(tmp, rein));
+        QFile f(tmp); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray b64 = f.readAll().toBase64();
+        f.close(); QFile::remove(tmp);
+        for (int k = 1; k <= 3; ++k) { QFile::remove(tmp + QStringLiteral(".bak%1").arg(k)); }
+        const int drittel = b64.size() / 3 + 1;
+        const QByteArray vorher = [&]() { QFile g(pfad); g.open(QIODevice::ReadOnly); return g.readAll(); }();
+        m_antworten.clear();
+        for (int t = 0; t < 3; ++t) {
+            client.sendTextMessage(QStringLiteral("log_import:imp1,%1,3,%2;")
+                                       .arg(t).arg(QString::fromLatin1(b64.mid(t * drittel, drittel))));
+        }
+        QVERIFY(warteAuf(QStringLiteral("log_import_vorschau:")));
+        QCOMPARE(zeilenMit(QStringLiteral("log_import_vorschau:")).first(),
+                 QStringLiteral("log_import_vorschau:imp1,3,1,2,0;"));
+        // Nach der Vorschau ist die Datei unberuehrt.
+        { QFile g(pfad); QVERIFY(g.open(QIODevice::ReadOnly)); QCOMPARE(g.readAll(), vorher); }
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_import_ok:imp1;"));
+        QVERIFY(warteAuf(QStringLiteral("log_import_fertig:")));
+        const QString fertig = zeilenMit(QStringLiteral("log_import_fertig:")).first();
+        QVERIFY2(fertig.startsWith(QStringLiteral("log_import_fertig:imp1,1,2,0,logbook.adi.")), qPrintable(fertig));
+        QCOMPARE(Longpath::AdifLog::read(pfad).size(), 3);
+        // Die datierte Kopie haelt den alten Stand.
+        const QString kopie = QFileInfo(pfad).dir().filePath(
+            QUrl::fromPercentEncoding(fertig.section(QLatin1Char(','), 4).chopped(1).toLatin1()));
+        QVERIFY2(QFile::exists(kopie), qPrintable(kopie));
+        QCOMPARE(Longpath::AdifLog::read(kopie).size(), 2);
+        QFile::remove(kopie);
+        // Ein zweites ok ohne neue Datei tut nichts.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("log_import_ok:imp1;"));
+        QVERIFY(warteAuf(QStringLiteral("log_import_err:imp1,")));
+        QCOMPARE(Longpath::AdifLog::read(pfad).size(), 3);
+    }
+
+    void adifImportGesperrtUndInFalscherReihe()
+    {
+        {
+            TciServer server(nullptr);
+            QWebSocket client;
+            QVERIFY2(aufbauen(server, client, /*loggenFrei=*/false), "Aufbau gescheitert");
+            client.sendTextMessage(QStringLiteral("log_import:x,0,1,PEVPUj4=;"));
+            QVERIFY(warteAuf(QStringLiteral("log_import_err:x,not%20allowed")));
+            QVERIFY(!QFile::exists(LogbookDatei::pfad()) || Longpath::AdifLog::read(LogbookDatei::pfad()).isEmpty());
+        }
+        m_antworten.clear();
+        TciServer server(nullptr);
+        QWebSocket client;
+        QVERIFY2(aufbauen(server, client, /*loggenFrei=*/true), "Aufbau gescheitert");
+        client.sendTextMessage(QStringLiteral("log_import:y,1,2,AAAA;"));
+        QVERIFY(warteAuf(QStringLiteral("log_import_err:y,")));
+    }
+
     void einSemikolonImLogbuchBleibtEinFeld()
     {
         // Der Datensatz geht an `log_qso:` vorbei direkt in die Datei --

@@ -3726,6 +3726,133 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
             }
         }
 
+        // ── ADIF-Datei aus der App einlesen (2026-12-14) ──────────────────
+        //
+        //   log_import:<id>,<teil>,<teile>,<base64>;   Teil 0 .. teile-1, der
+        //       Reihe nach; nach dem letzten:
+        //       -> log_import_vorschau:<id>,<in der datei>,<neu>,<schon da>,<angereichert>;
+        //          GESCHRIEBEN WIRD NOCH NICHTS.
+        //   log_import_ok:<id>;      die App hat die Vorschau bestaetigt:
+        //       datierte Kopie wie LogbookWindow::makeBackup, dann
+        //       zusammenfuehren wie LogbookWindow::importEntries (AdifLog::merge
+        //       gegen den JETZIGEN Stand der Datei), schreiben, neu laden lassen
+        //       -> log_import_fertig:<id>,<neu>,<schon da>,<angereichert>,<kopie%>;
+        //   log_import_ab:<id>;      verwerfen
+        //   Fehler: log_import_err:<id>,<grund%>;
+        //
+        // Dieselbe Sperre wie Lesen/Eintragen (TciAllowRemoteLog). Hoechstens
+        // 32 MB Base64; ein Import zugleich. Dieselbe Rueckfrage wie am Mac,
+        // nur in der App gestellt -- Martins Regel: das Log nie verlieren.
+        {
+            const QString t = trimmed;
+            const QString kopf = t.section(QLatin1Char(':'), 0, 0).trimmed().toLower();
+            if (kopf == QStringLiteral("log_import") || kopf == QStringLiteral("log_import_ok")
+                || kopf == QStringLiteral("log_import_ab")) {
+                const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
+                const QStringList a = t.mid(kopf.size() + 1).split(QLatin1Char(','));
+                const QString id = a.value(0).trimmed().left(40);
+                const auto fehler = [&](const QString& g) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_import_err:%1,%2;").arg(pk(id), pk(g)));
+                };
+                if (!session->authenticated) { return; }
+                if (giltAlsNetz(*session) && !remoteLogAllowed()) { fehler(QStringLiteral("not allowed")); return; }
+                if (id.isEmpty()) { fehler(QStringLiteral("no id")); return; }
+                const qint64 jetzt = QDateTime::currentMSecsSinceEpoch();
+                if (!m_logImport.id.isEmpty() && jetzt - m_logImport.seit > 10 * 60 * 1000) { m_logImport = LogImport{}; }
+
+                if (kopf == QStringLiteral("log_import_ab")) {
+                    if (m_logImport.id == id) { m_logImport = LogImport{}; }
+                    return;
+                }
+                const QString pfad = LogbookDatei::pfad();
+                if (kopf == QStringLiteral("log_import")) {
+                    const int teil = a.value(1).toInt(), teile = a.value(2).toInt();
+                    if (teile <= 0 || teil < 0 || teil >= teile) { fehler(QStringLiteral("bad part")); return; }
+                    if (teil == 0) {
+                        if (!m_logImport.id.isEmpty() && m_logImport.id != id && m_logImport.von != session.get()) {
+                            fehler(QStringLiteral("another import is running"));
+                            return;
+                        }
+                        m_logImport = LogImport{};
+                        m_logImport.id = id; m_logImport.von = session.get(); m_logImport.teile = teile; m_logImport.seit = jetzt;
+                    }
+                    if (m_logImport.id != id || m_logImport.von != session.get() || teil != m_logImport.naechster
+                        || teile != m_logImport.teile) {
+                        m_logImport = LogImport{};
+                        fehler(QStringLiteral("parts out of order"));
+                        return;
+                    }
+                    m_logImport.b64 += a.value(3).trimmed().toLatin1();
+                    m_logImport.naechster = teil + 1;
+                    if (m_logImport.b64.size() > 32 * 1024 * 1024) {
+                        m_logImport = LogImport{};
+                        fehler(QStringLiteral("file too large"));
+                        return;
+                    }
+                    if (m_logImport.naechster < teile) { return; }
+                    m_logImport.adif = QByteArray::fromBase64(m_logImport.b64);
+                    m_logImport.b64.clear();
+                    const QVector<LogEntry> rein = AdifLog::parse(m_logImport.adif);
+                    if (rein.isEmpty()) {
+                        m_logImport = LogImport{};
+                        fehler(QStringLiteral("no contacts found in that file (ADIF records end with <EOR>)"));
+                        return;
+                    }
+                    QString err;
+                    const QVector<LogEntry> da = QFile::exists(pfad) ? AdifLog::read(pfad, &err) : QVector<LogEntry>{};
+                    if (!err.isEmpty()) { m_logImport = LogImport{}; fehler(err); return; }
+                    const AdifLog::MergeResult r = AdifLog::merge(da, rein);
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_import_vorschau:%1,%2,%3,%4,%5;")
+                            .arg(pk(id)).arg(rein.size()).arg(r.added).arg(r.skipped).arg(r.enriched));
+                    return;
+                }
+                // log_import_ok
+                if (m_logImport.id != id || m_logImport.von != session.get() || m_logImport.adif.isEmpty()) {
+                    fehler(QStringLiteral("nothing to import (expired?)"));
+                    return;
+                }
+                const QVector<LogEntry> rein = AdifLog::parse(m_logImport.adif);
+                m_logImport = LogImport{};
+                QString err;
+                const QVector<LogEntry> da = QFile::exists(pfad) ? AdifLog::read(pfad, &err) : QVector<LogEntry>{};
+                if (!err.isEmpty()) { fehler(err); return; }
+                const AdifLog::MergeResult r = AdifLog::merge(da, rein);
+                if (r.added == 0 && r.enriched == 0) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("log_import_fertig:%1,0,%2,0,;").arg(pk(id)).arg(r.skipped));
+                    return;
+                }
+                // Wie LogbookWindow::makeBackup: <datei>.<yyyyMMdd-hhmmss>.bak
+                QString kopie;
+                if (QFile::exists(pfad)) {
+                    kopie = pfad + QStringLiteral(".")
+                          + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-hhmmss"))
+                          + QStringLiteral(".bak");
+                    if (!QFile::copy(pfad, kopie)) {
+                        // Ohne Kopie wird nicht geschrieben -- am Mac fragt das
+                        // Fenster an dieser Stelle; vom Telefon aus gibt es kein
+                        // „trotzdem".
+                        fehler(QStringLiteral("couldn't make a backup first, nothing changed"));
+                        return;
+                    }
+                }
+                if (!LogbuchAendern::schreiben(pfad, r.merged, &err)) {
+                    fehler(err.isEmpty() ? QStringLiteral("couldn't save the log, the old file is untouched") : err);
+                    return;
+                }
+                qCInfo(lcTci) << "TciServer: ADIF-Import von" << session->peer << "--" << r.added
+                              << "neu," << r.enriched << "ergaenzt, Kopie" << kopie;
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("log_import_fertig:%1,%2,%3,%4,%5;")
+                        .arg(pk(id)).arg(r.added).arg(r.skipped).arg(r.enriched)
+                        .arg(pk(QFileInfo(kopie).fileName())));
+                emit logbuchGeaendert();
+                return;
+            }
+        }
+
         // ── Einen Kontakt bearbeiten oder loeschen (2026-12-12) ────────────
         //
         //   log_detail:<yyyymmdd>,<hhmmss>,<ruf>,<band>,<mode>;
