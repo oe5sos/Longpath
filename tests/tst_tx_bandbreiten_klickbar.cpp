@@ -24,7 +24,9 @@
 
 #include "core/strip/StripChain.h"
 #include "core/strip/StripSettings.h"
+#include "gui/applets/StripWindow.h"
 #include "gui/applets/TxApplet.h"
+#include <QComboBox>
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -123,6 +125,23 @@ private slots:
         c->setEnabled(true);
         applet.zeigeKanalzug();
         QVERIFY(b->isChecked());
+    }
+
+    // Auch das Kanalzug-Fenster bietet die mitgelieferten an.
+    void kanalzugFensterZeigtDieMitgelieferten()
+    {
+        const QString n = QStringLiteral("K1GMM_KB2UKA");
+        StripSettings::removeUserPreset(n);
+        RadioModel model;
+        StripWindow fenster(&model);
+        auto* box = fenster.findChild<QComboBox*>(
+            QStringLiteral("stripPresetBox"));
+        QVERIFY(box);
+        const int i = box->findData(n);
+        QVERIFY(i >= 0);
+        box->setCurrentIndex(i);
+        QVERIFY(StripSettings::userPresetNames().contains(n));
+        QCOMPARE(box->currentData().toString(), n);
     }
 
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.

@@ -300,6 +300,8 @@ const QHash<QString, QString>& tabelle()
           QStringLiteral("Longpath beherbergt Audio Units auf macOS. Diese Fassung hat für diese Plattform keinen Wirt, also bleiben die Plätze leer — die Stufen oben sind hier die ganze Kette.") },
         { QStringLiteral("Three slots for plugins of your own, anywhere in the chain you like. Nothing is loaded and nothing is searched for until you ask — the eight stages above are what Longpath does on its own, and they stay that way."),
           QStringLiteral("Drei Plätze für eigene Plugins, an jeder Stelle der Kette, die dir passt. Es wird nichts geladen und nichts gesucht, bevor du es verlangst — die Stufen oben sind das, was Longpath von sich aus tut, und das bleibt so.") },
+        { QStringLiteral("%1 (included)"),
+          QStringLiteral("%1 (mitgeliefert)") },
         { QStringLiteral("%1 further parameters are not shown."),
           QStringLiteral("%1 weitere Parameter werden nicht gezeigt.") },
         { QStringLiteral("Clipper: %1 dB of peak taken off · crest now %2 dB"),

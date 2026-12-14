@@ -1907,10 +1907,11 @@ QStringList TxApplet::pluginSeiten(const QStringList& kennungen)
     return seiten;
 }
 
-void TxApplet::meldeFehlendePlugins(const QStringList& kennungen)
+void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
+                                    QWidget* eltern)
 {
     QMessageBox box(QMessageBox::Information, tr("Plugins needed"),
-                    pluginHinweis(kennungen), QMessageBox::Close, this);
+                    pluginHinweis(kennungen), QMessageBox::Close, eltern);
     QList<QPair<QAbstractButton*, QString>> knoepfe;
     for (const QString& s : pluginSeiten(kennungen)) {
         const QString wer = s.contains(QLatin1String("patreon"))
@@ -1951,7 +1952,7 @@ void TxApplet::waehleStripProfil(const QString& name)
     StripSettings::setActivePresetName(name);
     zeigeAktivesProfil();
     const QStringList fehlen = StripSettings::missingPlugins(name, *c);
-    if (!fehlen.isEmpty()) { meldeFehlendePlugins(fehlen); }
+    if (!fehlen.isEmpty()) { meldeFehlendePlugins(fehlen, this); }
 }
 
 void TxApplet::refreshTxFilterStatusLabel()

@@ -405,7 +405,6 @@ private:
     void zeigeAktivesProfil();
     void fuelleProfilMenue(QMenu& menue);
     void waehleStripProfil(const QString& name);
-    void meldeFehlendePlugins(const QStringList& kennungen);
     void schalteKanalzug(bool an);
 signals:
     void kanalzugGewuenscht(bool an);
@@ -414,6 +413,8 @@ public:
     void zeigeKanalzug();
     // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
     static QString pluginHinweis(const QStringList& kennungen);
+    static void meldeFehlendePlugins(const QStringList& kennungen,
+                                     QWidget* eltern);
     static QStringList pluginSeiten(const QStringList& kennungen);
 private:
     QPushButton* m_stripProfileBtn{nullptr};
