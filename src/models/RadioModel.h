@@ -4169,6 +4169,8 @@ public:
     /// Fuer den Pruefstand: ein Pegel der Scheibe, als kaeme er aus dem
     /// Messwertstrom -- derselbe Weg wie dort.
     void flexPegelFuerTest(double dbm, qint64 jetztMs) { fuehreFlexAutoSqlNach(dbm, jetztMs); }
+    /// 2026-12-14: den Empfangspegel der Maschine setzen, als kaeme er aus dem Messwertstrom.
+    void setzeFlexPegelFuerTest(double dbm) { m_flexPegelDbm = dbm; m_flexPegelStempel = QDateTime::currentMSecsSinceEpoch(); }
 
     /// Die uebrigen Regler der Scheibe, einzeln an die Maschine.
     ///

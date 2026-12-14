@@ -26,6 +26,9 @@
 // receiver a frame addresses), not in whether a connect exists.
 
 #include <QtTest/QtTest>
+#include <QUrl>
+#include <QSignalSpy>
+#include <QWebSocket>
 
 #include "core/TciServer.h"
 #include "core/TciProtocol.h"
@@ -67,6 +70,35 @@ class TstTciLiveBroadcastPerSlice : public QObject
     Q_OBJECT
 
 private slots:
+
+    // 2026-12-14 (Longpath): an der Flex gibt es keinen WDSP-Kanal; TCI
+    // meldete den Empfangspegel dort fest als -140 dBm, waehrend das S-Meter
+    // am Mac S9+6 zeigte. Jetzt dieselbe Quelle wie am Mac (flexPegelDbm).
+    void derFlexPegelKommtAlsRxSensorsAn()
+    {
+        RadioModel model;
+        TciServer  server(&model);
+        QVERIFY(server.start(0));
+
+        QStringList zeilen;
+        QWebSocket client;
+        connect(&client, &QWebSocket::textMessageReceived, this,
+                [&zeilen](const QString& m) { if (m.startsWith(QStringLiteral("rx_sensors:"))) { zeilen << m; } });
+        QSignalSpy verbunden(&client, &QWebSocket::connected);
+        client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())));
+        QVERIFY(verbunden.wait(2000));
+        client.sendTextMessage(QStringLiteral("rx_sensors_enable:true,100;"));
+
+        // Ohne Flex-Pegel: der alte Ersatzwert.
+        QTRY_VERIFY_WITH_TIMEOUT(!zeilen.isEmpty(), 3000);
+        QCOMPARE(zeilen.last(), QStringLiteral("rx_sensors:0,-140.0;"));
+
+        model.setzeFlexPegelFuerTest(-67.0);
+        zeilen.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("rx_sensors:0,-67.0;")), 3000);
+        server.stop();
+    }
+
 
     // The core defect.  Two receivers, each with its own AF gain.  Changing
     // receiver B's gain must put B's value on the wire against B's index and

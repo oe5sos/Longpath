@@ -707,7 +707,14 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
         // sensors via Display.tciRX1Sig).  Without this, Longpath's TCI
         // clients would see raw ADC dBFS while the GUI shows antenna dBm.
         double rx1Dbm = -140.0;
-        if (m_model) {
+        // Longpath 2026-12-14: an einem Radio, das selbst rechnet (Flex),
+        // gibt es keinen WDSP-Kanal -- TCI meldete dort fest -140, waehrend
+        // das S-Meter am Mac S9+6 zeigte. Dieselbe Quelle wie MeterPoller
+        // (setFremdeEmpfangsquelle): der Pegel der Maschine, ohne Offset.
+        const std::optional<double> flexDbm = m_model ? m_model->flexPegelDbm() : std::nullopt;
+        if (flexDbm) {
+            rx1Dbm = *flexDbm;
+        } else if (m_model) {
             if (auto* wdsp = m_model->wdspEngine()) {
                 if (auto* rx = wdsp->rxChannel(0)) {
                     rx1Dbm = rx->getMeter(RxMeterType::SignalAvg)
