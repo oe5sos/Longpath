@@ -63,6 +63,7 @@
 // =================================================================
 
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 
 #include <memory>
@@ -176,7 +177,8 @@ private:
     QTimer       m_spaceTimer;
 
     AudioEngine*    m_audio{nullptr};
-    TxWorkerThread* m_tx{nullptr};
+    // QPointer: der Sendefaden stirbt beim Trennen, der Recorder nicht.
+    QPointer<TxWorkerThread> m_tx;
     QMetaObject::Connection m_micTap;
 
     int  m_sliceId{0};

@@ -152,6 +152,12 @@ QsoRecorderApplet::QsoRecorderApplet(RadioModel* model, QWidget* parent)
 
     refreshState();
     refreshList();
+
+    // Frequenz, Betriebsart und Verbindung aendern sich ohne den Recorder.
+    // Gleicher Text loest bei QLabel kein neues Layout aus.
+    auto* headTimer = new QTimer(this);
+    connect(headTimer, &QTimer::timeout, this, [this]() { refreshHead(); });
+    headTimer->start(1000);
 }
 
 QString QsoRecorderApplet::recordingFolder() const
@@ -536,12 +542,7 @@ void QsoRecorderApplet::refreshState()
 
     if (m_clock) { m_clock->setText(clockText(rec.recorder().recordedSeconds())); }
 
-    if (m_headInfo) {
-        const QsoRecordingInfo& i = rec.recorder().info();
-        m_headInfo->setText(i.frequency.isEmpty()
-            ? QStringLiteral("no radio")
-            : QStringLiteral("%1 · %2").arg(i.frequency, i.mode));
-    }
+    refreshHead();
 
     // Die Balken. Breite in Anteilen der Spurbreite, damit sie mit dem
     // Fenster mitgehen.
@@ -561,6 +562,29 @@ void QsoRecorderApplet::refreshState()
     };
     setPeakText(m_rxPeak, rec.lastRxPeak());
     setPeakText(m_txPeak, rec.lastTxPeak());
+}
+
+// Waehrend der Aufnahme: was in ihre Beschreibungsdatei geht. Sonst: was
+// ein Druck auf Record jetzt aufnaehme. „no radio" nur ohne Verbindung —
+// bis 2026-12-14 stand es da, sobald noch nichts aufgenommen war.
+void QsoRecorderApplet::refreshHead()
+{
+    if (!m_model || !m_headInfo) { return; }
+    const QsoRecorderController& rec = m_model->qsoRecorder();
+    QString text = QStringLiteral("no radio");
+
+    if (rec.isRecording() && !rec.recorder().info().frequency.isEmpty()) {
+        const QsoRecordingInfo& i = rec.recorder().info();
+        text = QStringLiteral("%1 · %2").arg(i.frequency, i.mode);
+    } else if (m_model->istIrgendwieVerbunden()) {
+        SliceModel* s = m_model->activeSlice();
+        if (!s) { s = m_model->sliceById(0); }
+        text = s ? QStringLiteral("%1 · %2").arg(
+                       datenZahl(s->frequency() / 1.0e6, 6),
+                       SliceModel::modeName(s->dspMode()))
+                 : QString();
+    }
+    m_headInfo->setText(text);
 }
 
 void QsoRecorderApplet::refreshList()

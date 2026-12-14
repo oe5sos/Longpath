@@ -638,6 +638,12 @@ RadioModel::RadioModel(QObject* parent)
     // standalone).
     m_audioEngine->setRadioModel(this);
 
+    // Die QSO-Aufnahme haengt von Anfang an am Ton, nicht erst seit einer
+    // OpenHPSDR-Verbindung (2026-12-14): mit dem FLEX lief nie eine, und
+    // der Mitschnitt blieb leer. Die eigene Stimme (Sendefaden) kommt in
+    // wireConnectionSignals dazu.
+    m_qsoRecorder.attach(m_audioEngine, nullptr);
+
     // FM-Deviation (2026-09-27): Thetis haelt die Wahl mit dem Konsolen-
     // zustand (console.cs:3236-3237 [@852bf0e], GetStateList: RadioButton
     // -> Name/Checked).
