@@ -73,6 +73,21 @@ void copyParameters(const StripChain& from, StripChain& to);
 
 QStringList userPresetNames();
 
+// ── Mitgelieferte Profile ────────────────────────────────────────────
+//
+// Sie liegen als Werte in StripShippedProfiles.inc. Gewaehlt
+// wird eines, indem es als EIGENES Profil uebernommen wird: danach ist
+// es wie jedes andere aenderbar und loeschbar.
+QStringList shippedProfileNames();
+
+// Legt das Profil unter seinem Namen an, falls es noch keines dieses
+// Namens gibt. Ein vorhandenes bleibt unberuehrt.
+bool installShippedProfile(const QString& name);
+
+// Kennungen der Plugins, die das Profil verlangt und die nach dem Laden
+// nicht in der Kette sitzen (also auf diesem Rechner fehlen).
+QStringList missingPlugins(const QString& name, const StripChain& chain);
+
 // Der Name des zuletzt gewaehlten oder gespeicherten Profils, fuer die
 // Anzeige im TX-Feld. Leer, solange noch keines gewaehlt wurde.
 QString activePresetName();
