@@ -14,6 +14,8 @@
 #include "core/strip/StripSettings.h"
 
 #include <iterator>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "core/strip/EqBandLayout.h"
 
 #include "core/AppSettings.h"
@@ -577,6 +579,58 @@ QStringList userPresetNames()
 {
     return AppSettings::instance()
         .value(QString::fromLatin1(kUserIndexKey)).toStringList();
+}
+
+namespace {
+struct Mitgeliefert { const char* name; const char* json; };
+const Mitgeliefert kMitgeliefert[] = {
+#include "core/strip/StripShippedProfiles.inc"
+};
+} // namespace
+
+QStringList shippedProfileNames()
+{
+    QStringList namen;
+    for (const Mitgeliefert& m : kMitgeliefert) {
+        namen << QLatin1String(m.name);
+    }
+    return namen;
+}
+
+bool installShippedProfile(const QString& name)
+{
+    if (userPresetNames().contains(name)) { return true; }
+    QJsonObject werte;
+    for (const Mitgeliefert& m : kMitgeliefert) {
+        if (name == QLatin1String(m.name)) {
+            werte = QJsonDocument::fromJson(m.json).object();
+        }
+    }
+    if (werte.isEmpty()) { return false; }
+    const QString prefix = userPrefix(name);
+    for (auto it = werte.begin(); it != werte.end(); ++it) {
+        putV(key(prefix, it.key().toLatin1().constData()), it.value().toString());
+    }
+    QStringList namen = userPresetNames();
+    namen << name;
+    AppSettings::instance().setValue(
+        QString::fromLatin1(kUserIndexKey), namen);
+    return true;
+}
+
+QStringList missingPlugins(const QString& name, const StripChain& chain)
+{
+    auto& c = const_cast<StripChain&>(chain);
+    const QString prefix = userPrefix(name);
+    QStringList fehlen;
+    for (int i = 0; i < StripChain::kInsertCount; ++i) {
+        const QString id = getV(key(prefix, "InsertId") + QString::number(i),
+                                QString()).toString();
+        if (id.isEmpty()) { continue; }
+        const AudioPlugin* p = c.insertPlugin(i);
+        if (p == nullptr || p->descriptor().identifier != id) { fehlen << id; }
+    }
+    return fehlen;
 }
 
 QString activePresetName()

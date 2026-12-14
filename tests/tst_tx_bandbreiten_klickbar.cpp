@@ -22,6 +22,8 @@
 #include <QtTest>
 #include <QPushButton>
 
+#include "core/strip/StripChain.h"
+#include "core/strip/StripSettings.h"
 #include "gui/applets/TxApplet.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
@@ -55,6 +57,27 @@ private slots:
         }
         QVERIFY(applet.findChild<QPushButton*>(
             QStringLiteral("TxAppletStripProfileBtn")));
+    }
+
+    // Jedes mitgelieferte Profil laesst sich uebernehmen und laden;
+    // fehlende Plugins werden benannt, mit einer Seite zum Laden.
+    void mitgelieferteProfileLaden()
+    {
+        const QStringList namen = StripSettings::shippedProfileNames();
+        QCOMPARE(namen.size(), 10);
+        for (const QString& n : namen) {
+            StripChain kette;
+            kette.prepare(48000.0);
+            QVERIFY2(StripSettings::installShippedProfile(n), qPrintable(n));
+            QVERIFY(StripSettings::userPresetNames().contains(n));
+            QVERIFY2(StripSettings::applyUserPreset(n, kette), qPrintable(n));
+            const QStringList fehlen = StripSettings::missingPlugins(n, kette);
+            if (fehlen.isEmpty()) { continue; }
+            const QString text = TxApplet::pluginHinweis(fehlen);
+            QVERIFY2(!text.contains(QStringLiteral("au:")), qPrintable(text));
+            QVERIFY2(!TxApplet::pluginSeiten(fehlen).isEmpty(), qPrintable(n));
+        }
+        QVERIFY(!StripSettings::installShippedProfile(QStringLiteral("gibtsnicht")));
     }
 
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.

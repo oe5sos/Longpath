@@ -193,6 +193,9 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QMessageBox>
+#include <QUrl>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -1806,6 +1809,90 @@ void TxApplet::fuelleProfilMenue(QMenu& menue)
     if (namen.isEmpty()) {
         menue.addAction(tr("No saved profiles yet"))->setEnabled(false);
     }
+    QStringList neu;
+    for (const QString& n : StripSettings::shippedProfileNames()) {
+        if (!namen.contains(n)) { neu << n; }
+    }
+    if (!neu.isEmpty()) {
+        menue.addSeparator();
+        QMenu* mit = menue.addMenu(tr("Included profiles"));
+        for (const QString& n : neu) {
+            connect(mit->addAction(n), &QAction::triggered, this, [this, n]() {
+                if (StripSettings::installShippedProfile(n)) {
+                    waehleStripProfil(n);
+                }
+            });
+        }
+    }
+}
+
+namespace {
+struct PluginQuelle { const char* kennung; const char* name; const char* seite; };
+constexpr PluginQuelle kPluginQuellen[] = {
+    { "au:61756678:42455131:416e6f62", "BlendEQ (Analog Obsession)",
+      "https://www.patreon.com/analogobsession" },
+    { "au:61756678:524c4631:416e6f62", "ReLife (Analog Obsession)",
+      "https://www.patreon.com/analogobsession" },
+    { "au:61756678:54643561:5464726c", "TDR Nova (Tokyo Dawn Labs)",
+      "https://www.tokyodawn.net/tdr-nova/" },
+};
+} // namespace
+
+QString TxApplet::pluginHinweis(const QStringList& kennungen)
+{
+    QStringList namen;
+    for (const QString& k : kennungen) {
+        QString name = k;
+        for (const PluginQuelle& q : kPluginQuellen) {
+            if (k == QLatin1String(q.kennung)) { name = QLatin1String(q.name); }
+        }
+        namen << QStringLiteral("\u2022 ") + name;
+    }
+    QString text = tr("This profile needs free plugins that are not "
+                      "installed:") + QStringLiteral("\n\n")
+                   + namen.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
+#ifdef Q_OS_MACOS
+    text += tr("Download the Mac version (AU), install it, restart "
+               "Longpath and choose the profile again.");
+#else
+    text += tr("These plugins can currently only be used on the Mac. "
+               "Without them the profile sounds different.");
+#endif
+    return text;
+}
+
+QStringList TxApplet::pluginSeiten(const QStringList& kennungen)
+{
+    QStringList seiten;
+    for (const QString& k : kennungen) {
+        for (const PluginQuelle& q : kPluginQuellen) {
+            const QString s = QLatin1String(q.seite);
+            if (k == QLatin1String(q.kennung) && !seiten.contains(s)) {
+                seiten << s;
+            }
+        }
+    }
+    return seiten;
+}
+
+void TxApplet::meldeFehlendePlugins(const QStringList& kennungen)
+{
+    QMessageBox box(QMessageBox::Information, tr("Plugins needed"),
+                    pluginHinweis(kennungen), QMessageBox::Close, this);
+    QList<QPair<QAbstractButton*, QString>> knoepfe;
+    for (const QString& s : pluginSeiten(kennungen)) {
+        const QString wer = s.contains(QLatin1String("patreon"))
+            ? QStringLiteral("Analog Obsession")
+            : QStringLiteral("TDR Nova");
+        knoepfe.append({box.addButton(tr("Download: %1").arg(wer),
+                                      QMessageBox::ActionRole), s});
+    }
+    box.exec();
+    for (const auto& k : knoepfe) {
+        if (box.clickedButton() == k.first) {
+            QDesktopServices::openUrl(QUrl(k.second));
+        }
+    }
 }
 
 void TxApplet::waehleStripProfil(const QString& name)
@@ -1820,6 +1907,8 @@ void TxApplet::waehleStripProfil(const QString& name)
     StripSettings::save(*c);
     StripSettings::setActivePresetName(name);
     zeigeAktivesProfil();
+    const QStringList fehlen = StripSettings::missingPlugins(name, *c);
+    if (!fehlen.isEmpty()) { meldeFehlendePlugins(fehlen); }
 }
 
 void TxApplet::refreshTxFilterStatusLabel()

@@ -407,6 +407,12 @@ private:
     void zeigeAktivesProfil();
     void fuelleProfilMenue(QMenu& menue);
     void waehleStripProfil(const QString& name);
+    void meldeFehlendePlugins(const QStringList& kennungen);
+public:
+    // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
+    static QString pluginHinweis(const QStringList& kennungen);
+    static QStringList pluginSeiten(const QStringList& kennungen);
+private:
     QPushButton* m_stripProfileBtn{nullptr};
     QPushButton* m_bandwidthBtns[7]{};
 
