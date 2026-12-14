@@ -90,6 +90,12 @@ QStringList missingPlugins(const QString& name, const StripChain& chain);
 
 // Der Name des zuletzt gewaehlten oder gespeicherten Profils, fuer die
 // Anzeige im TX-Feld. Leer, solange noch keines gewaehlt wurde.
+// Die TX-Bandbreite, die zu einem Profil gehoert. saveUserPreset() loescht
+// sie; wer das Funkgeraet kennt, setzt sie danach. Ein mitgeliefertes
+// Profil hat eine Vorgabe, auch wenn es schon vor dieser Regel angelegt war.
+void setPresetBandwidth(const QString& name, int lowHz, int highHz);
+bool presetBandwidth(const QString& name, int& lowHz, int& highHz);
+
 QString activePresetName();
 void setActivePresetName(const QString& name);
 

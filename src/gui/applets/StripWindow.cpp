@@ -373,6 +373,13 @@ void StripWindow::setMonitorHasRecording(bool has)
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
 }
 
+void StripWindow::merkeBandbreite(const QString& name)
+{
+    if (!m_radio) { return; }
+    const TransmitModel& tx = m_radio->transmitModel();
+    StripSettings::setPresetBandwidth(name, tx.filterLow(), tx.filterHigh());
+}
+
 void StripWindow::changeEvent(QEvent* ev)
 {
     QDialog::changeEvent(ev);
@@ -2647,6 +2654,7 @@ void StripWindow::saveUserPreset()
                            "character and no slashes.")));
         return;
     }
+    merkeBandbreite(name.trimmed());
     StripSettings::setActivePresetName(name.trimmed());
     m_shownPreset = name.trimmed();
     rebuildPresetBox(name.trimmed());
@@ -2738,6 +2746,7 @@ void StripWindow::applyPreset(const QString& name)
     // derselben Liste. Ein Klick zurück, und alles ist wieder da.
     if (name != kLetzterStand()) {
         StripSettings::saveUserPreset(kLetzterStand(), *c);
+        merkeBandbreite(kLetzterStand());
     }
 
     // A user preset of the same name wins: it is the one the operator
@@ -2746,6 +2755,12 @@ void StripWindow::applyPreset(const QString& name)
     bool applied = StripSettings::applyUserPreset(name, *c);
     if (!applied) { applied = StripSettings::applyBuiltIn(name, *c); }
     if (!applied) { return; }
+    int low = 0;
+    int high = 0;
+    if (m_radio && StripSettings::presetBandwidth(name, low, high)) {
+        m_radio->transmitModel().setFilterLow(low);
+        m_radio->transmitModel().setFilterHigh(high);
+    }
 
     StripSettings::setActivePresetName(name);
     m_shownPreset = name;
@@ -2886,6 +2901,7 @@ void StripWindow::wendeZeusProfilAn(const QJsonObject& profil)
     // Dieselbe Sicherung wie beim Aether-Import: ein Profil ersetzt
     // die ganze Kette, und der bestehende Stand soll abrufbar bleiben.
     StripSettings::saveUserPreset(kLetzterStand(), *c);
+    merkeBandbreite(kLetzterStand());
 
     const ZeusKanalzug::Ergebnis e = ZeusKanalzug::anwenden(profil, *c);
     if (!e.ok) {
@@ -2986,6 +3002,7 @@ void StripWindow::importAetherPreset()
     // Import ersetzt die ganze Kette, und auch davor soll der
     // bestehende Stand abrufbar bleiben.
     StripSettings::saveUserPreset(kLetzterStand(), *c);
+    merkeBandbreite(kLetzterStand());
 
     const AetherPreset::Ergebnis e = AetherPreset::applyFile(pfad, *c);
     if (!e.ok) {

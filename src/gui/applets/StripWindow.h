@@ -107,6 +107,8 @@ protected:
     // Das Profil kann im TX-Feld gewechselt worden sein, waehrend dieses
     // Fenster offen war: dann die Regler neu aus der Kette lesen.
     void changeEvent(QEvent* ev) override;
+    // Die jetzige TX-Bandbreite zum Profil schreiben.
+    void merkeBandbreite(const QString& name);
 
 public:
 
