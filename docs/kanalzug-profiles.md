@@ -19,6 +19,7 @@ starting point.
 | SSB_4000_KB2UKA_PULTEC | the same with a Pultec-style low end | TDR Nova |
 | K1GMM_ATM25 | 4 kHz, after K1GMM's "ATM25 4K" | BlendEQ, ReLife |
 | K1GMM_ATM25_STEQ | the same with STEQ as a third plugin, as in K1GMM's chain | BlendEQ, ReLife, STEQ |
+| K1GMM_KB2UKA | K1GMM_ATM25_STEQ with KB2UKA's mid cuts at half strength | BlendEQ, ReLife, STEQ |
 | K1GMM_HEADSET_3K | 3 kHz headset, after K1GMM's "3K PRO8HE" | BlendEQ, ReLife |
 
 ## Getting the plugins (free, Mac only)
