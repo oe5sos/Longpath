@@ -165,6 +165,7 @@ private:
     void initGeometryPipeline();
     void initOverlayPipeline();
     void renderGpuFrame(QRhiCommandBuffer* cb);
+    void raeumeFlaeche(QRhiCommandBuffer* cb);
 
     // Pipeline 1: Background (textured quad, cached)
     QRhiGraphicsPipeline*       m_bgPipeline{nullptr};

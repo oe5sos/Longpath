@@ -3889,6 +3889,7 @@ private:
     void initOverlayPipeline();
     void initSpectrumPipeline();
     void renderGpuFrame(QRhiCommandBuffer* cb);
+    void raeumeFlaeche(QRhiCommandBuffer* cb);
 
     // ---- Waterfall GPU resources ----
     QRhiGraphicsPipeline*       m_wfPipeline{nullptr};
@@ -3963,6 +3964,9 @@ private:
     // texture is undefined until it has (the 2026-08-11 magenta
     // waterfall). True initially so the very first upload is full.
     bool   m_ovDynNeedsFullUpload{true};
+    // Beide Overlay-Texturen neu angelegt und noch nie beschrieben: dann
+    // gilt die Schonfrist von resizeSettling() nicht (2026-12-15).
+    bool   m_ovTexturenFrisch{true};
 
     // ---- 3D stacked-trace GPU resources ----
     // No new pipeline or shader: DssRenderer paints a QImage on the CPU,
