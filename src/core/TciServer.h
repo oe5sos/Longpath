@@ -142,6 +142,10 @@ public:
     // Der Mitschreiben-Knopf des Transcript-Panels (2026-12-14): asr_ist:<0|1>;
     // an die Dekoder-Abonnenten und beim Abo.
     void meldeAsrSchalter(bool an);
+    // CPU-Anzeige der Fussleiste (2026-12-15): cpu_ist:<ganze %>; an die
+    // Dekoder-Abonnenten und beim Abo -- derselbe geglaettete Wert wie die
+    // SystemTile am Mac, nur wenn sich die ganze Zahl aendert.
+    void meldeCpu(double prozent);
     // PSK31 (art psk), APRS und SSTV fuer die App (2026-12-13). PSK-Text und
     // alle Statuszeilen laufen ueber dekoder_text:/dekoder_status:, dazu:
     //     aprs_rahmen:<zeit>,<quelle%>,<ziel%>,<pfad%>,<inhalt%>;
@@ -784,7 +788,8 @@ private:
     QVector<QPointer<SliceModel>> m_broadcastWiredSlices;
     QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
-    int m_asrSchalter{-1};                     // -1 = nie gemeldet
+    int m_asrSchalter{-1};
+    int m_cpuProzent{-1};                      // -1 = nie gemeldet                     // -1 = nie gemeldet
     QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
     QStringList m_sstvBilder;
     QStringList m_ft8Plaetze;

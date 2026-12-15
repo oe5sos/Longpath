@@ -81,7 +81,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung")) || m.startsWith(QStringLiteral("ft8_also"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung")) || m.startsWith(QStringLiteral("ft8_also")) || m.startsWith(QStringLiteral("cpu_ist"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -1499,6 +1499,24 @@ private slots:
         client.sendTextMessage(QStringLiteral("asr:0;"));
         QTRY_COMPARE(gewuenscht.size(), 2);
         QCOMPARE(gewuenscht.at(1).at(0).toBool(), false);
+    }
+
+    // cpu_ist: (2026-12-15): die CPU-Zahl der Fussleiste fuer die App.
+    void cpuFuerDieApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_vorrat:cw,")));
+        server.meldeCpu(25.6);
+        QVERIFY(warteAuf(QStringLiteral("cpu_ist:26;")));
+        m_antworten.clear();
+        server.meldeCpu(26.2);              // gleiche ganze Zahl: still
+        server.meldeCpu(31.0);
+        QVERIFY(warteAuf(QStringLiteral("cpu_ist:31;")));
+        QCOMPARE(zeilenMit(QStringLiteral("cpu_ist:26;")).size(), 0);
     }
 
     // Kanalzug-Profil und TX-Bandbreite aus der App (2026-12-14).

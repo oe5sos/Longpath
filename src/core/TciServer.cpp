@@ -3089,6 +3089,14 @@ void TciServer::meldeAsrSchalter(bool an)
     dekoderAnAbonnenten(QStringLiteral("asr_ist:%1;").arg(m_asrSchalter));
 }
 
+void TciServer::meldeCpu(double prozent)
+{
+    const int p = qBound(0, qRound(prozent), 100);
+    if (m_cpuProzent == p) { return; }
+    m_cpuProzent = p;
+    dekoderAnAbonnenten(QStringLiteral("cpu_ist:%1;").arg(p));
+}
+
 void TciServer::meldeAprsRahmen(const QString& zeit, const QString& quelle,
                                 const QString& ziel, const QString& pfad,
                                 const QString& inhalt)
@@ -5573,6 +5581,10 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     if (m_asrSchalter >= 0) {
                         session->sendQueue.push(TciSendQueue::Priority::Control,
                             QStringLiteral("asr_ist:%1;").arg(m_asrSchalter));
+                    }
+                    if (m_cpuProzent >= 0) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control,
+                            QStringLiteral("cpu_ist:%1;").arg(m_cpuProzent));
                     }
                     for (const QString& z : std::as_const(m_aprsRahmen)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);

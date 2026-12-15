@@ -16014,6 +16014,8 @@ void MainWindow::buildStatusBar()
                                            : readProcessCpuPercent();
         // Thetis smoothing: smoothed = smoothed*0.8 + new*0.2
         m_cpuSmoothedPct = m_cpuSmoothedPct * 0.8 + pct * 0.2;
+        // Die App zeigt dieselbe Zahl in ihrer Fussleiste (2026-12-15).
+        if (m_tciServer) { m_tciServer->meldeCpu(m_cpuSmoothedPct); }
         if (m_systemTile) {
             m_systemTile->setCpuPercent(m_cpuSmoothedPct);
             // CPU's digit count varies (0-100%), so its row can change
