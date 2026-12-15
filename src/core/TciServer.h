@@ -128,6 +128,11 @@ public:
     // angemeldet haben. Die letzten kFt8FundVorrat Zeilen bleiben liegen
     // und gehen bei der Anmeldung zuerst hinaus. Nur lesen.
     void meldeFt8Fund(const Ft8Gehoert& g);
+    // „Also" -- FT8 auf weiteren Baendern (2026-12-15). Die Funde dort
+    // gehen als ft8_also_fund:<platz>,<Felder wie ft8_fund>; an dieselben
+    // Abonnenten; ein geaenderter Stand als ft8_also_ist:...; (siehe Handler).
+    void meldeFt8AlsoFund(int platz, const Ft8Gehoert& g);
+    void meldeFt8AlsoStand();
     // CW-/RTTY-Dekoder fuer die App (2026-12-12): was das Applet zeigt,
     // als dekoder_text:<cw|rtty>,<prozentkodiert>; an `dekoder:1;`-Abonnenten,
     // die Statuszeile als dekoder_status:. Die letzten kDekoderVorrat
@@ -176,6 +181,8 @@ public:
     // `ft8_status_ist:<text>;`. Die Quelle setzt MainWindow (der Server
     // kennt die Oberflaeche nicht); ohne Quelle ist der Text leer.
     void setFt8StatusQuelle(std::function<QString()> quelle) { m_ft8StatusQuelle = std::move(quelle); }
+    // Stand von „Also" fuer ft8_also_ist: (2026-12-15), siehe Ft8Applet::alsoStandFuerTci.
+    void setFt8AlsoQuelle(std::function<QString()> quelle) { m_ft8AlsoQuelle = std::move(quelle); }
     // `ft8_durchgaenge:<1..3>;` stellt „Passes" (Ft8/Durchgaenge) ueber
     // dieses Ziel (MainWindow -> FT8-Fenster); ohne Ziel die Einstellung.
     void setFt8DurchgaengeZiel(std::function<void(int)> ziel) { m_ft8DurchgaengeZiel = std::move(ziel); }
@@ -411,6 +418,9 @@ signals:
     void stripSchaltenGewuenscht(bool an);
     // WSPR-Knoepfe DEEP/REPORT aus der App (2026-12-14): name ist "deep" oder "report".
     void wsprSchalterGewuenscht(const QString& name, bool an);
+    // ft8_also:<platz>,<hz>; aus der App (2026-12-15): wie die Auswahl
+    // „Also" im FT8-Applet; hz 0 schaltet ab.
+    void ft8AlsoGewuenscht(int platz, double hz);
     // tx_schalter:<VOX|MON|LEV|EQ|CFC|APD>,<0|1>; aus der App (2026-12-14).
     void txSchalterGewuenscht(const QString& name, bool an);
     // Ein Kontakt wurde aus der App bearbeitet oder geloescht (2026-12-12):
@@ -809,6 +819,7 @@ private:
     QStringList m_wsprFunde;  // juengste WSPR-Zeilen (wspr_fund/wspr_slot), aelteste vorne
     QString     m_wsprStatus;
     std::function<QString()> m_ft8StatusQuelle;
+    std::function<QString()> m_ft8AlsoQuelle;
     std::function<void(int)> m_ft8DurchgaengeZiel;
     std::function<std::pair<WorkedSummary, QString>(const QString&)> m_workedQuelle;
     std::function<std::pair<QString, QString>(const QString&)> m_qrzQuelle;

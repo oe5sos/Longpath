@@ -2987,6 +2987,34 @@ void TciServer::meldeFt8Fund(const Ft8Gehoert& g)
     }
 }
 
+void TciServer::meldeFt8AlsoFund(int platz, const Ft8Gehoert& g)
+{
+    appGridsNachlesen();
+    const bool neuesGrid = !m_appGrids.leer() && !g.locator.isEmpty()
+                           && g.locator.compare(QStringLiteral("RR73"), Qt::CaseInsensitive) != 0
+                           && m_appGrids.istNeu(g.locator);
+    // Dieselben Felder wie ft8_fund, davor der Platz. Kein Vorrat: die
+    // Spalte der App faengt beim Einschalten leer an, wie im Applet.
+    const QString zeile = QStringLiteral("ft8_also_fund:%1,").arg(platz)
+        + ft8FundZeile(g, ft8AnMich(g.nachricht), neuesGrid).mid(9);
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->ft8FundAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+    }
+}
+
+void TciServer::meldeFt8AlsoStand()
+{
+    if (!m_ft8AlsoQuelle) { return; }
+    const QString zeile = QStringLiteral("ft8_also_ist:%1;").arg(m_ft8AlsoQuelle());
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        auto& session = it.value();
+        if (!session->ft8FundAbo || !session->authenticated) { continue; }
+        session->sendQueue.push(TciSendQueue::Priority::Control, zeile);
+    }
+}
+
 QString TciServer::wsprFundZeile(const QDateTime& start, const WsprSpot& s)
 {
     const auto pk = [](const QString& x) { return QString::fromLatin1(QUrl::toPercentEncoding(x)); };
@@ -5597,6 +5625,37 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     for (const QString& z : std::as_const(m_ft8Funde)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);
                     }
+                }
+                return;
+            }
+        }
+
+        // ── „Also": FT8 auf weiteren Baendern (2026-12-15) ─────────────────
+        //
+        //     ft8_also:;            -> ft8_also_ist:<plaetze>,<kann 0|1>,<hz0>,<hz1>,<hz2>,<wahl>;
+        //     ft8_also:<platz>,<hz>; wie die Auswahl „Also" im FT8-Applet
+        //                           (0 schaltet ab), danach _ist
+        //
+        // wahl: die Anrufstellen der Baender, die in Frage kommen, mit „|"
+        // getrennt (ohne das Hauptband). Ob gesetzt wird, entscheidet das
+        // Applet (Hauptband, doppelt belegt, Geraet ohne Scheibe).
+        {
+            const QString t = trimmed;
+            if (t.startsWith(QStringLiteral("ft8_also:"), Qt::CaseInsensitive)) {
+                if (!session->authenticated) { return; }
+                const QStringList f = t.mid(9).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                if (f.size() == 2) {
+                    bool okP = false;
+                    bool okH = false;
+                    const int platz = f.at(0).trimmed().toInt(&okP);
+                    const double hz = f.at(1).trimmed().toDouble(&okH);
+                    if (okP && okH && platz >= 0 && platz < 3 && hz >= 0.0 && hz < 1.0e9) {
+                        emit ft8AlsoGewuenscht(platz, hz);
+                    }
+                }
+                if (m_ft8AlsoQuelle) {
+                    session->sendQueue.push(TciSendQueue::Priority::Control,
+                        QStringLiteral("ft8_also_ist:%1;").arg(m_ft8AlsoQuelle()));
                 }
                 return;
             }

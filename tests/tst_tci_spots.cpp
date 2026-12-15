@@ -81,7 +81,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung")) || m.startsWith(QStringLiteral("ft8_also"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -458,6 +458,69 @@ private slots:
         // Vorrat gedeckelt.
         for (int i = 0; i < TciServer::kFt8FundVorrat + 10; ++i) { server.meldeFt8Fund(g); }
         QCOMPARE(server.ft8FundVorrat(), TciServer::kFt8FundVorrat);
+        TciServer::setRemoteToken(QString());
+    }
+
+    // „Also" (2026-12-15): Stand aus der Quelle, Wahl geht als Signal
+    // hinaus, Funde der weiteren Baender als ft8_also_fund mit Platz.
+    void ft8AlsoWieDasApplet()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        QString stand = QStringLiteral("1,1,0,0,0,28074000|7074000");
+        server.setFt8AlsoQuelle([&stand]() { return stand; });
+        QList<QPair<int, double>> gewuenscht;
+        connect(&server, &TciServer::ft8AlsoGewuenscht, this,
+                [&gewuenscht](int p, double hz) { gewuenscht.append({p, hz}); });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_also:;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_ist:")).first(),
+                 QStringLiteral("ft8_also_ist:1,1,0,0,0,28074000|7074000;"));
+        QVERIFY(gewuenscht.isEmpty());
+        // Wahl: Signal, dann der Stand.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_also:0,28074000;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.first().first, 0);
+        QCOMPARE(gewuenscht.first().second, 28074000.0);
+        // Unsinn geht nicht hinaus.
+        client.sendTextMessage(QStringLiteral("ft8_also:5,28074000;"));
+        client.sendTextMessage(QStringLiteral("ft8_also:0,-1;"));
+        QTest::qWait(200);
+        QCOMPARE(gewuenscht.size(), 1);
+        // Funde nur an Abonnenten von ft8_fund, mit dem Platz vorn.
+        Ft8Gehoert g;
+        g.rufzeichen = QStringLiteral("VK2AB");
+        g.locator = QStringLiteral("QF56");
+        g.snrDb = -12; g.dtSek = 0.4; g.tonHz = 900; g.freqMHz = 28.074900;
+        g.modus = QStringLiteral("FT8");
+        g.zeit = QDateTime(QDate(2026, 12, 15), QTime(10, 0, 0), QTimeZone::UTC);
+        g.nachricht = QStringLiteral("CQ VK2AB QF56");
+        g.land = QStringLiteral("Australia");
+        m_antworten.clear();
+        server.meldeFt8AlsoFund(0, g);
+        QTest::qWait(200);
+        QVERIFY(zeilenMit(QStringLiteral("ft8_also_fund:")).isEmpty());
+        client.sendTextMessage(QStringLiteral("ft8_fund:1;"));
+        QTest::qWait(100);
+        server.meldeFt8AlsoFund(0, g);
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_fund:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_fund:")).first(),
+                 QStringLiteral("ft8_also_fund:0,%1,FT8,-12,0.4,900,28.074900,0,Australia,QF56,0,0,VK2AB,CQ VK2AB QF56;")
+                     .arg(g.zeit.toSecsSinceEpoch()));
+        // Ein Also-Fund ist kein Fund des Hauptbands.
+        QCOMPARE(server.ft8FundVorrat(), 0);
+        // Ein geaenderter Stand geht an die Abonnenten.
+        stand = QStringLiteral("1,1,28074000,0,0,7074000");
+        m_antworten.clear();
+        server.meldeFt8AlsoStand();
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_ist:")).first(),
+                 QStringLiteral("ft8_also_ist:1,1,28074000,0,0,7074000;"));
         TciServer::setRemoteToken(QString());
     }
 

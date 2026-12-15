@@ -5246,6 +5246,22 @@ void Ft8Applet::onLauschDecoded(int platz, const QVector<Ft8Decode>& funde,
             QStringLiteral("FT8"));
         z.band   = l.band;
         z.wahlHz = l.hz;
+        if (!ruf.isEmpty()) {
+            Ft8Gehoert g;
+            g.rufzeichen = ruf;
+            g.locator    = locatorAusNachricht(d.text);
+            g.snrDb      = static_cast<int>(std::lround(d.snrDb));
+            g.dtSek      = d.dtSeconds;
+            g.tonHz      = static_cast<int>(std::lround(d.freqHz));
+            g.freqMHz    = (l.hz + d.freqHz) / 1.0e6;
+            g.band       = l.band;
+            g.modus      = QStringLiteral("FT8");
+            g.zeit       = periodStart.toUTC();
+            g.nachricht  = d.text;
+            g.land       = landFuer(ruf);
+            g.neuesLand  = z.neuesLand;
+            emit lauschGehoert(platz, g);
+        }
         if (z.neuesLand) {
             qCInfo(lcFt8Senden).noquote()
                 << "Lauschband" << l.band << "neues Land:" << ruf << landFuer(ruf);
@@ -5386,6 +5402,34 @@ void Ft8Applet::fuelleLauschFelder()
         }
         feld->setCurrentIndex(gewaehlt);
     }
+    emit lauschStandGeaendert();
+}
+
+QString Ft8Applet::alsoStandFuerTci() const
+{
+    const Band haupt = m_slice ? bandFromFrequency(m_slice->frequency())
+                               : Band::GEN;
+    QVector<Band> reihe = {Band::Band160m, Band::Band80m, Band::Band60m,
+                           Band::Band40m,  Band::Band30m, Band::Band20m,
+                           Band::Band17m,  Band::Band15m, Band::Band12m,
+                           Band::Band10m,  Band::Band6m};
+    if (const auto nahe = naheliegendesLauschband(haupt)) {
+        reihe.removeAll(*nahe);
+        reihe.prepend(*nahe);
+    }
+    QStringList wahl;
+    for (Band b : reihe) {
+        if (b == haupt) { continue; }
+        const qint64 hz = DigiFrequenzen::anruffrequenz(b, DigiFrequenzen::Digimodus::Ft8);
+        if (hz > 0) { wahl << QString::number(hz); }
+    }
+    const bool kann = m_lauschOhneGeraet || (m_model && m_model->kannLauschen());
+    QStringList hz;
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        hz << QString::number(qint64(std::llround(m_lausch[k].hz)));
+    }
+    return QStringLiteral("%1,%2,%3,%4").arg(lauschPlaetze())
+        .arg(kann ? 1 : 0).arg(hz.join(QLatin1Char(','))).arg(wahl.join(QLatin1Char('|')));
 }
 
 

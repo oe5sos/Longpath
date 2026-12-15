@@ -9112,6 +9112,18 @@ void MainWindow::populateDefaultMeter()
     // Station und ruft per Klick ueber DIESES Fenster an -- denselben
     // Weg wie ein Doppelklick in der Fundliste. Siehe Ft8KartenBruecke.h.
     Ft8KartenBruecke::instanz().verbinde(m_ft8Applet);
+#ifdef HAVE_WEBSOCKETS
+    // „Also" in der App (2026-12-15): Funde und Stand der weiteren Baender
+    // an TCI, die Auswahl aus der App wie die im Applet.
+    if (m_tciServer) {
+        connect(m_ft8Applet, &Ft8Applet::lauschGehoert, m_tciServer, &TciServer::meldeFt8AlsoFund);
+        connect(m_ft8Applet, &Ft8Applet::lauschStandGeaendert, m_tciServer, &TciServer::meldeFt8AlsoStand);
+        m_tciServer->setFt8AlsoQuelle([this]() { return m_ft8Applet ? m_ft8Applet->alsoStandFuerTci() : QString(); });
+        connect(m_tciServer, &TciServer::ft8AlsoGewuenscht, this, [this](int platz, double hz) {
+            if (m_ft8Applet) { m_ft8Applet->setLauschfrequenzHz(platz, hz); }
+        });
+    }
+#endif
 
     // Ein fertiges QSO aus dem FT8-Ablauf geht denselben Weg wie eines
     // aus WSJT-X (siehe die Verdrahtung von WsjtxClient::qsoLogged
