@@ -1697,11 +1697,16 @@ void TciServer::hookGlobalBroadcasts()
                 m_protocol->enqueueLocalBroadcast(
                     QStringLiteral("drive:0,%1;").arg(std::clamp(pct, 0, 100)));
             });
+    // 2026-12-15: gemeldet wird der Bandwert (RadioModel::tuneDrivePower),
+    // nicht der globale -- dieselbe Zahl, die der Tune-Regler zeigt.
+    const auto tuneMelden = [this]() {
+        m_protocol->enqueueLocalBroadcast(QStringLiteral("tune_drive:0,%1;")
+            .arg(std::clamp(m_model->tuneDrivePower(), 0, 100)));
+    };
     connect(&m_model->transmitModel(), &TransmitModel::tunePowerChanged, this,
-            [this](int pct) {
-                m_protocol->enqueueLocalBroadcast(
-                    QStringLiteral("tune_drive:0,%1;").arg(std::clamp(pct, 0, 100)));
-            });
+            [tuneMelden](int) { tuneMelden(); });
+    connect(&m_model->transmitModel(), &TransmitModel::tunePowerByBandChanged, this,
+            [tuneMelden](Band, int) { tuneMelden(); });
 
     // ── TX-Equalizer fuer die App (2026-12-12, Longpath-eigen) ────────────
     // Wie rx_eq_ist: jede Aenderung, auch die am EqApplet, geht an alle.

@@ -19413,13 +19413,25 @@ int RadioModel::drivePower() const
 {
     return m_transmitModel.power();
 }
+// 2026-12-15: TCI tune_drive folgt dem BANDWERT, wie der Tune-Regler im
+// TX-Panel (TxApplet zeigt tunePowerForBand und schreibt beide Haelften).
+// Vorher las und schrieb TCI nur den globalen Wert: Die App zeigte an der
+// Flex 5 W, waehrend am Regler 1 stand, und ihr Regler bewegte nichts,
+// weil die Flex mit dem Bandwert abstimmt (MainWindow_Flex.cpp).
+static Band tuneBandFuer(const SliceModel* txSlice, Band letztes)
+{
+    return txSlice ? bandFromFrequency(txSlice->frequency()) : letztes;
+}
 void RadioModel::setTuneDrivePower(int pct)
 {
-    transmitModel().setTunePower(pct);
+    TransmitModel& tx = transmitModel();
+    tx.setTunePower(pct);
+    tx.setTunePowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand), pct);
+    tx.setTuneDrivePowerSource(DrivePowerSource::TuneSlider);
 }
 int RadioModel::tuneDrivePower() const
 {
-    return m_transmitModel.tunePower();
+    return m_transmitModel.tunePowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand));
 }
 
 // ── Squelch ─────────────────────────────────────────────────────────────────
