@@ -384,6 +384,18 @@ void StripWindow::setMonitorHasRecording(bool has)
 void StripWindow::setStripOn(bool on)
 {
     if (m_master) { m_master->setChecked(on); }
+    gleicheKetteAn();
+}
+
+void StripWindow::gleicheKetteAn()
+{
+    if (m_master == nullptr) { return; }
+    StripChain* c = chain();
+    const bool on = m_master->isChecked();
+    if (c == nullptr || c->isEnabled() == on) { return; }
+    c->setEnabled(on);
+    if (m_live) { m_live->setStripBypassed(!on); }
+    emit stripSwitched(on);
 }
 
 void StripWindow::merkeBandbreite(const QString& name)
@@ -796,6 +808,7 @@ void StripWindow::wendeKettenStandAn(const QByteArray& geraeteId)
     // einmal ein, und ab dann merkt sie sich das.
     const bool soll = (gespeichert == QLatin1String("True"));
     if (m_master->isChecked() != soll) { m_master->setChecked(soll); }
+    gleicheKetteAn();
 }
 
 void StripWindow::buildUi()
