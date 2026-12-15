@@ -205,7 +205,13 @@ bool RecordingModel::startAudio(const QString& path)
     // Die Rate der Verbindung, nicht die der Tonausgabe: der Abgriff
     // sitzt VOR dem Mischer (AudioEngine.h), also in der Rate, in der
     // die Kette rechnet.
-    const int rate = m_radio->connectionSampleRateHz();
+    const SliceModel* slice = m_radio->activeSlice();
+    // Fremdes Geraet (Flex): keine Verbindungsrate, kein Strom — der Ton
+    // kommt fertig an, mit 48 kHz in den Mischer (feedFlexAudioData), und
+    // der Abgriff kennt die Scheibe unter ihrem Index.
+    const bool fremdton = slice && slice->streamIndex() < 0
+                          && m_radio->istIrgendwieVerbunden();
+    const int rate = fremdton ? 48000 : m_radio->connectionSampleRateHz();
     if (rate <= 0) {
         setLastError(tr("The sample rate is not known yet — "
                         "connect first."));
@@ -214,8 +220,8 @@ bool RecordingModel::startAudio(const QString& path)
     info.utcStart   = QDateTime::currentDateTimeUtc();
     info.sampleRate = rate;
 
-    const SliceModel* slice = m_radio->activeSlice();
-    m_wav.setSliceId(slice ? slice->streamIndex() : -1);
+    m_wav.setSliceId(fremdton ? slice->sliceIndex()
+                              : (slice ? slice->streamIndex() : -1));
     m_wav.setSampleRate(rate);
 
     const QString ziel = path.isEmpty()

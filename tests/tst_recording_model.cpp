@@ -106,6 +106,19 @@ private slots:
         }
     }
 
+    // Mit dem FLEX gibt es nie eine OpenHPSDR-Verbindung: die Tafel muss
+    // schon am frisch gebauten Radio haengen, sonst sagt sie „No radio".
+    void dieTafelHaengtAmRadioOhneVerbindung()
+    {
+        RadioModel radio;
+        if (radio.addSlice() < 0) { QSKIP("keine Scheibe anzulegen"); }
+        radio.setActiveSlice(0);
+        QVERIFY(!radio.recording().startAudio());
+        QVERIFY2(!radio.recording().lastError().contains(
+                     QStringLiteral("No radio")),
+                 qPrintable(radio.recording().lastError()));
+    }
+
     void ohneAbtastrateStartetNichts()
     {
         RadioModel radio;

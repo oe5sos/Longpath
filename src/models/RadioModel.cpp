@@ -645,6 +645,10 @@ RadioModel::RadioModel(QObject* parent)
     // wireConnectionSignals dazu.
     m_qsoRecorder.attach(m_audioEngine, nullptr);
 
+    // Dasselbe fuer die Aufnahme-Tafel (RecordingModel): mit dem FLEX
+    // lief nie eine OpenHPSDR-Verbindung, also blieb sie auf „No radio".
+    m_recording.attach(this);
+
     // FM-Deviation (2026-09-27): Thetis haelt die Wahl mit dem Konsolen-
     // zustand (console.cs:3236-3237 [@852bf0e], GetStateList: RadioButton
     // -> Name/Checked).
