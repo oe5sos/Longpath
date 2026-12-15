@@ -378,6 +378,7 @@ void StripWindow::setMonitorHasRecording(bool has)
     m_monHasRecording = has;
     if (m_monPlayBtn) { m_monPlayBtn->setEnabled(has); }
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
+    if (m_monSaveAllBtn) { m_monSaveAllBtn->setEnabled(has); }
 }
 
 void StripWindow::setStripOn(bool on)
@@ -862,6 +863,19 @@ void StripWindow::buildUi()
         connect(m_monSaveBtn, &QPushButton::clicked,
                 this, &StripWindow::monitorSaveClicked);
         row->addWidget(m_monSaveBtn);
+
+        m_monSaveAllBtn = new QPushButton(
+            Sprache::T(QStringLiteral("Save take in all profiles…")), this);
+        m_monSaveAllBtn->setObjectName(QStringLiteral("stripMonSaveAll"));
+        m_monSaveAllBtn->setStyleSheet(Style::buttonBaseStyle());
+        m_monSaveAllBtn->setEnabled(false);
+        m_monSaveAllBtn->setToolTip(QStringLiteral(
+            "Runs the last recording through every profile of yours, one "
+            "WAV per profile, into a folder you choose. One take, so the "
+            "files differ only by the profile."));
+        connect(m_monSaveAllBtn, &QPushButton::clicked,
+                this, &StripWindow::monitorSaveAllClicked);
+        row->addWidget(m_monSaveAllBtn);
 
         // ── Mithoeren ───────────────────────────────────────────────
         //

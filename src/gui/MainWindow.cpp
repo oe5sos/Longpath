@@ -543,6 +543,7 @@ warren@wpratt.com
 #include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
+#include <QRegularExpression>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QProcess>
@@ -21472,6 +21473,8 @@ void MainWindow::wirePuduMonitor()
     });
     connect(m_stripWindow.data(), &StripWindow::monitorSaveClicked,
             this, [this]() { savePuduTake(); });
+    connect(m_stripWindow.data(), &StripWindow::monitorSaveAllClicked,
+            this, [this]() { savePuduTakeAlleProfile(); });
 
     // ── Capture: the SOUND CARD paces it, never the radio ────────────
     //
@@ -21581,7 +21584,7 @@ void MainWindow::finishPuduTake()
 // Kette (offline, aus den gespeicherten Einstellungen) und danach der
 // gewaehlte Sendekanal. Beides wird bei JEDEM Abspielen neu gerechnet,
 // damit ein Wechsel der Bandbreite an derselben Aufnahme hoerbar wird.
-std::vector<float> MainWindow::puduTakeProcessed() const
+std::vector<float> MainWindow::puduTakeProcessed(const QString& profil) const
 {
     const int inFrames = m_puduRawTake.size()
                          / static_cast<int>(sizeof(int16_t));
@@ -21601,10 +21604,14 @@ std::vector<float> MainWindow::puduTakeProcessed() const
     // und deshalb von der laufenden Kette gespiegelt.
     StripChain* live =
         m_radioModel ? m_radioModel->stripChain() : nullptr;
-    if (live && live->isEnabled()) {
+    if (!profil.isEmpty() || (live && live->isEnabled())) {
         StripChain offline;
         offline.prepare(48000.0);
-        StripSettings::restore(offline);
+        if (profil.isEmpty()) {
+            StripSettings::restore(offline);
+        } else if (!StripSettings::applyUserPreset(profil, offline)) {
+            return {};
+        }
         offline.setEnabled(true);
         constexpr int kBlock = 64;
         for (int at = 0; at + kBlock <= inFrames; at += kBlock) {
@@ -21696,6 +21703,69 @@ void MainWindow::savePuduTake()
            "the channel exactly as they stand.")
             .arg(QFileInfo(pfad).fileName())
             .arg(double(frames) / 48000.0, 0, 'f', 1));
+}
+
+// ── Dieselbe Aufnahme durch alle Profile ───────────────────────────
+//
+// „ich kann auch wenn du es aenderst, 30 sekunden sprechen/lesen" --
+// bei getrennten Aufnahmen schwankt die Stimme staerker als der
+// Unterschied der Profile. Hier wird EINE Aufnahme durch jedes eigene
+// Profil gerechnet (eigene Kette je Profil, die laufende bleibt
+// unberuehrt) und je Profil eine WAV-Datei geschrieben.
+void MainWindow::savePuduTakeAlleProfile()
+{
+    if (m_puduRawTake.isEmpty()) {
+        QMessageBox::information(
+            this, tr("Save take"),
+            tr("There is no take yet — record something first."));
+        return;
+    }
+    QStringList namen = StripSettings::userPresetNames();
+    namen.removeAll(StripWindow::kLetzterStand());
+    if (namen.isEmpty()) { return; }
+
+    const QString start =
+        QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    const QString ordner = QFileDialog::getExistingDirectory(
+        this, tr("Folder for the files"), start);
+    if (ordner.isEmpty()) { return; }
+    const QString unter = ordner + QStringLiteral("/Longpath-Profile-")
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmm"));
+    if (!QDir().mkpath(unter)) {
+        QMessageBox::warning(this, tr("Save take"),
+                             tr("Could not write: %1").arg(unter));
+        return;
+    }
+
+    int geschrieben = 0;
+    for (const QString& name : namen) {
+        const std::vector<float> mono = puduTakeProcessed(name);
+        if (mono.empty()) { continue; }
+        QString datei = name;
+        datei.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")),
+                      QStringLiteral("_"));
+        QFile f(unter + QLatin1Char('/') + datei + QStringLiteral(".wav"));
+        if (!f.open(QIODevice::WriteOnly)) { continue; }
+        const quint32 frames = quint32(mono.size());
+        const quint32 datenBytes = frames * 2;
+        QDataStream ds(&f);
+        ds.setByteOrder(QDataStream::LittleEndian);
+        const auto vier = [&ds](const char* s) { ds.writeRawData(s, 4); };
+        vier("RIFF"); ds << quint32(36 + datenBytes); vier("WAVE");
+        vier("fmt "); ds << quint32(16) << quint16(1) << quint16(1)
+                         << quint32(48000) << quint32(48000 * 2)
+                         << quint16(2) << quint16(16);
+        vier("data"); ds << datenBytes;
+        for (const float v : mono) {
+            ds << qint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
+        }
+        ++geschrieben;
+    }
+
+    QMessageBox::information(
+        this, tr("Save take"),
+        tr("%1 files saved in:\n%2\n\nThe same take through every profile.")
+            .arg(geschrieben).arg(unter));
 }
 
 // Die gerechnete Fassung in den Monitor legen: float mono 48 kHz →
