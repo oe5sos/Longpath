@@ -313,7 +313,9 @@ private:
     void rebuildPluginCatalogue();
     void dropPluginAt(const QString& identifier, int position);
     void clearInsert(int slot);
-    static QString insertPositionName(int at);
+    // Der Name der Stelle `at` in der Reihenfolge der Kette, wie sie JETZT
+    // steht (die Reihenfolge ist je Profil verschieden).
+    QString insertPositionName(int at) const;
 
     struct InsertUi {
         QComboBox*   plugin{nullptr};

@@ -1905,15 +1905,20 @@ QString TxApplet::pluginHinweis(const QStringList& kennungen)
         }
         namen << QStringLiteral("\u2022 ") + name;
     }
+#ifdef Q_OS_MACOS
     QString text = tr("This profile needs free plugins that are not "
                       "installed:") + QStringLiteral("\n\n")
                    + namen.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
-#ifdef Q_OS_MACOS
     text += tr("Download the Mac version (AU), install it, restart "
                "Longpath and choose the profile again.");
 #else
-    text += tr("These plugins can currently only be used on the Mac. "
-               "Without them the profile sounds different.");
+    // Auf Windows und Linux gibt es diese Plugins nicht (Audio Units
+    // laufen nur auf dem Mac): kein "nicht installiert", kein Download.
+    QString text = tr("This profile was made with Mac plugins:")
+                   + QStringLiteral("\n\n")
+                   + namen.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
+    text += tr("They cannot be used on this system. The profile runs "
+               "without them and sounds different.");
 #endif
     return text;
 }
@@ -1937,11 +1942,18 @@ void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
 {
     // Durch den Halter: stirbt das Elternteil waehrend exec(), raeumt Qt
     // den Dialog ab, und ein Stapelobjekt wuerde ein zweites Mal frei.
+#ifdef Q_OS_MACOS
+    const QString titel = tr("Plugins needed");
+#else
+    const QString titel = tr("Mac plugins");
+#endif
     ScopedChildWidget<QMessageBox> halter(
-        QMessageBox::Information, tr("Plugins needed"),
+        QMessageBox::Information, titel,
         pluginHinweis(kennungen), QMessageBox::Close, eltern);
     QMessageBox& box = *halter.get();
     QList<QPair<QAbstractButton*, QString>> knoepfe;
+#ifdef Q_OS_MACOS
+    // Download-Seiten nur dort, wo die Plugins laufen.
     for (const QString& s : pluginSeiten(kennungen)) {
         const QString wer = s.contains(QLatin1String("patreon"))
             ? QStringLiteral("Analog Obsession")
@@ -1949,6 +1961,7 @@ void TxApplet::meldeFehlendePlugins(const QStringList& kennungen,
         knoepfe.append({box.addButton(tr("Download: %1").arg(wer),
                                       QMessageBox::ActionRole), s});
     }
+#endif
     box.exec();
     if (!halter) { return; }
     for (const auto& k : knoepfe) {

@@ -24,6 +24,7 @@
 
 #include "core/strip/StripChain.h"
 #include "core/strip/StripSettings.h"
+#include "core/Sprache.h"
 #include "gui/applets/StripWindow.h"
 #include "gui/applets/TxApplet.h"
 #include <QComboBox>
@@ -79,6 +80,13 @@ private slots:
             const QString text = TxApplet::pluginHinweis(fehlen);
             QVERIFY2(!text.contains(QStringLiteral("au:")), qPrintable(text));
             QVERIFY2(!TxApplet::pluginSeiten(fehlen).isEmpty(), qPrintable(n));
+#ifdef Q_OS_MACOS
+            QVERIFY2(text.contains(QStringLiteral("Download")), qPrintable(text));
+#else
+            // Auf Windows und Linux: kein "nicht installiert", kein Download.
+            QVERIFY2(!text.contains(QStringLiteral("not installed")), qPrintable(text));
+            QVERIFY2(!text.contains(QStringLiteral("Download")), qPrintable(text));
+#endif
         }
         QVERIFY(!StripSettings::installShippedProfile(QStringLiteral("gibtsnicht")));
     }
@@ -142,6 +150,43 @@ private slots:
         box->setCurrentIndex(i);
         QVERIFY(StripSettings::userPresetNames().contains(n));
         QCOMPARE(box->currentData().toString(), n);
+    }
+
+    // Die Stellen fuer Plugins heissen nach der Reihenfolge der Kette, wie
+    // sie steht -- nicht nach der Stufennummer ("vor Tube" an Stelle 1,
+    // obwohl das Profil dort das Gate hat).
+    void stellenHeissenNachDerReihenfolge()
+    {
+        RadioModel model;
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        StripChain::Order folge = StripChain::defaultOrder();
+        std::rotate(folge.begin(), folge.begin() + 3, folge.end());
+        c->setStageOrder(folge);
+        QCOMPARE(c->stageOrder(), folge);
+        // Das Fenster liest beim Bau den gespeicherten Stand.
+        StripSettings::save(*c);
+        StripWindow fenster(&model);
+        bool gefunden = false;
+        for (QComboBox* box : fenster.findChildren<QComboBox*>()) {
+            // Die Stellenfelder: eine Stelle je Stufe und eine hinter dem
+            // Begrenzer, ohne leeren Platz am Anfang.
+            if (box->count() != StripChain::kStageCount + 1
+                || (box->itemData(0).toString().isEmpty()
+                    && box->itemText(0).contains(QStringLiteral("empty")))) {
+                continue;
+            }
+            gefunden = true;
+            for (int i = 0; i < StripChain::kStageCount; ++i) {
+                const QString soll = Sprache::T(QStringLiteral("before %1")).arg(
+                    QString::fromLatin1(StripChain::stageName(folge[size_t(i)])));
+                QCOMPARE(box->itemText(i), soll);
+            }
+        }
+        QVERIFY(gefunden);
+        // Nichts Gedrehtes im gemeinsamen Speicher der Pruefungen lassen.
+        c->setStageOrder(StripChain::defaultOrder());
+        StripSettings::save(*c);
     }
 
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
