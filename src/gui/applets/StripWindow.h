@@ -280,6 +280,12 @@ private:
     /// Den gespeicherten Stand dieses Geraets auf den Hauptschalter
     /// legen. Ist nichts gespeichert, bleibt alles, wie es ist.
     void wendeKettenStandAn(const QByteArray& geraeteId);
+    // Der Haken im Fenster und der Stand der Kette muessen dasselbe
+    // sagen. setChecked() mit dem Stand, den der Haken schon hat, loest
+    // kein toggled() aus -- dann blieb die Kette, wie sie war, waehrend
+    // das Fenster "ein" zeigte (und die App ueber TCI "aus" meldete).
+    // Die KETTE ist die Wahrheit: sie bestimmt, was gesendet wird.
+    void gleicheKetteAn();
     // Eingang (automatisch / dB) je Mikrofon.
     void wendeEingangAn(const QByteArray& geraeteId);
     void merkeEingang();
