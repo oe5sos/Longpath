@@ -19405,9 +19405,15 @@ int RadioModel::agcGain(int rx) const
 // TransmitModel.cpp setTunePowerForBand).  Deshalb klemmt hier nur die
 // Sendeleistung selbst; die Abstimmleistung überlassen wir der Klemmung des
 // Modells, damit ein HL2 nicht über seine 99 hinausgesetzt wird.
+static Band tuneBandFuer(const SliceModel* txSlice, Band letztes);
+// 2026-12-15: wie der Leistungsregler im TX-Panel (TxApplet schreibt
+// setPower UND setPowerForBand): sonst kehrte nach Bandwechsel hin und
+// zurueck der alte Bandwert zurueck, die Aenderung aus der App war weg.
 void RadioModel::setDrivePower(int pct)
 {
-    transmitModel().setPower(std::clamp(pct, 0, 100));
+    const int w = std::clamp(pct, 0, 100);
+    transmitModel().setPower(w);
+    transmitModel().setPowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand), w);
 }
 int RadioModel::drivePower() const
 {

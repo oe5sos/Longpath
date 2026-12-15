@@ -137,6 +137,16 @@ private slots:
             QStringLiteral("tune_drive:0,%1;").arg(applied)));
     }
 
+    // 2026-12-15: drive: schreibt wie der Leistungsregler auch den
+    // Bandspeicher, damit der Wert einen Bandwechsel ueberlebt.
+    void drive_set_also_writes_the_band_value() {
+        RadioModel radio;
+        TciProtocol p(&radio);
+        p.handleCommand(QStringLiteral("drive:0,7;"));
+        QCOMPARE(radio.transmitModel().power(), 7);
+        QCOMPARE(radio.transmitModel().powerForBand(Band::Band20m), 7);
+    }
+
     // 2026-12-15: tune_drive meldet und setzt den BANDWERT, den der
     // Tune-Regler im TX-Panel zeigt und mit dem die Flex abstimmt. Vorher
     // meldete TCI den alten globalen Wert (App: 5 W, Regler: 1 W), und das
