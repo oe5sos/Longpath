@@ -1011,7 +1011,8 @@ private:
     bool istGesperrt(const QString& peer) const;
     void merkeFehlversuch(const QString& peer);
 
-    QTimer* m_rxSensorTimer{nullptr};   // 200ms default; broadcasts rx_sensors to subscribed clients
+    QTimer* m_rxSensorTimer{nullptr};
+    QElapsedTimer m_paSensorZeit;      // pa_sensors: hoechstens einmal je Sekunde (2026-12-15)   // 200ms default; broadcasts rx_sensors to subscribed clients
     QTimer* m_txSensorTimer{nullptr};   // 200ms default; MOX-gated (Phase 24+ wires real gate)
 
     // ── Phase 3J-1 bench fix (2026-05-10): TX_CHRONO timing frames ───────────

@@ -724,6 +724,20 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
             }
         }
 
+        // PA-Temperatur fuer die App (Longpath 2026-12-15), wie die Flex-
+        // Bruecke: pa_sensors:<volt>,<grad>; einmal je Sekunde. Dieselbe
+        // Zahl wie „PA 21.3°C" in der Fussleiste (RadioStatus). Volt meldet
+        // Longpath nicht, das Feld bleibt leer. Nur verbunden und gemessen.
+        QString paRahmen;
+        if (m_model && m_model->connectionState() == Longpath::ConnectionState::Connected) {
+            const double grad = m_model->radioStatus().paTemperatureCelsius();
+            if (std::isfinite(grad) && grad != 0.0
+                && (!m_paSensorZeit.isValid() || m_paSensorZeit.elapsed() >= 1000)) {
+                m_paSensorZeit.start();
+                paRahmen = QStringLiteral("pa_sensors:,%1;").arg(grad, 0, 'f', 1);
+            }
+        }
+
         for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
             auto& session = it.value();
             if (!session->rxSensorsEnabled) { continue; }
@@ -741,6 +755,9 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
             // (2026-12-09), vorher dreimal Avg.
             for (const QString& f : rxZusatzRahmen(rx1Dbm)) {
                 session->sendQueue.push(TciSendQueue::Priority::Control, f);
+            }
+            if (!paRahmen.isEmpty()) {
+                session->sendQueue.push(TciSendQueue::Priority::Control, paRahmen);
             }
         }
     });

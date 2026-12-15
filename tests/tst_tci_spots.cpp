@@ -80,7 +80,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -714,6 +714,29 @@ private slots:
 
     // notch_* (2026-12-12): die App legt Notch-Filter an, verschiebt,
     // verbreitert, schaltet und entfernt sie wie der Panadapter am Mac.
+    /// PA-Temperatur an die App (2026-12-15): pa_sensors:,<grad>; im
+    /// Sensortakt, dieselbe Zahl wie die Fussleiste -- nur verbunden.
+    void paTemperaturImSensortakt()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.radioStatus().setPaTemperature(31.42);
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("rx_sensors_enable:true,100;"));
+        // Nicht verbunden: keine Zahl, auch wenn eine im Status steht.
+        QTest::qWait(600);
+        QVERIFY(zeilenMit(QStringLiteral("pa_sensors:")).isEmpty());
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(warteAuf(QStringLiteral("pa_sensors:")));
+        QCOMPARE(zeilenMit(QStringLiteral("pa_sensors:")).first(), QStringLiteral("pa_sensors:,31.4;"));
+        // Hoechstens einmal je Sekunde, obwohl der Takt alle 100 ms laeuft.
+        m_antworten.clear();
+        QTest::qWait(1500);
+        QVERIFY(zeilenMit(QStringLiteral("pa_sensors:")).size() <= 2);
+    }
+
     /// Band Stack aus der App (2026-12-12): Liste, hinzufuegen, umbenennen,
     /// sperren, loeschen -- dieselben Aufrufe wie BandStackApplet.
     void bandstapelAusDerApp()
