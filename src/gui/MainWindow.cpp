@@ -21607,9 +21607,14 @@ std::vector<float> MainWindow::puduTakeProcessed(const QString& profil) const
     if (!profil.isEmpty() || (live && live->isEnabled())) {
         StripChain offline;
         offline.prepare(48000.0);
-        if (profil.isEmpty()) {
-            StripSettings::restore(offline);
-        } else if (!StripSettings::applyUserPreset(profil, offline)) {
+        // Erst der gespeicherte Stand: er bringt den Eingangspegel des
+        // Mikrofons mit (Automatik, Verstaerkung). Ein Profil nimmt den
+        // Pegel nicht mit, und eine frische Kette liefe sonst auf dem
+        // rohen, viel zu leisen Signal -- die Stufen sprechen dann nicht
+        // an und der Klang stimmt nicht mit dem ueberein, den man hoert.
+        StripSettings::restore(offline);
+        if (!profil.isEmpty()
+            && !StripSettings::applyUserPreset(profil, offline)) {
             return {};
         }
         offline.setEnabled(true);
