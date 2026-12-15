@@ -54,6 +54,7 @@ AsrApplet::AsrApplet(RadioModel* model, QWidget* parent)
     m_enable = styledButton(tr("Transcribe"), 110, 26);
     m_enable->setStyleSheet(m_enable->styleSheet() + Style::quietCheckedStyle());
     connect(m_enable, &QPushButton::toggled, this, &AsrApplet::enableRequested);
+    connect(m_enable, &QPushButton::toggled, this, &AsrApplet::schalterGezeigt);
     head->addWidget(m_enable);
 
     m_status = new QLabel(this);
@@ -376,19 +377,37 @@ void AsrApplet::appendLine(const QString& text, float confidence)
     // Uhrzeit davor: eine Mitschrift ohne Zeitbezug laesst sich nicht
     // mit dem Logbuch zusammenbringen.
     const QString stamp = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
-    m_text->appendPlainText(QStringLiteral("%1  %2   (%3)")
-                                .arg(stamp, text.trimmed())
-                                .arg(confidence, 0, 'f', 2));
+    const QString zeile = QStringLiteral("%1  %2   (%3)")
+                              .arg(stamp, text.trimmed())
+                              .arg(confidence, 0, 'f', 2);
+    m_text->appendPlainText(zeile);
+    emit textGezeigt(zeile + QLatin1Char('\n'));
     m_text->verticalScrollBar()->setValue(
         m_text->verticalScrollBar()->maximum());
 
     verarbeite(text, confidence, hoerFrequenzKhz(), m_uhr.elapsed() / 1000.0);
 }
 
+void AsrApplet::setSchalterVonAussen(bool an)
+{
+    if (m_enable && m_enable->isChecked() != an) { m_enable->setChecked(an); }
+}
+
+bool AsrApplet::schalterAn() const
+{
+    return m_enable && m_enable->isChecked();
+}
+
+QString AsrApplet::statusText() const
+{
+    return m_status ? m_status->text() : QString();
+}
+
 void AsrApplet::setStatus(const QString& s, const QString& colour)
 {
     if (!m_status) { return; }
     m_status->setText(s);
+    emit statusGezeigt(s);
     m_status->setStyleSheet(
         // background: transparent — gedockt bekam das Label sonst einen
         // Grund in der alten Fensterfarbe (Sandbox-Bild 2026-09-18).

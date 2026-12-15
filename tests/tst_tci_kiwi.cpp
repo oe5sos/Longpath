@@ -15,6 +15,7 @@
 #ifdef HAVE_WEBSOCKETS
 
 #include <QtTest>
+#include <QtEndian>
 #include <QSignalSpy>
 #include <QWebSocket>
 
@@ -151,8 +152,8 @@ private slots:
         const QStringList streifen = alleMit(QStringLiteral("kiwi_strip:"));
         QCOMPARE(streifen.size(), 2);
         // Komma im Namen faellt weg, der Bereich der letzten Zeile steht drin.
-        QCOMPARE(streifen.at(0), QStringLiteral("kiwi_strip:0,kiwi-a,Feuerkogel OE,7100000,7140000,1,1,1;"));
-        QCOMPARE(streifen.at(1), QStringLiteral("kiwi_strip:1,kiwi-b,Twente,0,0,0,0,0;"));
+        QCOMPARE(streifen.at(0), QStringLiteral("kiwi_strip:0,kiwi-a,Feuerkogel OE,7100000,7140000,1,1,1,0;"));
+        QCOMPARE(streifen.at(1), QStringLiteral("kiwi_strip:1,kiwi-b,Twente,0,0,0,0,0,0;"));
         QCOMPARE(alleMit(QStringLiteral("kiwi_strips:")).first(), QStringLiteral("kiwi_strips:2;"));
 
         // Zehn Zeilen in einem Zug: nur eine geht hinaus (Drossel 250 ms).
@@ -201,7 +202,7 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("kiwi_ok:")));
         QCOMPARE(alleMit(QStringLiteral("kiwi_ok:")).first(), QStringLiteral("kiwi_ok:sound,kiwi-a;"));
         QVERIFY(warteAuf(QStringLiteral("kiwi_strips:")));   // neu, mit Ton an
-        QVERIFY(alleMit(QStringLiteral("kiwi_strip:0,")).first().contains(QStringLiteral(",1,1,1;")));
+        QVERIFY(alleMit(QStringLiteral("kiwi_strip:0,")).first().contains(QStringLiteral(",1,1,1,0;")));
 
         client.sendTextMessage(QStringLiteral("kiwi_zoom:kiwi-a,+1;"));
         client.sendTextMessage(QStringLiteral("kiwi_zoom:kiwi-a,-1;"));
@@ -225,6 +226,78 @@ private slots:
                               QStringLiteral("kiwi_err:zoom,kiwi-a,falscher Wert;"),
                               QStringLiteral("kiwi_err:power,kiwi-a,falscher Wert;")}));
         QCOMPARE(befehle.size(), 6);   // nur das Solo an kiwi-b kam beim Ziel an
+    }
+
+    /// 2026-12-12: Verzeichnis, dazu, weg, Lautstaerke, Ton an die App.
+    void zusatzUndTon()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        server.setKiwiStreifenQuelle([]() { return zweiStreifen(true); });
+        QStringList befehle;
+        server.setKiwiZusatz([&](const QString& b, const QStringList& a) -> QString {
+            befehle << b + QLatin1Char('/') + a.join(QLatin1Char('|'));
+            if (b == QStringLiteral("close") && a.value(0) == QStringLiteral("kiwi-x")) {
+                return QStringLiteral("kein solcher Kiwi");
+            }
+            return {};
+        });
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("kiwi_wf:1;"));
+        QVERIFY(warteAuf(QStringLiteral("kiwi_strips:")));
+
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("kiwi_dir:;"));
+        client.sendTextMessage(QStringLiteral("kiwi_add:relais-fk.flupo.org%3A8073,Feuerkogel%2C%20OE;"));
+        client.sendTextMessage(QStringLiteral("kiwi_vol:kiwi-a,-6;"));
+        client.sendTextMessage(QStringLiteral("kiwi_close:kiwi-x;"));
+        QTRY_COMPARE_WITH_TIMEOUT(befehle.size(), 4, 3000);
+        QCOMPARE(befehle, (QStringList{QStringLiteral("dir/"),
+                                       QStringLiteral("add/relais-fk.flupo.org:8073|Feuerkogel, OE"),
+                                       QStringLiteral("vol/kiwi-a|-6"),
+                                       QStringLiteral("close/kiwi-x")}));
+        QTRY_VERIFY_WITH_TIMEOUT(alleMit(QStringLiteral("kiwi_err:close")).size() == 1, 2000);
+        QCOMPARE(alleMit(QStringLiteral("kiwi_err:close")).first(),
+                 QStringLiteral("kiwi_err:close,kiwi-x,kein solcher Kiwi;"));
+
+        // Das Verzeichnis geht an die Abonnenten.
+        m_antworten.clear();
+        TciServer::KiwiVerzeichnisEintrag e;
+        e.endpoint = QStringLiteral("kiwi.example.org:8073"); e.name = QStringLiteral("Linz, OE");
+        e.km = 42; e.users = 1; e.usersMax = 4;
+        server.kiwiVerzeichnis({e}, {});
+        QVERIFY(warteAuf(QStringLiteral("kiwi_dirs:")));
+        QCOMPARE(alleMit(QStringLiteral("kiwi_dir:")).first(),
+                 QStringLiteral("kiwi_dir:0,kiwi.example.org:8073,Linz OE,42,1,4;"));
+
+        // Ton: ohne Abo nichts, mit Abo ein Rahmen Empfaenger 8, 12 kHz, mono int16.
+        QList<QByteArray> rahmen;
+        connect(&client, &QWebSocket::binaryMessageReceived, this,
+                [&rahmen](const QByteArray& b) { rahmen << b; });
+        QByteArray pcm(480 * 2 * int(sizeof(float)), char(0));   // 480 Bilder stereo
+        float* f = reinterpret_cast<float*>(pcm.data());
+        for (int i = 0; i < 960; ++i) { f[i] = 0.5f; }
+        server.kiwiTon(QStringLiteral("kiwi-a"), pcm, 1.0f);
+        QTest::qWait(200);
+        QVERIFY(rahmen.isEmpty());
+        client.sendTextMessage(QStringLiteral("kiwi_ton:1;"));
+        QTest::qWait(200);
+        server.kiwiTon(QStringLiteral("kiwi-a"), pcm, 1.0f);
+        QTRY_COMPARE_WITH_TIMEOUT(rahmen.size(), 1, 2000);
+        const QByteArray& r = rahmen.first();
+        const auto u32 = [&r](int o) { return qFromLittleEndian<quint32>(r.constData() + o); };
+        QCOMPARE(u32(0), quint32(TciServer::kKiwiTonEmpfaenger));
+        QCOMPARE(u32(4), quint32(12000));
+        QCOMPARE(u32(8), quint32(0));     // int16
+        QCOMPARE(u32(20), quint32(240));  // 480 Bilder → 240 mono
+        QCOMPARE(u32(24), quint32(1));    // RX-Audio
+        QCOMPARE(u32(28), quint32(1));    // mono
+        QCOMPARE(r.size(), 64 + 240 * 2);
+        // Ein zweiter Kiwi kommt nicht dazwischen, solange der erste laeuft.
+        server.kiwiTon(QStringLiteral("kiwi-b"), pcm, 1.0f);
+        QTest::qWait(200);
+        QCOMPARE(rahmen.size(), 1);
     }
 };
 

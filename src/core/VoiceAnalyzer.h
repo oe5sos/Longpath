@@ -101,6 +101,11 @@ struct VoiceAnalysis {
     // it ("Sib 4.0k"), and the de-esser follows it.
     double sibilanceHz{6000.0};
     int    clippedSamples{0};
+    /// Erst ab rund 1 ms am Anschlag ist eine Aufnahme unbrauchbar. Ein
+    /// Knackser von zwei Proben hat die ganze Auswertung gesperrt
+    /// (Stimmpruefung am 2026-12-13).
+    static constexpr int kClippedLimit = 48;
+    bool clippedTooMuch() const { return clippedSamples > kClippedLimit; }
 
     // ── Der Raum, und das Mikrofon darin ─────────────────────────────
     //

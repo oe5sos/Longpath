@@ -311,7 +311,7 @@ void BroadcastOptimizerPanel::refresh()
     m_saveBtn->setEnabled(have);
 
     if (!have) {
-        m_state->setText(m_analysis.clippedSamples > 0
+        m_state->setText(m_analysis.clippedTooMuch()
             ? QStringLiteral("CLIPPED")
             : QStringLiteral("NO TAKE"));
         for (QLabel* cell : {m_cellPitch, m_cellLoudness, m_cellRoom,
@@ -319,7 +319,7 @@ void BroadcastOptimizerPanel::refresh()
             cell->setText(dash());
         }
         m_headline->clear();
-        m_notes->setText(m_analysis.clippedSamples > 0
+        m_notes->setText(m_analysis.clippedTooMuch()
             ? QStringLiteral(
                 "The take was clipped, so nothing can be measured from "
                 "it. A clipped recording's spectrum is the spectrum of "

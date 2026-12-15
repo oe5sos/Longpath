@@ -10,6 +10,9 @@
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
+//   2026-12-13 — Zero Beat -  RIT (Thetis chkZeroBeatRIT) in Options, aus
+//                 NereusSDR @3343f8bcb (Simo IU3QEZ). Martin Fischer
+//                 (OE5SOS), KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 //=================================================================
@@ -61,6 +64,7 @@
 #include "gui/styles/ThemeQss.h"
 #include "models/RadioModel.h"
 #include "gui/StyleConstants.h"
+#include "core/ZeroBeatService.h"
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/PureSignal.h"
@@ -404,6 +408,29 @@ void GeneralOptionsPage::buildOptionsGroup()
                                           on ? QStringLiteral("True") : QStringLiteral("False"));
     });
     vbox->addWidget(m_chkPreventTXonDifferentBandToRX);
+
+    // Zero beat (2026-12-13, aus NereusSDR @3343f8bcb, Simo IU3QEZ).
+    // From Thetis setup.designer.cs:9774-9777 [v2.10.3.15]
+    // (chkZeroBeatRIT, text "Zero Beat -  RIT" with two spaces, verbatim),
+    // unchecked by default (console.cs:12165 [v2.10.3.15], zero_beat_rit =
+    // false). Thetis has it in a "Miscellaneous" group; here in Options.
+    m_chkZeroBeatRIT = new QCheckBox(tr("Zero Beat -  RIT"), group);
+    m_chkZeroBeatRIT->setObjectName(QStringLiteral("chkZeroBeatRIT"));
+    m_chkZeroBeatRIT->setToolTip(
+        tr("When checked, the zero beat function uses RIT instead of adjusting the VFO "
+                       "directly.  This leaves the transmit frequency alone."));
+    m_chkZeroBeatRIT->setChecked(
+        AppSettings::instance()
+            .value(QLatin1String(ZeroBeatService::kZeroBeatRitKey), QStringLiteral("False"))
+            .toString() == QLatin1String("True"));
+    connect(m_chkZeroBeatRIT, &QCheckBox::toggled, this, [](bool on) {
+        // From Thetis setup.cs:12099-12102 [v2.10.3.15]
+        // (chkZeroBeatRIT_CheckedChanged):
+        //   console.ZeroBeatRIT = chkZeroBeatRIT.Checked;
+        AppSettings::instance().setValue(QLatin1String(ZeroBeatService::kZeroBeatRitKey),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+    });
+    vbox->addWidget(m_chkZeroBeatRIT);
 
     // ── Phase 3M-4 Task 11: PureSignal Info Bar checkboxes ─────────────────
     //

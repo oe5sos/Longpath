@@ -588,6 +588,10 @@ private slots:
         }));
 
         ContestFenster bruecke;
+        // Seit Contestprogramm a18a95d liest das Log ein eingetragenes
+        // Geraet selbst (nicht mehr rigctld_port). Hier ist der Pruefserver
+        // der rigctld des Wirts, den es mitliest.
+        bruecke.setzeBegleitRigPort(anschluss.serverPort());
         QString grund;
         QVERIFY2(bruecke.oeffne(&grund), qPrintable(grund));
         QTRY_VERIFY_WITH_TIMEOUT(anrufe > 0, kFensterFrist);

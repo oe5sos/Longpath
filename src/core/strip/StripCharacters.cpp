@@ -78,8 +78,9 @@ const Character kComp[] = {
                     "out the difference between your loud and quiet words "
                     "without the result sounding processed.")},
     {QStringLiteral("Balanced"),
-     QStringLiteral("3:1, moderate knee. The everyday setting: audibly "
-                    "steadier than nothing, still recognisably a voice.")},
+     QStringLiteral("4.9:1, threshold -23 dB, 6 dB make-up, limiter at "
+                    "-3 dB. The values from the Aetherial Audio video: "
+                    "dense and steady, still a voice.")},
     {QStringLiteral("Contest"),
      QStringLiteral("6:1, hard knee, fast attack. Buys talk power by "
                     "flattening everything, which is what gets you picked "
@@ -317,14 +318,26 @@ bool apply(StripChain& chain, StripChain::Stage stage, const QString& name)
 
     case StripChain::Stage::Comp: {
         ClientComp& c = chain.comp();
+        // Aufholverstaerkung und Endbegrenzer setzt nur „Balanced";
+        // die anderen setzen beides zurueck, sonst blieben 6 dB
+        // stehen, wenn man von dort weiterschaltet.
+        if (name != QLatin1String("Balanced")) {
+            c.setMakeupDb(0.0f);
+            c.setLimiterEnabled(false);
+        }
         if (name == QLatin1String("Gentle")) {
             c.setRatio(2.0f);  c.setKneeDb(10.0f); c.setThresholdDb(-14.0f);
             c.setAttackMs(15.0f); c.setReleaseMs(180.0f); c.setDriveDb(0.0f);
             return true;
         }
         if (name == QLatin1String("Balanced")) {
-            c.setRatio(3.0f);  c.setKneeDb(6.0f);  c.setThresholdDb(-18.0f);
-            c.setAttackMs(8.0f); c.setReleaseMs(140.0f); c.setDriveDb(0.0f);
+            // Die Werte aus dem Aetherial-Audio-Video, die der
+            // Betreiber am 2026-12-13 unter „Ausgewogen" haben wollte.
+            c.setRatio(4.93f); c.setKneeDb(7.0f);  c.setThresholdDb(-22.9f);
+            c.setAttackMs(1.0f); c.setReleaseMs(150.0f); c.setDriveDb(0.0f);
+            c.setMakeupDb(6.0f);
+            c.setLimiterCeilingDb(-3.0f);
+            c.setLimiterEnabled(true);
             return true;
         }
         if (name == QLatin1String("Contest")) {

@@ -676,6 +676,46 @@ private slots:
         s.remove(QStringLiteral("Ft8/NebenbandFilter"));
     }
 
+    // „Also" fuer die App (2026-12-15): Stand als Text, jeder Fund mit
+    // Rufzeichen als lauschGehoert mit Platz und echter Frequenz, ein
+    // geaenderter Platz meldet sich.
+    void alsoFuerDieApp()
+    {
+        RadioModel radio;
+        Ft8Applet applet(&radio);
+        const int id = radio.addSlice();
+        SliceModel* slice = radio.sliceById(id);
+        slice->setFrequency(21074000.0);
+        applet.setSlice(slice);
+        applet.setLauschOhneGeraetForTest(true);
+        QSignalSpy geaendert(&applet, &Ft8Applet::lauschStandGeaendert);
+        applet.setLauschfrequenzHz(0, 28074000.0);
+        QVERIFY(geaendert.count() >= 1);
+        const QStringList f = applet.alsoStandFuerTci().split(QLatin1Char(','));
+        QCOMPARE(f.size(), 6);
+        QCOMPARE(f.at(1), QStringLiteral("1"));
+        QCOMPARE(f.at(2), QStringLiteral("28074000"));
+        QCOMPARE(f.at(3), QStringLiteral("0"));
+        const QStringList wahl = f.at(5).split(QLatin1Char('|'));
+        QVERIFY2(!wahl.contains(QStringLiteral("21074000")), qPrintable(f.at(5)));   // Hauptband nicht
+        QCOMPARE(wahl.first(), QStringLiteral("28074000"));                          // naheliegendes vorn
+        QVERIFY(wahl.contains(QStringLiteral("7074000")));
+
+        QSignalSpy funde(&applet, &Ft8Applet::lauschGehoert);
+        applet.lauschPeriodeForTest(0, {fund(QStringLiteral("CQ VK2AB QF56"), 900.0f)});
+        QCOMPARE(funde.count(), 1);
+        QCOMPARE(funde.first().at(0).toInt(), 0);
+        const auto g = funde.first().at(1).value<Ft8Gehoert>();
+        QCOMPARE(g.rufzeichen, QStringLiteral("VK2AB"));
+        QCOMPARE(g.locator, QStringLiteral("QF56"));
+        QCOMPARE(g.tonHz, 900);
+        QVERIFY(qAbs(g.freqMHz - 28.0749) < 1e-6);
+        QCOMPARE(g.band, QStringLiteral("10m"));
+
+        applet.setLauschfrequenzHz(0, 0.0);
+        QCOMPARE(applet.alsoStandFuerTci().split(QLatin1Char(',')).at(2), QStringLiteral("0"));
+    }
+
     void dasNebenbandFolgtDenPillen()
     {
         // „grundversion, beide gleich, bzw. wenn ich hauptband ändere,

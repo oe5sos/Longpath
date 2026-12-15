@@ -1378,9 +1378,9 @@ void Ft8Applet::buildUI()
     m_cqVersucheSpin->setPrefix(tr("x"));
     m_cqVersucheSpin->setMinimumWidth(m_cqVersucheSpin->sizeHint().width());
     m_cqVersucheSpin->setToolTip(tr(
-        "How many periods a CQ call — or a call to one station — "
-        "repeats by itself.\nIt stops earlier when somebody answers, "
-        "or on Stop."));
+        "How many periods a CQ call repeats by itself.\n"
+        "A call to one station that does not answer stops after at most 5.\n"
+        "It stops earlier when somebody answers, or on Stop."));
     // Die Zahl gilt seit dem 2026-11-17 auch fuer den Anruf an EINE
     // Station (siehe `Ft8Ablauf::setzeAnrufWiederholungen`).
     m_ablauf.setzeAnrufWiederholungen(m_cqVersucheSpin->value());
@@ -2739,6 +2739,24 @@ QString Ft8Applet::bandmarkeAusZeile(const QString& zeile)
     return m.hasMatch() ? m.captured(1) : QString();
 }
 
+std::optional<Ft8Periode> Ft8Applet::gegenperiodeZuZeile(
+    const QString& zeile, Ft8Decoder::Protocol p)
+{
+    const QString zeit =
+        ohneBandmarke(zeile).trimmed().section(QLatin1Char(' '), 0, 0);
+    static const QRegularExpression kZeit(QStringLiteral("^\\d{6}$"));
+    if (!kZeit.match(zeit).hasMatch()) { return std::nullopt; }
+    const qint64 ms = (zeit.left(2).toLongLong() * 3600
+                       + zeit.mid(2, 2).toLongLong() * 60
+                       + zeit.right(2).toLongLong()) * 1000;
+    // Gerundet, nicht abgeschnitten: bei FT2 (3,75 s) steht ein
+    // Fensteranfang wie :03,75 als „03" in der Zeile.
+    const qint64 nummer =
+        qRound64(double(ms) / double(Ft8Tx::fensterMs(p)));
+    const bool gehoertGerade = (nummer % 2) == 0;
+    return gehoertGerade ? Ft8Periode::Ungerade : Ft8Periode::Gerade;
+}
+
 QString Ft8Applet::nachrichtAusZeile(const QString& zeileMitMarke)
 {
     const QString zeile = ohneBandmarke(zeileMitMarke);
@@ -3125,6 +3143,23 @@ QString Ft8Applet::nimmFundAn(const QString& zeile)
             const QString nachricht = nachrichtAusZeile(zeile);
             const QString sauber = ohneBandmarke(zeile).simplified();
             const int snr = sauber.section(QLatin1Char(' '), 1, 1).toInt();
+
+            // ── In der Gegenperiode antworten (2026-12-13) ───────────
+            //
+            // `m_periode` stand seit dem 2026-10-15 fest auf „Gerade"
+            // und wurde nirgends umgestellt. Wer eine Station anrief,
+            // die selbst in der geraden Haelfte sendet, sendete
+            // GLEICHZEITIG mit ihr -- und hoerte ihre Antwort nie.
+            // WSJT-X stellt beim Doppelklick „Tx even/1st" auf die
+            // andere Haelfte; die App tut es seit dem 2026-12-13 auch.
+            //
+            // Mit Plaetzen und laufender Sendung bleibt die Haelfte:
+            // alle Plaetze gehen in EINEM Fenster hinaus.
+            if (const std::optional<Ft8Periode> gegen =
+                    gegenperiodeZuZeile(zeile, protocol());
+                gegen && !(mehrfachAn() && m_sendet)) {
+                m_periode = *gegen;
+            }
 
             // ── Mit Plaetzen: auf einen Platz (2026-11-17) ───────────
             //
@@ -5211,6 +5246,22 @@ void Ft8Applet::onLauschDecoded(int platz, const QVector<Ft8Decode>& funde,
             QStringLiteral("FT8"));
         z.band   = l.band;
         z.wahlHz = l.hz;
+        if (!ruf.isEmpty()) {
+            Ft8Gehoert g;
+            g.rufzeichen = ruf;
+            g.locator    = locatorAusNachricht(d.text);
+            g.snrDb      = static_cast<int>(std::lround(d.snrDb));
+            g.dtSek      = d.dtSeconds;
+            g.tonHz      = static_cast<int>(std::lround(d.freqHz));
+            g.freqMHz    = (l.hz + d.freqHz) / 1.0e6;
+            g.band       = l.band;
+            g.modus      = QStringLiteral("FT8");
+            g.zeit       = periodStart.toUTC();
+            g.nachricht  = d.text;
+            g.land       = landFuer(ruf);
+            g.neuesLand  = z.neuesLand;
+            emit lauschGehoert(platz, g);
+        }
         if (z.neuesLand) {
             qCInfo(lcFt8Senden).noquote()
                 << "Lauschband" << l.band << "neues Land:" << ruf << landFuer(ruf);
@@ -5351,6 +5402,34 @@ void Ft8Applet::fuelleLauschFelder()
         }
         feld->setCurrentIndex(gewaehlt);
     }
+    emit lauschStandGeaendert();
+}
+
+QString Ft8Applet::alsoStandFuerTci() const
+{
+    const Band haupt = m_slice ? bandFromFrequency(m_slice->frequency())
+                               : Band::GEN;
+    QVector<Band> reihe = {Band::Band160m, Band::Band80m, Band::Band60m,
+                           Band::Band40m,  Band::Band30m, Band::Band20m,
+                           Band::Band17m,  Band::Band15m, Band::Band12m,
+                           Band::Band10m,  Band::Band6m};
+    if (const auto nahe = naheliegendesLauschband(haupt)) {
+        reihe.removeAll(*nahe);
+        reihe.prepend(*nahe);
+    }
+    QStringList wahl;
+    for (Band b : reihe) {
+        if (b == haupt) { continue; }
+        const qint64 hz = DigiFrequenzen::anruffrequenz(b, DigiFrequenzen::Digimodus::Ft8);
+        if (hz > 0) { wahl << QString::number(hz); }
+    }
+    const bool kann = m_lauschOhneGeraet || (m_model && m_model->kannLauschen());
+    QStringList hz;
+    for (int k = 0; k < kLauschPlaetze; ++k) {
+        hz << QString::number(qint64(std::llround(m_lausch[k].hz)));
+    }
+    return QStringLiteral("%1,%2,%3,%4").arg(lauschPlaetze())
+        .arg(kann ? 1 : 0).arg(hz.join(QLatin1Char(','))).arg(wahl.join(QLatin1Char('|')));
 }
 
 

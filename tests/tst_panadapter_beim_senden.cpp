@@ -30,6 +30,7 @@
 // der Streifen in drawTxFilterOverlay per Patch herausgenommen -> die Faelle
 // 2, 3a, 3b und 4 fallen; Patch zurueckgenommen -> gruen.
 
+#include <QElapsedTimer>
 #include <QtTest/QtTest>
 #include <QApplication>
 #include <QImage>
@@ -682,10 +683,15 @@ private slots:
         // Gleich nach dem Senden ist der Empfaenger noch taub: die Kacheln
         // der ersten 400 ms liegen weit unter dem Empfangsboden.
         auto empfangen = [&](int ms, int taubMs = 0) {
+            // Die taube Zeit nach der Uhr, nicht nach Durchlaeufen: auf einem
+            // traegen Rechner (macOS-CI, 2026-12-14) dauerten 400 ms laenger
+            // als die Ruhezeit des Widgets.
+            QElapsedTimer uhr;
+            uhr.start();
             for (int t = 0; t < ms; t += 5) {
                 if (t % 20 == 0) {
                     fuettern(w, empfang(300));
-                    if (t < taubMs) {
+                    if (uhr.elapsed() < taubMs) {
                         w.zeigeFremdeWasserfallzeile(
                             QVector<float>(600, 5.0f), tief, hoch);
                     } else {

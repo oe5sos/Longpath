@@ -526,6 +526,7 @@ set(CORE_SOURCES
     src/core/antenna/RadioSweep.cpp
     src/core/AppSettings.cpp
     src/gui/FensterKnoepfe.cpp
+    src/gui/LongpathRahmen.cpp
     src/core/Sprache.cpp
     src/core/SpracheTabelle.cpp
     src/core/CrashReportDigest.cpp
@@ -561,6 +562,22 @@ set(CORE_SOURCES
     src/core/Ft8Ablauf.cpp
     src/core/Ft8Mehrfach.cpp
     src/core/Ft8Stream.cpp
+    src/core/WsprDecoder.cpp
+    src/core/WsprStream.cpp
+    src/core/Mono12k.cpp
+    src/core/PskVaricode.cpp
+    src/core/PskDecoder.cpp
+    src/core/PskSucher.cpp
+    src/core/ZeroBeat.cpp
+    src/core/ZeroBeatService.cpp
+    # 2026-12-13: andere Programme drehen den Rotor (PstRotator-Befehle, NereusSDR PR #846)
+    src/core/PstRotatorListener.cpp
+    # 2026-12-13: Audio Chain (Spitzenpegel je Sendestufe, nur lesen)
+    src/core/AudioChain.cpp
+    src/core/TxAudioCheck.cpp
+    src/core/Ax25Aprs.cpp
+    src/core/AprsDecoder.cpp
+    src/core/SstvDecoder.cpp
     src/core/Ft8Uhrversatz.cpp
     src/core/Ft8Tx.cpp
     # Eine freie Sendestelle suchen -- Longpath-eigen, weder WSJT-X
@@ -961,6 +978,7 @@ set(GUI_SOURCES
     src/core/SolarFluxArchiv.cpp
     src/core/Hoehenprofil.cpp
     src/core/HoehenDaten.cpp
+    src/core/HoehenprofilAbfrage.cpp
     src/core/HttpAbruf.cpp
     src/core/SotaGipfel.cpp
     src/core/SotaNachtrag.cpp
@@ -1019,6 +1037,8 @@ set(GUI_SOURCES
     src/gui/AntennaWindow.cpp
     src/gui/BakenFenster.h
     src/gui/BakenFenster.cpp
+    src/gui/AudioChainFenster.h
+    src/gui/AudioChainFenster.cpp
     src/gui/widgets/BakenAnzeige.h
     src/gui/widgets/BakenAnzeige.cpp
     src/gui/widgets/TxSpectrumWidget.h
@@ -1363,6 +1383,8 @@ set(GUI_SOURCES
     src/core/strip/StripSettings.cpp
     src/core/strip/AetherPreset.cpp
     src/core/strip/BroadcastOptimizer.cpp
+    src/core/strip/VoiceVariants.cpp
+    src/core/strip/StripRichtwerte.cpp
     src/core/strip/StripTuner.cpp
     src/core/strip/EqLoudness.cpp
     src/core/strip/StripCharacters.cpp
@@ -1415,6 +1437,10 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/RttyDecoderApplet.cpp
     src/gui/applets/CwDecoderApplet.cpp
+    src/gui/applets/WsprDecoderApplet.cpp
+    src/gui/applets/PskDecoderApplet.cpp
+    src/gui/applets/AprsDecoderApplet.cpp
+    src/gui/applets/SstvDecoderApplet.cpp
     src/gui/applets/Ft8Applet.cpp
     src/gui/applets/BandStackApplet.cpp
     src/gui/applets/Ft8PlaetzeApplet.cpp
@@ -1822,6 +1848,9 @@ if(WIN32)
     # used by src/core/audio/RealtimeAudioPriority.cpp to join the
     # "Pro Audio" MMCSS task class.
     target_link_libraries(LongpathObjs PUBLIC avrt)
+    # iphlpapi (GetExtendedUdpTable): src/core/PstRotatorListener.cpp liest die
+    # UDP-Tabelle, damit ein auf 0.0.0.0 belegter Port als belegt gilt.
+    target_link_libraries(LongpathObjs PUBLIC iphlpapi)
 endif()
 
 if(Qt6SerialPort_FOUND)
@@ -2107,6 +2136,43 @@ endif()
 target_link_libraries(LongpathObjs PUBLIC ft8_static)
 
 # --------------------------------------------------------------------------
+# ── WSPR-Dekoder (wsprd, GPL-3), Empfang (2026-12-13) ───────────────
+#
+# Herkunft und Umfang: third_party/wspr/WSPR-PROVENANCE.md. wsprd nutzt
+# POSIX-getopt und unistd.h; MSVC hat beides nicht -- dort wird nichts
+# gebaut, LONGPATH_HAS_WSPR fehlt, und die Oberflaeche sagt es.
+if(NOT MSVC)
+    set(WSPR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wspr)
+    add_library(wspr_static STATIC
+        ${WSPR_DIR}/zeus_wspr_decode.c
+        ${WSPR_DIR}/osdwspr_stub.c
+        ${WSPR_DIR}/vendor/wsprd.c
+        ${WSPR_DIR}/vendor/wsprd_utils.c
+        ${WSPR_DIR}/vendor/wsprsim_utils.c
+        ${WSPR_DIR}/vendor/fano.c
+        ${WSPR_DIR}/vendor/jelinek.c
+        ${WSPR_DIR}/vendor/nhash.c
+        ${WSPR_DIR}/vendor/tab.c
+        ${WSPR_DIR}/vendor/pffft.c)
+    # metric_tables.c wird von wsprd.c eingebunden, nie einzeln uebersetzt.
+    # main() wird zur aufrufbaren Funktion; die Datei selbst bleibt unberuehrt.
+    set_source_files_properties(${WSPR_DIR}/vendor/wsprd.c
+        PROPERTIES COMPILE_DEFINITIONS "main=wsprd_cli_main")
+    target_include_directories(wspr_static PUBLIC ${WSPR_DIR})
+    target_include_directories(wspr_static PRIVATE ${WSPR_DIR}/vendor)
+    set_target_properties(wspr_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # Fremder Quelltext: keine Warnungen.
+    target_compile_options(wspr_static PRIVATE -w)
+    if(WIN32)
+        target_compile_definitions(wspr_static PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(wspr_static PUBLIC m Threads::Threads)
+    endif()
+    target_link_libraries(LongpathObjs PUBLIC wspr_static)
+    target_compile_definitions(LongpathObjs PUBLIC LONGPATH_HAS_WSPR=1)
+endif()
+
 # DeepFilterNet3 DFNR — pre-built neural noise reduction library (MIT/Apache-2.0)
 # Sub-epic C-1. Library is built by ./setup-deepfilter.sh (external to CMake
 # because the Rust build is slow + needs rustc). If the lib is absent at

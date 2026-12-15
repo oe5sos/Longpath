@@ -2483,6 +2483,9 @@ void LogbookWindow::importAdifFile(const QString& path)
 void LogbookWindow::importEntries(const QVector<LogEntry>& incoming,
                                   const QString& source, bool fromQrz)
 {
+    // Zusammenfuehren und QRZ-Markierung als ein Schritt, weil er nach der
+    // Rueckfrage noch einmal laufen muss (2026-12-14, siehe unten).
+    const auto rechnen = [this, &incoming, fromQrz](int* markiert) {
     AdifLog::MergeResult r = AdifLog::merge(m_all, incoming);
 
     // Was aus dem QRZ-Logbuch kommt, IST im QRZ-Logbuch — der Upload
@@ -2504,6 +2507,11 @@ void LogbookWindow::importEntries(const QVector<LogEntry>& incoming,
             }
         }
     }
+    *markiert = markedQrz;
+    return r;
+    };
+    int markedQrz = 0;
+    AdifLog::MergeResult r = rechnen(&markedQrz);
 
     // "Nothing new" is not the same as "nothing to do". A confirmation
     // report from LoTW or eQSL is a file of contacts you already have,
@@ -2542,6 +2550,13 @@ void LogbookWindow::importEntries(const QVector<LogEntry>& incoming,
         "Go ahead?");
 
     if (!askOperator(question)) { return; }
+
+    // Waehrend die Rueckfrage offen stand, lief die Ereignisschleife: ein
+    // QSO aus WSJT-X, ein Eintrag oder Import vom Telefon (TCI) kann das
+    // Log neu eingelesen haben. Das Ergebnis von VOR der Frage zu schreiben,
+    // haette diese Kontakte ueberschrieben -- also gegen den jetzigen Stand
+    // neu zusammenfuehren (2026-12-14).
+    r = rechnen(&markedQrz);
 
     // Back up before touching anything. This is the one operation here
     // that rewrites many records at once, and unlike an edit or a delete

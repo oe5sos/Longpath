@@ -17,7 +17,10 @@
 #include "gui/applets/StripWindow.h"
 
 #include "gui/StyleConstants.h"
+#include "gui/widgets/RadSchutz.h"
 #include "core/strip/EqBandLayout.h"
+#include "core/strip/StripRichtwerte.h"
+#include "core/strip/VoiceVariants.h"
 #include "core/strip/AetherPreset.h"
 #include "core/strip/ZeusKanalzug.h"
 #include "core/ProfilHerkunft.h"
@@ -30,6 +33,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include "core/strip/StripSettings.h"
+#include "gui/applets/TxApplet.h"
 #include "core/strip/BandLimit.h"
 #include "core/strip/StripLiveMonitor.h"
 #include "core/strip/AudioPlugin.h"
@@ -188,11 +192,14 @@ Knob addKnob(QFormLayout* form, const QString& name,
 
 } // namespace
 
+void lebendeZeile(QLabel* l);   // steht weiter unten
+
 StripWindow::StripWindow(RadioModel* radio, QWidget* parent)
     : QDialog(parent)
     , m_radio(radio)
 {
     setWindowTitle(QStringLiteral("Longpath Audio Channel Strip"));
+    new RadSchutz(this);   // Mausrad scrollt, verstellt nichts
     setModal(false);
     // Restore before the panels are built, so every control opens
     // showing what the chain actually holds rather than a default it
@@ -371,6 +378,44 @@ void StripWindow::setMonitorHasRecording(bool has)
     m_monHasRecording = has;
     if (m_monPlayBtn) { m_monPlayBtn->setEnabled(has); }
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
+    if (m_monSaveAllBtn) { m_monSaveAllBtn->setEnabled(has); }
+}
+
+void StripWindow::setStripOn(bool on)
+{
+    if (m_master) { m_master->setChecked(on); }
+    gleicheKetteAn();
+}
+
+void StripWindow::gleicheKetteAn()
+{
+    if (m_master == nullptr) { return; }
+    StripChain* c = chain();
+    const bool on = m_master->isChecked();
+    if (c == nullptr || c->isEnabled() == on) { return; }
+    c->setEnabled(on);
+    if (m_live) { m_live->setStripBypassed(!on); }
+    emit stripSwitched(on);
+}
+
+void StripWindow::merkeBandbreite(const QString& name)
+{
+    if (!m_radio) { return; }
+    const TransmitModel& tx = m_radio->transmitModel();
+    StripSettings::setPresetBandwidth(name, tx.filterLow(), tx.filterHigh());
+}
+
+void StripWindow::changeEvent(QEvent* ev)
+{
+    QDialog::changeEvent(ev);
+    if (ev->type() != QEvent::ActivationChange || !isActiveWindow()) { return; }
+    const QString name = StripSettings::activePresetName();
+    if (name == m_shownPreset) { return; }
+    m_shownPreset = name;
+    rebuildPresetBox(name);
+    reloadControls();
+    refreshChainRow();
+    if (m_live) { m_live->resync(); }
 }
 
 void StripWindow::persist()
@@ -378,6 +423,7 @@ void StripWindow::persist()
     StripChain* c = chain();
     if (!c) { return; }
     StripSettings::save(*c);
+    merkeEingang();
     // Sofort, nicht erst beim naechsten Abgleichtakt: wer an einem
     // Regler zieht, soll es hoeren, waehrend er zieht.
     if (m_live) { m_live->resync(); }
@@ -692,8 +738,62 @@ QString StripWindow::kettenSchluessel(const QByteArray& geraeteId)
     return QStringLiteral("StripMasterFor/") + sauber;
 }
 
+void StripWindow::merkeEingang()
+{
+    StripChain* c = chain();
+    if (c == nullptr || m_eingangSchluessel.isEmpty()) { return; }
+    auto& st = AppSettings::instance();
+    st.setValue(m_eingangSchluessel,
+                QStringLiteral("%1;%2")
+                    .arg(c->inputAuto() ? QStringLiteral("True")
+                                        : QStringLiteral("False"))
+                    .arg(double(c->inputGainDb()), 0, 'f', 1));
+    st.setValue(QStringLiteral("StripInputKnown"), QStringLiteral("True"));
+}
+
+// Ein bekanntes Mikrofon bekommt seinen Stand. Ein neues faengt bei
+// 0 dB an -- die +20 dB des vorigen waeren im Kopfhoerer gefaehrlich.
+// Nur das allererste Mal wird uebernommen, was schon eingestellt ist.
+void StripWindow::wendeEingangAn(const QByteArray& geraeteId)
+{
+    StripChain* c = chain();
+    if (c == nullptr) { return; }
+    const QString schluessel = QStringLiteral("StripInputFor/")
+        + kettenSchluessel(geraeteId).section(QLatin1Char('/'), 1);
+    auto& st = AppSettings::instance();
+    const QStringList teile = st.value(schluessel, QString())
+        .toString().split(QLatin1Char(';'));
+    if (!m_eingangSchluessel.isEmpty() && schluessel != m_eingangSchluessel) {
+        c->resetAutoGain();
+    }
+    if (teile.size() == 2) {
+        c->setInputAuto(teile[0] == QLatin1String("True"));
+        c->setInputGainDb(teile[1].toFloat());
+    } else if (st.value(QStringLiteral("StripInputKnown"), QString())
+                   .toString() == QLatin1String("True")) {
+        c->setInputGainDb(0.0f);
+    }
+    m_eingangSchluessel = schluessel;
+    merkeEingang();
+    if (m_eingangAuto) {
+        const QSignalBlocker b(m_eingangAuto);
+        m_eingangAuto->setChecked(c->inputAuto());
+    }
+    if (m_eingangSlider) {
+        const QSignalBlocker b(m_eingangSlider);
+        m_eingangSlider->setValue(int(std::lround(c->inputGainDb() * 10.0f)));
+        m_eingangSlider->setEnabled(!c->inputAuto());
+    }
+    if (m_eingangWert) {
+        m_eingangWert->setText(QStringLiteral("%1 dB")
+                                   .arg(double(c->inputGainDb()), 0, 'f', 1));
+    }
+}
+
 void StripWindow::wendeKettenStandAn(const QByteArray& geraeteId)
 {
+    // Vor dem Hauptschalter: dessen Umlegen speichert die Kette.
+    wendeEingangAn(geraeteId);
     if (m_master == nullptr) { return; }
     const QString gespeichert = AppSettings::instance()
         .value(kettenSchluessel(geraeteId), QString()).toString();
@@ -708,6 +808,7 @@ void StripWindow::wendeKettenStandAn(const QByteArray& geraeteId)
     // einmal ein, und ab dann merkt sie sich das.
     const bool soll = (gespeichert == QLatin1String("True"));
     if (m_master->isChecked() != soll) { m_master->setChecked(soll); }
+    gleicheKetteAn();
 }
 
 void StripWindow::buildUi()
@@ -775,6 +876,19 @@ void StripWindow::buildUi()
         connect(m_monSaveBtn, &QPushButton::clicked,
                 this, &StripWindow::monitorSaveClicked);
         row->addWidget(m_monSaveBtn);
+
+        m_monSaveAllBtn = new QPushButton(
+            Sprache::T(QStringLiteral("Save take in all profiles…")), this);
+        m_monSaveAllBtn->setObjectName(QStringLiteral("stripMonSaveAll"));
+        m_monSaveAllBtn->setStyleSheet(Style::buttonBaseStyle());
+        m_monSaveAllBtn->setEnabled(false);
+        m_monSaveAllBtn->setToolTip(QStringLiteral(
+            "Runs the last recording through every profile of yours, one "
+            "WAV per profile, into a folder you choose. One take, so the "
+            "files differ only by the profile."));
+        connect(m_monSaveAllBtn, &QPushButton::clicked,
+                this, &StripWindow::monitorSaveAllClicked);
+        row->addWidget(m_monSaveAllBtn);
 
         // ── Mithoeren ───────────────────────────────────────────────
         //
@@ -1069,21 +1183,44 @@ void StripWindow::buildUi()
         mithoer->addWidget(m_liveGleich);
 
         row->addStretch(1);
-        col->addLayout(row);
-        mithoer->addStretch(1);
-        col->addLayout(mithoer);
 
-        m_liveNote = new QLabel(this);
+        // ⚙ rechts oben: Monitor-Geraete und Erklaerungen. Sie nahmen
+        // fast die halbe Fensterhoehe, die den Reglern fehlte.
+        auto* opt = new QPushButton(QStringLiteral("⚙"), this);
+        opt->setObjectName(QStringLiteral("stripOptionen"));
+        opt->setCheckable(true);
+        opt->setStyleSheet(Style::buttonBaseStyle());
+        opt->setToolTip(Sprache::T(QStringLiteral(
+            "Monitor settings and explanations")));
+        row->addWidget(opt);
+        col->addLayout(row);
+
+        auto* optionen = new QWidget(this);
+        optionen->setObjectName(QStringLiteral("stripOptionenFeld"));
+        auto* feld = new QVBoxLayout(optionen);
+        feld->setContentsMargins(0, 0, 0, 0);
+        feld->setSpacing(8);
+        mithoer->addStretch(1);
+        feld->addLayout(mithoer);
+        col->addWidget(optionen);
+        optionen->setVisible(false);
+        connect(opt, &QPushButton::toggled, optionen, &QWidget::setVisible);
+        // Wer mithoert, braucht Lautstaerke und Geraet.
+        connect(m_liveBtn, &QCheckBox::toggled, opt, [opt](bool an) {
+            if (an) { opt->setChecked(true); }
+        });
+
+        m_liveNote = new QLabel(optionen);
         m_liveNote->setWordWrap(true);
         m_liveNote->setStyleSheet(dimStyle());
-        col->addWidget(m_liveNote);
+        feld->addWidget(m_liveNote);
         updateLiveNote();
 
-        m_note = new QLabel(this);
+        m_note = new QLabel(optionen);
         m_note->setWordWrap(true);
         m_note->setStyleSheet(dimStyle());
         m_note->setText(noteText());
-        col->addWidget(m_note);
+        feld->addWidget(m_note);
     }
 
     // ── Starting points ──────────────────────────────────────────────
@@ -1301,6 +1438,22 @@ void StripWindow::buildUi()
     m_levels->setChain(chain());
     col->addWidget(m_levels);
 
+    // Der Eingangspegel steht ueber den Reitern: auf jedem sichtbar.
+    m_eingangNote = new QLabel(this);
+    m_eingangNote->setObjectName(QStringLiteral("stripEingangNote"));
+    m_eingangNote->setStyleSheet(dimStyle());
+    lebendeZeile(m_eingangNote);
+    col->addWidget(m_eingangNote);
+
+    // Richtwerte zum gerade offenen Reiter.
+    m_richtwerte = new QLabel(this);
+    m_richtwerte->setObjectName(QStringLiteral("stripRichtwerte"));
+    m_richtwerte->setTextFormat(Qt::RichText);
+    m_richtwerte->setWordWrap(true);
+    m_richtwerte->setStyleSheet(dimStyle());
+    col->addWidget(m_richtwerte);
+    for (auto& ring : m_wegRing) { ring.fill(-1.0f); }
+
     // ── One tab per stage ────────────────────────────────────────────
     m_tabs = new QTabWidget(this);
     // Die Uebersicht steht vorn, die acht Stufenseiten dahinter --
@@ -1379,6 +1532,9 @@ void StripWindow::buildUi()
         }
     });
 
+    connect(m_voiceCheck, &TxVoiceCheckDialog::variantRequested,
+            this, &StripWindow::nimmVariante);
+
     col->addWidget(m_tabs, 1);
 
     // Die Kachel der aufgeschlagenen Seite bekommt ihren Ring. Ueber
@@ -1443,6 +1599,7 @@ void StripWindow::buildUi()
         // The master itself is not saved — it loads off every time, on
         // purpose — but toggling it is a good moment to flush the rest.
         if (StripChain* c = chain()) { c->setEnabled(on); }
+        emit stripSwitched(on);
         // Und das Mithoeren mit. Das fehlte, und es war der Fehler, den
         // der Betreiber als „komische modulation im lautsprecher [...]
         // wie ueberschlagen" gehoert hat: der Hauptschalter stand AUS,
@@ -1814,10 +1971,11 @@ QWidget* StripWindow::buildTxSpectrumPanel()
     });
 
     auto* note = new QLabel(QStringLiteral(
-        "This is the post-modulator siphon: what the transmit chain "
-        "produced, before the amplifier, the filters and the antenna. "
-        "A clean reading here with a dirty signal on the air means the "
-        "problem is downstream of this point."), page);
+        "What leaves Longpath towards the transmitter. With a Flex this "
+        "is the audio after the strip, before the radio's own filter and "
+        "modulator; with other radios it is the signal after the "
+        "modulator. A clean reading here with a dirty signal on the air "
+        "means the problem is downstream of this point."), page);
     note->setWordWrap(true);
     note->setStyleSheet(QStringLiteral(
         "QLabel { color: %1; font-size: 11px; }")
@@ -2608,6 +2766,20 @@ void StripWindow::rebuildPresetBox(const QString& select)
                                      Qt::UserRole + 1);
         }
     }
+    // Die mitgelieferten, die noch keine eigenen sind. Ohne sie fehlten
+    // sie hier und standen nur im Menue des TX-Feldes (2026-12-14).
+    bool getrennt = false;
+    for (const QString& n : StripSettings::shippedProfileNames()) {
+        if (mine.contains(n)) { continue; }
+        if (!getrennt) {
+            m_presetBox->insertSeparator(m_presetBox->count());
+            getrennt = true;
+        }
+        m_presetBox->addItem(
+            Sprache::T(QStringLiteral("%1 (included)")).arg(n), n);
+        m_presetBox->setItemData(m_presetBox->count() - 1, false,
+                                 Qt::UserRole + 1);
+    }
     if (!select.isEmpty()) {
         const int i = m_presetBox->findData(select);
         if (i >= 0) { m_presetBox->setCurrentIndex(i); }
@@ -2634,6 +2806,9 @@ void StripWindow::saveUserPreset()
                            "character and no slashes.")));
         return;
     }
+    merkeBandbreite(name.trimmed());
+    StripSettings::setActivePresetName(name.trimmed());
+    m_shownPreset = name.trimmed();
     rebuildPresetBox(name.trimmed());
     m_presetNote->setText(QStringLiteral("Saved as \u201c%1\u201d.")
                               .arg(name.trimmed()));
@@ -2704,6 +2879,29 @@ QString StripWindow::kLetzterStand()
     return Sprache::T(QStringLiteral("Previously edited"));
 }
 
+// Eine Variante aus der Stimmpruefung in die Kette uebernehmen. Wie
+// bei einem Profil: erst der alte Stand unter den festen Namen, dann
+// aendern.
+void StripWindow::nimmVariante(int kind, const VoiceAnalysis& a)
+{
+    StripChain* c = chain();
+    if (!c) { return; }
+    StripSettings::saveUserPreset(kLetzterStand(), *c);
+    VoiceVariants::apply(VoiceVariants::Kind(kind), a, *c);
+    reloadControls();
+    refreshChainRow();
+    persist();
+    rebuildPresetBox(QString());
+    if (m_presetNote) {
+        m_presetNote->setText(
+            Sprache::T(QStringLiteral("Suggestion applied."))
+            + Sprache::T(QStringLiteral(" · Your previous state is "
+                                        "stored as \"%1\"."))
+                  .arg(kLetzterStand()));
+    }
+    if (m_voiceCheck) { m_voiceCheck->refreshSuggestions(); }
+}
+
 void StripWindow::applyPreset(const QString& name)
 {
     StripChain* c = chain();
@@ -2723,7 +2921,13 @@ void StripWindow::applyPreset(const QString& name)
     // derselben Liste. Ein Klick zurück, und alles ist wieder da.
     if (name != kLetzterStand()) {
         StripSettings::saveUserPreset(kLetzterStand(), *c);
+        merkeBandbreite(kLetzterStand());
     }
+
+    const bool mitgeliefert =
+        !StripSettings::userPresetNames().contains(name)
+        && StripSettings::shippedProfileNames().contains(name)
+        && StripSettings::installShippedProfile(name);
 
     // A user preset of the same name wins: it is the one the operator
     // made, and shadowing a built-in with your own version of it is a
@@ -2731,7 +2935,15 @@ void StripWindow::applyPreset(const QString& name)
     bool applied = StripSettings::applyUserPreset(name, *c);
     if (!applied) { applied = StripSettings::applyBuiltIn(name, *c); }
     if (!applied) { return; }
+    int low = 0;
+    int high = 0;
+    if (m_radio && StripSettings::presetBandwidth(name, low, high)) {
+        m_radio->transmitModel().setFilterLow(low);
+        m_radio->transmitModel().setFilterHigh(high);
+    }
 
+    StripSettings::setActivePresetName(name);
+    m_shownPreset = name;
     m_presetNote->setText(Sprache::T(QStringLiteral("Your own setting: %1")).arg(name));
     for (const auto& p : StripSettings::builtInPresets()) {
         if (p.name == name) { m_presetNote->setText(p.description); break; }
@@ -2768,6 +2980,11 @@ void StripWindow::applyPreset(const QString& name)
                                             "stored as \"%1\"."))
                       .arg(kLetzterStand()));
         }
+    }
+    if (mitgeliefert) { rebuildPresetBox(name); }
+    const QStringList fehlen = StripSettings::missingPlugins(name, *c);
+    if (!fehlen.isEmpty() && isVisible()) {
+        TxApplet::meldeFehlendePlugins(fehlen, this);
     }
 }
 
@@ -2869,6 +3086,7 @@ void StripWindow::wendeZeusProfilAn(const QJsonObject& profil)
     // Dieselbe Sicherung wie beim Aether-Import: ein Profil ersetzt
     // die ganze Kette, und der bestehende Stand soll abrufbar bleiben.
     StripSettings::saveUserPreset(kLetzterStand(), *c);
+    merkeBandbreite(kLetzterStand());
 
     const ZeusKanalzug::Ergebnis e = ZeusKanalzug::anwenden(profil, *c);
     if (!e.ok) {
@@ -2969,6 +3187,7 @@ void StripWindow::importAetherPreset()
     // Import ersetzt die ganze Kette, und auch davor soll der
     // bestehende Stand abrufbar bleiben.
     StripSettings::saveUserPreset(kLetzterStand(), *c);
+    merkeBandbreite(kLetzterStand());
 
     const AetherPreset::Ergebnis e = AetherPreset::applyFile(pfad, *c);
     if (!e.ok) {
@@ -3043,12 +3262,6 @@ QWidget* StripWindow::buildAllStagesSurface()
         // Zeile, fester Satzbau, nur die Zahlen ändern sich. Und
         // die Höhe wird festgenagelt, damit auch ein längerer Satz
         // nichts verschiebt.
-        m_eingangNote = new QLabel(box);
-        m_eingangNote->setObjectName(QStringLiteral("stripEingangNote"));
-        m_eingangNote->setStyleSheet(dimStyle());
-        lebendeZeile(m_eingangNote);
-        z->addWidget(m_eingangNote);
-
         auto* row = new QHBoxLayout;
         auto* lbl = new QLabel(QStringLiteral("Input"), box);
         lbl->setStyleSheet(dimStyle());
@@ -3437,7 +3650,6 @@ void StripWindow::reloadControls()
     // weil die Ringe des Mithoerers am alten Bild hingen.
     m_transfer = nullptr;
     m_crestNote = nullptr;
-    m_eingangNote = nullptr;
     m_eingangSlider = nullptr;
     m_eingangWert = nullptr;
     m_eingangBtn = nullptr;
@@ -4270,7 +4482,7 @@ void StripWindow::chooseInsertPlugin(int slot)
 
 // Ein Plugin ist auf der Kette gelandet.
 //
-// Welcher der zwei Plaetze es aufnimmt, entscheidet nicht der
+// Welcher Platz es aufnimmt, entscheidet nicht der
 // Betreiber -- er hat auf eine STELLE gezielt, nicht auf einen Platz.
 // Also: ein freier Platz, sonst der, der schon an dieser Stelle
 // haengt (dann ist es ein Austausch, und das ist offensichtlich das
@@ -4292,7 +4504,7 @@ void StripWindow::dropPluginAt(const QString& identifier, int position)
     if (slot < 0) {
         if (m_insertsNote) {
             m_insertsNote->setText(QStringLiteral(
-                "Both slots are full. Take one out with the × on its "
+                "All slots are full. Take one out with the × on its "
                 "tile, then drop this one in."));
         }
         if (m_tabs) { m_tabs->setCurrentIndex(m_tabs->count() - 1); }
@@ -4341,7 +4553,7 @@ void StripWindow::refreshInsertCards()
     }
     if (!m_pluginsScanned) {
         m_insertsNote->setText(QStringLiteral(
-            "Two slots for a plugin of your own, anywhere in the chain "
+            "Three slots for plugins of your own, anywhere in the chain "
             "you like. Nothing is loaded and nothing is searched for "
             "until you ask — the eight stages above are what Longpath "
             "does on its own, and they stay that way."));
@@ -4389,6 +4601,7 @@ void StripWindow::refreshInsertCard(int slot)
     // Die Regler neu aufbauen. Ein Plugin wechselt seine Parameter
     // nicht im Betrieb, also geschieht das nur beim Wechsel -- und
     // dann vollstaendig, statt zu versuchen, alte Regler umzuwidmen.
+    ui.rows.clear();
     while (QLayoutItem* item = ui.paramForm->takeAt(0)) {
         if (QWidget* w = item->widget()) { w->deleteLater(); }
         delete item;
@@ -4442,6 +4655,7 @@ void StripWindow::refreshInsertCard(int slot)
         const float span = pp.maxValue - pp.minValue;
         auto* slider = new QSlider(Qt::Horizontal, row);
         slider->setRange(0, 1000);
+        slider->setObjectName(QStringLiteral("insertParam%1").arg(slot));
         const float now = p->parameterValue(pp.id);
         slider->setValue(span > 0.0f
             ? int(std::lround(1000.0 * double(now - pp.minValue) / double(span)))
@@ -4467,6 +4681,7 @@ void StripWindow::refreshInsertCard(int slot)
         h->addWidget(slider, 1);
         h->addWidget(value);
         ui.paramForm->addRow(pp.name, row);
+        ui.rows.push_back({id, slider, value, lo, hi, unit});
     }
     if (params.size() > shown) {
         auto* more = new QLabel(
@@ -4475,6 +4690,195 @@ void StripWindow::refreshInsertCard(int slot)
         more->setStyleSheet(dimStyle() + QStringLiteral("QLabel{border:none;}"));
         ui.paramForm->addRow(QString(), more);
     }
+}
+
+// Im Messtakt: was am Plugin selbst verstellt wurde (sein eigenes
+// Fenster), auch an unseren Reglern zeigen. Nur anzeigen, nie
+// zurueckschreiben.
+void StripWindow::followInsertParams()
+{
+    StripChain* c = chain();
+    if (c == nullptr) { return; }
+    for (int slot = 0; slot < StripChain::kInsertCount; ++slot) {
+        AudioPlugin* p = c->insertPlugin(slot);
+        if (p == nullptr) { continue; }
+        for (const ParamRow& r : m_insertUi[static_cast<size_t>(slot)].rows) {
+            if (!r.slider || !r.value || r.slider->isSliderDown()
+                || r.hi <= r.lo) {
+                continue;
+            }
+            const float now = p->parameterValue(r.id);
+            const int pos = int(std::lround(1000.0 * double(now - r.lo)
+                                            / double(r.hi - r.lo)));
+            if (pos == r.slider->value()) { continue; }
+            const QSignalBlocker block(r.slider);
+            r.slider->setValue(pos);
+            r.value->setText(QStringLiteral("%1 %2")
+                                 .arg(double(now), 0, 'f', 2).arg(r.unit));
+        }
+    }
+}
+
+// Was die Stufe gerade wegnimmt, als positive Zahl; -1 = misst nichts.
+float StripWindow::wegDb(const StripChain& c, StripChain::Stage s) const
+{
+    using Stage = StripChain::Stage;
+    if (!c.stageEnabled(s)) { return -1.0f; }
+    switch (s) {
+    case Stage::Gate:    return -c.gate().gainReductionDb();
+    case Stage::DeEss:   return -c.deEss().gainReductionDb();
+    case Stage::Comp:    return -c.comp().gainReductionDb();
+    case Stage::Limiter: return -c.limiter().gainReductionDb();
+    default:             return -1.0f;
+    }
+}
+
+float StripWindow::ruhigeStimme(float zuletzt)
+{
+    if (zuletzt <= -119.0f) {          // nichts gehoert, neues Mikrofon
+        m_stimmenZahl = 0;
+        m_stimmeZuletzt = -120.0f;
+        return zuletzt;
+    }
+    if (zuletzt != m_stimmeZuletzt) {
+        m_stimmeZuletzt = zuletzt;
+        m_stimmen[size_t(m_stimmenZahl) % m_stimmen.size()] = zuletzt;
+        ++m_stimmenZahl;
+    }
+    std::array<float, 5> s = m_stimmen;
+    const int n = std::min(m_stimmenZahl, int(s.size()));
+    std::sort(s.begin(), s.begin() + n);
+    return s[size_t(n / 2)];
+}
+
+void StripWindow::zeigeRichtwerte()
+{
+    using namespace StripRichtwerte;
+    using Stage = StripChain::Stage;
+    StripChain* c = displayChain();
+    if (!m_richtwerte || !c || !m_tabs) { return; }
+
+    // Gemessen wird nur beim Sprechen; in der Pause nimmt ein Gate
+    // zu Recht viel weg und ein Kompressor nichts.
+    const float roh = c->rawInputPeakDb();
+    const bool spricht =
+        roh > -110.0f && roh + c->effectiveInputGainDb() > -30.0f;
+    if (spricht) {
+        m_stillTakte = 0;
+        m_wegStelle = (m_wegStelle + 1) % 30;
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            m_wegRing[i][m_wegStelle] = wegDb(*c, Stage(i));
+        }
+    } else if (++m_stillTakte > 100) {      // zehn Sekunden still
+        for (auto& ring : m_wegRing) { ring.fill(-1.0f); }
+    }
+
+    Messung m;
+    if (c->speechPeakDb() > -119.0f) {
+        m.stimmeDbFs = ruhigeStimme(c->speechPeakDb())
+                       + c->effectiveInputGainDb();
+    }
+
+    const auto zeilenFuer = [&](Stage s) {
+        Messung je = m;
+        for (float v : m_wegRing[int(s)]) { je.wegDb = std::max(je.wegDb, v); }
+        return pruefe(*c, s, je);
+    };
+    const auto stufenName = [](Stage s) {
+        return Sprache::T(QString::fromLatin1(StripChain::stageName(s)));
+    };
+    const auto wert = [](const QString& w) {
+        return (w == QStringLiteral("on") || w == QStringLiteral("off"))
+            ? Sprache::T(w) : w;
+    };
+    const auto reihe = [&](const QString& name, const Zeile& z) {
+        const bool passt = z.urteil == Urteil::Passt;
+        const QString urteil = Sprache::T(
+            passt ? QStringLiteral("✓ fits")
+            : z.urteil == Urteil::ZuViel ? QStringLiteral("▲ too much")
+                                         : QStringLiteral("▼ too little"));
+        const QString farbe = passt ? QString()
+            : QStringLiteral(" style='color:%1'")
+                  .arg(QString::fromLatin1(Style::kAmberText));
+        return QStringLiteral(
+            "<tr><td>%1</td><td>%2 <b>%3</b></td><td>%4 %5</td>"
+            "<td%6><b>%7</b> %8</td></tr>")
+            .arg(name, Sprache::T(QStringLiteral("now")), wert(z.ist),
+                 Sprache::T(QStringLiteral("aim")), wert(z.soll), farbe,
+                 urteil,
+                 z.tat.isEmpty() ? QString() : Sprache::T(z.tat));
+    };
+    const auto name = [](const Zeile& z) {
+        if (z.name.startsWith(QStringLiteral("Band "))) {
+            return Sprache::T(QStringLiteral("Band %1"))
+                .arg(z.name.mid(5));
+        }
+        return Sprache::T(z.name);
+    };
+
+    const QString reiter = m_tabs->tabText(m_tabs->currentIndex());
+    QString kopf;
+    QString rumpf;
+    if (m_tabs->currentIndex() == 0) {
+        // Der Reiter „Strip": nur, was nicht passt, aus allen Stufen.
+        kopf = Sprache::T(QStringLiteral("Guide values — whole chain"));
+        // Hoechstens sechs Zeilen, sonst drueckt die Uebersicht die
+        // Reiter aus dem Fenster.
+        constexpr int kHoechstens = 6;
+        int zuviele = 0;
+        int gezeigt = 0;
+        const auto nimm = [&](const QString& n, const Zeile& z) {
+            if (gezeigt < kHoechstens) { rumpf += reihe(n, z); ++gezeigt; }
+            else { ++zuviele; }
+        };
+        for (const Zeile& z : eingang(m)) {
+            if (z.urteil != Urteil::Passt) { nimm(name(z), z); }
+        }
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            for (const Zeile& z : zeilenFuer(Stage(i))) {
+                if (z.urteil == Urteil::Passt) { continue; }
+                nimm(QStringLiteral("%1 · %2")
+                         .arg(stufenName(Stage(i)), name(z)), z);
+            }
+        }
+        if (zuviele > 0) {
+            rumpf += QStringLiteral("<tr><td colspan='4'>%1</td></tr>")
+                .arg(Sprache::T(QStringLiteral("… and %1 more in the stage "
+                                               "tabs.")).arg(zuviele));
+        }
+        if (rumpf.isEmpty()) {
+            rumpf = QStringLiteral("<tr><td>%1</td></tr>").arg(Sprache::T(
+                QStringLiteral("✓ Everything is within the guide values.")));
+        }
+    } else {
+        int stufe = -1;
+        for (int i = 0; i < StripChain::kStageCount; ++i) {
+            if (reiter == stufenName(Stage(i))) { stufe = i; break; }
+        }
+        if (stufe >= 0) {
+            kopf = Sprache::T(QStringLiteral("Guide values — %1"))
+                       .arg(reiter);
+            const auto zeilen = zeilenFuer(Stage(stufe));
+            for (const Zeile& z : zeilen) { rumpf += reihe(name(z), z); }
+            if (!c->stageEnabled(Stage(stufe))) {
+                rumpf = QStringLiteral("<tr><td>%1</td></tr>").arg(Sprache::T(
+                    QStringLiteral("This stage is off.")));
+            } else if (m_wegRing[stufe][m_wegStelle] < 0.0f
+                       && wegDb(*c, Stage(stufe)) >= 0.0f) {
+                rumpf += QStringLiteral("<tr><td colspan='4'>%1</td></tr>")
+                    .arg(Sprache::T(QStringLiteral(
+                        "Speak with \"Hear myself\" on to see how much "
+                        "it cuts.")));
+            }
+        }
+    }
+
+    const QString html = rumpf.isEmpty() ? QString()
+        : QStringLiteral("<b>%1</b><table cellspacing='0' cellpadding='2' "
+                         "width='100%'>%2</table>").arg(kopf, rumpf);
+    m_richtwerte->setVisible(!html.isEmpty());
+    // Zehnmal je Sekunde derselbe Text muss nicht neu gesetzt werden.
+    if (m_richtwerte->text() != html) { m_richtwerte->setText(html); }
 }
 
 void StripWindow::refreshMeters()
@@ -4500,6 +4904,8 @@ void StripWindow::refreshMeters()
 
 
     adoptChainIfArrived();
+    if (m_chainView) { m_chainView->syncInserts(); }
+    followInsertParams();
 
     // Der Hinweistext haengt jetzt an der Verbindung, nicht mehr am
     // Vorhandensein des Kanalzugs -- also hier nachziehen, wenn das
@@ -4517,6 +4923,8 @@ void StripWindow::refreshMeters()
     // nicht. Ein halber Umbau sieht aus wie gar keiner.
     StripChain* c = displayChain();
     if (!c) { return; }
+
+    zeigeRichtwerte();
 
     // The tiles are the primary reading; the text below each panel is
     // for someone who wants the number rather than the shape.
@@ -4629,7 +5037,8 @@ void StripWindow::refreshMeters()
         // abgeschaltetem Messwerk den letzten Zeigerstand behaelt,
         // ist schlimmer als keines.
         const bool laeuft = c->isEnabled();
-        const double roh = laeuft ? double(c->speechPeakDb()) : -120.0;
+        const double roh =
+            laeuft ? double(ruhigeStimme(c->speechPeakDb())) : -120.0;
         if (!laeuft) {
             // ── Aber der Mithörer misst weiter ──────────────────
             //
@@ -4662,33 +5071,51 @@ void StripWindow::refreshMeters()
             m_eingangBtn->setEnabled(!m_eingangAuto->isChecked()
                                      && roh >= -90.0);
         }
+        // Was zaehlt, ist der Pegel HINTER dem Eingang: die Stimme plus
+        // die Verstaerkung, von Hand oder gefunden.
+        StripChain* e = displayChain() != nullptr ? displayChain() : c;
+        const bool   automatik = e->inputAuto();
+        const double gain      = double(e->effectiveInputGainDb());
+        const double fehlt     = -12.0 - (roh + gain);
+        const double mit = (m_live && m_live->isRunning())
+            ? double(m_live->inputPeakDbFs()) : -120.0;
+        QString text;
+        bool warnen = false;
         if (roh < -90.0) {
-            m_eingangNote->setText(Sprache::T(QStringLiteral(
-                "Input: ——  ·  target −12 dBFS  ·  speak")));
+            text = Sprache::T(QStringLiteral(
+                "Input: ——  ·  target −12 dBFS  ·  speak"));
+        } else if (mit >= -1.0) {
+            // Uebersteuerung schlaegt jede Empfehlung.
+            text = Sprache::T(QStringLiteral(
+                "Input: %1 dBFS  ·  ⚠ clipping — turn the interface "
+                "gain down")).arg(mit, 0, 'f', 1);
+            warnen = true;
         } else {
-            const double fehlt = -12.0 - roh;
-            // Übersteuerung schlägt jede Empfehlung: unter einer
-            // abgeschnittenen Spitze ist keine Einstellung zu
-            // beurteilen, und der Satz „4 dB fehlen" waere dort
-            // schlicht falsch.
-            const double mit = (m_live && m_live->isRunning())
-                ? double(m_live->inputPeakDbFs()) : -120.0;
-            if (mit >= -1.0) {
-                m_eingangNote->setText(Sprache::T(QStringLiteral(
-                    "Input: %1 dBFS  ·  ⚠ clipping — turn the interface "
-                    "gain down")).arg(mit, 0, 'f', 1));
-            } else
-            m_eingangNote->setText(
-                std::fabs(fehlt) < 4.0
-                    ? Sprache::T(QStringLiteral(
-                          "Input: %1 dBFS  ·  target −12 dBFS  ·  fits"))
-                          .arg(roh, 0, 'f', 1)
-                    : Sprache::T(QStringLiteral(
-                          "Input: %1 dBFS  ·  target −12 dBFS  ·  %2 dB %3"))
-                          .arg(roh, 0, 'f', 1)
-                          .arg(std::fabs(fehlt), 0, 'f', 0)
-                          .arg(fehlt > 0 ? Sprache::T(QStringLiteral("missing"))
-                                         : Sprache::T(QStringLiteral("too hot"))));
+            text = Sprache::T(QStringLiteral("Input: %1 dBFS"))
+                       .arg(roh, 0, 'f', 1);
+            if (automatik || std::fabs(gain) >= 0.5) {
+                text += QStringLiteral("  ·  ")
+                    + (automatik ? Sprache::T(QStringLiteral("automatic %1 dB"))
+                                 : Sprache::T(QStringLiteral("gain %1 dB")))
+                          .arg(QString::asprintf("%+.0f", gain));
+            }
+            if (std::fabs(fehlt) < 4.0) {
+                text += QStringLiteral("  ·  ") + Sprache::T(QStringLiteral("fits"));
+            } else {
+                warnen = true;
+                text += QStringLiteral("  ·  ⚠ %1 dB %2")
+                    .arg(std::fabs(fehlt), 0, 'f', 0)
+                    .arg(fehlt > 0 ? Sprache::T(QStringLiteral("missing"))
+                                   : Sprache::T(QStringLiteral("too hot")));
+            }
+        }
+        m_eingangNote->setText(text);
+        const QString stil = warnen
+            ? QStringLiteral("QLabel { color: %1; font-weight: bold; }")
+                  .arg(QString::fromLatin1(Style::kAmberText))
+            : dimStyle();
+        if (m_eingangNote->styleSheet() != stil) {
+            m_eingangNote->setStyleSheet(stil);
         }
         }
     }

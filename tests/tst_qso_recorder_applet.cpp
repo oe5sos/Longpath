@@ -30,6 +30,7 @@
 #include <QPushButton>
 #include <vector>
 
+#include "core/AudioEngine.h"
 #include "core/audio/QsoRecorderController.h"
 #include "gui/applets/QsoRecorderApplet.h"
 #include "models/RadioModel.h"
@@ -133,6 +134,34 @@ private slots:
 
         b->click();
         QVERIFY(!model.qsoRecorder().isRecording());
+    }
+
+    // Der FLEX-Weg (2026-12-14): ohne je ein OpenHPSDR-Geraet verbunden
+    // zu haben muss der Ton in der Aufnahme ankommen. Vorher hing der
+    // Recorder an nichts, und die Datei blieb leer.
+    void flexAudioReachesTheRecordingWithoutAnOpenHpsdrConnect()
+    {
+        RadioModel model;
+        const int id = model.addSlice();   // wie nach dem Verbinden
+        QsoRecorderApplet a(&model);
+        QsoRecorderController& rec = model.qsoRecorder();
+        AudioEngine* ae = model.audioEngine();
+        QVERIFY(ae);
+        ae->setFlexAudioSourceEnabled(id, true);
+
+        QPushButton* b = recordButtonOf(a);
+        QVERIFY(b);
+        b->click();
+        QVERIFY(rec.isRecording());
+
+        const std::vector<float> tenth(2 * 2400, 0.4f);
+        for (int i = 0; i < 20; ++i) {
+            ae->feedFlexAudioData(id, tenth.data(), 2400, 24000);
+            rec.drainNow();
+        }
+        QVERIFY2(rec.recorder().recordedSeconds() > 1.0,
+                 qPrintable(QString::number(rec.recorder().recordedSeconds())));
+        b->click();
     }
 
     // Die Uhr muss dem folgen, was wirklich in der Aufnahme liegt.

@@ -70,7 +70,12 @@ class QTimer;
 class QWidget;
 class QJsonObject;
 
+class TstKanalzugVier;
+class TstRichtwerte;
+
 namespace Longpath {
+
+struct VoiceAnalysis;
 
 class EqHost;
 class RadioModel;
@@ -80,6 +85,8 @@ class TxVoiceCheckDialog;
 
 class StripWindow : public QDialog {
     Q_OBJECT
+    friend class ::TstKanalzugVier;
+    friend class ::TstRichtwerte;
 public:
     // Der Name, unter dem der Stand VOR einem Voreinstellungswechsel
     // landet. Eine Funktion und keine Konstante, damit die Übersetzung
@@ -104,6 +111,16 @@ protected:
     // Ein geschlossenes Fenster hat kein Haekchen mehr, mit dem man den
     // Mithoerer ausschalten koennte -- er geht deshalb mit aus.
     void hideEvent(QHideEvent* ev) override;
+    // Das Profil kann im TX-Feld gewechselt worden sein, waehrend dieses
+    // Fenster offen war: dann die Regler neu aus der Kette lesen.
+    void changeEvent(QEvent* ev) override;
+    // Die jetzige TX-Bandbreite zum Profil schreiben.
+    void merkeBandbreite(const QString& name);
+public:
+    // Der Hauptschalter, von aussen bedient (TX-Feld).
+    void setStripOn(bool on);
+signals:
+    void stripSwitched(bool on);
 
 public:
 
@@ -124,6 +141,9 @@ signals:
     // „ein speichern sollte auch möglich sein, sodass ich die aufnahme
     //  am desktop speichern kann." (2026-10-14)
     void monitorSaveClicked();
+    // Dieselbe Aufnahme durch alle eigenen Profile, je eine Datei: der
+    // Vergleich ohne zweimal zu sprechen.
+    void monitorSaveAllClicked();
 
 private:
     void buildUi();
@@ -230,6 +250,20 @@ private:
     // has changed them underneath. Without it the panel shows the old
     // settings and the first slider touch undoes the preset.
     void reloadControls();
+    void nimmVariante(int kind, const VoiceAnalysis& a);
+    void zeigeRichtwerte();
+    float ruhigeStimme(float zuletzt);
+    // Die letzten fuenf gehoerten Sprachspitzen; die Anzeige nimmt den
+    // mittleren Wert, ein einzelnes lautes Stueck bewegt sie nicht.
+    std::array<float, 5> m_stimmen{};
+    int   m_stimmenZahl{0};
+    float m_stimmeZuletzt{-120.0f};
+    float wegDb(const StripChain& c, StripChain::Stage s) const;
+    QLabel* m_richtwerte{nullptr};
+    // Die groesste Absenkung der letzten drei Sekunden, je Stufe.
+    std::array<std::array<float, 30>, StripChain::kStageCount> m_wegRing{};
+    int  m_wegStelle{0};
+    int  m_stillTakte{0};
 
     // Notice the radio arriving. The window can be opened before the
     // connection exists, and every control then binds to nothing: the
@@ -264,6 +298,16 @@ private:
     /// Den gespeicherten Stand dieses Geraets auf den Hauptschalter
     /// legen. Ist nichts gespeichert, bleibt alles, wie es ist.
     void wendeKettenStandAn(const QByteArray& geraeteId);
+    // Der Haken im Fenster und der Stand der Kette muessen dasselbe
+    // sagen. setChecked() mit dem Stand, den der Haken schon hat, loest
+    // kein toggled() aus -- dann blieb die Kette, wie sie war, waehrend
+    // das Fenster "ein" zeigte (und die App ueber TCI "aus" meldete).
+    // Die KETTE ist die Wahrheit: sie bestimmt, was gesendet wird.
+    void gleicheKetteAn();
+    // Eingang (automatisch / dB) je Mikrofon.
+    void wendeEingangAn(const QByteArray& geraeteId);
+    void merkeEingang();
+    QString m_eingangSchluessel;
     StripChain* m_displayChain{nullptr};   // nicht besessen
     void updateLiveNote();
 
@@ -293,11 +337,20 @@ private:
     void chooseInsertPlugin(int slot);
     void refreshInsertCard(int slot);
     void refreshInsertCards();
+    void followInsertParams();
     void rebuildPluginCatalogue();
     void dropPluginAt(const QString& identifier, int position);
     void clearInsert(int slot);
     static QString insertPositionName(int at);
 
+    struct ParamRow {
+        quint32           id;
+        QPointer<QSlider> slider;
+        QPointer<QLabel>  value;
+        float             lo;
+        float             hi;
+        QString           unit;
+    };
     struct InsertUi {
         QComboBox*   plugin{nullptr};
         QComboBox*   position{nullptr};
@@ -306,8 +359,9 @@ private:
         QLabel*      note{nullptr};
         QWidget*     params{nullptr};
         QFormLayout* paramForm{nullptr};
+        std::vector<ParamRow> rows;
     };
-    std::array<InsertUi, 2> m_insertUi{};
+    std::array<InsertUi, StripChain::kInsertCount> m_insertUi{};
     QVector<PluginDescriptor> m_plugins;
     bool m_pluginsScanned{false};
     QWidget*     m_catalogue{nullptr};
@@ -416,6 +470,7 @@ private:
     QPushButton*    m_monRecordBtn{nullptr};
     QPushButton*    m_monPlayBtn{nullptr};
     QPushButton*    m_monSaveBtn{nullptr};
+    QPushButton*    m_monSaveAllBtn{nullptr};
     bool            m_monHasRecording{false};
     // Measure, then shape. See the note at the button's construction
     // for why a take with a start and a stop replaced the rolling
@@ -551,6 +606,7 @@ private:
                           const StripChain& c);
 
     QLabel* m_presetNote{nullptr};
+    QString m_shownPreset;   // Profil, zu dem die Regler gehoeren
     QLabel* m_nrMeter{nullptr};
     QLabel* m_clipMeter{nullptr};
     QLabel* m_gateMeter{nullptr};

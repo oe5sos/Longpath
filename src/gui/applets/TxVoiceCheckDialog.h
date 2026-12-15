@@ -99,6 +99,9 @@ class QTableWidget;
 class QTimer;
 class QWidget;
 
+class QVBoxLayout;
+class TstStimmVarianten;
+
 namespace Longpath {
 
 class BroadcastOptimizerPanel;
@@ -106,7 +109,12 @@ class RadioModel;
 
 class TxVoiceCheckDialog : public QDialog {
     Q_OBJECT
+    friend class ::TstStimmVarianten;
 public:
+public:
+    /// Die Varianten neu rechnen (nach einer Aenderung an der Kette).
+    void refreshSuggestions();
+
 signals:
     // The operator wants to see and drag this profile's curve. The
     // profile is already in the channel strip by the time this is
@@ -116,6 +124,10 @@ signals:
     // business knowing it lives in a tab bar — it is also usable
     // standalone, and was for months.
     void curveEditRequested();
+
+    /// „Uebernehmen" bei einer Variante. Der Wirt aendert seine Kette,
+    /// sichert den alten Stand und ruft danach refreshSuggestions().
+    void variantRequested(int kind, const Longpath::VoiceAnalysis& a);
 
 
 public:
@@ -344,6 +356,12 @@ private:
     // radio or the recorder — see BroadcastOptimizerPanel.h for why
     // it is a separate widget and not another section down here.
     BroadcastOptimizerPanel* m_optimizer{nullptr};
+
+    void buildSuggestions(QVBoxLayout* col);
+    void playSuggestion(int kind);       // -1 = die eigene Einstellung
+    QWidget* m_suggestBox{nullptr};
+    QVBoxLayout* m_suggestRows{nullptr};
+    int m_playingSuggestion{-2};         // -2 = keine
 };
 
 } // namespace Longpath

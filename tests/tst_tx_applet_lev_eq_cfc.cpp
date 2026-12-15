@@ -63,6 +63,30 @@ private slots:
 
     // ── 1. All three buttons exist (located by objectName) ─────────────────
     //     PROC moved to PhoneCwApplet — verify it is NOT in TxApplet.
+    // 2026-12-14: TCI tx_schalter aus der App klickt denselben Knopf wie
+    // der Betreiber -- das Modell folgt, ein gleicher Stand klickt nicht,
+    // 2-Tone und Unbekanntes werden nicht angefasst.
+    void schalteVonAussen_klicktWieDerBetreiber()
+    {
+        RadioModel rm;
+        TxApplet applet(&rm);
+        TransmitModel& tx = rm.transmitModel();
+        const bool levVorher = tx.txLevelerOn();
+        QVERIFY(applet.schalteVonAussen(QStringLiteral("LEV"), !levVorher));
+        QCOMPARE(tx.txLevelerOn(), !levVorher);
+        QVERIFY(!applet.schalteVonAussen(QStringLiteral("LEV"), !levVorher));   // steht schon so
+        QCOMPARE(tx.txLevelerOn(), !levVorher);
+        const bool eqVorher = tx.txEqEnabled();
+        QVERIFY(applet.schalteVonAussen(QStringLiteral("EQ"), !eqVorher));
+        QCOMPARE(tx.txEqEnabled(), !eqVorher);
+        const bool voxVorher = tx.voxEnabled();
+        QVERIFY(applet.schalteVonAussen(QStringLiteral("VOX"), !voxVorher));
+        QCOMPARE(tx.voxEnabled(), !voxVorher);
+        QVERIFY(!applet.schalteVonAussen(QStringLiteral("2-Tone"), true));
+        QVERIFY(!applet.schalteVonAussen(QStringLiteral("MOX"), true));
+        QVERIFY(!tx.isTwoToneActive());
+    }
+
     void allThreeButtons_existByObjectName()
     {
         RadioModel rm;

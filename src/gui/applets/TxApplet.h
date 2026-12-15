@@ -356,6 +356,8 @@ signals:
     // MainWindow (Phase L) connects this to a slot opening SetupDialog at
     // the "TX Profile" page.  The signal carries no payload.
     void txProfileMenuRequested();
+    // 2026-12-12: Auswahl eines TX-Profils der Flex-Maschine.
+    void flexTxProfilGewaehlt(const QString& name);
 
     // ── Phase 3M-3a-iii bench polish (2026-05-04) ──────────────────────────
     /// Right-click on the VOX button opens Setup → Transmit → DEXP/VOX.
@@ -401,6 +403,35 @@ private:
     // fresh each call -- shared by TransmitModel::filterChanged and the
     // active slice's dspModeChanged (symmetric vs. asymmetric format).
     void refreshTxFilterStatusLabel();
+    void markiereBandbreite();
+    void zeigeAktivesProfil();
+    void fuelleProfilMenue(QMenu& menue);
+    void waehleStripProfil(const QString& name);
+public:
+    /// Kanalzug-Profil von aussen (App, 2026-12-14): wie ein Klick im
+    /// Profilmenue; ein mitgeliefertes Profil wird vorher angelegt.
+    void waehleStripProfilVonAussen(const QString& name);
+    // Ein Schalter der TX-Reihe von aussen (TCI tx_schalter, 2026-12-14):
+    // klickt den Knopf, wenn er bedienbar ist und anders steht -- derselbe
+    // Weg wie ein Klick des Betreibers. Namen VOX/MON/LEV/EQ/CFC/APD; 2-Tone
+    // nicht (tastet den Sender). true, wenn geklickt wurde.
+    bool schalteVonAussen(const QString& name, bool an);
+private:
+    void schalteKanalzug(bool an);
+signals:
+    void kanalzugGewuenscht(bool an);
+public:
+    // Den Schalter „Strip" nach der Kette stellen.
+    void zeigeKanalzug();
+    // Der Hinweistext und die Download-Seiten zu fehlenden Plugins.
+    static QString pluginHinweis(const QStringList& kennungen);
+    static void meldeFehlendePlugins(const QStringList& kennungen,
+                                     QWidget* eltern);
+    static QStringList pluginSeiten(const QStringList& kennungen);
+private:
+    QPushButton* m_stripProfileBtn{nullptr};
+    QPushButton* m_stripSwitchBtn = nullptr;
+    QPushButton* m_bandwidthBtns[7]{};
 
     // Canonical TX band derived from the active slice's frequency.  This
     // is the band the radio actually transmits on (RadioModel.cpp:903-905
@@ -420,6 +451,13 @@ private:
     // when the manager is null.  Uses QSignalBlocker to suppress the
     // currentTextChanged echo that would otherwise call back into the model.
     void rebuildProfileCombo();
+public:
+    // 2026-12-12: Ist ein Flex verbunden, zeigt der Waehler dessen
+    // TX-Profile (wie AetherSDR/SmartSDR) statt der Mikrofonprofile;
+    // leere Liste = zurueck zu den eigenen.
+    void setFlexTxProfile(const QStringList& namen, const QString& aktiv);
+private:
+    bool m_flexProfile{false};
 
     // ── J.1/J.2: non-owning controller pointers ─────────────────────────────
     MicProfileManager* m_micProfileMgr{nullptr};
@@ -565,7 +603,8 @@ public:
     /// highCutHz 5000), 8.0k die gewuenschte breiteste — darueber
     /// hinaus laesst der Feinblatt-Spinner ohnehin nichts zu
     /// (setRange(200, 10000)).
-    static const TxBandbreite kTxBandbreiten[6];
+    static constexpr int kTxStufen = 7;
+    static const TxBandbreite kTxBandbreiten[kTxStufen];
 
     /// Welche Stufe passt zu low/high? -1, wenn keine — dann ist eine
     /// Breite von Hand gesetzt, und der naechste Klick geht auf die

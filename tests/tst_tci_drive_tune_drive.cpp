@@ -137,6 +137,38 @@ private slots:
             QStringLiteral("tune_drive:0,%1;").arg(applied)));
     }
 
+    // 2026-12-15: drive: schreibt wie der Leistungsregler auch den
+    // Bandspeicher, damit der Wert einen Bandwechsel ueberlebt.
+    void drive_set_also_writes_the_band_value() {
+        RadioModel radio;
+        TciProtocol p(&radio);
+        p.handleCommand(QStringLiteral("drive:0,7;"));
+        QCOMPARE(radio.transmitModel().power(), 7);
+        QCOMPARE(radio.transmitModel().powerForBand(Band::Band20m), 7);
+    }
+
+    // 2026-12-15: tune_drive meldet und setzt den BANDWERT, den der
+    // Tune-Regler im TX-Panel zeigt und mit dem die Flex abstimmt. Vorher
+    // meldete TCI den alten globalen Wert (App: 5 W, Regler: 1 W), und das
+    // Setzen aus der App erreichte den Bandwert nie.
+    void tune_drive_follows_the_band_value_not_the_stale_global() {
+        RadioModel radio;
+        TciProtocol p(&radio);
+        TransmitModel& tx = radio.transmitModel();
+        const Band band = Band::Band20m;   // ohne Scheibe: m_lastBand
+        tx.setTunePower(10);               // alter globaler Stand
+        tx.setTunePowerForBand(band, 1);   // was der Regler zeigt
+        QCOMPARE(p.handleCommand(QStringLiteral("tune_drive:0;")),
+                 QStringLiteral("tune_drive:0,1;"));
+
+        drain(p);
+        p.handleCommand(QStringLiteral("tune_drive:0,3;"));
+        QCOMPARE(tx.tunePowerForBand(band), 3);
+        QCOMPARE(tx.tunePower(), 3);
+        QCOMPARE(tx.tuneDrivePowerSource(), DrivePowerSource::TuneSlider);
+        QVERIFY(drain(p).contains(QStringLiteral("tune_drive:0,3;")));
+    }
+
     // ── tune: (eingehend) ───────────────────────────────────────────────────
 
     void tune_query_reports_state() {

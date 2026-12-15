@@ -14,6 +14,8 @@
 #include "gui/applets/TxVoiceCheckDialog.h"
 
 #include "gui/applets/BroadcastOptimizerPanel.h"
+#include "core/strip/VoiceVariants.h"
+#include "core/Sprache.h"
 
 #include "core/AudioEngine.h"
 #include "core/audio/CompositeTxMicRouter.h"
@@ -175,7 +177,7 @@ void TxVoiceCheckDialog::updateGuide()
 
     const bool recording = m_recorder.isRecording();
     const bool haveTake  = m_recorder.hasRecording() && !recording;
-    const bool clipped   = m_haveResult && m_result.clippedSamples > 0;
+    const bool clipped   = m_haveResult && m_result.clippedTooMuch();
     const bool usable    = m_haveResult && m_result.valid;
 
     Step step = Step::Speak;
@@ -332,6 +334,11 @@ void TxVoiceCheckDialog::buildUi()
         playRow->addStretch(1);
         col->addLayout(playRow);
     }
+
+    // ── Vorschlaege ──────────────────────────────────────────────────
+    // Direkt unter der Aufnahme: dorthin schaut, wer gerade
+    // gesprochen hat.
+    buildSuggestions(col);
 
     // ── What it found ────────────────────────────────────────────────
     m_findings = new QLabel(QStringLiteral("No recording yet."), this);
@@ -1261,10 +1268,149 @@ void TxVoiceCheckDialog::stopPlayback()
         m_playBuf = nullptr;
     }
     m_playingPlan = false;
+    m_playingSuggestion = -2;
     if (m_optimizer) { m_optimizer->setAuditioning(false); }
     // Buttons exist for every call after buildUi(); the destructor path
     // may arrive here with the UI already half-gone.
     if (m_playRawBtn && m_playProcBtn) { refreshButtons(); }
+}
+
+// ── Vorschlaege ──────────────────────────────────────────────────────
+
+void TxVoiceCheckDialog::buildSuggestions(QVBoxLayout* col)
+{
+    m_suggestBox = new QWidget(this);
+    m_suggestRows = new QVBoxLayout(m_suggestBox);
+    m_suggestRows->setContentsMargins(0, 6, 0, 6);
+    m_suggestBox->hide();
+    col->addWidget(m_suggestBox);
+}
+
+void TxVoiceCheckDialog::refreshSuggestions()
+{
+    if (!m_suggestRows) { return; }
+    while (QLayoutItem* item = m_suggestRows->takeAt(0)) {
+        if (QWidget* w = item->widget()) { w->hide(); w->deleteLater(); }
+        delete item;
+    }
+    if (!m_haveResult || !m_result.valid || !m_recorder.hasRecording()) {
+        m_suggestBox->hide();
+        return;
+    }
+
+    StripChain own;
+    own.prepare(double(m_recorder.sampleRate()));
+    StripSettings::restore(own);
+    const auto variants = VoiceVariants::propose(m_result, own);
+
+    const auto knopf = [](const QString& text, QWidget* p) {
+        auto* b = new QPushButton(Sprache::T(text), p);
+        b->setStyleSheet(Style::buttonBaseStyle());
+        b->setAutoDefault(false);
+        return b;
+    };
+    const auto zeile = [this](const QString& text) {
+        auto* z = new QWidget(m_suggestBox);
+        auto* h = new QHBoxLayout(z);
+        h->setContentsMargins(0, 0, 0, 0);
+        auto* l = new QLabel(text, z);
+        l->setWordWrap(true);
+        h->addWidget(l, 1);
+        m_suggestRows->addWidget(z);
+        return z;
+    };
+
+    if (variants.isEmpty()) {
+        zeile(Sprache::T(QStringLiteral(
+            "Suggestions: nothing to improve in this take.")));
+        m_suggestBox->show();
+        return;
+    }
+
+    QWidget* kopf = zeile(QStringLiteral("<b>%1</b>").arg(Sprache::T(
+        QStringLiteral("Suggestions for your setting"))));
+    QPushButton* eigen = knopf(QStringLiteral("▶ Your setting"), kopf);
+    eigen->setObjectName(QStringLiteral("vorschlagEigen"));
+    kopf->layout()->addWidget(eigen);
+    connect(eigen, &QPushButton::clicked, this,
+            [this]() { playSuggestion(-1); });
+
+    for (const VoiceVariants::Variant& v : variants) {
+        QStringList was;
+        for (const QString& c : v.changes) { was << Sprache::T(c); }
+        QWidget* z = zeile(QStringLiteral("<b>%1</b> — %2")
+            .arg(Sprache::T(v.name), was.join(QStringLiteral(" · "))));
+        const int kind = int(v.kind);
+
+        QPushButton* hoeren = knopf(QStringLiteral("▶ Listen"), z);
+        hoeren->setObjectName(QStringLiteral("vorschlagHoeren%1").arg(kind));
+        z->layout()->addWidget(hoeren);
+        connect(hoeren, &QPushButton::clicked, this,
+                [this, kind]() { playSuggestion(kind); });
+
+        QPushButton* nimm = knopf(QStringLiteral("Use this"), z);
+        nimm->setObjectName(QStringLiteral("vorschlagNehmen%1").arg(kind));
+        z->layout()->addWidget(nimm);
+        connect(nimm, &QPushButton::clicked, this, [this, kind]() {
+            stopPlayback();
+            const VoiceAnalysis a = m_result;
+            emit variantRequested(kind, a);
+        });
+    }
+    m_suggestBox->show();
+}
+
+void TxVoiceCheckDialog::playSuggestion(int kind)
+{
+    // Noch einmal auf denselben Knopf heisst Stopp.
+    const bool nochmal = m_playSink && m_playingSuggestion == kind;
+    stopPlayback();
+    if (nochmal) { return; }
+    if (!m_recorder.hasRecording() || m_recorder.isRecording()) { return; }
+    const float* raw = m_recorder.samples();
+    if (raw == nullptr) { return; }
+    const int frames = m_recorder.recordedFrames();
+    const int rate   = m_recorder.sampleRate();
+
+    const auto rechne = [&](int k) {
+        StripChain chain;
+        chain.prepare(double(rate));
+        StripSettings::restore(chain);
+        chain.setEnabled(true);
+        if (k >= 0) {
+            VoiceVariants::apply(VoiceVariants::Kind(k), m_result, chain);
+        }
+        std::vector<float> out(raw, raw + frames);
+        VoiceVariants::render(chain, out.data(), frames);
+        return out;
+    };
+    std::vector<float> rendered = rechne(kind);
+
+    // „Verstaendlicher" und „Ruhiger" gleich laut wie die eigene
+    // Einstellung, sonst gewinnt die lautere. „Lauter" bleibt, wie es
+    // ist -- dort ist die Lautstaerke der Unterschied.
+    if (kind >= 0 && kind != int(VoiceVariants::Kind::Louder)) {
+        const std::vector<float> own = rechne(-1);
+        const Loudness::Result a = Loudness::measure(own.data(), frames, rate);
+        const Loudness::Result b =
+            Loudness::measure(rendered.data(), frames, rate);
+        if (a.valid && b.valid
+            && a.integratedLufs > Loudness::kAbsoluteGateLufs
+            && b.integratedLufs > Loudness::kAbsoluteGateLufs) {
+            float peak = 0.0f;
+            for (float v : rendered) { peak = std::max(peak, std::abs(v)); }
+            double gain =
+                std::pow(10.0, (a.integratedLufs - b.integratedLufs) / 20.0);
+            if (peak > 0.0f) { gain = std::min(gain, 0.99 / double(peak)); }
+            for (float& v : rendered) { v = float(v * gain); }
+        }
+    }
+
+    setRxQuiet(true);
+    m_playingProcessed = true;
+    m_playingPlan      = false;
+    playBuffer(rendered.data(), frames, rate);
+    if (m_playSink) { m_playingSuggestion = kind; }
 }
 
 // ── Analysis ─────────────────────────────────────────────────────────
@@ -1298,6 +1444,7 @@ void TxVoiceCheckDialog::runAnalysis()
     // clears itself back to dashes instead of leaving the previous
     // take's four profiles on screen beside a new recording.
     if (m_optimizer) { m_optimizer->setAnalysis(m_result); }
+    refreshSuggestions();
     fillAdvancedTable();
 }
 

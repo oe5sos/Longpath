@@ -512,23 +512,35 @@ private slots:
         QVERIFY(!a.laeuft());
     }
 
-    // ── Der Anruf an EINE Station bekommt die Zahl des Betreibers ────
+    // ── Der Anruf an EINE Station: hoechstens fuenfmal (2026-12-13) ──
     //
-    // Am Geraet (2026-11-17): TL8GD fuenfmal gerufen, „gave up" —
-    // Betreiber: „der call hängt glaube ich wieder". Die Fuenf galt
-    // auch fuer den Anruf, auf den noch niemand geantwortet hat.
-    void derAnrufLaeuftSoOftWieEingestellt()
+    // Betreiber: „nach 5 sendeversuchen und ohne antwort bitte antwort
+    // löschen“. Auch bei x12 im Fenster endet der Anruf nach fuenf.
+    void derAnrufEndetNachFuenf()
     {
         Ft8Ablauf a;
         a.setzeAnrufWiederholungen(12);
         a.starteAlsAntworter(QStringLiteral("TL8GD"), QStringLiteral("OE5SOS"),
                              QStringLiteral("JN67"), -12);
         QCOMPARE(a.zustand(), Ft8Ablauf::Zustand::RufeAn);
-        for (int i = 0; i < 11; ++i) {
+        for (int i = 0; i < Ft8Ablauf::kMaxWiederholungen - 1; ++i) {
             a.fensterVerstrichen();
-            QVERIFY2(a.laeuft(), qPrintable(QStringLiteral(
-                "gab nach %1 Anrufen auf, eingestellt sind 12").arg(i + 1)));
+            QVERIFY(a.laeuft());
         }
+        a.fensterVerstrichen();
+        QCOMPARE(a.zustand(), Ft8Ablauf::Zustand::Abgebrochen);
+    }
+
+    // Weniger als fuenf darf das Drehfeld weiter einstellen.
+    void derAnrufDarfKuerzerSein()
+    {
+        Ft8Ablauf a;
+        a.setzeAnrufWiederholungen(3);
+        a.starteAlsAntworter(QStringLiteral("TL8GD"), QStringLiteral("OE5SOS"),
+                             QStringLiteral("JN67"), -12);
+        a.fensterVerstrichen();
+        a.fensterVerstrichen();
+        QVERIFY(a.laeuft());
         a.fensterVerstrichen();
         QCOMPARE(a.zustand(), Ft8Ablauf::Zustand::Abgebrochen);
     }

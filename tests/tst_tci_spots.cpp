@@ -25,7 +25,12 @@
 
 #ifdef HAVE_WEBSOCKETS
 
+#include "core/WsprDecoder.h"
+#include "core/SpotCollectorClient.h"
+#include "core/strip/StripChain.h"
+#include <algorithm>
 #include <QtTest>
+#include <QImage>
 #include <QDateTime>
 #include <QTimeZone>
 #include <QColor>
@@ -35,6 +40,8 @@
 #include "core/MicProfileManager.h"
 #include "models/TransmitModel.h"
 #include "models/NotchModel.h"
+#include "core/Bakenmonitor.h"
+#include "models/bandstack/BandStackController.h"
 #include "core/safety/SwrProtectionController.h"
 #include <QFile>
 
@@ -42,6 +49,10 @@
 #include "core/DxSpot.h"
 #include "models/SpotTableModel.h"
 #include "core/TciServer.h"
+#include "core/SettingsBackup.h"
+#include <QUrl>
+#include <QFileInfo>
+#include "gui/applets/Ft8PlatzStand.h"
 #include "core/StepAttenuatorController.h"
 #include "core/LocatorJagd.h"
 #include "models/RadioModel.h"
@@ -70,7 +81,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("pa_sensors")) || m.startsWith(QStringLiteral("einst_sicherung")) || m.startsWith(QStringLiteral("ft8_also")) || m.startsWith(QStringLiteral("cpu_ist")) || m.startsWith(QStringLiteral("warn_ist"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -215,6 +226,196 @@ private slots:
     // FT8-Funde wie die Fundliste am Mac (2026-12-08): jede Dekodierung
     // eine Zeile; erst der Vorrat bei der Anmeldung, dann jede neue; ohne
     // Anmeldung nichts.
+    // WSPR-Funde fuer die App (2026-12-13): Status, Vorrat, je Fenster die
+    // Funde und eine wspr_slot:-Zeile (auch leer); abbestellt nichts mehr.
+    // Spot-Quellen wie die Reiter des Spot Hub (2026-12-13): Liste, Start
+    // und Stop mit den gespeicherten Werten. SpotCollector bindet nur UDP.
+    void spotQuellenWieDerSpotHub()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        AppSettings::instance().setValue(QStringLiteral("SpotCollectorPort"), 39971);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quellen:;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:")));
+        const QStringList z = zeilenMit(QStringLiteral("spot_quelle:"));
+        QVERIFY(z.contains(QStringLiteral("spot_quelle:spotcollector,0,UDP%2039971;")));
+        QVERIFY(z.contains(QStringLiteral("spot_quelle:cluster,0,dxc.nc7j.com%3A7300;")));
+        QCOMPARE(z.size(), 8);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quelle:spotcollector,1;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:"), 4000));
+        QVERIFY(zeilenMit(QStringLiteral("spot_quelle:")).contains(QStringLiteral("spot_quelle:spotcollector,1,UDP%2039971;")));
+        QVERIFY(model.spotCollector()->isListening());
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("spot_quelle:spotcollector,0;"));
+        QVERIFY(warteAuf(QStringLiteral("spot_quellen_ok:"), 4000));
+        QVERIFY(!model.spotCollector()->isListening());
+        AppSettings::instance().setValue(QStringLiteral("SpotCollectorPort"), QVariant());
+    }
+
+    void wsprFundWieDasApplet()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const QDateTime start(QDate(2026, 12, 13), QTime(8, 56, 0), QTimeZone::UTC);
+        WsprSpot s;
+        s.snrDb = -15.4f; s.dtSec = 0.24f; s.freqMhz = 14.097079; s.driftHz = -1;
+        s.call = QStringLiteral("G7GGK"); s.locator = QStringLiteral("IO80"); s.powerDbm = 23;
+        WsprSpot t = s; t.call = QStringLiteral("<PJ4/K1ABC>"); t.locator.clear(); t.powerDbm = -1;
+        server.meldeWsprStatus(QStringLiteral("08:56 UTC: 2 heard"));
+        server.meldeWsprFenster(start, { s, t });
+        QCOMPARE(server.wsprFundVorrat(), 3);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_fund:1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_slot:")));
+        const qint64 e = start.toSecsSinceEpoch();
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_status:")).value(0), QStringLiteral("wspr_status:08%3A56%20UTC%3A%202%20heard;"));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_fund:")),
+                 QStringList({ QStringLiteral("wspr_fund:%1,-15,0.2,14.097079,-1,G7GGK,IO80,23;").arg(e),
+                               QStringLiteral("wspr_fund:%1,-15,0.2,14.097079,-1,%3CPJ4%2FK1ABC%3E,,-;").arg(e) }));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_slot:")).value(0), QStringLiteral("wspr_slot:%1,2;").arg(e));
+        m_antworten.clear();
+        server.meldeWsprFenster(start.addSecs(120), {});
+        QVERIFY(warteAuf(QStringLiteral("wspr_slot:")));
+        QCOMPARE(zeilenMit(QStringLiteral("wspr_slot:")).value(0), QStringLiteral("wspr_slot:%1,0;").arg(e + 120));
+        client.sendTextMessage(QStringLiteral("wspr_fund:0;"));
+        QTest::qWait(100);
+        m_antworten.clear();
+        server.meldeWsprFenster(start.addSecs(240), { s });
+        QTest::qWait(200);
+        QVERIFY(zeilenMit(QStringLiteral("wspr_")).isEmpty());
+        for (int i = 0; i < TciServer::kWsprFundVorrat; ++i) { server.meldeWsprFenster(start, { s }); }
+        QCOMPARE(server.wsprFundVorrat(), TciServer::kWsprFundVorrat);
+    }
+
+    void supportBuendel()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("support_bundle:;"));
+        QVERIFY(warteAuf(QStringLiteral("support_bundle_ok:")));
+        const QString z = zeilenMit(QStringLiteral("support_bundle_ok:")).value(0);
+        const QStringList f = z.mid(18).chopped(1).split(QLatin1Char(','));
+        QCOMPARE(f.size(), 2);
+        const QString datei = QUrl::fromPercentEncoding(f[0].toLatin1());
+        const QString ordner = QUrl::fromPercentEncoding(f[1].toLatin1());
+        QVERIFY2(datei.startsWith(QStringLiteral("support-bundle-")), qPrintable(datei));
+        QVERIFY(QFileInfo::exists(ordner + QLatin1Char('/') + datei));
+        QFile::remove(ordner + QLatin1Char('/') + datei);
+        // Gleich noch einmal: abgewiesen, kein zweites Paket.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("support_bundle:;"));
+        QVERIFY(warteAuf(QStringLiteral("support_bundle_err:")));
+    }
+
+    // Audio Chain und Zero beat (2026-12-13): ohne Geraet kein Sendekanal,
+    // und Zero beat sagt ohne Empfaenger sofort warum.
+    void audioChainUndZeroBeat()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("audio_chain:;"));
+        QVERIFY(warteAuf(QStringLiteral("audio_chain_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("audio_chain_ist:")).value(0),
+                 QStringLiteral("audio_chain_ist:0,,,,,,,;"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("tx_audio_check:1;"));
+        QVERIFY(warteAuf(QStringLiteral("tx_audio_check_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("tx_audio_check_ist:")).value(0),
+                 QStringLiteral("tx_audio_check_ist:0,no%20radio%20connected;"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("zero_beat:7;"));
+        QVERIFY(warteAuf(QStringLiteral("zero_beat_err:")));
+        QVERIFY(zeilenMit(QStringLiteral("zero_beat_err:")).value(0)
+                    .startsWith(QStringLiteral("zero_beat_err:7,")));
+    }
+
+    void ft8PlaetzeNurLesen()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_plaetze:1;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_plaetze_ok:1,0;")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:")).size(), 0);
+        Ft8PlaetzeStand st;
+        st.plaetzeGesamt = 3;
+        st.sendet = true;
+        Ft8PlatzStand p;
+        p.partner = QStringLiteral("F5PZT"); p.land = QStringLiteral("France");
+        p.tonHz = 1234; p.zug = QStringLiteral("R-12, ok"); p.gesendet = -7; p.empfangen = -12; p.stufe = 3;
+        st.plaetze << p << Ft8PlatzStand{};
+        st.wartende << Ft8WartenderStand{QStringLiteral("OE3TVJ"), QStringLiteral("Austria"), -5};
+        m_antworten.clear();
+        server.meldeFt8Plaetze(st);
+        QVERIFY(warteAuf(QStringLiteral("ft8_plaetze_ok:3,1;")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:0,")).value(0),
+                 QStringLiteral("ft8_platz:0,F5PZT,France,1234,R-12%2C%20ok,-7,-12,3;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_platz:1,")).value(0),
+                 QStringLiteral("ft8_platz:1,,,0,,-99,-99,0;"));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_wartend:")).value(0),
+                 QStringLiteral("ft8_wartend:OE3TVJ,Austria,-5;"));
+    }
+
+    void pskAprsSstvWieDieApplets()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        server.meldeDekoderText(QStringLiteral("psk"), QStringLiteral("CQ CQ de OE5SOS, k;"));
+        server.meldeDekoderStatus(QStringLiteral("psk"), QStringLiteral("Signal at 1000 Hz"));
+        server.meldeDekoderStatus(QStringLiteral("aprs"), QStringLiteral("Frames: 1 good, 0 bad CRC"));
+        server.meldeAprsRahmen(QStringLiteral("10:11:12"), QStringLiteral("OE5XYZ-9"), QStringLiteral("APRS"),
+                               QStringLiteral("WIDE1-1,WIDE2-1"), QStringLiteral("47.9000N 13.8000E  hi, there;"));
+        QImage bild(320, 256, QImage::Format_RGB32);
+        bild.fill(Qt::darkGreen);
+        server.meldeSstvBild(bild, QStringLiteral("Martin M1"), true);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("sstv_bild:")));
+        QVERIFY(zeilenMit(QStringLiteral("dekoder_vorrat:psk,")).value(0)
+                    == QStringLiteral("dekoder_vorrat:psk,CQ%20CQ%20de%20OE5SOS%2C%20k%3B;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:psk,")).value(0),
+                 QStringLiteral("dekoder_status:psk,Signal%20at%201000%20Hz;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:aprs,")).size(), 1);
+        QCOMPARE(zeilenMit(QStringLiteral("aprs_rahmen:")).value(0),
+                 QStringLiteral("aprs_rahmen:10%3A11%3A12,OE5XYZ-9,APRS,WIDE1-1%2CWIDE2-1,47.9000N%2013.8000E%20%20hi%2C%20there%3B;"));
+        const QString s = zeilenMit(QStringLiteral("sstv_bild:")).value(0);
+        QVERIFY(s.startsWith(QStringLiteral("sstv_bild:Martin%20M1,1,")));
+        const QByteArray jpeg = QByteArray::fromBase64(s.mid(s.indexOf(QStringLiteral(",1,")) + 3).chopped(1).toLatin1());
+        QImage zurueck;
+        QVERIFY(zurueck.loadFromData(jpeg, "JPEG"));
+        QCOMPARE(zurueck.size(), QSize(320, 256));
+        // Laufend und gedeckelt.
+        m_antworten.clear();
+        server.meldeDekoderText(QStringLiteral("psk"), QStringLiteral("73"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_text:psk,73;")));
+        for (int i = 0; i < TciServer::kSstvVorrat + 3; ++i) { server.meldeSstvBild(bild, QStringLiteral("PD90"), false); }
+        for (int i = 0; i < TciServer::kAprsVorrat + 3; ++i) {
+            server.meldeAprsRahmen(QString(), QString(), QString(), QString(), QString());
+        }
+        client.sendTextMessage(QStringLiteral("dekoder:0;"));
+        QTest::qWait(200);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QTRY_COMPARE_WITH_TIMEOUT(zeilenMit(QStringLiteral("sstv_bild:")).size(), TciServer::kSstvVorrat, 4000);
+        QCOMPARE(zeilenMit(QStringLiteral("aprs_rahmen:")).size(), TciServer::kAprsVorrat);
+    }
+
     void ft8FundWieDieFundliste()
     {
         RadioModel model;
@@ -257,6 +458,69 @@ private slots:
         // Vorrat gedeckelt.
         for (int i = 0; i < TciServer::kFt8FundVorrat + 10; ++i) { server.meldeFt8Fund(g); }
         QCOMPARE(server.ft8FundVorrat(), TciServer::kFt8FundVorrat);
+        TciServer::setRemoteToken(QString());
+    }
+
+    // „Also" (2026-12-15): Stand aus der Quelle, Wahl geht als Signal
+    // hinaus, Funde der weiteren Baender als ft8_also_fund mit Platz.
+    void ft8AlsoWieDasApplet()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        QString stand = QStringLiteral("1,1,0,0,0,28074000|7074000");
+        server.setFt8AlsoQuelle([&stand]() { return stand; });
+        QList<QPair<int, double>> gewuenscht;
+        connect(&server, &TciServer::ft8AlsoGewuenscht, this,
+                [&gewuenscht](int p, double hz) { gewuenscht.append({p, hz}); });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_also:;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_ist:")).first(),
+                 QStringLiteral("ft8_also_ist:1,1,0,0,0,28074000|7074000;"));
+        QVERIFY(gewuenscht.isEmpty());
+        // Wahl: Signal, dann der Stand.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("ft8_also:0,28074000;"));
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.first().first, 0);
+        QCOMPARE(gewuenscht.first().second, 28074000.0);
+        // Unsinn geht nicht hinaus.
+        client.sendTextMessage(QStringLiteral("ft8_also:5,28074000;"));
+        client.sendTextMessage(QStringLiteral("ft8_also:0,-1;"));
+        QTest::qWait(200);
+        QCOMPARE(gewuenscht.size(), 1);
+        // Funde nur an Abonnenten von ft8_fund, mit dem Platz vorn.
+        Ft8Gehoert g;
+        g.rufzeichen = QStringLiteral("VK2AB");
+        g.locator = QStringLiteral("QF56");
+        g.snrDb = -12; g.dtSek = 0.4; g.tonHz = 900; g.freqMHz = 28.074900;
+        g.modus = QStringLiteral("FT8");
+        g.zeit = QDateTime(QDate(2026, 12, 15), QTime(10, 0, 0), QTimeZone::UTC);
+        g.nachricht = QStringLiteral("CQ VK2AB QF56");
+        g.land = QStringLiteral("Australia");
+        m_antworten.clear();
+        server.meldeFt8AlsoFund(0, g);
+        QTest::qWait(200);
+        QVERIFY(zeilenMit(QStringLiteral("ft8_also_fund:")).isEmpty());
+        client.sendTextMessage(QStringLiteral("ft8_fund:1;"));
+        QTest::qWait(100);
+        server.meldeFt8AlsoFund(0, g);
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_fund:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_fund:")).first(),
+                 QStringLiteral("ft8_also_fund:0,%1,FT8,-12,0.4,900,28.074900,0,Australia,QF56,0,0,VK2AB,CQ VK2AB QF56;")
+                     .arg(g.zeit.toSecsSinceEpoch()));
+        // Ein Also-Fund ist kein Fund des Hauptbands.
+        QCOMPARE(server.ft8FundVorrat(), 0);
+        // Ein geaenderter Stand geht an die Abonnenten.
+        stand = QStringLiteral("1,1,28074000,0,0,7074000");
+        m_antworten.clear();
+        server.meldeFt8AlsoStand();
+        QVERIFY(warteAuf(QStringLiteral("ft8_also_ist:")));
+        QCOMPARE(zeilenMit(QStringLiteral("ft8_also_ist:")).first(),
+                 QStringLiteral("ft8_also_ist:1,1,28074000,0,0,7074000;"));
         TciServer::setRemoteToken(QString());
     }
 
@@ -403,9 +667,11 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 13);
-        // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne Flex leer.
-        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0,0"));
+        // 16 Felder seit 2026-12-14 (PROC an, PROC-Pegel, DEXP an).
+        QCOMPARE(f.size(), 16);
+        // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne
+        // Flex leer; PROC aus, Pegel 2 dB (TransmitModel-Vorgabe), DEXP aus.
+        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0,0,0,2,0"));
         // Umschalten kommt an (VOX, EQ an; LEV aus).
         model.transmitModel().setVoxEnabled(true);
         model.transmitModel().setTxEqEnabled(true);
@@ -415,7 +681,7 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
         const QStringList f2 = zeilenMit(QStringLiteral("tx_fuss_ist:")).first()
             .mid(QStringLiteral("tx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0,0"));
+        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0,0,0,2,0"));
         // Feld 12: SWR Prot leuchtet, wenn der Schutz anspricht (nur
         // gerechnet -- ingest() mit gedachten Werten, nichts sendet).
         model.swrProt().setEnabled(true);
@@ -512,6 +778,169 @@ private slots:
 
     // notch_* (2026-12-12): die App legt Notch-Filter an, verschiebt,
     // verbreitert, schaltet und entfernt sie wie der Panadapter am Mac.
+    /// PA-Temperatur an die App (2026-12-15): pa_sensors:,<grad>; im
+    /// Sensortakt, dieselbe Zahl wie die Fussleiste -- nur verbunden.
+    void paTemperaturImSensortakt()
+    {
+        RadioModel model;
+        model.addSlice();
+        model.radioStatus().setPaTemperature(31.42);
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("rx_sensors_enable:true,100;"));
+        // Nicht verbunden: keine Zahl, auch wenn eine im Status steht.
+        QTest::qWait(600);
+        QVERIFY(zeilenMit(QStringLiteral("pa_sensors:")).isEmpty());
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(warteAuf(QStringLiteral("pa_sensors:")));
+        QCOMPARE(zeilenMit(QStringLiteral("pa_sensors:")).first(), QStringLiteral("pa_sensors:,31.4;"));
+        // Hoechstens einmal je Sekunde, obwohl der Takt alle 100 ms laeuft.
+        m_antworten.clear();
+        QTest::qWait(1500);
+        QVERIFY(zeilenMit(QStringLiteral("pa_sensors:")).size() <= 2);
+    }
+
+    /// Band Stack aus der App (2026-12-12): Liste, hinzufuegen, umbenennen,
+    /// sperren, loeschen -- dieselben Aufrufe wie BandStackApplet.
+    void bandstapelAusDerApp()
+    {
+        RadioModel model;
+        RadioInfo info;
+        info.macAddress = QStringLiteral("02:00:00:00:BA:12");
+        model.setLastRadioInfoForTest(info);
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        s->setFrequency(14225000.0);
+        s->setDspMode(DSPMode::USB);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        BandStackController* stapel = model.bandStack();
+        QVERIFY(stapel && stapel->isReady());
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("bs_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("bs_ist:")).last();
+        };
+        const int vorher = stapel->store().entries(Band::Band20m).size();
+        QVERIFY(befehl(QStringLiteral("bs_list:;")).startsWith(QStringLiteral("bs_ist:20m,")));
+        s->setFrequency(14123400.0);
+        QVERIFY(befehl(QStringLiteral("bs_add:;")).contains(QStringLiteral(":14123400:")));
+        QCOMPARE(stapel->store().entries(Band::Band20m).size(), vorher + 1);
+        QString id;
+        for (const BandStackEntry& e : stapel->store().entries(Band::Band20m)) {
+            if (e.frequencyHz == 14123400) { id = e.id; }
+        }
+        QVERIFY(!id.isEmpty());
+        QVERIFY(befehl(QStringLiteral("bs_rename:%1,DX%20Fenster;").arg(id)).contains(QStringLiteral("DX%20Fenster")));
+        QCOMPARE(stapel->store().entry(id)->name, QStringLiteral("DX Fenster"));
+        befehl(QStringLiteral("bs_lock:%1,1;").arg(id));
+        QVERIFY(stapel->store().entry(id)->locked);
+        befehl(QStringLiteral("bs_always:%1,1;").arg(id));
+        QCOMPARE(stapel->store().specificId(Band::Band20m), id);
+        s->setFrequency(14300000.0);
+        befehl(QStringLiteral("bs_go:%1;").arg(id));
+        QCOMPARE(qint64(s->frequency()), qint64(14123400));
+        befehl(QStringLiteral("bs_delete:%1;").arg(id));
+        QVERIFY(!stapel->store().entry(id));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("bs_go:gibtsnicht;"));
+        QVERIFY(warteAuf(QStringLiteral("bs_err:")));
+    }
+
+    /// RX-Equalizer aus der App (2026-12-12) wie EqApplet, Seite RX.
+    void rxEqAusDerApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* s = model.activeSlice();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("rx_eq_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("rx_eq_ist:")).last();
+        };
+        QVERIFY(befehl(QStringLiteral("rx_eq:;")).endsWith(QStringLiteral(",32|63|125|250|500|1000|2000|4000|8000|16000;")));
+        befehl(QStringLiteral("rx_eq_set:on,1;"));
+        QVERIFY(s->rxEqEnabled());
+        befehl(QStringLiteral("rx_eq_set:band,3,7;"));
+        QCOMPARE(s->rxEqBandDb(3), 7);
+        befehl(QStringLiteral("rx_eq_set:band,4,99;"));
+        QCOMPARE(s->rxEqBandDb(4), SliceModel::kRxEqGainDbMax);
+        befehl(QStringLiteral("rx_eq_set:preset,speech;"));
+        QCOMPARE(s->rxEqBandDb(0), -12);
+        QCOMPARE(s->rxEqBandDb(7), 12);
+        // Vom Mac geaendert -> Rundsendung an die App.
+        m_antworten.clear();
+        s->setRxEqBandDb(0, 2);
+        QVERIFY(warteAuf(QStringLiteral("rx_eq_ist:1,0,2|")));
+    }
+
+    /// TX-Equalizer aus der App (2026-12-12) wie EqApplet, Seite TX.
+    void txEqAusDerApp()
+    {
+        RadioModel model;
+        TransmitModel& tm = model.transmitModel();
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        const auto befehl = [&](const QString& b) -> QString {
+            m_antworten.clear();
+            client.sendTextMessage(b);
+            if (!warteAuf(QStringLiteral("tx_eq_ist:"))) { return {}; }
+            return zeilenMit(QStringLiteral("tx_eq_ist:")).last();
+        };
+        const QString erst = befehl(QStringLiteral("tx_eq:;"));
+        QVERIFY2(erst.count(QLatin1Char('|')) == 18, qPrintable(erst));
+        befehl(QStringLiteral("tx_eq_set:on,1;"));
+        QVERIFY(tm.txEqEnabled());
+        befehl(QStringLiteral("tx_eq_set:band,2,5;"));
+        QCOMPARE(tm.txEqBand(2), 5);
+        befehl(QStringLiteral("tx_eq_set:preset,speech;"));
+        QCOMPARE(tm.txEqBand(0), -12);
+        QCOMPARE(tm.txEqBand(7), 12);
+        befehl(QStringLiteral("tx_eq_set:preset,flat;"));
+        QCOMPARE(tm.txEqBand(7), 0);
+        // Am Mac geaendert -> Rundsendung an die App.
+        m_antworten.clear();
+        tm.setTxEqBand(1, 3);
+        QVERIFY(warteAuf(QStringLiteral("tx_eq_ist:1,0,0|3|")));
+    }
+
+    /// Bakenmonitor aus der App (2026-12-12): Plan, Befehle an MainWindow,
+    /// Stand als Rundsendung.
+    void bakenAusDerApp()
+    {
+        RadioModel model;
+        model.addSlice();
+        TciServer server(&model);
+        QStringList befehle;
+        server.setBakenBefehl([&](const QString& was, int band) {
+            befehle << QStringLiteral("%1 %2").arg(was).arg(band);
+            Bakenmonitor m;
+            server.meldeBaken(TciServer::bakenIstZeile(m, 2, QStringLiteral("Kein Ton, kurz"), QStringLiteral("RX1"), 0));
+        });
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("baken:;"));
+        QVERIFY(warteAuf(QStringLiteral("baken_ist:")));
+        const QString plan = zeilenMit(QStringLiteral("baken_plan:")).value(0);
+        QVERIFY(plan.startsWith(QStringLiteral("baken_plan:20m|17m|15m|12m|10m,4U1UN:")));
+        QCOMPARE(plan.count(QLatin1Char('|')), 4 + 17);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("baken_band:3;"));
+        QVERIFY(warteAuf(QStringLiteral("baken_ist:0,-1,2,-1,Kein%20Ton%2C%20kurz,RX1,;")));
+        client.sendTextMessage(QStringLiteral("baken_start:;"));
+        QTRY_COMPARE(befehle, QStringList({QStringLiteral("band 3"), QStringLiteral("start -1")}));
+    }
+
     void notchAusDerApp()
     {
         RadioModel model;
@@ -554,6 +983,15 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("notch_ist:")));
         befehl(QStringLiteral("notch_remove_all:;"));
         QCOMPARE(nm->notches().size(), 0);
+        // DSP -> TNF (2026-12-13): alle gemeinsam, erstes Feld meldet es.
+        // Der Schalter wird gespeichert -- am Ende zuruecksetzen, sonst
+        // erbt rxFussWieDasRxApplet ein eingeschaltetes TNF.
+        const bool tnfVorher = nm->globalEnabled();
+        QVERIFY(befehl(QStringLiteral("notch_tnf:0;")).startsWith(QStringLiteral("notch_ist:0,")));
+        QVERIFY(!nm->globalEnabled());
+        QVERIFY(befehl(QStringLiteral("notch_tnf:1;")).startsWith(QStringLiteral("notch_ist:1,")));
+        QVERIFY(nm->globalEnabled());
+        nm->setGlobalEnabled(tnfVorher);
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("notch_tx:1;"));
         QVERIFY(warteAuf(QStringLiteral("notch_err:")));
@@ -998,6 +1436,259 @@ private slots:
         QCOMPARE(f.size(), 15);
         QCOMPARE(f.at(7), QStringLiteral("-7"));
         QCOMPARE(f.at(11), QStringLiteral("0.3"));
+    }
+
+    // station: (2026-12-14): der Geraetekasten der Fussleiste fuer die App --
+    // Name und Zustand wie StationBlock, nie der TCI-Tarnname. Ohne
+    // Verbindung „aus"; ohne Anmeldung keine Antwort.
+    void stationWieDerGeraetekasten()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("station:;"));
+        QVERIFY(warteAuf(QStringLiteral("station_ist:")));
+        const QStringList z = zeilenMit(QStringLiteral("station_ist:"));
+        QCOMPARE(z.size(), 1);
+        QVERIFY(z.at(0).endsWith(QStringLiteral(",aus;")));
+        QVERIFY(!z.at(0).contains(QStringLiteral("SunSDR"), Qt::CaseInsensitive));
+    }
+
+    // asr (2026-12-14): die Mitschrift des Transcript-Panels als Dekoderart --
+    // Vorrat und Status beim Abo, danach laufend.
+    void mitschriftWieDasTranscriptPanel()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        server.meldeDekoderText(QStringLiteral("asr"), QStringLiteral("06:10:00  CQ de OE5SOS   (0.91)\n"));
+        server.meldeDekoderStatus(QStringLiteral("asr"), QStringLiteral("Listening"));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_status:asr,")));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_vorrat:asr,")).value(0),
+                 QStringLiteral("dekoder_vorrat:asr,06%3A10%3A00%20%20CQ%20de%20OE5SOS%20%20%20%280.91%29%0A;"));
+        QCOMPARE(zeilenMit(QStringLiteral("dekoder_status:asr,")).value(0),
+                 QStringLiteral("dekoder_status:asr,Listening;"));
+        m_antworten.clear();
+        server.meldeDekoderText(QStringLiteral("asr"), QStringLiteral("73"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_text:asr,73;")));
+    }
+
+    // asr: (2026-12-14): der Mitschreiben-Knopf aus der App und sein Zustand.
+    void mitschreibenSchaltenUndMelden()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        QSignalSpy gewuenscht(&server, &TciServer::asrSchaltenGewuenscht);
+        client.sendTextMessage(QStringLiteral("asr:1;"));
+        QTRY_COMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toBool(), true);
+        server.meldeAsrSchalter(true);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("asr_ist:1;")));
+        m_antworten.clear();
+        server.meldeAsrSchalter(false);
+        QVERIFY(warteAuf(QStringLiteral("asr_ist:0;")));
+        client.sendTextMessage(QStringLiteral("asr:0;"));
+        QTRY_COMPARE(gewuenscht.size(), 2);
+        QCOMPARE(gewuenscht.at(1).at(0).toBool(), false);
+    }
+
+    // cpu_ist: (2026-12-15): die CPU-Zahl der Fussleiste fuer die App.
+    void cpuFuerDieApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("dekoder_vorrat:cw,")));
+        server.meldeCpu(25.6);
+        QVERIFY(warteAuf(QStringLiteral("cpu_ist:26;")));
+        m_antworten.clear();
+        server.meldeCpu(26.2);              // gleiche ganze Zahl: still
+        server.meldeCpu(31.0);
+        QVERIFY(warteAuf(QStringLiteral("cpu_ist:31;")));
+        QCOMPARE(zeilenMit(QStringLiteral("cpu_ist:26;")).size(), 0);
+    }
+
+    // warn_ist: (2026-12-15): OVERLOAD und NO MIC der Fussleiste fuer die App.
+    void warnplaetzeFuerDieApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        server.meldeKeinMikro(true);
+        client.sendTextMessage(QStringLiteral("dekoder:1;"));
+        QVERIFY(warteAuf(QStringLiteral("warn_ist:,0,1;")));
+        m_antworten.clear();
+        server.meldeUebersteuerung(QStringLiteral("0/1"), true);
+        QVERIFY(warteAuf(QStringLiteral("warn_ist:0/1,1,1;")));
+        m_antworten.clear();
+        server.meldeUebersteuerung(QStringLiteral("0/1"), true);   // gleich: still
+        server.meldeKeinMikro(false);
+        QVERIFY(warteAuf(QStringLiteral("warn_ist:0/1,1,0;")));
+        QCOMPARE(zeilenMit(QStringLiteral("warn_ist:")).size(), 1);
+        m_antworten.clear();
+        server.meldeUebersteuerung(QString(), true);               // ruhig: nie rot
+        QVERIFY(warteAuf(QStringLiteral("warn_ist:,0,0;")));
+    }
+
+    // Kanalzug-Profil und TX-Bandbreite aus der App (2026-12-14).
+    void stripProfilUndTxBandbreite()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_profil:;"));
+        QVERIFY(warteAuf(QStringLiteral("strip_profil_ist:")));
+        // Name mit Komma und Leerzeichen kommt prozentkodiert an.
+        QSignalSpy gewuenscht(&server, &TciServer::stripProfilGewuenscht);
+        client.sendTextMessage(QStringLiteral("strip_profil_waehle:Mein%2C%20Profil;"));
+        QTRY_COMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toString(), QStringLiteral("Mein, Profil"));
+        // Strip ein/aus: nur 0 und 1 gelten, Antwort kommt immer.
+        QSignalSpy schalten(&server, &TciServer::stripSchaltenGewuenscht);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_an:1;"));
+        QTRY_COMPARE(schalten.size(), 1);
+        QCOMPARE(schalten.at(0).at(0).toBool(), true);
+        QVERIFY(warteAuf(QStringLiteral("strip_profil_ist:")));
+        client.sendTextMessage(QStringLiteral("strip_an:0;"));
+        QTRY_COMPARE(schalten.size(), 2);
+        QCOMPARE(schalten.at(1).at(0).toBool(), false);
+        client.sendTextMessage(QStringLiteral("strip_an:ja;"));
+        QTest::qWait(300);
+        QCOMPARE(schalten.size(), 2);
+        // Stufenuebersicht (2026-12-15): liest, was die Kette sagt.
+        model.stripChain()->setStageEnabled(StripChain::Stage::Gate, true);
+        model.stripChain()->setStageEnabled(StripChain::Stage::Comp, false);
+        // Eigene Reihenfolge wie bei Martin: die Roehre gleich hinter das Entrauschen.
+        StripChain::Order reihe = StripChain::defaultOrder();
+        {
+            auto it = std::find(reihe.begin(), reihe.end(), StripChain::Stage::Tube);
+            std::rotate(reihe.begin() + 1, it, it + 1);
+        }
+        QVERIFY(model.stripChain()->setStageOrder(reihe));
+        QString reiheErwartet;
+        for (StripChain::Stage st : reihe) { reiheErwartet += (reiheErwartet.isEmpty() ? QString() : QStringLiteral("|")) + QString::number(int(st)); }
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_stufen:;"));
+        QVERIFY(warteAuf(QStringLiteral("strip_stufen_ist:")));
+        {
+            QString z;
+            for (const QString& a : m_antworten) { if (a.startsWith(QStringLiteral("strip_stufen_ist:"))) { z = a; } }
+            const QStringList f = z.mid(17).chopped(1).split(QLatin1Char(','));
+            QCOMPARE(f.size(), 6);
+            QCOMPARE(f.at(5), reiheErwartet);
+            QCOMPARE(f.at(5).split(QLatin1Char('|')).at(1), QString::number(int(StripChain::Stage::Tube)));
+            const QStringList st = f.at(3).split(QLatin1Char('|'));
+            QCOMPARE(st.size(), StripChain::kStageCount);
+            QCOMPARE(st.at(int(StripChain::Stage::Gate)), QStringLiteral("1"));
+            QCOMPARE(st.at(int(StripChain::Stage::Comp)), QStringLiteral("0"));
+            QCOMPARE(f.at(4).split(QLatin1Char('|')).size(), StripChain::kInsertCount);
+        }
+        client.sendTextMessage(QStringLiteral("tx_bw:40,4000;"));
+        QTRY_COMPARE(model.transmitModel().filterHigh(), 4000);
+        QCOMPARE(model.transmitModel().filterLow(), 40);
+        // Unsinn wird verworfen.
+        client.sendTextMessage(QStringLiteral("tx_bw:3000,100;"));
+        client.sendTextMessage(QStringLiteral("tx_bw:100,99999;"));
+        QTest::qWait(300);
+        QCOMPARE(model.transmitModel().filterLow(), 40);
+        QCOMPARE(model.transmitModel().filterHigh(), 4000);
+    }
+
+    void einstellungsSicherungAusDerApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        SettingsBackup b(AppSettings::instance().filePath());
+        const int vorher = b.orderedBackups().size();
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sicherungen:;"));
+        QVERIFY(warteAuf(QStringLiteral("einst_sicherungen_ist:%1,").arg(vorher)));
+        // Ohne Text keine Sicherung -- wie der Dialog, der ohne Text abbricht.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sichern:;"));
+        QVERIFY(warteAuf(QStringLiteral("einst_sicherung_err:")));
+        QCOMPARE(b.orderedBackups().size(), vorher);
+        // Mit Text: eine Kopie mehr, der Text kommt prozentkodiert zurueck.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("einst_sichern:vor%20Contest%2C%20Test;"));
+        const QString kopf = QStringLiteral("einst_sicherungen_ist:%1,").arg(vorher + 1);
+        QVERIFY(warteAuf(kopf));
+        QString zeile;
+        for (const QString& z : m_antworten) { if (z.startsWith(kopf)) { zeile = z; } }
+        // Neueste zuerst: <epoch>:0 (von Hand):<bytes>:<text>
+        const QString erste = zeile.mid(kopf.size()).section(QLatin1Char('|'), 0, 0);
+        QCOMPARE(erste.section(QLatin1Char(':'), 1, 1), QStringLiteral("0"));
+        QVERIFY(erste.section(QLatin1Char(':'), 2, 2).toLongLong() > 0);
+        QCOMPARE(erste.section(QLatin1Char(':'), 3).chopped(erste.endsWith(QLatin1Char(';')) ? 1 : 0),
+                 QStringLiteral("vor%20Contest%2C%20Test"));
+        const QList<SettingsBackupInfo> jetzt = b.orderedBackups();
+        QCOMPARE(jetzt.size(), vorher + 1);
+        QCOMPARE(jetzt.first().description, QStringLiteral("vor Contest, Test"));
+        QVERIFY(!jetzt.first().automatic);
+        b.removeBackups({ jetzt.first().fullFilePath });
+    }
+
+    void wsprSchalterAusDerApp()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client));
+        AppSettings::instance().setValue(QStringLiteral("Wspr/Deep"), QStringLiteral("False"));
+        AppSettings::instance().setValue(QStringLiteral("Wspr/ReportToWsprnet"), QStringLiteral("False"));
+        // Wie das Applet: der Klick schreibt den Zustand selbst nach AppSettings.
+        QSignalSpy gewuenscht(&server, &TciServer::wsprSchalterGewuenscht);
+        connect(&server, &TciServer::wsprSchalterGewuenscht, this, [](const QString& n, bool an) {
+            AppSettings::instance().setValue(n == QStringLiteral("deep") ? QStringLiteral("Wspr/Deep")
+                                                                        : QStringLiteral("Wspr/ReportToWsprnet"),
+                                             an ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:0,0")));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:deep,1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:1,0")));
+        QCOMPARE(gewuenscht.size(), 1);
+        QCOMPARE(gewuenscht.at(0).at(0).toString(), QStringLiteral("deep"));
+        QCOMPARE(gewuenscht.at(0).at(1).toBool(), true);
+        // Unsinn loest nichts aus, beantwortet aber den Stand.
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("wspr_schalter:report,2;"));
+        client.sendTextMessage(QStringLiteral("wspr_schalter:laut,1;"));
+        QVERIFY(warteAuf(QStringLiteral("wspr_schalter_ist:1,0")));
+        QTest::qWait(200);
+        QCOMPARE(gewuenscht.size(), 1);
+        AppSettings::instance().setValue(QStringLiteral("Wspr/Deep"), QVariant());
+        AppSettings::instance().setValue(QStringLiteral("Wspr/ReportToWsprnet"), QVariant());
+    }
+
+    void stationOhneAnmeldungSchweigt()
+    {
+        RadioModel model;
+        TciServer server(&model);
+        QWebSocket client;
+        QVERIFY(aufbauen(server, client, false));
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("station:;"));
+        QVERIFY(!warteAuf(QStringLiteral("station_ist:"), 800));
     }
 };
 

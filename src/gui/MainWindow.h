@@ -1299,15 +1299,23 @@ private:
     // Der rohe Mitschnitt, durch Kette und Sendekanal gerechnet -- bei
     // jedem Abspielen neu, damit ein Wechsel der Bandbreite an
     // derselben Aufnahme hoerbar wird.
-    std::vector<float> puduTakeProcessed() const;
+    // Mit `profil` gefuellt: durch GENAU dieses gespeicherte Profil (eigene
+    // Kette, die laufende bleibt unberuehrt), auch bei ausgeschaltetem
+    // Hauptschalter. Leer: wie bisher, die Kette wie sie steht.
+    std::vector<float> puduTakeProcessed(const QString& profil = QString()) const;
     void reseatPuduTake();
     void savePuduTake();
+    // Dieselbe Aufnahme durch alle eigenen Profile, je eine Datei.
+    void savePuduTakeAlleProfile();
     // Open the antenna window: a measured sweep turned into a length of
     // wire. Reads a file, touches nothing else.
     void openAntennaWindow();
     // Tools > Beacon Monitor (2026-12-08).
     void openBakenFenster();
+    class BakenFenster* bakenFensterHolen();
+    void bakenAnDieApp();
     void openChannelStrip();
+    void ensureChannelStrip();   // bauen, ohne zu zeigen
     class RotorLogbookPanel* ensureRotorPanel();
 
     /// Rotor/Log anzeigen, gleich in welcher der drei Formen (Dock,
@@ -2407,6 +2415,10 @@ private:
     class RttyDecoderApplet* m_rttyDecoderApplet{nullptr};
     class CwDecoderApplet*   m_cwDecoderApplet{nullptr};
     class Ft8Applet*         m_ft8Applet{nullptr};
+    class WsprDecoderApplet* m_wsprDecoderApplet{nullptr};
+    class PskDecoderApplet*  m_pskDecoderApplet{nullptr};
+    class AprsDecoderApplet* m_aprsDecoderApplet{nullptr};
+    class SstvDecoderApplet* m_sstvDecoderApplet{nullptr};
     class Ft8PlaetzeApplet*  m_ft8PlaetzeApplet{nullptr};
     /// Das Plaetze-Panel geht von selbst auf, wenn etwas laeuft, und
     /// nach einer Nachlaufzeit wieder zu. Betreiber am 2026-10-30:

@@ -20,12 +20,20 @@
 // bisherigen Meldungen gemeinsam hatten.
 
 #include <QtTest>
+#include <QResizeEvent>
 #include <cmath>
 
 #include "gui/SpectrumWidget.h"
+#include "gui/meters/MeterWidget.h"
 #include "FensterFrist.h"
 
 using namespace Longpath;
+
+#ifdef LONGPATH_GPU_SPECTRUM
+namespace {
+struct OffeneAnzeige : MeterWidget { using MeterWidget::releaseResources; };
+} // namespace
+#endif
 
 class TstWaterfallSurvivesTheMove : public QObject { Q_OBJECT
 
@@ -118,7 +126,13 @@ private slots:
         for (int i = 0; i < 6; ++i) { QCoreApplication::processEvents(); }
         feed(w, 20);
 
-        const double before = garbageShare(w.grabFramebuffer());
+        const QImage vorher = w.grabFramebuffer();
+        if (vorher.isNull()) {
+            // Ein leeres Bild enthaelt auch kein Magenta: bis 2026-12-15
+            // war dieser Fall ohne GPU gruen, ohne etwas zu messen.
+            QSKIP("Kein QRhi/GPU-Backend unter der Offscreen-Plattform.");
+        }
+        const double before = garbageShare(vorher);
         QVERIFY2(before < 0.10,
                  qPrintable(QStringLiteral(
                      "Schon vor dem Umzug sieht %1 %% der Flaeche nach "
@@ -179,6 +193,82 @@ private slots:
                      "das der Betreiber am 2026-08-22 geschickt hat.")
                      .arg(after * 100.0, 0, 'f', 1)
                      .arg(before * 100.0, 0, 'f', 1)));
+#endif
+    }
+
+    // ── Der rosa Blitz beim Start (2026-12-15) ───────────────────────
+    //
+    // Betreiber: „beim start von longpath ist wieder ganz kurz der rosa
+    // hintergrund erschienen". Das Layoutprofil aendert die Groesse,
+    // waehrend die Texturen frisch angelegt werden. Solange die Groesse
+    // nicht 80 ms stillhaelt, werden die beiden Ueberlagerungen nicht neu
+    // gemalt — gezeichnet wurden sie trotzdem, also roher Speicher.
+    // Geprueft wird das ERSTE Bild, nicht das nach einer Wartezeit.
+    void dasErsteBildWaehrendEinerGroessenaenderungZeigtKeinenRohenSpeicher()
+    {
+#ifndef LONGPATH_GPU_SPECTRUM
+        QSKIP("CPU-Renderpfad: keine GPU-Textur.");
+#else
+        // Nie gezeigt: grabFramebuffer() legt dann selbst ein QRhi an und
+        // faehrt genau den Weg des ersten Bildes, initialize() und render().
+        // Mehrere Widgets nacheinander, damit die Texturen gebrauchten
+        // Speicher bekommen und nicht zufaellig leeren.
+        double schlimmstes = 0.0;
+        for (int runde = 0; runde < 8; ++runde) {
+            SpectrumWidget w;
+            w.setDdcCenterFrequency(7'100'000.0);
+            w.setSampleRate(192'000.0);
+            w.setFrequencyRange(7'100'000.0, 192'000.0);
+            // Die zweite Groesse startet die Ruhezeit, wie der Profilaufbau.
+            QSize alt;
+            for (const QSize g : {QSize(1000, 600), QSize(1010, 605)}) {
+                w.resize(g);
+                QResizeEvent ev(g, alt);
+                QCoreApplication::sendEvent(&w, &ev);
+                alt = g;
+            }
+            const QImage erstes = w.grabFramebuffer();
+            if (erstes.isNull()) {
+                QSKIP("Kein QRhi/GPU-Backend unter der Offscreen-Plattform.");
+            }
+            const double teil = garbageShare(erstes);
+            qInfo() << "Runde" << runde << "roher Speicher" << teil
+                    << "Mitte" << erstes.pixelColor(erstes.rect().center()).name();
+            schlimmstes = qMax(schlimmstes, teil);
+        }
+        QVERIFY2(schlimmstes < 0.01,
+                 qPrintable(QStringLiteral(
+                     "Das erste Bild waehrend der Groessenaenderung zeigt zu "
+                     "%1 %% rohen GPU-Speicher — der rosa Blitz beim Start.")
+                     .arg(schlimmstes * 100.0, 0, 'f', 1)));
+#endif
+    }
+
+    // Dieselbe Falle in den Anzeigen: releaseResources() laesst Bild und
+    // Merker stehen, die neue Hintergrundtextur blieb unbeschrieben.
+    void eineAnzeigeZeigtNachDemUmzugKeinenRohenSpeicher()
+    {
+#ifndef LONGPATH_GPU_SPECTRUM
+        QSKIP("CPU-Renderpfad: keine GPU-Textur.");
+#else
+        double schlimmstes = 0.0;
+        for (int runde = 0; runde < 4; ++runde) {
+            OffeneAnzeige m;
+            m.resize(300, 200);
+            if (m.grabFramebuffer().isNull()) {
+                QSKIP("Kein QRhi/GPU-Backend unter der Offscreen-Plattform.");
+            }
+            m.releaseResources();
+            // Eine andere Pixelgroesse des Ziels loest initialize() aus, die
+            // Bilder der Anzeige behalten ihre Groesse.
+            m.setFixedColorBufferSize(QSize(310, 210));
+            const QImage bild = m.grabFramebuffer();
+            QVERIFY(!bild.isNull());
+            const double teil = garbageShare(bild);
+            qInfo() << "Anzeige" << runde << "roher Speicher" << teil;
+            schlimmstes = qMax(schlimmstes, teil);
+        }
+        QVERIFY2(schlimmstes < 0.01, "Die Anzeige zeigt nach dem Umzug rohen GPU-Speicher");
 #endif
     }
 };

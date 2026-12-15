@@ -68,6 +68,13 @@
 //   2026-12-11 -- sendVoiceMemory / stopVoiceMemory: the voice keyer over
 //                 rigctld for the contest program. Martin Fischer (OE5SOS),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-07 — The transverter applies to the main radio only when it
+//                 is the TS-590 itself (CAT rig) or Transverter/MainRadio
+//                 is set. Martin Fischer (OE5SOS), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-11-30 — Voice keyer F1…F4 through the TS-590's VGS-1
+//                 (playOnRadio/stopOnRadio hooks). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -321,6 +328,9 @@ warren@wpratt.com
 #include "core/audio/VaxTxMicSource.h"
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/hotkeys/HotKeyBindings.h"
+#include "core/ZeroBeatService.h"
+#include "core/TxAudioCheck.h"
+#include "core/PstRotatorListener.h"
 #include "core/cw/CwTastung.h"
 #include "models/FlexCwTastziel.h"
 #include "core/audio/TxMicSource.h"
@@ -347,6 +357,7 @@ warren@wpratt.com
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
+#include "core/AntennaLabels.h"   // verfuegbareAntennen (TCI antenna_list, 2026-11-29)
 #include "core/wdsp_api.h"
 #include "gui/SpectrumWidget.h"
 
@@ -627,6 +638,16 @@ RadioModel::RadioModel(QObject* parent)
     // treats a null as a safe no-op (tests that build AudioEngine
     // standalone).
     m_audioEngine->setRadioModel(this);
+
+    // Die QSO-Aufnahme haengt von Anfang an am Ton, nicht erst seit einer
+    // OpenHPSDR-Verbindung (2026-12-14): mit dem FLEX lief nie eine, und
+    // der Mitschnitt blieb leer. Die eigene Stimme (Sendefaden) kommt in
+    // wireConnectionSignals dazu.
+    m_qsoRecorder.attach(m_audioEngine, nullptr);
+
+    // Dasselbe fuer die Aufnahme-Tafel (RecordingModel): mit dem FLEX
+    // lief nie eine OpenHPSDR-Verbindung, also blieb sie auf „No radio".
+    m_recording.attach(this);
 
     // FM-Deviation (2026-09-27): Thetis haelt die Wahl mit dem Konsolen-
     // zustand (console.cs:3236-3237 [@852bf0e], GetStateList: RadioButton
@@ -981,6 +1002,10 @@ RadioModel::RadioModel(QObject* parent)
     // dahin sagt routeToVoiceKeyer() nein, und es wird nichts getastet.
     m_voiceKeyerPlayer = std::make_unique<VoiceKeyerPlayer>(&m_voiceKeyer);
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
+    m_zeroBeat = std::make_unique<ZeroBeatService>(this);
+    m_txAudioCheck = std::make_unique<TxAudioCheck>(this);
+    m_pstRotator = std::make_unique<PstRotatorListener>([this]() { return rotor(); });
+    m_pstRotator->loadSettings();
 
     // ── Die Morsetaste ueber MIDI (HaliKey, 2026-11-17) ─────────────
     //
@@ -1041,6 +1066,14 @@ RadioModel::RadioModel(QObject* parent)
                        || (m_companionRig && m_companionRig->sendet());
             }
             return m_moxController != nullptr && m_moxController->isMox();
+        };
+        // VGS-1 im 590 (2026-11-30): F1…F4 spielt das Geraet selbst.
+        hooks.playOnRadio = [this](int slot) -> std::optional<QString> {
+            if (!m_ts590Sprache) { return std::nullopt; }
+            return m_ts590Sprache->spieleVgs(slot);
+        };
+        hooks.stopOnRadio = [this]() {
+            if (m_ts590Sprache) { m_ts590Sprache->stoppeVgs(); }
         };
         hooks.txWorker = [this]() { return m_txWorker.get(); };
         // Aufnahme an der Flex: kein Sendefaden, aber der Mikrofon-
@@ -2255,6 +2288,8 @@ RadioModel::RadioModel(QObject* parent)
             m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::onKeyedChanged);
     connect(m_ts590Sprache.get(), &Ts590Sprache::hinweis,
             m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::notice);
+    connect(m_ts590Sprache.get(), &Ts590Sprache::vgsZuEnde,
+            m_voiceKeyerPlayer.get(), &VoiceKeyerPlayer::onRadioPlaybackFinished);
     // Transverter-Einstellung geaendert (Versatz, Fenster, RX-Verstaerkung):
     // der Pegelversatz kann sich damit aendern (2026-11-08).
     connect(m_companionRig.get(), &CompanionRigController::versatzGeaendert,
@@ -2800,6 +2835,13 @@ RadioModel::~RadioModel()
 {
     // Taste hoch und Ziel weg, solange das Geraet noch steht.
     if (m_cwTastung) { m_cwTastung->trenneZiel(); }
+    // Zero beat vor der Tonmaschine weg: er nimmt beim Zerstoeren
+    // seinen Abgriff zurueck.
+    m_zeroBeat.reset();
+    // TX Audio Check gibt Sperre und Pumpe frei, solange Kanal und
+    // MoxController noch stehen.
+    m_txAudioCheck.reset();
+    m_pstRotator.reset();
     teardownConnection();
     qDeleteAll(m_slices);
     qDeleteAll(m_panadapters);
@@ -7396,6 +7438,32 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
     if (!m_flexConnection) {
         m_flexConnection = new FlexRadioConnection(this);
 
+        // 2026-12-12: TX BW → Maschine, wie AetherSDR TransmitModel::
+        // setTxFilter (TransmitModel.cpp:699-711 [@d58e2b8a]). Erst wenn
+        // die Maschine ihren Wert gemeldet hat -- sonst ueberschriebe der
+        // gespeicherte Longpath-Wert beim Verbinden den der Maschine.
+        connect(&m_transmitModel, &TransmitModel::filterChanged,
+                this, [this](int lo, int hi) {
+            if (!m_flexConnection || !m_flexTxFilterBekannt
+                || m_flexTxFilterVonMaschine) { return; }
+            lo = qBound(0, lo, 10000 - 50);
+            hi = qBound(lo + 50, hi, 10000);
+            m_flexConnection->sendCommand(
+                QStringLiteral("transmit set filter_low=%1 filter_high=%2").arg(lo).arg(hi));
+        });
+
+        // 2026-12-12, Betreiber: „hier sind auch keine TX profile drinnen".
+        connect(m_flexConnection, &FlexRadioConnection::txProfileListReceived,
+                this, [this](const QStringList& namen) {
+            m_flexTxProfile = namen;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+        connect(m_flexConnection, &FlexRadioConnection::txProfileCurrentReceived,
+                this, [this](const QString& name) {
+            m_flexTxProfilAktiv = name;
+            emit flexTxProfileGeaendert(m_flexTxProfile, m_flexTxProfilAktiv);
+        });
+
         // ── Die Lauschscheibe (2026-11-19) ─────────────────────────
         //
         // FT8 auf einem zweiten Band. Sie spricht ueber DENSELBEN
@@ -7899,6 +7967,12 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
 
         connect(m_flexConnection, &FlexRadioConnection::disconnected,
                 this, [this] {
+            m_flexTxFilterBekannt = false;
+            if (!m_flexTxProfile.isEmpty() || !m_flexTxProfilAktiv.isEmpty()) {
+                m_flexTxProfile.clear();
+                m_flexTxProfilAktiv.clear();
+                emit flexTxProfileGeaendert({}, {});
+            }
             // Der Kanal ist weg: nichts mehr senden, nur vergessen.
             // Wurde dabei gesendet, merken: das Ende ging nicht mehr hinaus.
             if (!m_connection
@@ -7920,6 +7994,13 @@ void RadioModel::connectFlexRadio(const RadioInfo& info)
             // Der gemerkte APD-Zustand gehoert der Maschine, nicht uns.
             m_flexApd.clear();
             emit flexApdGeaendert();
+            // Die Antennenliste gehoerte dieser Maschine.
+            if (m_flexAntennenGemeldet) {
+                m_flexAntennenGemeldet = false;
+                m_flexRxAntennen.clear();
+                m_flexTxAntennen.clear();
+                emit antennenListeGeaendert();
+            }
             if (flexZweitonAktiv()) {
                 m_flexTuneAn = false;
                 m_flexTuneZweiton = false;
@@ -8152,6 +8233,15 @@ bool RadioModel::sendeFlexBefehl(const QString& befehl)
 bool RadioModel::istFlexVerbunden() const
 {
     return m_flexConnection != nullptr && m_flexConnection->isConnected();
+}
+
+std::optional<double> RadioModel::flexTxPegel(const QString& name) const
+{
+    if (!istFlexVerbunden()) { return std::nullopt; }
+    const auto it = m_flexTxPegel.constFind(name);
+    if (it == m_flexTxPegel.constEnd()) { return std::nullopt; }
+    if (QDateTime::currentMSecsSinceEpoch() - it->second > 1500) { return std::nullopt; }
+    return it->first;
 }
 
 bool RadioModel::setzeFlexSendescheibe(const QString& sliceId)
@@ -8970,6 +9060,57 @@ bool RadioModel::flexApdMesspunktSetzen(const QString& sendeantenne,
 void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
                                              const QMap<QString, QString>& kv)
 {
+    // ── Antennen der Scheibe (2026-11-29, TCI `antenna:` fuer die App) ──
+    //
+    // Im Scheibenschub stehen `ant_list=ANT1,ANT2,RX_A,RX_B,XVTA` (was
+    // die Maschine zum Empfang hat), `tx_ant_list=ANT1,ANT2,XVTA` (zum
+    // Senden) und `rxant=`/`txant=` (was gerade geschaltet ist). Die
+    // Listen sind Sache der Maschine, nicht der Scheibe -- jede Scheibe
+    // nennt dieselben. Die gestellte Antenne gilt nur fuer die
+    // Hauptscheibe; die Lauschscheibe ist oben schon abgefangen.
+    // Je SCHLUESSEL lesen: ein Teilschub ohne `ant_list` loescht nichts.
+    if (object.startsWith(QLatin1String("slice "))) {
+        auto liste = [](const QString& roh) {
+            QStringList out;
+            for (const QString& t : roh.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString n = t.trimmed();
+                if (!n.isEmpty() && !out.contains(n)) { out << n; }
+            }
+            return out;
+        };
+        bool listeNeu = false;
+        if (kv.contains(QStringLiteral("ant_list"))) {
+            const QStringList rx = liste(kv.value(QStringLiteral("ant_list")));
+            if (rx != m_flexRxAntennen || !m_flexAntennenGemeldet) {
+                m_flexRxAntennen = rx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (kv.contains(QStringLiteral("tx_ant_list"))) {
+            const QStringList tx = liste(kv.value(QStringLiteral("tx_ant_list")));
+            if (tx != m_flexTxAntennen || !m_flexAntennenGemeldet) {
+                m_flexTxAntennen = tx;
+                listeNeu = true;
+            }
+            m_flexAntennenGemeldet = true;
+        }
+        if (listeNeu) {
+            qCInfo(lcConnection).nospace()
+                << "Flex: Antennen RX " << m_flexRxAntennen.join(QLatin1Char(','))
+                << " / TX " << m_flexTxAntennen.join(QLatin1Char(','));
+            emit antennenListeGeaendert();
+        }
+        const QString nummer = object.section(QLatin1Char(' '), 1, 1);
+        if (!m_flexSliceId.isEmpty() && nummer == m_flexSliceId
+            && (kv.contains(QStringLiteral("rxant"))
+                || kv.contains(QStringLiteral("txant")))) {
+            emit flexSliceAntenneGemeldet(
+                kv.value(QStringLiteral("rxant")).trimmed(),
+                kv.value(QStringLiteral("txant")).trimmed());
+        }
+    }
+
     // ── Der Zweiton der Maschine (2026-11-01) ────────────────────────
     //
     // `transmit tune=0 tune_mode=single_tone` steht in jedem
@@ -9030,6 +9171,22 @@ void RadioModel::verarbeiteFlexZustandszeile(const QString& object,
     // wird es festgehalten und bei jeder Aenderung EINMAL ins
     // Protokoll geschrieben -- damit die naechste Sitzung zeigt, was
     // die Maschine je Band wirklich hat, statt dass wir raten.
+    if (object == QLatin1String("transmit")
+        && (kv.contains(QStringLiteral("lo")) || kv.contains(QStringLiteral("hi")))) {
+        // 2026-12-12, Betreiber: „kann ich nur dort die bandbreite
+        // aussendung zb auf 4000 erhoehen". Die Sendebandbreite fuehrt
+        // die Maschine (`transmit lo= hi=`, AetherSDR FlexBackend.cpp:
+        // 891-892 [@d58e2b8a], 0..10000 Hz); das Feld TX BW zeigt sie.
+        m_flexTxFilterVonMaschine = true;
+        if (kv.contains(QStringLiteral("lo"))) {
+            m_transmitModel.setFilterLow(qBound(0, kv.value(QStringLiteral("lo")).toInt(), 10000));
+        }
+        if (kv.contains(QStringLiteral("hi"))) {
+            m_transmitModel.setFilterHigh(qBound(0, kv.value(QStringLiteral("hi")).toInt(), 10000));
+        }
+        m_flexTxFilterVonMaschine = false;
+        m_flexTxFilterBekannt = true;
+    }
     if (object == QLatin1String("transmit")) {
         static const QStringList kSchluessel = {
             QStringLiteral("rfpower"), QStringLiteral("max_power_level"),
@@ -9695,16 +9852,29 @@ void RadioModel::startFlexStreams()
                 // Ruecklauf (32,9 / 19,9 dBm) rund 1,5 ergaben. Kamen beide
                 // Leistungen in DIESEM Paket, gilt die Rechnung daraus und
                 // nicht der Geraetewert; der gilt nur, wo sie fehlt.
-                if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
-                    const double gamma = std::min(0.999, std::sqrt(*refW / *fwdW));
-                    swrGeraet = (1.0 + gamma) / (1.0 - gamma);
-                    m_flexSwrGerechnet = swrGeraet;
-                } else if (swrGeraet && m_flexSwrGerechnet
-                           && *swrGeraet <= *m_flexSwrGerechnet) {
-                    // 2026-12-07: sonst wechselte die Anzeige zwischen
-                    // Rechnung und zu kleinem Geraetewert. Meldet die
-                    // Maschine MEHR als gerechnet, gilt ihr Wert.
-                    swrGeraet.reset();
+                //
+                // 2026-12-12, Betreiber: „aether auf 10 meter mit 2, hier
+                // 1,6". AetherSDR (MeterModel m_swrIdx) und SmartSDR
+                // zeigen den Geraetewert TX:SWR; die Rechnung aus den
+                // dBm-Werten lag darunter (10:00:00 Geraet 2,547, aus
+                // 28,695 / 17,969 dBm gerechnet 1,82). Jetzt gilt der
+                // Geraetewert wie dort. Gerechnet wird nur, wo die
+                // Maschine im selben Paket 1,00 meldet (ihr Platzhalter,
+                // siehe 2026-12-06) -- und ein Paket ganz ohne SWR setzt
+                // nichts, damit die Anzeige nicht zwischen zwei Quellen
+                // springt (2026-10-31).
+                //
+                // Ein Paket, das NUR den Platzhalter bringt (kein Paar),
+                // laesst die Anzeige stehen -- sonst springt sie zwischen
+                // Rechnung und 1,0 (2026-12-07).
+                if (swrGeraet && *swrGeraet <= 1.01) {
+                    if (fwdW && refW && *fwdW > 0.01 && *refW >= 0.0) {
+                        const double gamma =
+                            std::min(0.999, std::sqrt(*refW / *fwdW));
+                        swrGeraet = (1.0 + gamma) / (1.0 - gamma);
+                    } else {
+                        swrGeraet.reset();
+                    }
                 }
                 if (swrGeraet) { m_radioStatus.setMeasuredSwr(swrGeraet); }
 
@@ -9887,6 +10057,24 @@ void RadioModel::startFlexStreams()
                     m_radioStatus.setPaTemperature(*grad);
                 }
                 break;
+            }
+
+            // ── Sendepegel fuer Audio Chain (2026-12-13) ─────────────
+            //
+            // MICPEAK/COMPPEAK (src=COD-) und ALC liegen im selben
+            // Strom und standen bisher nur in der Protokollzeile. Tools >
+            // Audio Chain zeigt sie an der Flex, wie es an den eigenen
+            // Geraeten die WDSP-Messer zeigt. NICHT HWALC: das ist die
+            // ALC-Buchse fuer eine Endstufe und steht ohne eine immer auf
+            // 0,000 (am 2026-12-13 als falsches „OVER“ gesehen).
+            for (const auto& s : w) {
+                const auto def = m_flexMesswertNamen.value(s.index);
+                if (def.first != QLatin1String("MICPEAK")
+                    && def.first != QLatin1String("COMPPEAK")
+                    && def.first != QLatin1String("ALC")) { continue; }
+                if (const auto v = FlexVita::meterScaled(s.raw, def.second)) {
+                    m_flexTxPegel.insert(def.first, qMakePair(*v, jetzt));
+                }
             }
 
             // Hoechstens alle fuenf Sekunden eine Zeile: die Maschine
@@ -10224,6 +10412,19 @@ void RadioModel::setFlexSliceAntenna(const QString& antenna, bool senden)
                                         << befehl << "->" << code << body;
             }
         });
+}
+
+QStringList RadioModel::verfuegbareAntennen(bool senden) const
+{
+    // Hat die Flex ihre Liste genannt, gilt ihre -- nicht eine eigene.
+    if (m_flexAntennenGemeldet) {
+        return senden ? m_flexTxAntennen : m_flexRxAntennen;
+    }
+    // Flex verbunden, Liste noch nicht da: nichts behaupten. ANT1..ANT3
+    // aus der Alex-Rechnung waeren hier falsch (die Flex hat kein ANT3).
+    if (istFlexVerbunden()) { return {}; }
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    return antennaLabelsFor(boardCapabilities(), sku, !senden);
 }
 
 void RadioModel::setFlexSliceFilter(int lowHz, int highHz)
@@ -17762,6 +17963,18 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
     // stays in sync and the signal carries the new state value.
     setConnectionState(state);
 
+    // Der Transverter gilt fuer das Hauptgeraet nur, wenn es der 590 selbst
+    // ist (2026-12-07; am 30.11. sperrte er sonst die Flex auf 40 m). Aendert
+    // sich das, ziehen Anzeige, Achse, Bandplan und Pegel nach.
+    {
+        const bool istBegleit = state == ConnectionState::Connected
+            && m_lastRadioInfo.protocol == ProtocolVersion::CatRig;
+        if (istBegleit != TransverterSetup::hauptgeraetIstBegleitgeraet()) {
+            TransverterSetup::setHauptgeraetIstBegleitgeraet(istBegleit);
+            if (m_companionRig) { emit m_companionRig->versatzGeaendert(); }
+        }
+    }
+
     switch (state) {
     case ConnectionState::Connected:
         qCDebug(lcConnection) << "Connected to" << m_name;
@@ -19196,21 +19409,39 @@ int RadioModel::agcGain(int rx) const
 // TransmitModel.cpp setTunePowerForBand).  Deshalb klemmt hier nur die
 // Sendeleistung selbst; die Abstimmleistung überlassen wir der Klemmung des
 // Modells, damit ein HL2 nicht über seine 99 hinausgesetzt wird.
+static Band tuneBandFuer(const SliceModel* txSlice, Band letztes);
+// 2026-12-15: wie der Leistungsregler im TX-Panel (TxApplet schreibt
+// setPower UND setPowerForBand): sonst kehrte nach Bandwechsel hin und
+// zurueck der alte Bandwert zurueck, die Aenderung aus der App war weg.
 void RadioModel::setDrivePower(int pct)
 {
-    transmitModel().setPower(std::clamp(pct, 0, 100));
+    const int w = std::clamp(pct, 0, 100);
+    transmitModel().setPower(w);
+    transmitModel().setPowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand), w);
 }
 int RadioModel::drivePower() const
 {
     return m_transmitModel.power();
 }
+// 2026-12-15: TCI tune_drive folgt dem BANDWERT, wie der Tune-Regler im
+// TX-Panel (TxApplet zeigt tunePowerForBand und schreibt beide Haelften).
+// Vorher las und schrieb TCI nur den globalen Wert: Die App zeigte an der
+// Flex 5 W, waehrend am Regler 1 stand, und ihr Regler bewegte nichts,
+// weil die Flex mit dem Bandwert abstimmt (MainWindow_Flex.cpp).
+static Band tuneBandFuer(const SliceModel* txSlice, Band letztes)
+{
+    return txSlice ? bandFromFrequency(txSlice->frequency()) : letztes;
+}
 void RadioModel::setTuneDrivePower(int pct)
 {
-    transmitModel().setTunePower(pct);
+    TransmitModel& tx = transmitModel();
+    tx.setTunePower(pct);
+    tx.setTunePowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand), pct);
+    tx.setTuneDrivePowerSource(DrivePowerSource::TuneSlider);
 }
 int RadioModel::tuneDrivePower() const
 {
-    return m_transmitModel.tunePower();
+    return m_transmitModel.tunePowerForBand(tuneBandFuer(txBoundSlice(), m_lastBand));
 }
 
 // ── Squelch ─────────────────────────────────────────────────────────────────
@@ -19317,16 +19548,22 @@ void RadioModel::setRxNr(int rx, bool on, int nrIndex)
         s->setActiveNr(NrSlot::Off);
         return;
     }
+    // 2026-12-14: 1-basiert wie Thetis (TCIServer.cs handleNREnable:
+    // GetSelectedNR/SelectNR, 0 = aus, 1..4 = NR1..NR4) und wie der
+    // Pruefstand-Ersatz TestMockRadioModel. Bis heute zaehlte dieses Modell
+    // ab 0: `rx_nr_enable:0,true` (Thetis-Vorgabe nr=1) schaltete NR2 statt
+    // NR1, und lief NR1 (an der Flex: NRL), meldete der Init-Burst "aus".
+    // Ueber NR4 hinaus fortgezaehlt (Longpath-eigen): 5 DFNR .. 8 NNR.
     NrSlot slot = NrSlot::NR1;
     switch (nrIndex) {
-        case 0: slot = NrSlot::NR1;  break;
-        case 1: slot = NrSlot::NR2;  break;
-        case 2: slot = NrSlot::NR3;  break;
-        case 3: slot = NrSlot::NR4;  break;
-        case 4: slot = NrSlot::DFNR; break;
-        case 5: slot = NrSlot::BNR;  break;
-        case 6: slot = NrSlot::MNR;  break;
-        case 7: slot = NrSlot::NNR;  break;
+        case 1: slot = NrSlot::NR1;  break;
+        case 2: slot = NrSlot::NR2;  break;
+        case 3: slot = NrSlot::NR3;  break;
+        case 4: slot = NrSlot::NR4;  break;
+        case 5: slot = NrSlot::DFNR; break;
+        case 6: slot = NrSlot::BNR;  break;
+        case 7: slot = NrSlot::MNR;  break;
+        case 8: slot = NrSlot::NNR;  break;
         default: slot = NrSlot::NR1; break;
     }
     s->setActiveNr(slot);
@@ -19340,18 +19577,20 @@ int RadioModel::rxNrIndex(int rx) const
 {
     if (const auto* s = sliceById(rx)) {
         switch (s->activeNr()) {
-            case NrSlot::Off:  return 0;
-            case NrSlot::NR1:  return 0;
-            case NrSlot::NR2:  return 1;
-            case NrSlot::NR3:  return 2;
-            case NrSlot::NR4:  return 3;
-            case NrSlot::DFNR: return 4;
-            case NrSlot::BNR:  return 5;
-            case NrSlot::MNR:  return 6;
-            case NrSlot::NNR:  return 7;
+            // Bevorzugter Platz, auch wenn NR aus ist (TciProtocol liest
+            // dazu rxNr() als Tor) -- 1-basiert wie setRxNr.
+            case NrSlot::Off:  return 1;
+            case NrSlot::NR1:  return 1;
+            case NrSlot::NR2:  return 2;
+            case NrSlot::NR3:  return 3;
+            case NrSlot::NR4:  return 4;
+            case NrSlot::DFNR: return 5;
+            case NrSlot::BNR:  return 6;
+            case NrSlot::MNR:  return 7;
+            case NrSlot::NNR:  return 8;
         }
     }
-    return 0;
+    return 1;
 }
 // ANF: Thetis's auto-notch is a WDSP RXA stage independent of the NR slot
 // system.  Phase 3F Sub-Epic J Task 1 gave it its own SliceModel Q_PROPERTY
@@ -19629,7 +19868,11 @@ double RadioModel::rxSignalDbm(int rx) const
 
 bool RadioModel::powerOn() const
 {
-    return isConnected();
+    // 2026-12-15: isConnected() kennt nur m_connection (OpenHPSDR); an der
+    // Flex ist der Zeiger null, und jeder TCI-Client bekam beim Anmelden
+    // `stop;`, CAT `PS0;`, obwohl das Geraet lief. Der Verbindungszustand ist
+    // dieselbe Quelle, aus der TciServer start;/stop; im Betrieb meldet.
+    return isConnected() || m_connectionState == ConnectionState::Connected;
 }
 
 // diglOffset -- From Thetis DIGLClickTuneOffset at console.cs:14693
@@ -22300,4 +22543,15 @@ void RadioModel::invokeCodecDdcAssignment()
     publishDdcAssignment(assignment);
 }
 
+} // namespace Longpath
+
+namespace Longpath {
+void RadioModel::ladeFlexTxProfil(const QString& name)
+{
+    // From AetherSDR TransmitModel.cpp:440 [@d58e2b8a] — profile tx load.
+    if (!m_flexConnection || name.isEmpty() || name == m_flexTxProfilAktiv) {
+        return;
+    }
+    m_flexConnection->sendCommand(QStringLiteral("profile tx load \"%1\"").arg(name));
+}
 } // namespace Longpath

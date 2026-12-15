@@ -155,6 +155,20 @@ QString VoiceKeyerPlayer::play(int slot)
     if (m_state == State::Recording) {
         return QStringLiteral("A recording is running — stop it first (Esc).");
     }
+    // Spielt das Geraet selbst (VGS-1 im 590), gilt dessen Antwort; die
+    // eigene Aufnahme auf dem Platz braucht es dann nicht.
+    if (m_hooks.playOnRadio) {
+        if (const std::optional<QString> antwort = m_hooks.playOnRadio(slot)) {
+            if (!antwort->isEmpty()) { return *antwort; }
+            stopListening();
+            m_gapTimer.stop();
+            if (m_state == State::Playing && !m_onRadio) { releaseKey(); }
+            m_onRadio = true;
+            qCInfo(lcVoiceKeyer) << "Ansage" << slot + 1 << "vom Geraet selbst";
+            setState(State::Playing, slot);
+            return {};
+        }
+    }
     stopListening();
     const VoiceKeyerSlot& s = m_store->slot(slot);
     if (s.isEmpty()) {
@@ -267,11 +281,29 @@ void VoiceKeyerPlayer::stop()
         return;
     case State::Playing:
         qCInfo(lcVoiceKeyer) << "Ansage" << m_slot + 1 << "abgebrochen";
-        releaseKey();
+        if (m_onRadio) {
+            m_onRadio = false;
+            if (m_hooks.stopOnRadio) { m_hooks.stopOnRadio(); }
+        } else {
+            releaseKey();
+        }
         break;
     case State::Gap:
     case State::Idle:
         break;
+    }
+    setState(State::Idle, -1);
+}
+
+void VoiceKeyerPlayer::onRadioPlaybackFinished()
+{
+    if (!m_onRadio) { return; }
+    m_onRadio = false;
+    if (m_state != State::Playing) { return; }
+    if (m_repeat) {
+        setState(State::Gap, m_slot);
+        m_gapTimer.start(m_repeatSeconds * 1000);
+        return;
     }
     setState(State::Idle, -1);
 }

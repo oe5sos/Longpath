@@ -106,6 +106,11 @@
 //                KI-gestuetzt ueber Anthropic Claude Code.
 //                Muster: Contestprogramm/src/core/Transverter.h
 //                (eigener Baum, eigene Fassung -- nichts kopiert).
+//   2026-12-07 — Gilt fuer das Hauptgeraet nur noch, wenn das der
+//                590 selbst ist (CAT rig) oder hauptgeraet gesetzt ist;
+//                current() ist die Sicht des Hauptgeraets,
+//                fuerBegleitgeraet() die volle Einstellung.
+//                KI-gestuetzt ueber Anthropic Claude Code.
 // =================================================================
 
 #include <QString>
@@ -169,6 +174,32 @@ struct TransverterSetup {
     /// aktiv ist und auf "nur Empfang" steht -- gleich auf welcher
     /// Frequenz, denn der Anschluss haengt am Empfangsausgang.
     bool sperrtSenden() const { return active() && nurEmpfang; }
+
+    // ── Fuer welches Geraet (2026-12-07) ────────────────────────────
+    //
+    // Am 30.11. sperrte ein eingeschalteter Transverter die FLEX auf
+    // allen Baendern: TUNE und MOX lehnten mit „nur Empfang (IFo2)" ab,
+    // weil RxOnly fehlte (Vorgabe: an) und die Einstellung fuer JEDES
+    // Hauptgeraet galt -- auch fuer die Flex auf 40 m, die gar nicht am
+    // Transverter haengt.
+    //
+    // Der Transverter gehoert zum Begleitgeraet (TS-590). Fuer das
+    // HAUPTgeraet gilt er nur noch,
+    //   * wenn das Hauptgeraet der 590 selbst ist (CAT rig), oder
+    //   * wenn hauptgeraet gesetzt ist: das SDR haengt als Panorama am
+    //     zweiten Empfangsausgang (IFo2, MC-1) -- der Fall vom 08.11.
+    // Aus den Einstellungen ist hauptgeraet ab Werk AUS
+    // (Transverter/MainRadio). In der Struktur ist es an, damit wer sie
+    // direkt baut (Pruefstaende, Eichung) das bisherige Verhalten hat.
+    bool   hauptgeraet {true};
+
+    /// Gilt diese Einstellung fuer das Hauptgeraet?
+    bool giltFuerHauptgeraet() const;
+
+    /// Das Hauptgeraet ist der 590 selbst (CAT rig). Setzt RadioModel
+    /// beim Verbinden und Trennen.
+    static void setHauptgeraetIstBegleitgeraet(bool ja);
+    static bool hauptgeraetIstBegleitgeraet();
 
     // ── RX-Verstaerkung (2026-11-08) ────────────────────────────────
     //
@@ -258,7 +289,8 @@ struct TransverterSetup {
     // ── Einstellungen ───────────────────────────────────────────────
     //
     // Schluessel: Transverter/Enabled, /IfLowHz, /IfHighHz, /OffsetHz,
-    // /RxOnly (nurEmpfang), /RxGainDb (rxGainDb), beide 2026-11-08.
+    // /RxOnly (nurEmpfang), /RxGainDb (rxGainDb), beide 2026-11-08,
+    // /MainRadio (hauptgeraet, Vorgabe aus), 2026-12-07.
     static TransverterSetup load();
     void save() const;
 
@@ -284,7 +316,13 @@ struct TransverterSetup {
     // setCurrent() oeffentlich ist und nicht nur der Controller sie
     // kennt: so laesst sich "aus wenn aus" ohne Einstellungsdatei
     // belegen.
+    //
+    // Seit 2026-12-07 ist current() die Sicht des HAUPTgeraets: gilt der
+    // Transverter dafuer nicht (siehe hauptgeraet), steht er hier aus.
+    // Das Begleitgeraet (CompanionRigController, CAT-Bruecke, der
+    // Sprachspeicher ueber den 590) liest fuerBegleitgeraet().
     static const TransverterSetup& current();
+    static const TransverterSetup& fuerBegleitgeraet();
     static void setCurrent(const TransverterSetup& t);
 
     /// Kurzweg fuer die Anzeige: ZF -> RF nach der aktuellen Fassung.

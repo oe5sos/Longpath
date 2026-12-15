@@ -26,11 +26,16 @@
 // receiver a frame addresses), not in whether a connect exists.
 
 #include <QtTest/QtTest>
+#include <QUrl>
+#include <QSignalSpy>
+#include <QWebSocket>
+#include <algorithm>
 
 #include "core/TciServer.h"
 #include "core/TciProtocol.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "models/TransmitModel.h"
 #include "models/SliceModel.h"
 
 using namespace Longpath;
@@ -67,6 +72,78 @@ class TstTciLiveBroadcastPerSlice : public QObject
     Q_OBJECT
 
 private slots:
+
+    // 2026-12-14 (Longpath): an der Flex gibt es keinen WDSP-Kanal; TCI
+    // meldete den Empfangspegel dort fest als -140 dBm, waehrend das S-Meter
+    // am Mac S9+6 zeigte. Jetzt dieselbe Quelle wie am Mac (flexPegelDbm).
+    void derFlexPegelKommtAlsRxSensorsAn()
+    {
+        RadioModel model;
+        TciServer  server(&model);
+        QVERIFY(server.start(0));
+
+        QStringList zeilen;
+        QWebSocket client;
+        connect(&client, &QWebSocket::textMessageReceived, this,
+                [&zeilen](const QString& m) { if (m.startsWith(QStringLiteral("rx_sensors:"))) { zeilen << m; } });
+        QSignalSpy verbunden(&client, &QWebSocket::connected);
+        client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())));
+        QVERIFY(verbunden.wait(2000));
+        client.sendTextMessage(QStringLiteral("rx_sensors_enable:true,100;"));
+
+        // Ohne Flex-Pegel: der alte Ersatzwert.
+        QTRY_VERIFY_WITH_TIMEOUT(!zeilen.isEmpty(), 3000);
+        QCOMPARE(zeilen.last(), QStringLiteral("rx_sensors:0,-140.0;"));
+
+        model.setzeFlexPegelFuerTest(-67.0);
+        zeilen.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("rx_sensors:0,-67.0;")), 3000);
+        server.stop();
+    }
+
+
+    // 2026-12-14: TX-Schalter aus der App. Abfrage nennt, was schaltbar ist,
+    // ein Schaltbefehl geht als Signal hinaus (MainWindow klickt dann im
+    // TxApplet) und wird mit tx_fuss_ist beantwortet; 2-Tone wird abgelehnt.
+    void txSchalterAusDerApp()
+    {
+        RadioModel model;
+        TciServer  server(&model);
+        QVERIFY(server.start(0));
+        QStringList zeilen;
+        QWebSocket client;
+        connect(&client, &QWebSocket::textMessageReceived, this,
+                [&zeilen](const QString& m) { if (m.startsWith(QStringLiteral("tx_"))) { zeilen << m; } });
+        QSignalSpy verbunden(&client, &QWebSocket::connected);
+        QSignalSpy wunsch(&server, &TciServer::txSchalterGewuenscht);
+        client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(server.port())));
+        QVERIFY(verbunden.wait(2000));
+        client.sendTextMessage(QStringLiteral("tx_schalter:;"));
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_kann:VOX|MON|LEV|EQ|CFC|PROC|PROCDB|DEXP;")), 3000);
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:LEV,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(zeilen.cbegin(), zeilen.cend(),
+            [](const QString& z) { return z.startsWith(QStringLiteral("tx_fuss_ist:")); }), 3000);
+        QCOMPARE(wunsch.count(), 1);
+        QCOMPARE(wunsch.at(0).at(0).toString(), QStringLiteral("LEV"));
+        QCOMPARE(wunsch.at(0).at(1).toBool(), true);
+        // PROC/DEXP und der PROC-Pegel gehen ans Modell, Felder 14-16 melden es.
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:PROC,1;"));
+        client.sendTextMessage(QStringLiteral("tx_schalter:PROCDB,7;"));
+        client.sendTextMessage(QStringLiteral("tx_schalter:DEXP,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(zeilen.cbegin(), zeilen.cend(),
+            [](const QString& z) { return z.startsWith(QStringLiteral("tx_fuss_ist:")) && z.endsWith(QStringLiteral(",1,7,1;")); }), 3000);
+        QVERIFY(model.transmitModel().cpdrOn());
+        QCOMPARE(model.transmitModel().cpdrLevelDb(), 7);
+        QVERIFY(model.transmitModel().dexpEnabled());
+        QCOMPARE(wunsch.count(), 1);   // PROC/DEXP gehen nicht ueber das Signal
+        zeilen.clear();
+        client.sendTextMessage(QStringLiteral("tx_schalter:2-Tone,1;"));
+        QTRY_VERIFY_WITH_TIMEOUT(zeilen.contains(QStringLiteral("tx_schalter_err:2-TONE;")), 3000);
+        QCOMPARE(wunsch.count(), 1);
+        server.stop();
+    }
 
     // The core defect.  Two receivers, each with its own AF gain.  Changing
     // receiver B's gain must put B's value on the wire against B's index and

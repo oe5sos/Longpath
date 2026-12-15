@@ -43,6 +43,11 @@
 namespace Longpath {
 
 namespace {
+// Die kleinen Beschriftungen neben den Feldern.
+const QString kLeiseBeschriftung = QStringLiteral("color:#8090a0;font-size:11px;");
+}  // namespace
+
+namespace {
 
 // The sweepable bands, in dial order. 60 m is deliberately absent
 // (channelized — design doc §Deferred).
@@ -71,7 +76,7 @@ void SwrSweepPanel::buildUi()
     row->setSpacing(7);
 
     auto* bandCap = new QLabel(QStringLiteral("BAND"), this);
-    bandCap->setStyleSheet(Style::themed(QStringLiteral("color:#8090a0;font-size:11px;")));
+    bandCap->setStyleSheet(Style::themed(kLeiseBeschriftung));
     row->addWidget(bandCap);
 
     m_bandBox = new QComboBox(this);
@@ -90,7 +95,7 @@ void SwrSweepPanel::buildUi()
     {
         auto feld = [this](const QString& cap, const QString& tip) {
             auto* l = new QLabel(cap, this);
-            l->setStyleSheet(Style::themed(QStringLiteral("color:#8090a0;font-size:11px;")));
+            l->setStyleSheet(Style::themed(kLeiseBeschriftung));
             auto* b = new QDoubleSpinBox(this);
             b->setDecimals(3);
             b->setSingleStep(0.005);
@@ -99,9 +104,9 @@ void SwrSweepPanel::buildUi()
             b->setToolTip(tip);
             return std::make_pair(l, b);
         };
-        auto [vonCap, von] = feld(QStringLiteral("VON"),
+        auto [vonCap, von] = feld(tr("FROM"),
             tr("Sweep start inside the chosen band (MHz)."));
-        auto [bisCap, bis] = feld(QStringLiteral("BIS"),
+        auto [bisCap, bis] = feld(tr("TO"),
             tr("Sweep end inside the chosen band (MHz)."));
         m_vonBox = von;
         m_bisBox = bis;
@@ -129,7 +134,7 @@ void SwrSweepPanel::buildUi()
     // kommt über „VNA-Referenz…" ins selbe Diagramm.
 
     auto* ptsCap = new QLabel(QStringLiteral("PUNKTE"), this);
-    ptsCap->setStyleSheet(Style::themed(QStringLiteral("color:#8090a0;font-size:11px;")));
+    ptsCap->setStyleSheet(Style::themed(kLeiseBeschriftung));
     row->addWidget(ptsCap);
 
     m_pointsBox = new QSpinBox(this);
@@ -501,7 +506,7 @@ void SwrSweepPanel::startClicked()
     // Bereiche zurück, wird von hier aus aber nicht mehr aufgerufen.
     SwrSweepPlan plan = planAusFeldernForTest();
     if (SwrSweepPlan::forBand(band).isValid() && !plan.isValid()) {
-        m_status->setText(tr("VON must be below BIS."));
+        m_status->setText(tr("FROM must be below TO."));
         return;
     }
 

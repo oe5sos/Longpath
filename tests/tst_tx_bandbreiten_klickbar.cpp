@@ -22,7 +22,12 @@
 #include <QtTest>
 #include <QPushButton>
 
+#include "core/strip/StripChain.h"
+#include "core/strip/StripSettings.h"
+#include "gui/applets/StripWindow.h"
 #include "gui/applets/TxApplet.h"
+#include <QCheckBox>
+#include <QComboBox>
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -33,6 +38,171 @@ class TstTxBandbreitenKlickbar : public QObject
     Q_OBJECT
 
 private slots:
+    // Die Knoepfe unter den Schaltern: ein Tipp setzt beide Grenzen und
+    // genau dieser Knopf ist gedrueckt.
+    void einKnopfJeBreite()
+    {
+        RadioModel radio;
+        TxApplet applet(&radio);
+        TransmitModel& tx = radio.transmitModel();
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
+            auto* b = applet.findChild<QPushButton*>(
+                QStringLiteral("TxAppletBandwidthBtn%1").arg(i));
+            QVERIFY(b);
+            b->click();
+            QCOMPARE(tx.filterLow(), TxApplet::kTxBandbreiten[i].lowHz);
+            QCOMPARE(tx.filterHigh(), TxApplet::kTxBandbreiten[i].highHz);
+            for (int k = 0; k < TxApplet::kTxStufen; ++k) {
+                QCOMPARE(applet.findChild<QPushButton*>(
+                    QStringLiteral("TxAppletBandwidthBtn%1").arg(k))->isChecked(),
+                    k == i);
+            }
+        }
+        QVERIFY(applet.findChild<QPushButton*>(
+            QStringLiteral("TxAppletStripProfileBtn")));
+    }
+
+    // 2026-12-15: Steht die Breite schon beim Aufbau auf einer Stufe
+    // (Start mit gespeichertem 100..2900), ist deren Knopf sofort
+    // gedrueckt -- nicht erst nach dem ersten Klick.
+    void stufeBeimStartMarkiert()
+    {
+        RadioModel radio;
+        radio.transmitModel().setFilterLow(100);
+        radio.transmitModel().setFilterHigh(2900);
+        TxApplet applet(&radio);
+        for (int k = 0; k < TxApplet::kTxStufen; ++k) {
+            auto* b = applet.findChild<QPushButton*>(
+                QStringLiteral("TxAppletBandwidthBtn%1").arg(k));
+            QVERIFY(b);
+            QCOMPARE(b->isChecked(), k == 0);
+        }
+    }
+
+    // Jedes mitgelieferte Profil laesst sich uebernehmen und laden;
+    // fehlende Plugins werden benannt, mit einer Seite zum Laden.
+    void mitgelieferteProfileLaden()
+    {
+        const QStringList namen = StripSettings::shippedProfileNames();
+        QCOMPARE(namen.size(), 12);
+        for (const QString& n : namen) {
+            StripChain kette;
+            kette.prepare(48000.0);
+            QVERIFY2(StripSettings::installShippedProfile(n), qPrintable(n));
+            QVERIFY(StripSettings::userPresetNames().contains(n));
+            static_assert(StripChain::kInsertCount == 3);
+            QVERIFY2(StripSettings::applyUserPreset(n, kette), qPrintable(n));
+            const QStringList fehlen = StripSettings::missingPlugins(n, kette);
+            if (fehlen.isEmpty()) { continue; }
+            const QString text = TxApplet::pluginHinweis(fehlen);
+            QVERIFY2(!text.contains(QStringLiteral("au:")), qPrintable(text));
+            QVERIFY2(!TxApplet::pluginSeiten(fehlen).isEmpty(), qPrintable(n));
+        }
+        QVERIFY(!StripSettings::installShippedProfile(QStringLiteral("gibtsnicht")));
+    }
+
+    // Ein Profil bringt seine Bandbreite mit; Speichern loescht eine alte.
+    void profilMerktDieBandbreite()
+    {
+        int low = 0;
+        int high = 0;
+        QVERIFY(StripSettings::presetBandwidth(
+            QStringLiteral("K1GMM_ATM25"), low, high));
+        QCOMPARE(low, 40);
+        QCOMPARE(high, 4000);
+
+        StripChain kette;
+        kette.prepare(48000.0);
+        const QString n = QStringLiteral("Pruefprofil");
+        QVERIFY(StripSettings::saveUserPreset(n, kette));
+        QVERIFY(!StripSettings::presetBandwidth(n, low, high));
+        StripSettings::setPresetBandwidth(n, 100, 3100);
+        QVERIFY(StripSettings::presetBandwidth(n, low, high));
+        QCOMPARE(low, 100);
+        QCOMPARE(high, 3100);
+        QVERIFY(StripSettings::saveUserPreset(n, kette));
+        QVERIFY(!StripSettings::presetBandwidth(n, low, high));
+    }
+
+    // „Strip" im TX-Feld schaltet die Kette und zeigt ihren Stand.
+    void stripSchalterSchaltetDieKette()
+    {
+        RadioModel model;
+        TxApplet applet(&model);
+        auto* b = applet.findChild<QPushButton*>(
+            QStringLiteral("TxAppletStripSwitchBtn"));
+        QVERIFY(b);
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        QVERIFY(!b->isChecked());
+        b->click();
+        QVERIFY(c->isEnabled());
+        QVERIFY(b->isChecked());
+        b->click();
+        QVERIFY(!c->isEnabled());
+        c->setEnabled(true);
+        applet.zeigeKanalzug();
+        QVERIFY(b->isChecked());
+    }
+
+    // Auch das Kanalzug-Fenster bietet die mitgelieferten an.
+    void kanalzugFensterZeigtDieMitgelieferten()
+    {
+        const QString n = QStringLiteral("K1GMM_KB2UKA");
+        StripSettings::removeUserPreset(n);
+        RadioModel model;
+        StripWindow fenster(&model);
+        auto* box = fenster.findChild<QComboBox*>(
+            QStringLiteral("stripPresetBox"));
+        QVERIFY(box);
+        const int i = box->findData(n);
+        QVERIFY(i >= 0);
+        box->setCurrentIndex(i);
+        QVERIFY(StripSettings::userPresetNames().contains(n));
+        QCOMPARE(box->currentData().toString(), n);
+    }
+
+    // Haken im Fenster und Stand der Kette duerfen nicht auseinanderlaufen:
+    // steht der Haken schon auf "ein" und die Kette ist aus, muss
+    // setStripOn(true) die Kette einschalten (setChecked allein tut das
+    // nicht, es loest kein toggled() aus). Gemeldet von der App-Sitzung
+    // am 15.12.: Fenster "ein", TCI meldete strip_profil_ist "aus".
+    void haekchenUndKetteBleibenGleich()
+    {
+        RadioModel model;
+        StripWindow fenster(&model);
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        auto* haken = fenster.findChild<QCheckBox*>(QStringLiteral("stripMaster"));
+        QVERIFY(haken);
+        fenster.setStripOn(true);
+        QVERIFY(c->isEnabled());
+        QVERIFY(haken->isChecked());
+        // Die Kette wird an der Seite ausgeschaltet; der Haken weiss es nicht.
+        c->setEnabled(false);
+        QVERIFY(haken->isChecked());
+        fenster.setStripOn(true);
+        QVERIFY(c->isEnabled());
+        fenster.setStripOn(false);
+        QVERIFY(!c->isEnabled());
+        QVERIFY(!haken->isChecked());
+    }
+
+    // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
+    void bild()
+    {
+        const QString ziel = qEnvironmentVariable("LONGPATH_BILD");
+        if (ziel.isEmpty()) { QSKIP("kein Bild verlangt"); }
+        RadioModel radio;
+        TxApplet applet(&radio);
+        radio.transmitModel().setFilterLow(40);
+        radio.transmitModel().setFilterHigh(4000);
+        for (int w : {269, 420}) {
+            applet.resize(w, applet.sizeHint().height());
+            QVERIFY(applet.grab().save(QStringLiteral("%1-%2.png").arg(ziel).arg(w)));
+        }
+    }
+
     // Jede Stufe wird erkannt, wenn sie genau eingestellt ist.
     void jedeStufeWirdErkannt()
     {
@@ -40,17 +210,18 @@ private slots:
         QCOMPARE(TxApplet::stufeFuer(100, 3100), 1);
         QCOMPARE(TxApplet::stufeFuer(100, 3400), 2);
         QCOMPARE(TxApplet::stufeFuer( 50, 3650), 3);   // Martins ESSB
-        QCOMPARE(TxApplet::stufeFuer( 40, 5000), 4);   // wie Zeus
-        QCOMPARE(TxApplet::stufeFuer( 40, 8000), 5);
+        QCOMPARE(TxApplet::stufeFuer( 40, 4000), 4);
+        QCOMPARE(TxApplet::stufeFuer( 40, 5000), 5);   // wie Zeus
+        QCOMPARE(TxApplet::stufeFuer( 40, 8000), 6);
     }
 
-    // Durchklicken erreicht alle sechs und laeuft dann um — sonst
+    // Durchklicken erreicht alle sieben und laeuft dann um — sonst
     // bliebe eine Stufe unerreichbar.
     void durchklickenErreichtAlleUndLaeuftUm()
     {
         int low = 100, high = 2900;      // Stufe 0
         QVector<int> gesehen;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
             const int n = TxApplet::naechsteStufe(low, high);
             gesehen.append(n);
             // Die naechste Stufe als neuen Stand annehmen.
@@ -59,12 +230,13 @@ private slots:
                 case 1: low = 100; high = 3100; break;
                 case 2: low = 100; high = 3400; break;
                 case 3: low =  50; high = 3650; break;
-                case 4: low =  40; high = 5000; break;
-                case 5: low =  40; high = 8000; break;
+                case 4: low =  40; high = 4000; break;
+                case 5: low =  40; high = 5000; break;
+                case 6: low =  40; high = 8000; break;
                 default: QFAIL("Stufe ausserhalb");
             }
         }
-        QCOMPARE(gesehen, QVector<int>({1, 2, 3, 4, 5, 0}));
+        QCOMPARE(gesehen, QVector<int>({1, 2, 3, 4, 5, 6, 0}));
     }
 
     // Eine Breite, die auf keiner Stufe liegt (im Feinblatt von Hand
@@ -77,8 +249,8 @@ private slots:
         QCOMPARE(TxApplet::stufeFuer(100, 3050), -1);
         QCOMPARE(TxApplet::naechsteStufe(100, 3050), 1);   // 3.0k
 
-        // 4000 Hz breit: zwischen 3.6k (3600) und 5.0k (4960).
-        QCOMPARE(TxApplet::naechsteStufe(100, 4100), 4);   // 5.0k
+        // 4000 Hz breit: zwischen 4.0k (3960) und 5.0k (4960).
+        QCOMPARE(TxApplet::naechsteStufe(100, 4100), 5);   // 5.0k
 
         // Gleich BREIT, aber andere Grenzen (150-3150 ist wie 3.0k
         // genau 3000 Hz): es geht auf die naechste ECHT groessere.
@@ -97,7 +269,7 @@ private slots:
     void dieStufenSindAufsteigend()
     {
         int vorher = 0;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < TxApplet::kTxStufen; ++i) {
             const int breite = TxApplet::kTxBandbreiten[i].highHz
                                - TxApplet::kTxBandbreiten[i].lowHz;
             QVERIFY2(breite > vorher,
@@ -136,7 +308,11 @@ private slots:
         QCOMPARE(tx.filterLow(), 50);
         QCOMPARE(tx.filterHigh(), 3650);
 
-        knopf->click();                       // 5.0k: low 40
+        knopf->click();                       // 4.0k: low 40
+        QCOMPARE(tx.filterLow(), 40);
+        QCOMPARE(tx.filterHigh(), 4000);
+
+        knopf->click();                       // 5.0k
         QCOMPARE(tx.filterLow(), 40);
         QCOMPARE(tx.filterHigh(), 5000);
 

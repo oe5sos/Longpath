@@ -45,6 +45,7 @@
 //   Scheiben-Zuordnung.
 
 #include "gui/MainWindow.h"
+#include "core/TciServer.h"
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
@@ -815,6 +816,14 @@ void MainWindow::wireKiwiSdr()
         // Nachhoeren: waehrend der Sendung und beim Abspielen schweigt der
         // laufende Ton dieses Kiwi.
         if (kiwiReplayHoldsLive(profileId)) { return; }
+#ifdef HAVE_WEBSOCKETS
+        // 2026-12-12: derselbe Ton an die App (TciServer::kiwiTon).
+        if (m_tciServer && kiwiSoundWanted(profileId)) {
+            const int dbApp = kiwiVolumeDb(profileId);
+            m_tciServer->kiwiTon(profileId, pcm,
+                                 dbApp == 0 ? 1.0f : float(std::pow(10.0, dbApp / 20.0)));
+        }
+#endif
         if (AudioEngine* audio = m_radioModel->audioEngine()) {
             const int db = kiwiVolumeDb(profileId);
             audio->feedKiwiSdrAudioData(

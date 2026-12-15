@@ -842,6 +842,14 @@ void MeterWidget::initialize(QRhiCommandBuffer* cb)
     batch->uploadStaticBuffer(m_ovVbo, kMeterQuadData);
 
     cb->resourceUpdate(batch);
+
+    // Die Texturen sind neu und leer. Nach einem Umzug stimmen die Groessen
+    // der Bilder aber noch, also waere keine Schicht faellig — und der
+    // Hintergrund zeigte rohen GPU-Speicher (2026-12-15, derselbe Fehler
+    // wie im Panadapter).
+    m_bgDirty             = true;
+    m_overlayStaticDirty  = true;
+    m_overlayDynamicDirty = true;
     m_rhiInitialized = true;
 }
 
@@ -850,7 +858,10 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     QRhi* r = rhi();
     const int w = width();
     const int h = height();
-    if (w <= 0 || h <= 0) { return; }
+    if (w <= 0 || h <= 0) {
+        raeumeFlaeche(cb);
+        return;
+    }
 
     auto* batch = r->nextResourceUpdateBatch();
 
@@ -1010,8 +1021,19 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
 void MeterWidget::render(QRhiCommandBuffer* cb)
 {
-    if (!m_rhiInitialized) { return; }
+    if (!m_rhiInitialized) {
+        raeumeFlaeche(cb);
+        return;
+    }
     renderGpuFrame(cb);
+}
+
+// Ohne Durchgang zeigt das Renderziel, was vorher in seinem Speicher stand.
+void MeterWidget::raeumeFlaeche(QRhiCommandBuffer* cb)
+{
+    if (!renderTarget()) { return; }
+    cb->beginPass(renderTarget(), QColor(0x0f, 0x0f, 0x1a), {1.0f, 0});
+    cb->endPass();
 }
 
 void MeterWidget::releaseResources()

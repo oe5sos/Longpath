@@ -110,6 +110,9 @@
 //                 Anthropic Claude Code.
 //   2026-11-11 — txRefusalReason() probe (see header). Martin Fischer
 //                 (OE5SOS), AI-assisted via Anthropic Claude Code.
+//   2026-12-13 — setAudioCheckBlocked(): TX Audio Check gate, from
+//                 NereusSDR 2026.12.1 (291faa0bf). Martin Fischer
+//                 (OE5SOS), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // no-port-check: Longpath-original file; Thetis state-machine
@@ -570,6 +573,12 @@ void MoxController::setMox(bool on)
         emit moxRejected(m_keyBlockReason);
         return;
     }
+    // TX Audio Check (2026-12-13): not released by setMox(false).
+    // From NereusSDR MoxController.cpp [2026.12.1 291faa0bf].
+    if (on && m_audioCheckBlocked) {
+        emit moxRejected(QStringLiteral("Stop TX Audio Check to transmit."));
+        return;
+    }
 
     // ── K.2: BandPlanGuard pre-check (BEFORE Codex P2 safety effects) ────────
     //
@@ -795,11 +804,25 @@ bool MoxController::keyBlockLatched() const noexcept
     return m_keyBlockLatched;
 }
 
+// From NereusSDR MoxController::setAudioCheckBlocked [2026.12.1 291faa0bf]:
+//   if (on && (m_mox || m_state != MoxState::Rx)) { return false; }
+// (NereusSDR also drops app levels and aborts its end-of-over tail and
+// send-ring wait; Longpath has neither, so only the gate is taken over.)
+bool MoxController::setAudioCheckBlocked(bool on)
+{
+    if (on && (m_mox || m_state != MoxState::Rx)) { return false; }
+    m_audioCheckBlocked = on;
+    return true;
+}
+
 // Longpath-original (2026-11-11): the two gates at the top of setMox(true),
 // asked without consequence. See the header for why the interlock policy is
 // left out.
 QString MoxController::txRefusalReason() const
 {
+    if (m_audioCheckBlocked) {
+        return QStringLiteral("Stop TX Audio Check to transmit.");
+    }
     if (m_keyBlockLatched) {
         return m_keyBlockReason.isEmpty() ? QStringLiteral("key blocked")
                                           : m_keyBlockReason;

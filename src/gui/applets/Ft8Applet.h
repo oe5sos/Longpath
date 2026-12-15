@@ -420,6 +420,9 @@ public:
     /// Wie viele Baender neben dem Hauptband das Geraet hoeren kann
     /// (FLEX-8400: 1, FLEX-8600: 3).
     int lauschPlaetze() const;
+    /// Stand von „Also" fuer die App (2026-12-15):
+    /// <plaetze>,<kann 0|1>,<hz0>,<hz1>,<hz2>,<wahl hz|hz|...>
+    QString alsoStandFuerTci() const;
     static constexpr int kLauschPlaetze = 3;
     /// „10m", leer wenn aus.
     QString lauschband(int platz = 0) const
@@ -450,6 +453,14 @@ public:
     /// Der Doppelklick auf eine Zeile, wie ihn die Liste weiterreicht.
     QString doppelklickForTest(const QString& angezeigteZeile)
     { return nimmZeileAn(angezeigteZeile); }
+    /// In welcher Haelfte der Minute gesendet wuerde.
+    Ft8Periode periodeForTest() const { return m_periode; }
+    /// Die Haelfte, in der auf eine Zeile geantwortet wird: die ANDERE
+    /// als die, in der sie gehoert wurde. Die Zeile beginnt mit dem
+    /// Fensteranfang „HHmmss" (UTC). Leer, wenn dort keine Uhrzeit
+    /// steht. Siehe nimmFundAn (2026-12-13).
+    static std::optional<Ft8Periode> gegenperiodeZuZeile(
+        const QString& zeile, Ft8Decoder::Protocol p);
     QLabel* uhrWarnungForTest() const { return m_uhrWarnung; }
     const Ft8Uhrversatz& uhrversatzForTest() const { return m_uhrversatz; }
     /// Ein gesendetes Fenster ist um. Im Betrieb kommt das von einem
@@ -597,6 +608,10 @@ signals:
     /// Jede gehoerte Station mit Rufzeichen, je Fund (2026-11-11). Die
     /// QSO-Karte haengt daran (ueber Ft8KartenBruecke).
     void gehoert(const Longpath::Ft8Gehoert& g);
+    /// Eine Station auf einem „Also"-Band (2026-12-15), fuer die App.
+    void lauschGehoert(int platz, const Longpath::Ft8Gehoert& g);
+    /// Ein „Also"-Platz oder das Hauptband hat sich geaendert.
+    void lauschStandGeaendert();
 
 
 protected:

@@ -290,16 +290,54 @@ private slots:
         RadioModel m;
         SliceModel* slice = setupOneSlice(m);
         QVERIFY(slice);
-        // nrIndex=1 maps to NR2 (EMNR) per the shim's switch table.
+        // 2026-12-14: 1-based like Thetis (TCIServer.cs handleNREnable,
+        // 0 = off, 1..4 = NR1..NR4). nrIndex=2 is NR2 (EMNR), 1 is NR1.
         QMetaObject::invokeMethod(&m, "setRxNr",
                                   Q_ARG(int, 0), Q_ARG(bool, true),
-                                  Q_ARG(int, 1));
+                                  Q_ARG(int, 2));
         QCOMPARE(slice->activeNr(), NrSlot::NR2);
         int idx = -1;
         QMetaObject::invokeMethod(&m, "rxNrIndex",
                                   Q_RETURN_ARG(int, idx),
                                   Q_ARG(int, 0));
+        QCOMPARE(idx, 2);
+        // The plain form rx_nr_enable:<rx>,true passes nr=1 (Thetis
+        // default) -- that must be NR1, and NR1 must report as 1, not 0
+        // (0 collapses to "off" in the init burst).
+        QMetaObject::invokeMethod(&m, "setRxNr",
+                                  Q_ARG(int, 0), Q_ARG(bool, true),
+                                  Q_ARG(int, 1));
+        QCOMPARE(slice->activeNr(), NrSlot::NR1);
+        QMetaObject::invokeMethod(&m, "rxNrIndex",
+                                  Q_RETURN_ARG(int, idx),
+                                  Q_ARG(int, 0));
         QCOMPARE(idx, 1);
+    }
+
+    // 2026-12-14: NR1 is on (at the Flex: NRL). The init burst must say
+    // so -- with the old 0-based index it collapsed to "off". And the
+    // extended set with Thetis numbering selects the named slot.
+    void nr1_is_reported_on_and_ex_selects_thetis_slot() {
+        RadioModel m;
+        SliceModel* slice = setupOneSlice(m);
+        QVERIFY(slice);
+        slice->setActiveNr(NrSlot::NR1);
+        TciProtocol p(&m);
+        const QStringList burst = p.buildInitBurst();
+        QVERIFY2(burst.contains(QStringLiteral("rx_nr_enable:0,true;")), qPrintable(burst.join(' ')));
+        QVERIFY(burst.contains(QStringLiteral("rx_nr_enable_ex:0,true,1;")));
+        p.handleCommand(QStringLiteral("rx_nr_enable_ex:0,true,3;"));
+        QCOMPARE(slice->activeNr(), NrSlot::NR3);
+        p.handleCommand(QStringLiteral("rx_nr_enable_ex:0,true,0;"));
+        QCOMPARE(slice->activeNr(), NrSlot::Off);
+        {
+            QStringList gemeldet;
+            while (p.hasPendingNotification()) { gemeldet << p.takePendingNotification(); }
+            QVERIFY2(gemeldet.contains(QStringLiteral("rx_nr_enable_ex:0,false,1;")), qPrintable(gemeldet.join(' ')));
+            QVERIFY(!gemeldet.contains(QStringLiteral("rx_nr_enable_ex:0,true,0;")));
+        }
+        p.handleCommand(QStringLiteral("rx_nr_enable:0,true;"));
+        QCOMPARE(slice->activeNr(), NrSlot::NR1);
     }
 
     void af_linear_and_mon_linear_roundtrip() {

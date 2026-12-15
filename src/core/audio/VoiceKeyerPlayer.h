@@ -57,6 +57,9 @@
 //                 Tastenklick) und gemessen; Anhoeren ohne Senden.
 //                 Martin Fischer (OE5SOS), KI-gestuetzt ueber Anthropic
 //                 Claude.
+//   2026-11-30 — playOnRadio/stopOnRadio: ein Geraet mit eigenem
+//                 Sprachspeicher (TS-590 + VGS-1) spielt selbst;
+//                 KI-gestuetzt ueber Anthropic Claude.
 // =================================================================
 
 #include "core/audio/VoiceKeyer.h"
@@ -70,6 +73,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QAudioSink;
 class QBuffer;
@@ -115,6 +119,13 @@ public:
         // wie viele es waren.
         std::function<bool()> micPullable;
         std::function<int(float* dst, int n)> pullMic;
+        // Ein Geraet mit eigenem Sprachspeicher (TS-590 + VGS-1,
+        // 2026-11-30) spielt den Platz selbst und tastet dabei selbst.
+        // nullopt: nicht zustaendig, der Spieler nimmt seinen eigenen
+        // Weg. Sonst leer bei Erfolg oder der Grund. Das Ende meldet das
+        // Geraet ueber onRadioPlaybackFinished().
+        std::function<std::optional<QString>(int slot)> playOnRadio;
+        std::function<void()> stopOnRadio;
     };
 
     explicit VoiceKeyerPlayer(VoiceKeyerStore* store, QObject* parent = nullptr);
@@ -161,6 +172,8 @@ public:
 public slots:
     // Vom MoxController: der Sender ist an- oder ausgegangen.
     void onKeyedChanged(bool on);
+    // Das Geraet hat seine eigene Ansage beendet (playOnRadio).
+    void onRadioPlaybackFinished();
 
 signals:
     void stateChanged(Longpath::VoiceKeyerPlayer::State state, int slot);
@@ -191,6 +204,8 @@ private:
     // Waehrend der Spieler selbst tastet oder loslaesst, ist ein
     // Zustandswechsel des Senders seiner und kein fremder Eingriff.
     bool m_ownKeyChange{false};
+    // Die laufende Ansage spielt das Geraet selbst (playOnRadio).
+    bool m_onRadio{false};
 
     bool m_repeat{false};
     int m_repeatSeconds{5};

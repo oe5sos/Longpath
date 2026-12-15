@@ -107,7 +107,7 @@ QString presetName(double widthHz)
 QVector<Plan> plan(const VoiceAnalysis& a)
 {
     QVector<Plan> out;
-    if (!a.valid || a.clippedSamples > 0) { return out; }
+    if (!a.valid || a.clippedTooMuch()) { return out; }
 
     out.reserve(kWidthCount);
     for (const WidthRule& rule : kRules) {

@@ -14078,6 +14078,16 @@ void SpectrumWidget::initOverlayPipeline()
     // ein anderer Weg hinein.
     m_ovDynNeedsFullUpload = true;
     m_overlayDynamicDirty  = true;
+
+    // Und beide Schichten muessen VOR dem ersten Zeichnen beschrieben
+    // werden, auch mitten in einer Groessenaenderung (2026-12-15).
+    // Betreiber: „beim start von longpath ist wieder ganz kurz der rosa
+    // hintergrund erschienen". Beim Start aendert das Layoutprofil die
+    // Groesse; resizeSettling() hielt das Malen dann 80 ms zurueck, das
+    // Zeichnen aber nicht — zwei nie beschriebene Texturen ueber der
+    // ganzen Flaeche. Im Pruefstand war das erste Bild zu 100 % #ff00ff.
+    m_overlayStaticDirty   = true;
+    m_ovTexturenFrisch     = true;
 }
 
 void SpectrumWidget::initSpectrumPipeline()
@@ -14305,7 +14315,10 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     QRhi* r = rhi();
     const int w = width();
     const int h = height();
-    if (w <= 0 || h <= kFreqScaleH + kDividerH + 2) { return; }
+    if (w <= 0 || h <= kFreqScaleH + kDividerH + 2) {
+        raeumeFlaeche(cb);
+        return;
+    }
 
     const int chromeH = kFreqScaleH + kDividerH;
     const int contentH = h - chromeH;
@@ -14569,12 +14582,16 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     float uniforms[] = {rowOffset, texelH, 0.0f, 0.0f};
     batch->updateDynamicBuffer(m_wfUbo, 0, sizeof(uniforms), uniforms);
 
+    // Nur was schon einmal beschrieben wurde, darf waehrend des Ziehens
+    // gestreckt stehenbleiben. Frische Texturen haben nichts zu strecken.
+    const bool overlayHaelt = resizeSettling() && !m_ovTexturenFrisch;
+
     // ---- Overlay texture (static, only on state change) ----
     {
         const qreal dpr = devicePixelRatioF();
         const int pw = static_cast<int>(w * dpr);
         const int ph = static_cast<int>(h * dpr);
-        if (m_overlayStatic.size() != QSize(pw, ph) && !resizeSettling()) {
+        if (m_overlayStatic.size() != QSize(pw, ph) && !overlayHaelt) {
             m_overlayStatic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
             m_overlayStatic.setDevicePixelRatio(dpr);
             m_ovGpuTex->setPixelSize(QSize(pw, ph));
@@ -14608,7 +14625,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // old-size buffer and clip it.  The dirty flag is left set, and the
         // GPU stretches the last complete overlay until applyResizeSettled()
         // re-allocates and this runs once.
-        const bool needsOverlayRebuild = m_overlayStaticDirty && !resizeSettling();
+        const bool needsOverlayRebuild = m_overlayStaticDirty && !overlayHaelt;
         if (needsOverlayRebuild) {
             ovlyTimer.start();
         }
@@ -14923,7 +14940,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // pressure.  The per-frame paint ops themselves (3 ellipses
         // + 3 small text labels + 1 polyline + 1 dashed line) are
         // < 1 ms even under contention.
-        if (m_overlayDynamic.size() != QSize(pw, ph) && !resizeSettling()) {
+        if (m_overlayDynamic.size() != QSize(pw, ph) && !overlayHaelt) {
             m_overlayDynamic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
             m_overlayDynamic.setDevicePixelRatio(dpr);
             // Same uninitialized-buffer hazard as the init path above: the
@@ -14958,7 +14975,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // Same resize suppression as the static layer above, and for the
         // same reason: the partial-region rebuild below clears and uploads
         // a spectrum-height band computed from the current widget size.
-        if (m_overlayDynamicDirty && !resizeSettling()) {
+        if (m_overlayDynamicDirty && !overlayHaelt) {
             QElapsedTimer dynTimer;
             dynTimer.start();
 
@@ -15045,6 +15062,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             }
             m_overlayDynamicDirty = false;
         }
+        m_ovTexturenFrisch = false;   // beide Schichten sind jetzt beschrieben
     }
 
     // ---- FFT spectrum vertices ----
@@ -15631,8 +15649,20 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
 
 void SpectrumWidget::render(QRhiCommandBuffer* cb)
 {
-    if (!m_rhiInitialized) { return; }
+    if (!m_rhiInitialized) {
+        raeumeFlaeche(cb);
+        return;
+    }
     renderGpuFrame(cb);
+}
+
+// Nichts zu zeichnen heisst nicht, nichts zu tun: ohne Durchgang zeigt das
+// Renderziel, was vorher in seinem Speicher stand (2026-12-15).
+void SpectrumWidget::raeumeFlaeche(QRhiCommandBuffer* cb)
+{
+    if (!renderTarget()) { return; }
+    cb->beginPass(renderTarget(), roleColor("app-bg", Style::kAppBg), {1.0f, 0});
+    cb->endPass();
 }
 
 void SpectrumWidget::releaseResources()

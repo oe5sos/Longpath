@@ -160,7 +160,7 @@ public:
     // Einschuebe sind und keine neunte Stufe -- ein Kompressor vor dem
     // Entzerrer ist ein anderes Geraet als einer dahinter, und das
     // gehoert dem gewaehlt, der es hoert.
-    static constexpr int kInsertCount = 2;
+    static constexpr int kInsertCount = 3;
 
     // Hauptfaden. Uebernimmt das Plugin, bereitet es auf die laufende
     // Rate vor und haengt es ein. nullptr leert den Platz. Die
@@ -274,6 +274,9 @@ public:
     // Was gerade WIRKLICH verstärkt wird -- von Hand oder gefunden.
     // Die Anzeige liest diese Zahl, nicht inputGainDb().
     float effectiveInputGainDb() const noexcept;
+    // Die gefundene Verstaerkung vergessen -- bei einem anderen
+    // Mikrofon waere sie falsch und unter Umstaenden sehr laut.
+    void  resetAutoGain() noexcept { m_autoGainDb.store(0.0f); }
 
     // Was AM EINGANG ankommt, vor der Verstärkung -- also das, was
     // das Mikrofon liefert. Ein Augenblickswert: die Spitze des

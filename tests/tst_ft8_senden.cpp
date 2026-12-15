@@ -262,6 +262,57 @@ private slots:
 
     // ── Die Gegenperiode ────────────────────────────────────────────
 
+    // ── Antworten in der Gegenperiode (2026-12-13) ──────────────────
+    void dieAntwortGehtInDieAndereHaelfte()
+    {
+        using P = Ft8Decoder::Protocol;
+        // FT8: :00 und :30 gerade, :15 und :45 ungerade.
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120000 -12  0.2 1500 ~  CQ DL1ABC JO31"), P::Ft8),
+                 Ft8Periode::Ungerade);
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120015 -12  0.2 1500 ~  CQ DL1ABC JO31"), P::Ft8),
+                 Ft8Periode::Gerade);
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120045  20m -3 0.1 900 ~ CQ W1AW FN31"), P::Ft8),
+                 Ft8Periode::Gerade);
+        // FT4 (7,5 s): :07 ist Fenster 1, :22 Fenster 3.
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120007 -3 0.1 900 ~ CQ W1AW FN31"), P::Ft4),
+                 Ft8Periode::Gerade);
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120015 -3 0.1 900 ~ CQ W1AW FN31"), P::Ft4),
+                 Ft8Periode::Ungerade);
+        // FT2 (3,75 s): :03 ist :03,75 = Fenster 1.
+        QCOMPARE(*Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("120003 -3 0.1 900 ~ CQ W1AW FN31"), P::Ft2),
+                 Ft8Periode::Gerade);
+        QVERIFY(!Ft8Applet::gegenperiodeZuZeile(
+                     QStringLiteral("CQ W1AW FN31"), P::Ft8).has_value());
+    }
+
+    void derDoppelklickStelltDieHaelfteUm()
+    {
+        RadioModel radio;
+        radio.installFt8TxForTest();
+        Ft8Applet applet(&radio);
+        applet.setProtocol(Ft8Decoder::Protocol::Ft8);
+        AppSettings::instance().setValue(QStringLiteral("User/Callsign"),
+                                         QStringLiteral("OE5SOS"));
+        QCOMPARE(applet.periodeForTest(), Ft8Periode::Gerade);
+        // Gehoert in der geraden Haelfte -> Antwort in der ungeraden.
+        const QString antwort = applet.doppelklickForTest(
+            QStringLiteral("120000  -12   0.2  1500  CQ DL1ABC JO31"));
+        QVERIFY2(antwort.isEmpty(), qPrintable(antwort));
+        QCOMPARE(applet.periodeForTest(), Ft8Periode::Ungerade);
+        applet.stopButtonForTest()->click();
+        // Und zurueck.
+        applet.doppelklickForTest(
+            QStringLiteral("120015  -10   0.1  1300  CQ G4XYZ IO91"));
+        QCOMPARE(applet.periodeForTest(), Ft8Periode::Gerade);
+        applet.stopButtonForTest()->click();
+    }
+
     void dieGegenperiodeLiegtRichtig()
     {
         // 1 000 000 000 000 ms ist nicht durch 60 000 teilbar; die
