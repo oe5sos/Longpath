@@ -2888,7 +2888,7 @@ public slots:
     /// cannot be Q_INVOKABLE).  Same backing field.
     Q_INVOKABLE bool tune() const;
 
-    /// Power-on -- forwards to isConnected().
+    /// Power-on -- connected to any radio (OpenHPSDR, SunSDR or Flex).
     ///
     /// Architectural divergence from Thetis console.cs:19799-19803
     /// [v2.10.3.15] PowerOn = chkPower.Checked.  In Thetis PowerOn and

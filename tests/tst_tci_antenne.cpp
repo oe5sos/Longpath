@@ -137,6 +137,28 @@ private slots:
         QCOMPARE(model.slices().at(0)->rxAntenna(), vorher);
     }
 
+    // ── start;/stop; im Init-Burst folgt dem Verbindungszustand ─────────
+    // An der Flex gibt es kein m_connection: isConnected() ist falsch, der
+    // Zustand trotzdem Connected. Bis 2026-12-15 kam dort immer `stop;`.
+    void startBeimAnmeldenAuchOhneOpenHpsdrVerbindung()
+    {
+        for (const bool verbunden : {true, false}) {
+            RadioModel model;
+            model.addSlice();
+            if (verbunden) { model.setConnectionStateForTest(ConnectionState::Connected); }
+            QVERIFY(!model.isConnected());
+            TciServer server(&model);
+            QVERIFY(starte(server));
+            Client c;
+            QStringList burst;
+            connect(&c.ws, &QWebSocket::textMessageReceived, this,
+                    [&burst](const QString& m) { burst << m.split(QLatin1Char(';'), Qt::SkipEmptyParts); });
+            QVERIFY2(verbinde(server, c), "Aufbau gescheitert");
+            QCOMPARE(burst.contains(QStringLiteral("start")), verbunden);
+            QCOMPARE(burst.contains(QStringLiteral("stop")), !verbunden);
+        }
+    }
+
     // ── Die Flex nennt ihre Antennen selbst ─────────────────────────────
     void flexListeUndUmschalten()
     {

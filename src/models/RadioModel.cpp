@@ -19864,7 +19864,11 @@ double RadioModel::rxSignalDbm(int rx) const
 
 bool RadioModel::powerOn() const
 {
-    return isConnected();
+    // 2026-12-15: isConnected() kennt nur m_connection (OpenHPSDR); an der
+    // Flex ist der Zeiger null, und jeder TCI-Client bekam beim Anmelden
+    // `stop;`, CAT `PS0;`, obwohl das Geraet lief. Der Verbindungszustand ist
+    // dieselbe Quelle, aus der TciServer start;/stop; im Betrieb meldet.
+    return isConnected() || m_connectionState == ConnectionState::Connected;
 }
 
 // diglOffset -- From Thetis DIGLClickTuneOffset at console.cs:14693
