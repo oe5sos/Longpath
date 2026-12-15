@@ -28,6 +28,7 @@
 #include "core/WsprDecoder.h"
 #include "core/SpotCollectorClient.h"
 #include "core/strip/StripChain.h"
+#include <algorithm>
 #include <QtTest>
 #include <QImage>
 #include <QDateTime>
@@ -1468,6 +1469,15 @@ private slots:
         // Stufenuebersicht (2026-12-15): liest, was die Kette sagt.
         model.stripChain()->setStageEnabled(StripChain::Stage::Gate, true);
         model.stripChain()->setStageEnabled(StripChain::Stage::Comp, false);
+        // Eigene Reihenfolge wie bei Martin: die Roehre gleich hinter das Entrauschen.
+        StripChain::Order reihe = StripChain::defaultOrder();
+        {
+            auto it = std::find(reihe.begin(), reihe.end(), StripChain::Stage::Tube);
+            std::rotate(reihe.begin() + 1, it, it + 1);
+        }
+        QVERIFY(model.stripChain()->setStageOrder(reihe));
+        QString reiheErwartet;
+        for (StripChain::Stage st : reihe) { reiheErwartet += (reiheErwartet.isEmpty() ? QString() : QStringLiteral("|")) + QString::number(int(st)); }
         m_antworten.clear();
         client.sendTextMessage(QStringLiteral("strip_stufen:;"));
         QVERIFY(warteAuf(QStringLiteral("strip_stufen_ist:")));
@@ -1475,7 +1485,9 @@ private slots:
             QString z;
             for (const QString& a : m_antworten) { if (a.startsWith(QStringLiteral("strip_stufen_ist:"))) { z = a; } }
             const QStringList f = z.mid(17).chopped(1).split(QLatin1Char(','));
-            QCOMPARE(f.size(), 5);
+            QCOMPARE(f.size(), 6);
+            QCOMPARE(f.at(5), reiheErwartet);
+            QCOMPARE(f.at(5).split(QLatin1Char('|')).at(1), QString::number(int(StripChain::Stage::Tube)));
             const QStringList st = f.at(3).split(QLatin1Char('|'));
             QCOMPARE(st.size(), StripChain::kStageCount);
             QCOMPARE(st.at(int(StripChain::Stage::Gate)), QStringLiteral("1"));

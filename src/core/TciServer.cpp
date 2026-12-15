@@ -6085,16 +6085,28 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                 QStringList einschuebe;
                 for (int i = 0; i < StripChain::kInsertCount; ++i) {
                     AudioPlugin* p = c ? c->insertPlugin(i) : nullptr;
+                    // Dritter Teil (2026-12-15): die Stelle in der Kette wie
+                    // im Fenster -- 0 vor der ersten Stufe der Reihenfolge,
+                    // kStageCount hinter der letzten.
                     einschuebe << (p ? pk(p->descriptor().name) + QLatin1Char(':')
                                            + (c->insertEnabled(i) ? QLatin1Char('1') : QLatin1Char('0'))
+                                           + QLatin1Char(':') + QString::number(c->insertPosition(i))
                                      : QString());
+                }
+                // Sechstes Feld (2026-12-15): die Reihenfolge der Stufen, wie
+                // die Kartenreihe im Kanalzug-Fenster sie zeigt (einstellbar,
+                // StripChain::stageOrder) -- Stufennummern nach StripChain::Stage.
+                QStringList reihe;
+                if (c) {
+                    for (StripChain::Stage st : c->stageOrder()) { reihe << QString::number(static_cast<int>(st)); }
                 }
                 const auto db = [](float v) { return QString::number(std::isfinite(v) ? v : -120.0f, 'f', 1); };
                 session->sendQueue.push(TciSendQueue::Priority::Control,
-                    QStringLiteral("strip_stufen_ist:%1,%2,%3,%4,%5;")
+                    QStringLiteral("strip_stufen_ist:%1,%2,%3,%4,%5,%6;")
                         .arg(c && c->isEnabled() ? QStringLiteral("1") : QStringLiteral("0"),
                              db(c ? c->inputPeakDb() : -120.0f), db(c ? c->outputPeakDb() : -120.0f),
-                             stufen.join(QLatin1Char('|')), einschuebe.join(QLatin1Char('|'))));
+                             stufen.join(QLatin1Char('|')), einschuebe.join(QLatin1Char('|')),
+                             reihe.join(QLatin1Char('|'))));
                 return;
             }
             if (t.startsWith(QStringLiteral("tx_bw:"), Qt::CaseInsensitive)) {
