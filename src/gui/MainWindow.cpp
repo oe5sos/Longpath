@@ -14883,6 +14883,8 @@ void MainWindow::aktualisiereMikroPlatz()
                    "Lights up if it stops (e.g. unplugged).")
               : tr("Mic source is not the PC microphone \u2014 nothing to watch here.")));
     dimSafetyBadge(m_micStatusBadge, ausgefallen);
+    // Die App zeigt denselben Platz (2026-12-15).
+    if (m_tciServer) { m_tciServer->meldeKeinMikro(ausgefallen); }
 }
 
 void MainWindow::dimSafetyBadge(QWidget* w, bool active)
@@ -15825,6 +15827,8 @@ void MainWindow::buildStatusBar()
     m_adcOvlHideTimer->setInterval(2000);
     connect(m_adcOvlHideTimer, &QTimer::timeout, this, [this]() {
         if (m_adcOvlBadge) { dimSafetyBadge(m_adcOvlBadge, false); }
+        // Die App sieht dasselbe Feld (2026-12-15).
+        if (m_tciServer) { m_tciServer->meldeUebersteuerung(QString(), false); }
         // No relayout() needed: m_safetyGroup is registered with
         // m_chromeBar as one rung-0 item at its pinned 4x50 px sizeHint
         // (design §4.5), so dimming a badge inside it never changes the
@@ -15867,6 +15871,7 @@ void MainWindow::buildStatusBar()
                                          : AdcOverloadBadge::Variant::Warn);
         m_adcOvlBadge->setToolTip(tip);
         dimSafetyBadge(m_adcOvlBadge, true);
+        if (m_tciServer) { m_tciServer->meldeUebersteuerung(shownAdcs, anyRed); }
 
         // No relayout() needed here either -- same reasoning as the
         // auto-hide timer above.

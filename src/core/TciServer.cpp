@@ -3097,6 +3097,35 @@ void TciServer::meldeCpu(double prozent)
     dekoderAnAbonnenten(QStringLiteral("cpu_ist:%1;").arg(p));
 }
 
+QString TciServer::warnZeile() const
+{
+    return QStringLiteral("warn_ist:%1,%2,%3;").arg(m_ovlAdcs,
+        m_ovlRot ? QStringLiteral("1") : QStringLiteral("0"),
+        m_keinMikro ? QStringLiteral("1") : QStringLiteral("0"));
+}
+
+void TciServer::meldeWarn()
+{
+    m_warnGemeldet = true;
+    dekoderAnAbonnenten(warnZeile());
+}
+
+void TciServer::meldeUebersteuerung(const QString& adcs, bool rot)
+{
+    const bool r = !adcs.isEmpty() && rot;
+    if (m_warnGemeldet && m_ovlAdcs == adcs && m_ovlRot == r) { return; }
+    m_ovlAdcs = adcs;
+    m_ovlRot = r;
+    meldeWarn();
+}
+
+void TciServer::meldeKeinMikro(bool ausgefallen)
+{
+    if (m_warnGemeldet && m_keinMikro == ausgefallen) { return; }
+    m_keinMikro = ausgefallen;
+    meldeWarn();
+}
+
 void TciServer::meldeAprsRahmen(const QString& zeit, const QString& quelle,
                                 const QString& ziel, const QString& pfad,
                                 const QString& inhalt)
@@ -5585,6 +5614,9 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     if (m_cpuProzent >= 0) {
                         session->sendQueue.push(TciSendQueue::Priority::Control,
                             QStringLiteral("cpu_ist:%1;").arg(m_cpuProzent));
+                    }
+                    if (m_warnGemeldet) {
+                        session->sendQueue.push(TciSendQueue::Priority::Control, warnZeile());
                     }
                     for (const QString& z : std::as_const(m_aprsRahmen)) {
                         session->sendQueue.push(TciSendQueue::Priority::Control, z);

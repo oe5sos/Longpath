@@ -146,6 +146,12 @@ public:
     // Dekoder-Abonnenten und beim Abo -- derselbe geglaettete Wert wie die
     // SystemTile am Mac, nur wenn sich die ganze Zahl aendert.
     void meldeCpu(double prozent);
+    // Die zwei Warnplaetze der Fussleiste (2026-12-15): warn_ist:<adcs>,<rot>,<keinMikro>;
+    // <adcs> wie das OVERLOAD-Feld ("0", "0/1", leer = ruhig), <rot> 0|1
+    // (Thetis red_warning), <keinMikro> 0|1 (Platz MIC zeigt NO MIC).
+    // An die Dekoder-Abonnenten und beim Abo, nur bei Aenderung.
+    void meldeUebersteuerung(const QString& adcs, bool rot);
+    void meldeKeinMikro(bool ausgefallen);
     // PSK31 (art psk), APRS und SSTV fuer die App (2026-12-13). PSK-Text und
     // alle Statuszeilen laufen ueber dekoder_text:/dekoder_status:, dazu:
     //     aprs_rahmen:<zeit>,<quelle%>,<ziel%>,<pfad%>,<inhalt%>;
@@ -789,7 +795,13 @@ private:
     QHash<QString, QString> m_dekoderVorrat;   // art -> letzte Zeichen
     QHash<QString, QString> m_dekoderStatus;   // art -> letzte Statuszeile
     int m_asrSchalter{-1};
-    int m_cpuProzent{-1};                      // -1 = nie gemeldet                     // -1 = nie gemeldet
+    int m_cpuProzent{-1};                      // -1 = nie gemeldet
+    QString m_ovlAdcs;
+    bool m_ovlRot{false};
+    bool m_keinMikro{false};
+    bool m_warnGemeldet{false};
+    QString warnZeile() const;
+    void meldeWarn();                     // -1 = nie gemeldet
     QStringList m_aprsRahmen;   // juengste aprs_rahmen:-Zeilen, aelteste vorne
     QStringList m_sstvBilder;
     QStringList m_ft8Plaetze;
