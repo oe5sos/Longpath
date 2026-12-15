@@ -61,6 +61,23 @@ private slots:
             QStringLiteral("TxAppletStripProfileBtn")));
     }
 
+    // 2026-12-15: Steht die Breite schon beim Aufbau auf einer Stufe
+    // (Start mit gespeichertem 100..2900), ist deren Knopf sofort
+    // gedrueckt -- nicht erst nach dem ersten Klick.
+    void stufeBeimStartMarkiert()
+    {
+        RadioModel radio;
+        radio.transmitModel().setFilterLow(100);
+        radio.transmitModel().setFilterHigh(2900);
+        TxApplet applet(&radio);
+        for (int k = 0; k < TxApplet::kTxStufen; ++k) {
+            auto* b = applet.findChild<QPushButton*>(
+                QStringLiteral("TxAppletBandwidthBtn%1").arg(k));
+            QVERIFY(b);
+            QCOMPARE(b->isChecked(), k == 0);
+        }
+    }
+
     // Jedes mitgelieferte Profil laesst sich uebernehmen und laden;
     // fehlende Plugins werden benannt, mit einer Seite zum Laden.
     void mitgelieferteProfileLaden()

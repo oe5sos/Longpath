@@ -2091,6 +2091,9 @@ void TxApplet::syncFromModel()
     // formatter (HL2 dB / non-HL2 int).  Replaces the two inline
     // QString::number() calls that bypassed HL2 dB conversion above.
     updatePowerSliderLabels();
+    // 2026-12-15: die Bandbreitenstufe gleich mitmarkieren -- vorher war
+    // beim Start kein Knopf gedrueckt, bis die Breite sich einmal aenderte.
+    markiereBandbreite();
 
     // VOX [ON] toggle + Threshold slider + Hold slider
     // (3M-3a-iii bench polish 2026-05-04 — relocated from PhoneCwApplet).
