@@ -116,6 +116,8 @@ const QHash<QString, QString>& tabelle()
           QStringLiteral("Profil speichern…") },
         { QStringLiteral("Save take…"),
           QStringLiteral("Aufnahme sichern…") },
+        { QStringLiteral("Save take in all profiles…"),
+          QStringLiteral("Aufnahme in allen Profilen…") },
         { QStringLiteral("Wähle zuerst eine eigene Kette in der Liste — gelöscht werden kann nur, was du selbst abgelegt hast."),
           QStringLiteral("Wähle zuerst eine eigene Kette in der Liste — gelöscht werden kann nur, was du selbst abgelegt hast.") },
         { QStringLiteral("Previously edited"),

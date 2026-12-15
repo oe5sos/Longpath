@@ -137,6 +137,9 @@ signals:
     // „ein speichern sollte auch möglich sein, sodass ich die aufnahme
     //  am desktop speichern kann." (2026-10-14)
     void monitorSaveClicked();
+    // Dieselbe Aufnahme durch alle eigenen Profile, je eine Datei: der
+    // Vergleich ohne zweimal zu sprechen.
+    void monitorSaveAllClicked();
 
 private:
     void buildUi();
@@ -433,6 +436,7 @@ private:
     QPushButton*    m_monRecordBtn{nullptr};
     QPushButton*    m_monPlayBtn{nullptr};
     QPushButton*    m_monSaveBtn{nullptr};
+    QPushButton*    m_monSaveAllBtn{nullptr};
     bool            m_monHasRecording{false};
     // Measure, then shape. See the note at the button's construction
     // for why a take with a start and a stop replaced the rolling
