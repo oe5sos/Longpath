@@ -27,6 +27,7 @@
 
 #include "core/WsprDecoder.h"
 #include "core/SpotCollectorClient.h"
+#include "core/strip/StripChain.h"
 #include <QtTest>
 #include <QImage>
 #include <QDateTime>
@@ -79,7 +80,7 @@ private:
 
         connect(&client, &QWebSocket::textMessageReceived, this,
                 [this](const QString& m) {
-                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
+                    if (m.startsWith(QStringLiteral("spot")) || m.startsWith(QStringLiteral("tx_fuss")) || m.startsWith(QStringLiteral("rx_fuss")) || m.startsWith(QStringLiteral("notch_")) || m.startsWith(QStringLiteral("bs_")) || m.startsWith(QStringLiteral("rx_eq")) || m.startsWith(QStringLiteral("tx_eq")) || m.startsWith(QStringLiteral("baken_")) || m.startsWith(QStringLiteral("dekoder_")) || m.startsWith(QStringLiteral("ft8_fund")) || m.startsWith(QStringLiteral("ft8_platz")) || m.startsWith(QStringLiteral("ft8_plaetze")) || m.startsWith(QStringLiteral("support_bundle")) || m.startsWith(QStringLiteral("audio_chain")) || m.startsWith(QStringLiteral("tx_audio_check")) || m.startsWith(QStringLiteral("zero_beat")) || m.startsWith(QStringLiteral("ft8_wartend")) || m.startsWith(QStringLiteral("wspr_")) || m.startsWith(QStringLiteral("aprs_rahmen")) || m.startsWith(QStringLiteral("sstv_bild")) || m.startsWith(QStringLiteral("spot_quelle")) || m.startsWith(QStringLiteral("ft8_status")) || m.startsWith(QStringLiteral("log_worked")) || m.startsWith(QStringLiteral("rotor_ziele")) || m.startsWith(QStringLiteral("log_qrz")) || m.startsWith(QStringLiteral("station_ist")) || m.startsWith(QStringLiteral("asr_ist")) || m.startsWith(QStringLiteral("strip_profil_ist")) || m.startsWith(QStringLiteral("strip_stufen_ist")) || m.startsWith(QStringLiteral("einst_sicherung"))) { m_antworten << m; }
                 });
 
         QSignalSpy verbunden(&client, &QWebSocket::connected);
@@ -602,9 +603,11 @@ private slots:
         QCOMPARE(z.size(), 1);
         const QStringList f = z.first().mid(QStringLiteral("tx_fuss_ist:").size())
                                   .chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f.size(), 13);
-        // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne Flex leer.
-        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0,0"));
+        // 16 Felder seit 2026-12-14 (PROC an, PROC-Pegel, DEXP an).
+        QCOMPARE(f.size(), 16);
+        // Schalter wie TxApplet: LEV ab Werk an, sonst aus; APD und Mic ohne
+        // Flex leer; PROC aus, Pegel 2 dB (TransmitModel-Vorgabe), DEXP aus.
+        QCOMPARE(f.mid(3).join(QLatin1Char(',')), QStringLiteral("0,0,1,0,0,0,,,0,0,0,2,0"));
         // Umschalten kommt an (VOX, EQ an; LEV aus).
         model.transmitModel().setVoxEnabled(true);
         model.transmitModel().setTxEqEnabled(true);
@@ -614,7 +617,7 @@ private slots:
         QVERIFY(warteAuf(QStringLiteral("tx_fuss_ist:")));
         const QStringList f2 = zeilenMit(QStringLiteral("tx_fuss_ist:")).first()
             .mid(QStringLiteral("tx_fuss_ist:").size()).chopped(1).split(QLatin1Char(','));
-        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0,0"));
+        QCOMPARE(f2.mid(3).join(QLatin1Char(',')), QStringLiteral("1,0,0,1,0,0,,,0,0,0,2,0"));
         // Feld 12: SWR Prot leuchtet, wenn der Schutz anspricht (nur
         // gerechnet -- ingest() mit gedachten Werten, nichts sendet).
         model.swrProt().setEnabled(true);
@@ -1439,6 +1442,23 @@ private slots:
         client.sendTextMessage(QStringLiteral("strip_an:ja;"));
         QTest::qWait(300);
         QCOMPARE(schalten.size(), 2);
+        // Stufenuebersicht (2026-12-15): liest, was die Kette sagt.
+        model.stripChain()->setStageEnabled(StripChain::Stage::Gate, true);
+        model.stripChain()->setStageEnabled(StripChain::Stage::Comp, false);
+        m_antworten.clear();
+        client.sendTextMessage(QStringLiteral("strip_stufen:;"));
+        QVERIFY(warteAuf(QStringLiteral("strip_stufen_ist:")));
+        {
+            QString z;
+            for (const QString& a : m_antworten) { if (a.startsWith(QStringLiteral("strip_stufen_ist:"))) { z = a; } }
+            const QStringList f = z.mid(17).chopped(1).split(QLatin1Char(','));
+            QCOMPARE(f.size(), 5);
+            const QStringList st = f.at(3).split(QLatin1Char('|'));
+            QCOMPARE(st.size(), StripChain::kStageCount);
+            QCOMPARE(st.at(int(StripChain::Stage::Gate)), QStringLiteral("1"));
+            QCOMPARE(st.at(int(StripChain::Stage::Comp)), QStringLiteral("0"));
+            QCOMPARE(f.at(4).split(QLatin1Char('|')).size(), StripChain::kInsertCount);
+        }
         client.sendTextMessage(QStringLiteral("tx_bw:40,4000;"));
         QTRY_COMPARE(model.transmitModel().filterHigh(), 4000);
         QCOMPARE(model.transmitModel().filterLow(), 40);

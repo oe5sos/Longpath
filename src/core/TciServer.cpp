@@ -90,6 +90,7 @@
 #include "core/StepAttenuatorController.h"
 #include "core/BoardCapabilities.h"
 #include "core/strip/StripChain.h"
+#include "core/strip/AudioPlugin.h"
 #include "core/strip/StripSettings.h"
 #include "models/TransmitModel.h"  // Phase 3J-1 closeout (review P2): MON / TUN broadcast wireup.
 #include "MoxController.h"         // Phase 3J-1 closeout (review P2): MOX broadcast wireup.
@@ -5889,7 +5890,7 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                         b(tx.cpdrOn()), QString::number(tx.cpdrLevelDb()), b(tx.dexpEnabled())
                     }.join(QLatin1Char(','));
                 }
-                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0,0"); }
+                if (schalter.isEmpty()) { schalter = QStringLiteral("0,0,0,0,0,0,,,0,0,0,0,0"); }
                 session->sendQueue.push(TciSendQueue::Priority::Control,
                     QStringLiteral("tx_fuss_ist:%1,%2,%3,%4;")
                         .arg(TciFeld::sicher(mikro), TciFeld::sicher(profil),
@@ -6046,6 +6047,37 @@ void TciServer::onTextMessageReceived(const QString& rohMsg)
                     emit stripSchaltenGewuenscht(w == QLatin1String("1"));
                 }
                 stripStand();
+                return;
+            }
+            // Die Stufen des Kanalzugs, nur lesen (2026-12-15) -- fuer die
+            // Uebersicht in der App, wie die Kartenreihe oben im Fenster:
+            //     strip_stufen:; -> strip_stufen_ist:<an 0|1>,<ein dB>,<aus dB>,
+            //                       <je Stufe 0|1, | getrennt>,<Einschuebe
+            //                       name:0|1, | getrennt, leer = frei>;
+            // Reihenfolge der Stufen wie StripChain::Stage. Pegel -120 heisst
+            // „noch nichts gehoert". Geschaltet wird hier nichts.
+            if (t.compare(QStringLiteral("strip_stufen"), Qt::CaseInsensitive) == 0
+                || t.compare(QStringLiteral("strip_stufen:"), Qt::CaseInsensitive) == 0) {
+                if (!session->authenticated) { return; }
+                StripChain* c = m_model ? m_model->stripChain() : nullptr;
+                QStringList stufen;
+                for (int i = 0; i < StripChain::kStageCount; ++i) {
+                    stufen << ((c && c->stageEnabled(static_cast<StripChain::Stage>(i)))
+                                   ? QStringLiteral("1") : QStringLiteral("0"));
+                }
+                QStringList einschuebe;
+                for (int i = 0; i < StripChain::kInsertCount; ++i) {
+                    AudioPlugin* p = c ? c->insertPlugin(i) : nullptr;
+                    einschuebe << (p ? pk(p->descriptor().name) + QLatin1Char(':')
+                                           + (c->insertEnabled(i) ? QLatin1Char('1') : QLatin1Char('0'))
+                                     : QString());
+                }
+                const auto db = [](float v) { return QString::number(std::isfinite(v) ? v : -120.0f, 'f', 1); };
+                session->sendQueue.push(TciSendQueue::Priority::Control,
+                    QStringLiteral("strip_stufen_ist:%1,%2,%3,%4,%5;")
+                        .arg(c && c->isEnabled() ? QStringLiteral("1") : QStringLiteral("0"),
+                             db(c ? c->inputPeakDb() : -120.0f), db(c ? c->outputPeakDb() : -120.0f),
+                             stufen.join(QLatin1Char('|')), einschuebe.join(QLatin1Char('|'))));
                 return;
             }
             if (t.startsWith(QStringLiteral("tx_bw:"), Qt::CaseInsensitive)) {
