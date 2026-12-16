@@ -26,6 +26,7 @@
 #include "core/strip/StripSettings.h"
 #include "gui/applets/StripWindow.h"
 #include "gui/applets/TxApplet.h"
+#include <QCheckBox>
 #include <QComboBox>
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
@@ -142,6 +143,32 @@ private slots:
         box->setCurrentIndex(i);
         QVERIFY(StripSettings::userPresetNames().contains(n));
         QCOMPARE(box->currentData().toString(), n);
+    }
+
+    // Haken im Fenster und Stand der Kette duerfen nicht auseinanderlaufen:
+    // steht der Haken schon auf "ein" und die Kette ist aus, muss
+    // setStripOn(true) die Kette einschalten (setChecked allein tut das
+    // nicht, es loest kein toggled() aus). Gemeldet von der App-Sitzung
+    // am 15.12.: Fenster "ein", TCI meldete strip_profil_ist "aus".
+    void haekchenUndKetteBleibenGleich()
+    {
+        RadioModel model;
+        StripWindow fenster(&model);
+        StripChain* c = model.stripChain();
+        QVERIFY(c);
+        auto* haken = fenster.findChild<QCheckBox*>(QStringLiteral("stripMaster"));
+        QVERIFY(haken);
+        fenster.setStripOn(true);
+        QVERIFY(c->isEnabled());
+        QVERIFY(haken->isChecked());
+        // Die Kette wird an der Seite ausgeschaltet; der Haken weiss es nicht.
+        c->setEnabled(false);
+        QVERIFY(haken->isChecked());
+        fenster.setStripOn(true);
+        QVERIFY(c->isEnabled());
+        fenster.setStripOn(false);
+        QVERIFY(!c->isEnabled());
+        QVERIFY(!haken->isChecked());
     }
 
     // Bild des TX-Feldes, schmal und breit, wenn LONGPATH_BILD gesetzt ist.
