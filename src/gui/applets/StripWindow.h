@@ -137,6 +137,9 @@ signals:
     // „ein speichern sollte auch möglich sein, sodass ich die aufnahme
     //  am desktop speichern kann." (2026-10-14)
     void monitorSaveClicked();
+    // Dieselbe Aufnahme durch alle eigenen Profile, je eine Datei: der
+    // Vergleich ohne zweimal zu sprechen.
+    void monitorSaveAllClicked();
 
 private:
     void buildUi();
@@ -277,6 +280,12 @@ private:
     /// Den gespeicherten Stand dieses Geraets auf den Hauptschalter
     /// legen. Ist nichts gespeichert, bleibt alles, wie es ist.
     void wendeKettenStandAn(const QByteArray& geraeteId);
+    // Der Haken im Fenster und der Stand der Kette muessen dasselbe
+    // sagen. setChecked() mit dem Stand, den der Haken schon hat, loest
+    // kein toggled() aus -- dann blieb die Kette, wie sie war, waehrend
+    // das Fenster "ein" zeigte (und die App ueber TCI "aus" meldete).
+    // Die KETTE ist die Wahrheit: sie bestimmt, was gesendet wird.
+    void gleicheKetteAn();
     // Eingang (automatisch / dB) je Mikrofon.
     void wendeEingangAn(const QByteArray& geraeteId);
     void merkeEingang();
@@ -435,6 +444,7 @@ private:
     QPushButton*    m_monRecordBtn{nullptr};
     QPushButton*    m_monPlayBtn{nullptr};
     QPushButton*    m_monSaveBtn{nullptr};
+    QPushButton*    m_monSaveAllBtn{nullptr};
     bool            m_monHasRecording{false};
     // Measure, then shape. See the note at the button's construction
     // for why a take with a start and a stop replaced the rolling

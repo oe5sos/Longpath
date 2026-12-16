@@ -374,11 +374,24 @@ void StripWindow::setMonitorHasRecording(bool has)
     m_monHasRecording = has;
     if (m_monPlayBtn) { m_monPlayBtn->setEnabled(has); }
     if (m_monSaveBtn) { m_monSaveBtn->setEnabled(has); }
+    if (m_monSaveAllBtn) { m_monSaveAllBtn->setEnabled(has); }
 }
 
 void StripWindow::setStripOn(bool on)
 {
     if (m_master) { m_master->setChecked(on); }
+    gleicheKetteAn();
+}
+
+void StripWindow::gleicheKetteAn()
+{
+    if (m_master == nullptr) { return; }
+    StripChain* c = chain();
+    const bool on = m_master->isChecked();
+    if (c == nullptr || c->isEnabled() == on) { return; }
+    c->setEnabled(on);
+    if (m_live) { m_live->setStripBypassed(!on); }
+    emit stripSwitched(on);
 }
 
 void StripWindow::merkeBandbreite(const QString& name)
@@ -791,6 +804,7 @@ void StripWindow::wendeKettenStandAn(const QByteArray& geraeteId)
     // einmal ein, und ab dann merkt sie sich das.
     const bool soll = (gespeichert == QLatin1String("True"));
     if (m_master->isChecked() != soll) { m_master->setChecked(soll); }
+    gleicheKetteAn();
 }
 
 void StripWindow::buildUi()
@@ -858,6 +872,19 @@ void StripWindow::buildUi()
         connect(m_monSaveBtn, &QPushButton::clicked,
                 this, &StripWindow::monitorSaveClicked);
         row->addWidget(m_monSaveBtn);
+
+        m_monSaveAllBtn = new QPushButton(
+            Sprache::T(QStringLiteral("Save take in all profiles…")), this);
+        m_monSaveAllBtn->setObjectName(QStringLiteral("stripMonSaveAll"));
+        m_monSaveAllBtn->setStyleSheet(Style::buttonBaseStyle());
+        m_monSaveAllBtn->setEnabled(false);
+        m_monSaveAllBtn->setToolTip(QStringLiteral(
+            "Runs the last recording through every profile of yours, one "
+            "WAV per profile, into a folder you choose. One take, so the "
+            "files differ only by the profile."));
+        connect(m_monSaveAllBtn, &QPushButton::clicked,
+                this, &StripWindow::monitorSaveAllClicked);
+        row->addWidget(m_monSaveAllBtn);
 
         // ── Mithoeren ───────────────────────────────────────────────
         //

@@ -1299,9 +1299,14 @@ private:
     // Der rohe Mitschnitt, durch Kette und Sendekanal gerechnet -- bei
     // jedem Abspielen neu, damit ein Wechsel der Bandbreite an
     // derselben Aufnahme hoerbar wird.
-    std::vector<float> puduTakeProcessed() const;
+    // Mit `profil` gefuellt: durch GENAU dieses gespeicherte Profil (eigene
+    // Kette, die laufende bleibt unberuehrt), auch bei ausgeschaltetem
+    // Hauptschalter. Leer: wie bisher, die Kette wie sie steht.
+    std::vector<float> puduTakeProcessed(const QString& profil = QString()) const;
     void reseatPuduTake();
     void savePuduTake();
+    // Dieselbe Aufnahme durch alle eigenen Profile, je eine Datei.
+    void savePuduTakeAlleProfile();
     // Open the antenna window: a measured sweep turned into a length of
     // wire. Reads a file, touches nothing else.
     void openAntennaWindow();
