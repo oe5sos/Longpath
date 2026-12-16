@@ -4267,14 +4267,20 @@ QWidget* StripWindow::buildInsertsPanel()
     return page;
 }
 
-QString StripWindow::insertPositionName(int at)
+QString StripWindow::insertPositionName(int at) const
 {
     if (at >= StripChain::kStageCount) {
         return Sprache::T(QStringLiteral("after the limiter"));
     }
+    // `at` zaehlt Stellen IN DER REIHENFOLGE der Kette (runInserts(i)
+    // laeuft vor der i-ten Stufe der Reihenfolge), nicht Stufen nach
+    // ihrer Nummer. Mit der Nummer hiess die Stelle 1 immer "vor Tube",
+    // auch wenn das Profil dort das Gate stehen hat.
+    const StripChain* c = chain();
+    const StripChain::Order folge =
+        c != nullptr ? c->stageOrder() : StripChain::defaultOrder();
     return Sprache::T(QStringLiteral("before %1")).arg(
-        QString::fromLatin1(
-            StripChain::stageName(static_cast<StripChain::Stage>(at))));
+        QString::fromLatin1(StripChain::stageName(folge[size_t(at)])));
 }
 
 // Der Suchlauf. Nur auf Knopfdruck, und das ist Absicht: ein Programm,
@@ -4548,6 +4554,12 @@ void StripWindow::refreshInsertCard(int slot)
     }
     if (ui.position && c != nullptr) {
         const QSignalBlocker b(ui.position);
+        // Die Namen folgen der Reihenfolge der Kette; ein Profil mit
+        // anderer Reihenfolge benennt die Stellen anders.
+        for (int i = 0; i < ui.position->count(); ++i) {
+            ui.position->setItemText(
+                i, insertPositionName(ui.position->itemData(i).toInt()));
+        }
         const int at = c->insertPosition(slot);
         const int idx = ui.position->findData(at);
         if (idx >= 0) { ui.position->setCurrentIndex(idx); }
