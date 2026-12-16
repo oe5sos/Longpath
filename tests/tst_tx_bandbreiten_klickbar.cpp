@@ -67,7 +67,7 @@ private slots:
     void mitgelieferteProfileLaden()
     {
         const QStringList namen = StripSettings::shippedProfileNames();
-        QCOMPARE(namen.size(), 12);
+        QCOMPARE(namen.size(), 11);
         for (const QString& n : namen) {
             StripChain kette;
             kette.prepare(48000.0);
@@ -131,7 +131,7 @@ private slots:
     // Auch das Kanalzug-Fenster bietet die mitgelieferten an.
     void kanalzugFensterZeigtDieMitgelieferten()
     {
-        const QString n = QStringLiteral("K1GMM_KB2UKA");
+        const QString n = QStringLiteral("K1GMM_ATM25_STEQ");
         StripSettings::removeUserPreset(n);
         RadioModel model;
         StripWindow fenster(&model);
