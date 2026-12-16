@@ -54,7 +54,8 @@ public:
     explicit KontinentUhrWidget(QWidget* parent = nullptr);
     void setDaten(const LogbuchBilder::KontinentUhr& d);
     const LogbuchBilder::KontinentUhr& daten() const { return m_d; }
-    /// Fuer Pruefstaende: eine feste Uhrzeit statt der echten.
+    /// Fuer Pruefstaende: eine feste Uhrzeit statt der echten. Auch der
+    /// Takt rechnet damit -- so laesst sich der Minutenwechsel stellen.
     void setJetztFuerTest(const QDateTime& t) { m_jetztTest = t; update(); }
     QDateTime jetzt() const;
     /// Der Takt, der den Zeiger jede Minute nachzieht (laeuft nur,
